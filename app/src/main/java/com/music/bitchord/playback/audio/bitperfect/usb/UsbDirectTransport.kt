@@ -319,8 +319,16 @@ private object SilentKeepAlive {
     fun start(speaker: AudioDeviceInfo?) {
         runCatching {
             val active = track ?: createTrack(speaker).also { track = it } ?: return
-            if (active.playState != AudioTrack.PLAYSTATE_PLAYING) active.play()
+            if (active.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                active.play()
+                if (active.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    runCatching { active.release() }
+                    track = null
+                }
+            }
         }.onFailure {
+            runCatching { track?.release() }
+            track = null
             Log.w("UsbDirectTransport", "SilentKeepAlive start failed", it)
         }
     }

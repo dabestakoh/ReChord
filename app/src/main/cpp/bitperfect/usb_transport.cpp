@@ -537,17 +537,25 @@ public:
                 continue;
             }
             if (!state.playing) {
-                if (hadInFlight) needsReset = true;
+                if (hadInFlight) {
+                    lock.unlock();
+                    require(drain(), "USB transfer cancellation timed out");
+                    lock.lock();
+                    for (auto &s : slots) {
+                        s->musicFrames = 0;
+                        s->submitted = false;
+                    }
+                    if (feedbackSlot) feedbackSlot->submitted = false;
+                    clock = PacketClock(chosen.format.sampleRate, interval);
+                    marker = 0x05;
+                }
                 started = false;
                 hadInFlight = false;
                 priming = true;
+                primingSince = std::chrono::steady_clock::now();
+                if (state.playing) continue;
             }
             if (state.playing) {
-                if (needsReset) {
-                    needsReset = false;
-                    recover(lock);
-                    continue;
-                }
                 size_t inFlight = 0;
                 for (auto &slot : slots) if (slot->pending) ++inFlight;
                 if (hadInFlight && inFlight == 0) {
@@ -594,8 +602,6 @@ public:
                     }
                     const size_t available = priming ? 0 : state.bytes.read(slot->bytes.data(), total / frame * frame);
                     if (!priming && available < total) {
-                        priming = true;
-                        primingSince = std::chrono::steady_clock::now();
                         __android_log_print(ANDROID_LOG_WARN, "ReChordUsb", "underrun: available=%zu total=%zu", available, total);
                     }
                     finishTransfer(slot->bytes.data(), total, available, chosen.format, marker);
