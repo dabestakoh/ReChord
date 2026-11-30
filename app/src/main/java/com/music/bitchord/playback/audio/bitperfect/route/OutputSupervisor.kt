@@ -1,0 +1,78 @@
+package com.music.bitchord.playback.audio.bitperfect.route
+
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectTransportException
+import com.music.bitchord.playback.audio.bitperfect.FailureKind
+
+/**
+ * The recovery ladder for one sink: walks a [RoutePlan], remembers what failed,
+ * and never tries a failed candidate twice within a stream, even after its
+ * [RouteMemory] entry has expired. The proof that a candidate works is the
+ * transport's own progress watchdog; its verdict arrives at [recordFailure].
+ */
+internal class OutputSupervisor(private val memory: RouteMemory) {
+    private val failed = HashSet<RouteCandidate>()
+    private var plan: RoutePlan? = null
+    private var current: RouteCandidate? = null
+
+    /** The highest-priority output that was passed over, if any. */
+    @Volatile var note: RouteSkip? = null
+        private set
+
+    @Synchronized
+    fun newStream() {
+        failed.clear()
+        plan = null
+        current = null
+        note = null
+    }
+
+    /** Opens the first candidate that will, or throws the first reason none did. */
+    @Synchronized
+    fun <T> open(plan: RoutePlan, factory: (RouteCandidate) -> T): T {
+        this.plan = plan
+        current = null
+        var passedOver: RouteSkip? = null
+        var firstError: BitPerfectTransportException? = null
+        for (step in plan.steps) {
+            when (step) {
+                is RouteStep.Skip -> passedOver = passedOver ?: step.skip
+                is RouteStep.Try -> {
+                    val candidate = step.candidate
+                    if (candidate in failed) {
+                        passedOver = passedOver ?: skipOf(candidate, memory.blocked(candidate) ?: SkipReason.FAILED)
+                        continue
+                    }
+                    try {
+                        val opened = factory(candidate)
+                        current = candidate
+                        note = passedOver
+                        return opened
+                    } catch (error: BitPerfectTransportException) {
+                        failed += candidate
+                        memory.record(candidate, error.kind)
+                        passedOver = passedOver ?: skipOf(candidate, RouteMemory.reasonFor(error.kind))
+                        firstError = firstError ?: error
+                    }
+                }
+            }
+        }
+        note = passedOver
+        throw firstError ?: BitPerfectTransportException("format", kind = FailureKind.FORMAT_REJECTED)
+    }
+
+    /** Condemns the open candidate. True when the plan still holds another to try. */
+    @Synchronized
+    fun recordFailure(kind: FailureKind): Boolean {
+        val candidate = current ?: return false
+        current = null
+        failed += candidate
+        memory.record(candidate, kind)
+        note = note ?: skipOf(candidate, RouteMemory.reasonFor(kind))
+        return plan?.candidates.orEmpty().any { it !in failed && memory.blocked(it) == null }
+    }
+
+    private fun skipOf(candidate: RouteCandidate, reason: SkipReason) = RouteSkip(
+        candidate.driver, reason, candidate.bits.takeIf { candidate.driver == BitPerfectDriver.DIRECT_PCM },
+    )
+}

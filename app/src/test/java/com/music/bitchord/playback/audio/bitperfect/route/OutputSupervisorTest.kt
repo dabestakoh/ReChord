@@ -1,0 +1,78 @@
+package com.music.bitchord.playback.audio.bitperfect.route
+
+import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectTransportException
+import com.music.bitchord.playback.audio.bitperfect.FailureKind
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OutputSupervisorTest {
+    private var now = 0L
+    private val memory = RouteMemory { now }
+    private val supervisor = OutputSupervisor(memory)
+    private val narrow = candidate(24)
+    private val wide = candidate(32)
+    private val attempts = mutableListOf<Int>()
+
+    /** Planned afresh each time, as the facade does. */
+    private fun plan() = RoutePlan(
+        BitPerfectMode.DAP_EXCLUSIVE,
+        listOf(narrow, wide).map { candidate ->
+            memory.blocked(candidate)?.let { RouteStep.Skip(RouteSkip(candidate.driver, it, candidate.bits)) }
+                ?: RouteStep.Try(candidate)
+        },
+    )
+
+    private fun open(refuse: Set<Int> = emptySet()) = supervisor.open(plan()) {
+        attempts += it.bits
+        if (it.bits in refuse) throw BitPerfectTransportException("refused_${it.bits}")
+        it.bits
+    }
+
+    @Test fun stallAdvancesToTheNextDepthAndExplainsWhy() {
+        assertEquals(24, open())
+        assertNull(supervisor.note)
+        assertTrue(supervisor.recordFailure(FailureKind.TIMEOUT))
+        assertEquals(32, open())
+        assertEquals(RouteSkip(BitPerfectDriver.DIRECT_PCM, SkipReason.STALLED, 24), supervisor.note)
+        assertFalse(supervisor.recordFailure(FailureKind.TIMEOUT))
+        assertEquals(listOf(24, 32), attempts)
+    }
+
+    @Test fun refusedOpenMovesOnWithinOneCall() {
+        assertEquals(32, open(refuse = setOf(24)))
+        assertEquals(SkipReason.FAILED, supervisor.note?.reason)
+    }
+
+    @Test fun exhaustedLadderThrowsTheFirstReasonAndNeverRetriesWithinTheStream() {
+        val error = assertThrows(BitPerfectTransportException::class.java) { open(refuse = setOf(24, 32)) }
+        assertEquals("refused_24", error.message)
+        now = RouteMemory.TRANSIENT_MS
+        assertThrows(BitPerfectTransportException::class.java) { open() }
+        assertEquals(listOf(24, 32), attempts)
+    }
+
+    @Test fun aNewStreamRepromotesOnceTheMemoryExpires() {
+        open()
+        supervisor.recordFailure(FailureKind.IO)
+        supervisor.newStream()
+        assertEquals(32, open())
+        now = RouteMemory.TRANSIENT_MS
+        supervisor.newStream()
+        assertEquals(24, open())
+        assertNull(supervisor.note)
+    }
+
+    @Test fun idleReopenReturnsToTheSameWorkingOutput() {
+        assertEquals(24, open())
+        assertEquals(24, open())
+    }
+
+    private fun candidate(bits: Int) =
+        RouteCandidate(BitPerfectDriver.DIRECT_PCM, "wired:jack", 96_000, 2, bits, false)
+}

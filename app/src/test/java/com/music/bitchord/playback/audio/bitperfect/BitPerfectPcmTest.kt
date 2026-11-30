@@ -40,15 +40,6 @@ class BitPerfectPcmTest {
     }
 
     @Test
-    fun directTrackTries32Then24Then16WhenEachDepthIsEligible() {
-        assertEquals(listOf(32, 24, 16), directPcmDepths(16, convert = false, widePcm = true))
-        assertEquals(listOf(32, 24), directPcmDepths(24, convert = false, widePcm = true))
-        assertEquals(listOf(32, 24, 16), directPcmDepths(32, convert = true, widePcm = true))
-        assertEquals(emptyList<Int>(), directPcmDepths(24, convert = false, widePcm = false))
-        assertEquals(listOf(16), directPcmDepths(24, convert = true, widePcm = false))
-    }
-
-    @Test
     fun preservesPacked24BitSamplesIncludingSignExtremes() {
         val samples = byteArrayOf(0, 0, -128, -1, -1, 127, -1, -1, -1, 1, 0, 0)
         val (result, exact) = convert(ByteBuffer.wrap(samples), C.ENCODING_PCM_24BIT, 24)

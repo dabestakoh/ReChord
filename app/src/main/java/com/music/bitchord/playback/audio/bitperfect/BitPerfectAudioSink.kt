@@ -78,6 +78,10 @@ internal class BitPerfectAudioSink(
     private var pausedAtMs: Long? = null
     private var firstWriteBlockedAtMs: Long? = null
     private var failure: TransportFailure? = null
+    /** Set when [failure] revokes the exclusive output rather than faulting one candidate. */
+    private var failureIsFinal = false
+    /** The fault being recovered from, until the next candidate opens with the retained PCM. */
+    private var recovering: TransportFailure? = null
     private var listener: AudioSink.Listener? = null
     private var audioAttributes = AudioAttributes.DEFAULT
     private var exact = true
@@ -159,6 +163,16 @@ internal class BitPerfectAudioSink(
             flush()
         }
         if (suspended && !playing) return false
+        if (recovering != null) {
+            if (outputs.normalOutputPending()) return false
+            if (current == null) {
+                recovering = null
+            } else {
+                tick()
+                throwIfFailed()
+                if (transport == null) return false
+            }
+        }
         if (transport == null) open(input)
         val pcm = requireNotNull(staging)
         tick()
@@ -176,7 +190,17 @@ internal class BitPerfectAudioSink(
 
     /** Renderer ticks after the last decoded buffer also run health and advance staging. */
     fun tick() {
-        if (handingOff || failure != null) return
+        if (!handingOff && failure == null) drive()
+        settleFailure()
+    }
+
+    private fun drive() {
+        recovering?.let { fault ->
+            // A released USB interface is not an Android output again at once.
+            if (outputs.normalOutputPending()) return
+            reopen(fault)
+            if (failure != null) return
+        }
         if (suspended && playing && current != null && !isEnded()) {
             try {
                 open(requireNotNull(current))
@@ -189,7 +213,7 @@ internal class BitPerfectAudioSink(
         refresh(active, pcm)
         if (failure != null) return
         if (!outputs.isPolicyCurrent(active)) {
-            latch(TransportFailure(FailureKind.ROUTE_CHANGED, "Output policy changed"))
+            latch(TransportFailure(FailureKind.ROUTE_CHANGED, "Output policy changed"), final = true)
             return
         }
         if (!playing && active.driver.releasesWhenIdle && acceptedWireFrames > 0) {
@@ -206,6 +230,38 @@ internal class BitPerfectAudioSink(
             if (failure == null) refresh(active, pcm)
         } catch (error: BitPerfectTransportException) {
             latch(TransportFailure(FailureKind.IO, error.message.orEmpty()))
+        }
+    }
+
+    /**
+     * Moves a faulted stream to the next candidate: the device is fenced at its
+     * last confirmed frame and the rest of the decoded PCM stays staged. With
+     * no candidate left the fault stands, and the router hands off to normal.
+     */
+    private fun settleFailure() {
+        val reason = failure ?: return
+        val active = transport ?: return
+        if (handingOff || failureIsFinal || !outputs.recover(active, reason, this)) return
+        Log.w(TAG, "${active.driver.label} failed (${reason.message}); trying the next output")
+        com.music.bitchord.data.AppDiagnostics.record(
+            "Exclusive output retry: ${active.driver.name}, ${reason.message}",
+        )
+        fenceTransport()
+        outputs.publishIdle(this)
+        failure = null
+        recovering = reason
+    }
+
+    /** With nothing left that opens, [fault] stands as the reason for leaving the exclusive output. */
+    private fun reopen(fault: TransportFailure) {
+        val input = current
+        recovering = null
+        if (input == null) return
+        try {
+            open(input)
+        } catch (error: AudioSink.InitializationException) {
+            Log.w(TAG, "No other output opened: ${error.message}")
+            latch(fault, final = true)
         }
     }
 
@@ -291,7 +347,7 @@ internal class BitPerfectAudioSink(
             pcm.confirm(sourceFrame.coerceAtMost(convertedSourceFrame))
         }
         if (fencing) return
-        health.failureReason?.let(::latch)
+        health.failureReason?.let { latch(it) }
         if (health.state == TransportState.FAILED || health.state == TransportState.CLOSED) {
             latch(TransportFailure(FailureKind.IO, "Output stopped"))
         }
@@ -349,7 +405,7 @@ internal class BitPerfectAudioSink(
     }
 
     override fun isEnded(): Boolean {
-        if (failure != null) return false
+        if (failure != null || (recovering != null && current != null)) return false
         if (transport == null) return !suspended || (endOfStream && staging?.hasPlayableFrames != true)
         return endOfStream && drainRequested && transportState == TransportState.DRAINED &&
             staging?.hasPlayableFrames != true
@@ -367,7 +423,10 @@ internal class BitPerfectAudioSink(
     fun positionSnapshot(): Long =
         staging?.positionUs ?: AudioSink.CURRENT_POSITION_NOT_SET
 
-    fun pendingFailure(): TransportFailure? = failure
+    fun pendingFailure(): TransportFailure? {
+        settleFailure()
+        return failure
+    }
 
     /** Fence the session and transfer the remaining decoded PCM to the router. */
     fun beginHandoff(): DecodedPcmStaging? {
@@ -395,6 +454,7 @@ internal class BitPerfectAudioSink(
         suspended = preserveIdleRelease
         handingOff = false
         failure = null
+        failureIsFinal = false
         endOfStream = false
         pausedAtMs = null
     }
@@ -404,6 +464,7 @@ internal class BitPerfectAudioSink(
         configured = null
         remainingPrimingAfterSeek = null
         suspended = false
+        recovering = null
         outputs.publishIdle(this)
     }
 
@@ -437,6 +498,7 @@ internal class BitPerfectAudioSink(
             audioPriorityRaised = true
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
         }
+        if (staging == null) outputs.newStream()
         val active = try {
             outputs.open(input.sampleRate, input.channelCount, input.sourceBits, this)
         } catch (error: BitPerfectTransportException) {
@@ -566,11 +628,14 @@ internal class BitPerfectAudioSink(
         )
     }
 
-    private fun latch(reason: TransportFailure) {
-        if (failure == null) failure = reason
+    private fun latch(reason: TransportFailure, final: Boolean = false) {
+        if (failure != null) return
+        failure = reason
+        failureIsFinal = final
     }
 
     private fun throwIfFailed() {
+        settleFailure()
         val reason = failure ?: return
         Log.w(TAG, "Bit-perfect output stopped: ${reason.message}")
         throw AudioSink.WriteException(

@@ -37,13 +37,24 @@ internal class DirectAudioTrackTransport private constructor(
     override val channelCount: Int,
     override val outputBits: Int,
     override val bufferSizeFrames: Long,
+    pinned: Boolean,
+    progressTimeoutMs: Long,
 ) : BitPerfectTransport {
 
     override val driver = BitPerfectDriver.DIRECT_PCM
     override val deviceName: String =
         device.productName?.toString().orEmpty().ifBlank { "Wired Hi-Res DAC" }
 
-    private val session = AudioTrackTransportSession(track, device, sampleRate, channelCount, outputBits)
+    private val session = AudioTrackTransportSession(
+        track, device, sampleRate, channelCount, outputBits,
+        // Several DAP HALs never report a routed device for a direct track, yet
+        // play it: the advancing playback head is the proof there.
+        requireReportedRoute = false,
+        acceptsRoute = { routed ->
+            if (pinned) routed.id == device.id else ExclusiveTransport.isWiredHiResDevice(routed)
+        },
+        progressTimeoutMs = progressTimeoutMs,
+    )
     override val generation: Long get() = session.generation
     val routeVerified: Boolean get() = session.routeVerified
 
@@ -59,7 +70,6 @@ internal class DirectAudioTrackTransport private constructor(
 
     companion object {
         private const val TAG = "DirectAudioTrack"
-        private const val MAX_RATE_ATTEMPTS = 3
 
         val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -72,7 +82,7 @@ internal class DirectAudioTrackTransport private constructor(
          */
         fun probeCapabilities(channels: Int = 2): Map<Int, Set<Int>> {
             val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
-            val candidateDepths = directPcmDepths(16, convert = false, widePcm = Build.VERSION.SDK_INT >= 31)
+            val candidateDepths = candidateDepths()
             val result = LinkedHashMap<Int, Set<Int>>()
             for (rate in BitPerfectPcm.STANDARD_RATES.filter { it <= 384_000 }) {
                 val supported = candidateDepths.filterTo(LinkedHashSet()) { bits ->
@@ -84,106 +94,88 @@ internal class DirectAudioTrackTransport private constructor(
             return result
         }
 
-        fun canOpenExact(rate: Int, channels: Int, sourceBits: Int): Boolean {
-            if (Build.VERSION.SDK_INT < 29 || channels !in 1..2) return false
-            val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
-            val candidateDepths = directPcmDepths(sourceBits, convert = false, widePcm = Build.VERSION.SDK_INT >= 31)
-            return candidateDepths.any { bits ->
-                val format = buildAudioFormat(rate, mask, bits) ?: return@any false
-                isDirectSupported(format)
-            }
+        /** Depths this build of Android can express, for capability queries. */
+        fun candidateDepths(): List<Int> =
+            if (Build.VERSION.SDK_INT >= 31) listOf(16, 24, 32) else listOf(16)
+
+        fun supports(rate: Int, channels: Int, bits: Int): Boolean {
+            val format = buildAudioFormat(rate, channelMask(channels), bits) ?: return false
+            return isDirectSupported(format)
         }
 
+        /**
+         * Opens exactly [rate] and [bits] on [device], or throws; the route
+         * planner owns every retry. With [pin] false the track is never given a
+         * preferred device, which some DAP HALs reject once it is built; the
+         * session then accepts any built-in wired output.
+         */
         fun open(
-            manager: AudioManager,
+            device: AudioDeviceInfo,
             rate: Int,
             channels: Int,
-            sourceBits: Int,
-            convert: Boolean,
-            cachedCapabilities: Map<Int, Set<Int>>? = null,
-            targetDevice: AudioDeviceInfo? = null,
+            bits: Int,
+            pin: Boolean,
+            progressTimeoutMs: Long,
         ): DirectAudioTrackTransport {
-            val wired = targetDevice ?: ExclusiveTransport.wiredHiResDevice(manager)
-                ?: throw BitPerfectTransportException("exclusive_unavailable")
-            val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
-            val offered = cachedCapabilities?.keys?.takeIf { it.isNotEmpty() }?.toList()
-                ?: wired.sampleRates.takeIf { it.isNotEmpty() }?.toList()
-                ?: BitPerfectPcm.STANDARD_RATES
-            val rates = if (convert) {
-                BitPerfectPcm.rankRates(rate, offered + rate).take(MAX_RATE_ATTEMPTS)
-            } else {
-                listOf(rate)
-            }
-            val candidateDepths = directPcmDepths(sourceBits, convert, widePcm = Build.VERSION.SDK_INT >= 31)
-
-            var lastError: Throwable? = null
-            var supportedFormat = false
-            val candidates = rates.flatMap { candidateRate -> candidateDepths.map { candidateRate to it } }
-            for ((candidateRate, chosenBits) in candidates) {
-                val encoding = encodingForBits(chosenBits) ?: continue
-                val audioFormat = buildAudioFormat(candidateRate, mask, chosenBits) ?: continue
-                if (cachedCapabilities?.get(candidateRate)?.contains(chosenBits) != true) {
-                    val supported = try {
-                        queryDirectSupport(audioFormat)
-                    } catch (error: Exception) {
-                        lastError = error
-                        continue
-                    }
-                    if (!supported) continue
+            val mask = channelMask(channels)
+            val encoding = encodingForBits(bits) ?: throw rejected()
+            val audioFormat = buildAudioFormat(rate, mask, bits) ?: throw rejected()
+            var track: AudioTrack? = null
+            try {
+                val minimum = AudioTrack.getMinBufferSize(rate, mask, encoding)
+                if (minimum <= 0) throw rejected()
+                val frameBytes = channels * (bits / 8)
+                val bufferBytes = maxOf(minimum * 2, (rate / 2) * frameBytes)
+                    .let { (it / frameBytes) * frameBytes }
+                    .coerceAtLeast(frameBytes)
+                val built = AudioTrack.Builder()
+                    .setAudioAttributes(ATTRIBUTES)
+                    .setAudioFormat(audioFormat)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(bufferBytes)
+                    .build()
+                track = built
+                if (pin && !built.setPreferredDevice(device)) {
+                    throw BitPerfectTransportException("exclusive_unavailable")
                 }
-                supportedFormat = true
-
-                var track: AudioTrack? = null
-                try {
-                    val minimum = AudioTrack.getMinBufferSize(candidateRate, mask, encoding)
-                    if (minimum <= 0) continue
-                    val frameBytes = channels * (chosenBits / 8)
-                    val bufferBytes = maxOf(minimum * 2, (candidateRate / 2) * frameBytes)
-                        .let { (it / frameBytes) * frameBytes }
-                        .coerceAtLeast(frameBytes)
-                    track = AudioTrack.Builder()
-                        .setAudioAttributes(ATTRIBUTES)
-                        .setAudioFormat(audioFormat)
-                        .setTransferMode(AudioTrack.MODE_STREAM)
-                        .setBufferSizeInBytes(bufferBytes)
-                        .build()
-                    if (!track.setPreferredDevice(wired)) {
-                        track.release()
-                        continue
-                    }
-                    if (track.state != AudioTrack.STATE_INITIALIZED ||
-                        track.sampleRate != candidateRate ||
-                        track.audioFormat != encoding ||
-                        track.channelCount != channels
-                    ) {
-                        track.release()
-                        continue
-                    }
-                    track.setVolume(1f)
-                    if (Build.VERSION.SDK_INT >= 31) track.setStartThresholdInFrames(1)
-                    Log.i(
-                        TAG,
-                        "Opened Direct Hi-Res PCM on ${wired.productName}: ${candidateRate}Hz/${chosenBits}-bit (source ${rate}Hz/${sourceBits}-bit)",
-                    )
-                    return DirectAudioTrackTransport(
-                        device = wired,
-                        track = track,
-                        sampleRate = candidateRate,
-                        channelCount = channels,
-                        outputBits = chosenBits,
-                        bufferSizeFrames = track.bufferSizeInFrames.toLong(),
-                    )
-                } catch (error: Exception) {
-                    runCatching { track?.release() }
-                    lastError = error
+                if (built.state != AudioTrack.STATE_INITIALIZED ||
+                    built.sampleRate != rate ||
+                    built.audioFormat != encoding ||
+                    built.channelCount != channels
+                ) {
+                    throw rejected()
                 }
+                built.setVolume(1f)
+                if (Build.VERSION.SDK_INT >= 31) built.setStartThresholdInFrames(1)
+                val transport = DirectAudioTrackTransport(
+                    device = device,
+                    track = built,
+                    sampleRate = rate,
+                    channelCount = channels,
+                    outputBits = bits,
+                    bufferSizeFrames = built.bufferSizeInFrames.toLong(),
+                    pinned = pin,
+                    progressTimeoutMs = progressTimeoutMs,
+                )
+                Log.i(TAG, "Opened Direct Hi-Res PCM on ${device.productName}: ${rate}Hz/${bits}-bit")
+                track = null
+                return transport
+            } catch (error: BitPerfectTransportException) {
+                throw error
+            } catch (error: UnsupportedOperationException) {
+                throw BitPerfectTransportException("exclusive_unavailable", error, FailureKind.FORMAT_REJECTED)
+            } catch (error: Exception) {
+                throw BitPerfectTransportException("exclusive_unavailable", error)
+            } finally {
+                track?.let { unused -> runCatching { unused.release() } }
             }
-            throw BitPerfectTransportException(
-                "exclusive_unavailable",
-                lastError,
-                kind = if (supportedFormat || lastError != null) FailureKind.IO else FailureKind.FORMAT_REJECTED,
-            )
         }
+
+        private fun rejected() =
+            BitPerfectTransportException("exclusive_unavailable", kind = FailureKind.FORMAT_REJECTED)
+
+        private fun channelMask(channels: Int): Int =
+            if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
 
         private fun encodingForBits(bits: Int): Int? = when (bits) {
             16 -> AudioFormat.ENCODING_PCM_16BIT
@@ -216,6 +208,3 @@ internal class DirectAudioTrackTransport private constructor(
             }
     }
 }
-
-internal fun directPcmDepths(sourceBits: Int, convert: Boolean, widePcm: Boolean): List<Int> =
-    (if (widePcm) listOf(32, 24, 16) else listOf(16)).filter { convert || it >= sourceBits }

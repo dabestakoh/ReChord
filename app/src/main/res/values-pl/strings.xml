@@ -1775,4 +1775,10 @@
     <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
+    <string name="pipeline_route_note">Uwaga o ścieżce</string>
+    <string name="route_note_permission">Pominięto %1$s: wymagane uprawnienie USB</string>
+    <string name="route_note_volume">Pominięto %1$s: wymagana zgoda na głośność</string>
+    <string name="route_note_unsupported">Pominięto %1$s: nieobsługiwany format</string>
+    <string name="route_note_stalled">Pominięto %1$s: odtwarzanie utknęło na tym urządzeniu</string>
+    <string name="route_note_failed">Pominięto %1$s: błąd</string>
 </resources>

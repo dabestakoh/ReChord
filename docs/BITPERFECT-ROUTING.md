@@ -1,0 +1,62 @@
+# Bit-perfect output routing
+
+Start here before changing which output a track uses. Code lives in `app/src/main/java/com/music/bitchord/playback/audio/bitperfect/`.
+
+## Owners
+
+| Piece | Job |
+|---|---|
+| `route/OutputRoutePlanner` | Pure function: device, settings and stream format become an ordered plan. The only place that decides eligibility. |
+| `route/RouteMemory` | Failures learned while the app runs. |
+| `route/OutputSupervisor` | One per sink: walks the plan, never retries a failed candidate within a stream. |
+| `route/DeviceProfiles` | Per-device quirks as data (depth order, progress timeout). |
+| `BitPerfectOutput` | Gathers device facts, opens the chosen candidate, publishes status and volume. |
+| `BitPerfectAudioSink` | Holds decoded PCM until the device confirms it; replays it into the next candidate. |
+| `BitPerfectRoutingSink` | Hands the retained PCM to normal output once no candidate is left. |
+
+Transports open exactly the candidate they are given. Add no fallback inside one.
+
+## Matrix
+
+Normal output is always the last resort.
+
+| Active output | Setting | Candidates, in order |
+|---|---|---|
+| USB DAC, permission granted | Direct USB | Direct USB → Android mixer (Android 14+) → Direct PCM on the DAC |
+| USB DAC, no permission or unapproved fixed volume | Direct USB | Android mixer (Android 14+) → Direct PCM on the DAC |
+| USB DAC | Android USB (Android 14+) | Android mixer → Direct PCM on the DAC |
+| Wired DAP output | Wired driver Auto | AAudio exclusive (Android 8.1+) → Direct PCM (Android 10+) |
+| Wired DAP output | Wired driver Standard | none |
+| Bluetooth, speaker, HDMI, other | any | none |
+| any | Off | none |
+
+- The output picker and **Prefer USB DAC** choose the active device (`AudioPathPlanner.resolveEffectiveBitPerfectMode`). Android USB below Android 14 behaves as Direct USB.
+- "Convert for limited DAC" applies to the chosen driver and the wired path. A USB fallback from Direct USB, and Direct PCM on USB, never convert.
+
+## Direct PCM depth ladder
+
+Every supported depth that holds the source, narrowest first: a 24-bit track tries 24, then 32. Only with conversion on do narrower depths follow, widest first. With conversion on, up to three ranked sample rates are walked in turn.
+
+The built-in wired output is never given a preferred device, and its playback head proves progress even when Android reports no routed device. USB Direct PCM is pinned to the DAC.
+
+## Recovery
+
+1. A candidate that refuses to open is recorded and the next one is tried in the same call.
+2. Each transport's watchdog requires real playback progress (1.5 s for AudioTrack and AAudio). Written but unplayed audio does not count.
+3. On a fault the sink closes the device at its last confirmed frame and replays the rest into the next candidate, waiting for Android to reclaim a released USB DAC.
+4. With no candidate left, normal output takes the same retained audio.
+5. A revoked policy (settings or permission changed under an open Direct USB stream) skips the ladder and goes to normal output.
+
+## Memory
+
+| Failure | Blocked until |
+|---|---|
+| Format rejected | a routing setting changes, the device is re-attached, or the app restarts |
+| Stalled | the same |
+| Anything else | 30 seconds (and never again within the same stream) |
+
+Nothing learned from a failure is written to disk. The probed capabilities of a built-in output are still cached in `rechord_dac_capabilities`.
+
+## Explaining a route
+
+The first output passed over is published as `Status.routeNote` and shown in the Audio Pipeline dialog, for example "Direct USB skipped: USB permission needed".

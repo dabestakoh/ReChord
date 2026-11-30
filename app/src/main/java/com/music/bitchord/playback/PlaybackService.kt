@@ -8424,7 +8424,11 @@ class PlaybackService : MediaLibraryService() {
             releaseBufferedPlayer(oldSpare)
             qualityCheckPlayer?.let(::releaseBufferedPlayer)
             oldReleased = true
-            while (BitPerfectOutput.normalOutputPending(this)) delay(50)
+            // The old players are already gone: a newer request must not cancel
+            // this one before their replacements exist.
+            withContext(NonCancellable) {
+                while (BitPerfectOutput.normalOutputPending(this@PlaybackService)) delay(50)
+            }
             BitPerfectOutput.refreshReady(this)
             resolvedFloat = shouldEnableFloatOutput()
         }
@@ -8620,11 +8624,17 @@ class PlaybackService : MediaLibraryService() {
                 available = now
             }
         }
+        var usbAccess = BitPerfectOutput.usbAccessSignature(this)
         UsbDirectDevices.onChanged = {
             BitPerfectOutput.refreshReady(this)
             scope.launch {
+                val access = BitPerfectOutput.usbAccessSignature(this@PlaybackService)
+                val changed = access != usbAccess
+                usbAccess = access
                 if (AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT) {
                     UsbDirectDevices.requestPermission(this@PlaybackService)
+                    // A grant moves the playing track onto Direct USB at once.
+                    if (changed) requestOutputReconfiguration(rebuild = true)
                 }
             }
         }

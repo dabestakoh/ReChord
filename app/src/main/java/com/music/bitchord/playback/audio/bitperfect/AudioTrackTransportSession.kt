@@ -27,7 +27,12 @@ internal class AudioTrackTransportSession(
     outputBits: Int,
     private val verifyMixer: (() -> Boolean)? = null,
     private val restoreMixer: () -> Unit = {},
+    /** False lets the playback head alone prove progress while Android reports no route. */
+    private val requireReportedRoute: Boolean = true,
+    private val acceptsRoute: (AudioDeviceInfo) -> Boolean = { it.id == device.id },
+    private val progressTimeoutMs: Long = 1_500L,
 ) {
+    private var routeReported = false
     val generation: Long = nextTransportGeneration()
     private val frameBytes = channels * (outputBits / 8)
     private var state = TransportState.READY
@@ -84,6 +89,7 @@ internal class AudioTrackTransportSession(
             progressSinceMs = null
             drainDeadlineMs = null
             routeVerified = false
+            routeReported = false
             mixerVerified = false
             mixerCheck?.cancel(false)
             mixerCheck = null
@@ -96,7 +102,7 @@ internal class AudioTrackTransportSession(
     fun pause() {
         if (state != TransportState.RUNNING && state != TransportState.DRAINING) return
         try {
-            val canReconcile = routeVerified && track.routedDevice?.id == device.id
+            val canReconcile = routeVerified && stillRouted()
             if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.pause()
             if (canReconcile) updateConfirmed()
             state = TransportState.PAUSED
@@ -125,6 +131,7 @@ internal class AudioTrackTransportSession(
             nextMixerCheckMs = 0
             mixerVerified = false
             routeVerified = false
+            routeReported = false
             state = TransportState.READY
         } catch (error: IllegalStateException) {
             fail(FailureKind.IO, "Android audio flush failed: ${error.message}")
@@ -158,7 +165,7 @@ internal class AudioTrackTransportSession(
 
     private fun pollPlaying(now: Long) {
         val routedDevice = track.routedDevice
-        if (routedDevice != null && routedDevice.id != device.id) {
+        if (routedDevice != null && !acceptsRoute(routedDevice)) {
             fail(FailureKind.ROUTE_CHANGED, "Android audio route changed")
             return
         }
@@ -177,11 +184,16 @@ internal class AudioTrackTransportSession(
                 nextMixerCheckMs = now + ROUTE_CHECK_MS
             }
         }
-        if (routedDevice == null && routeVerified) {
+        if (routedDevice == null && routeReported) {
             fail(FailureKind.ROUTE_CHANGED, "Android audio route disappeared")
             return
         }
-        routeVerified = routedDevice != null && (verify == null || mixerVerified)
+        if (routedDevice != null) routeReported = true
+        routeVerified = if (routedDevice == null) {
+            !requireReportedRoute
+        } else {
+            verify == null || mixerVerified
+        }
         val before = confirmedFrame
         if (routeVerified) updateConfirmed()
         if (state == TransportState.DRAINING && confirmedFrame == drainEnd) {
@@ -204,7 +216,7 @@ internal class AudioTrackTransportSession(
             val progressStart = progressSinceMs
             if (progressStart == null || confirmedFrame > before) {
                 progressSinceMs = now
-            } else if (now - progressStart >= PROGRESS_TIMEOUT_MS) {
+            } else if (now - progressStart >= progressTimeoutMs) {
                 fail(FailureKind.TIMEOUT, "Android audio stopped progressing")
                 return
             }
@@ -214,6 +226,11 @@ internal class AudioTrackTransportSession(
                 START_TIMEOUT_MS).also { drainDeadlineMs = it }
             if (now >= deadline) fail(FailureKind.TIMEOUT, "Android audio drain timed out")
         }
+    }
+
+    private fun stillRouted(): Boolean {
+        val routed = track.routedDevice ?: return !requireReportedRoute && !routeReported
+        return acceptsRoute(routed)
     }
 
     private fun updateConfirmed() {
@@ -232,7 +249,7 @@ internal class AudioTrackTransportSession(
         val fence = cleanup.submit<Long> {
             var finalConfirmed = confirmedFrame
             try {
-                val stillRouted = canReconcile && track.routedDevice?.id == device.id
+                val stillRouted = canReconcile && stillRouted()
                 if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.pause()
                 if (stillRouted) {
                     val head = track.playbackHeadPosition.toLong() and 0xffff_ffffL
@@ -276,7 +293,6 @@ internal class AudioTrackTransportSession(
         const val MAX_WRITE_FRAMES = 4096
         const val ROUTE_CHECK_MS = 250L
         const val START_TIMEOUT_MS = 2000L
-        const val PROGRESS_TIMEOUT_MS = 1500L
         const val CLOSE_TIMEOUT_MS = 250L
 
         val mixerChecks = Executors.newSingleThreadExecutor { work ->

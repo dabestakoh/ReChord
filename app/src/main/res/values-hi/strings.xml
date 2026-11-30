@@ -1725,4 +1725,10 @@
     <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
+    <string name="pipeline_route_note">रूट नोट</string>
+    <string name="route_note_permission">%1$s छोड़ा गया: USB अनुमति चाहिए</string>
+    <string name="route_note_volume">%1$s छोड़ा गया: वॉल्यूम की मंज़ूरी चाहिए</string>
+    <string name="route_note_unsupported">%1$s छोड़ा गया: फ़ॉर्मेट समर्थित नहीं</string>
+    <string name="route_note_stalled">%1$s छोड़ा गया: इस डिवाइस पर प्लेबैक रुक गया</string>
+    <string name="route_note_failed">%1$s छोड़ा गया: यह विफल रहा</string>
 </resources>

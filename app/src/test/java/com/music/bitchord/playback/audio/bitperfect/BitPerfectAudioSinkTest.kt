@@ -123,6 +123,16 @@ class BitPerfectAudioSinkTest {
         }
         var pendingNormal = false
         override fun normalOutputPending() = pendingNormal
+
+        /** Candidates left on the ladder after the one now open. */
+        var remainingCandidates = 0
+        val recovered = mutableListOf<TransportFailure>()
+        override fun recover(transport: BitPerfectTransport, reason: TransportFailure, requester: Any): Boolean {
+            if (remainingCandidates == 0) return false
+            remainingCandidates--
+            recovered += reason
+            return true
+        }
     }
 
     private fun format(rate: Int = 44100, encoding: Int = C.ENCODING_PCM_16BIT, delay: Int = 0): Format =
@@ -841,6 +851,127 @@ class BitPerfectAudioSinkTest {
         assertTrue(first.isBitPerfect)
         assertFalse(outputs.opened.single().released)
         assertEquals(0, outputs.releases)
+    }
+
+    // ---- Recovery ladder ------------------------------------------------------------------
+
+    private val stalled = TransportFailure(FailureKind.TIMEOUT, "stalled")
+
+    @Test
+    fun stalledOutputReplaysUnconfirmedPcmIntoTheNextCandidate() {
+        val outputs = FakeOutputs().apply { dacBits = 16; remainingCandidates = 1 }
+        val normal = RecordingSink()
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs))
+        router.configure(config(format()))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(10), 0, 1))
+        val first = outputs.opened.single()
+        first.advance(4)
+        first.fault = stalled
+
+        router.getCurrentPositionUs(false)
+        assertTrue(first.released)
+        assertTrue(router.isBitPerfect)
+        assertTrue(router.hasPendingData())
+        assertFalse(router.isEnded())
+        router.getCurrentPositionUs(false)
+
+        val second = outputs.opened.last()
+        assertEquals(2, outputs.opened.size)
+        assertEquals(6L, second.written)
+        assertTrue(second.playing)
+        assertTrue(first.bytes.toByteArray().copyOfRange(16, 40).contentEquals(second.bytes.toByteArray()))
+        assertEquals(listOf(stalled), outputs.recovered)
+        assertTrue(normal.samples.isEmpty())
+    }
+
+    @Test
+    fun exhaustedLadderHandsEveryUnconfirmedFrameToNormalOutput() {
+        val outputs = FakeOutputs().apply { dacBits = 16; remainingCandidates = 1 }
+        val normal = RecordingSink()
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs))
+        router.configure(config(format()))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(6), 0, 1))
+        outputs.opened.single().fault = stalled
+        router.getCurrentPositionUs(false)
+        router.getCurrentPositionUs(false)
+        outputs.opened.last().fault = stalled
+        router.getCurrentPositionUs(false)
+
+        assertFalse(router.isBitPerfect)
+        assertEquals(2, outputs.opened.size)
+        assertEquals((0..11).map(Int::toShort), normal.samples)
+    }
+
+    @Test
+    fun nextCandidateThatCannotOpenFallsBackToNormalOutput() {
+        val outputs = FakeOutputs().apply { dacBits = 16; remainingCandidates = 1 }
+        val normal = RecordingSink()
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs))
+        router.configure(config(format()))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(6), 0, 1))
+        outputs.opened.single().fault = stalled
+        router.getCurrentPositionUs(false)
+        outputs.failOpen = true
+        router.getCurrentPositionUs(false)
+
+        assertFalse(router.isBitPerfect)
+        assertEquals((0..11).map(Int::toShort), normal.samples)
+        assertEquals(stalled.message, outputs.statuses.last().fallbackReason)
+    }
+
+    @Test
+    fun recoveryWaitsForTheDacToReturnToAndroid() {
+        val outputs = FakeOutputs().apply { dacBits = 16; remainingCandidates = 1 }
+        val router = BitPerfectRoutingSink(RecordingSink(), BitPerfectAudioSink(outputs))
+        router.configure(config(format()))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(6), 0, 1))
+        outputs.opened.single().fault = stalled
+        outputs.pendingNormal = true
+        router.getCurrentPositionUs(false)
+        val input = pcm16(6, start = 12)
+        assertFalse(router.handleBuffer(input, 136, 1))
+        assertEquals(1, outputs.opened.size)
+
+        outputs.pendingNormal = false
+        assertTrue(router.handleBuffer(input, 136, 1))
+        assertEquals(2, outputs.opened.size)
+        assertEquals(12L, outputs.opened.last().written)
+    }
+
+    @Test
+    fun drainFaultRecoversAndStillEnds() {
+        val outputs = FakeOutputs().apply { dacBits = 16; remainingCandidates = 1 }
+        val router = BitPerfectRoutingSink(RecordingSink(), BitPerfectAudioSink(outputs))
+        router.configure(config(format()))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(6), 0, 1))
+        router.playToEndOfStream()
+        outputs.opened.single().fault = stalled
+        router.getCurrentPositionUs(true)
+        assertFalse(router.isEnded())
+        router.getCurrentPositionUs(true)
+        val second = outputs.opened.last()
+        assertEquals(6L, second.written)
+        second.advance(6)
+        router.getCurrentPositionUs(true)
+        assertTrue(router.isEnded())
+    }
+
+    @Test
+    fun revokedPolicyGoesStraightToNormalOutput() {
+        val outputs = FakeOutputs().apply { dacBits = 16; remainingCandidates = 1 }
+        val router = BitPerfectRoutingSink(RecordingSink(), BitPerfectAudioSink(outputs))
+        router.configure(config(format()))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(6), 0, 1))
+        outputs.policyCurrent = false
+        router.getCurrentPositionUs(false)
+        assertFalse(router.isBitPerfect)
+        assertTrue(outputs.recovered.isEmpty())
     }
 
     @Test

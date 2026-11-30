@@ -1,0 +1,179 @@
+package com.music.bitchord.playback.audio.bitperfect.route
+
+import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.data.settings.WiredHiResDriver
+import com.music.bitchord.playback.AudioRouting
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.AAUDIO_EXCLUSIVE
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.ANDROID_MIXER
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.DIRECT_PCM
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.USB_DIRECT
+import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The routing matrix of `docs/BITPERFECT-ROUTING.md`. */
+class OutputRoutePlannerTest {
+    private val usbDirect = UsbDirectSnapshot("/dev/usb", true, true, UsbVolumeMode.HARDWARE)
+    private val androidUsb = AndroidUsbSnapshot(
+        "android:7", mixerExact = true, mixerConverted = true, directDepths = mapOf(96_000 to setOf(32, 24)),
+    )
+    private val wired = WiredSnapshot(
+        "wired:jack", aaudioExclusive = null, directDepths = mapOf(96_000 to setOf(32, 16, 24)),
+    )
+
+    private fun inputs(
+        mode: BitPerfectMode = BitPerfectMode.USB_DIRECT,
+        sdk: Int = 34,
+        usb: UsbDirectSnapshot? = null,
+        android: AndroidUsbSnapshot? = null,
+        jack: WiredSnapshot? = null,
+        driver: WiredHiResDriver = WiredHiResDriver.AUTO,
+        convert: Boolean = false,
+        preferUsb: Boolean = true,
+        bluetooth: Boolean = false,
+        selected: AudioRouting.Kind? = null,
+        bits: Int = 24,
+    ) = RoutingInputs(
+        SettingsSnapshot(mode, driver, preferUsb, convert),
+        DeviceSnapshot(sdk, selected, bluetooth, usb, android, jack),
+        StreamFormat(96_000, 2, bits),
+    )
+
+    private fun route(inputs: RoutingInputs) =
+        OutputRoutePlanner.plan(inputs).candidates.map { it.driver to it.bits }
+
+    @Test fun directUsbWithPermissionFallsBackThroughMixerThenDirectPcm() {
+        assertEquals(
+            listOf(USB_DIRECT to 24, ANDROID_MIXER to 24, DIRECT_PCM to 24, DIRECT_PCM to 32),
+            route(inputs(usb = usbDirect, android = androidUsb)),
+        )
+    }
+
+    @Test fun usbWithoutPermissionStillReachesDirectPcmOnTheDac() {
+        val plan = OutputRoutePlanner.plan(
+            inputs(sdk = 33, usb = UsbDirectSnapshot("/dev/usb", permitted = false), android = androidUsb),
+        )
+        assertEquals(listOf(DIRECT_PCM to 24, DIRECT_PCM to 32), plan.candidates.map { it.driver to it.bits })
+        assertEquals(RouteSkip(USB_DIRECT, SkipReason.PERMISSION_NEEDED), plan.skipped.first())
+    }
+
+    @Test fun unapprovedFixedVolumeSkipsDirectUsbOnly() {
+        val plan = OutputRoutePlanner.plan(
+            inputs(usb = usbDirect.copy(volumeMode = null), android = androidUsb),
+        )
+        assertEquals(ANDROID_MIXER, plan.candidates.first().driver)
+        assertEquals(SkipReason.VOLUME_APPROVAL_NEEDED, plan.skipped.first().reason)
+    }
+
+    @Test fun androidUsbNeverClaimsTheDacItselfAndNeverResamplesOnDirectPcm() {
+        val plan = OutputRoutePlanner.plan(
+            inputs(BitPerfectMode.USB_ANDROID, usb = usbDirect, android = androidUsb, convert = true),
+        )
+        assertEquals(listOf(ANDROID_MIXER, DIRECT_PCM, DIRECT_PCM), plan.candidates.map { it.driver })
+        assertTrue(plan.candidates.filter { it.driver == DIRECT_PCM }.none { it.convert })
+    }
+
+    @Test fun mixerFallbackFromDirectUsbNeverResamples() {
+        val convertOnly = androidUsb.copy(mixerExact = false, directDepths = emptyMap())
+        assertEquals(
+            listOf(USB_DIRECT to 24),
+            route(inputs(usb = usbDirect, android = convertOnly, convert = true)),
+        )
+    }
+
+    @Test fun androidUsbModeBelowAndroid14UsesTheUsbDirectRow() {
+        assertEquals(
+            USB_DIRECT,
+            route(inputs(BitPerfectMode.USB_ANDROID, sdk = 33, usb = usbDirect)).single().first,
+        )
+    }
+
+    @Test fun wiredJackTriesExclusiveThenSourceDepthBeforeWider() {
+        for (sdk in listOf(29, 33, 34)) {
+            assertEquals(
+                listOf(AAUDIO_EXCLUSIVE to 24, DIRECT_PCM to 24, DIRECT_PCM to 32),
+                route(inputs(sdk = sdk, jack = wired)),
+            )
+        }
+    }
+
+    @Test fun probedLackOfExclusiveModeIsSkippedWithItsReason() {
+        val plan = OutputRoutePlanner.plan(inputs(jack = wired.copy(aaudioExclusive = false)))
+        assertEquals(listOf(24, 32), plan.candidates.map { it.bits })
+        assertEquals(RouteSkip(AAUDIO_EXCLUSIVE, SkipReason.UNSUPPORTED), plan.skipped.single())
+    }
+
+    @Test fun blockedDepthIsSkippedAndTheNextOneOffered() {
+        val plan = OutputRoutePlanner.plan(inputs(jack = wired.copy(aaudioExclusive = false))) {
+            if (it.bits == 24) SkipReason.STALLED else null
+        }
+        assertEquals(listOf(32), plan.candidates.map { it.bits })
+        assertEquals(RouteSkip(DIRECT_PCM, SkipReason.STALLED, 24), plan.skipped.last())
+    }
+
+    @Test fun standardDriverOffBluetoothSpeakerAndModeOffStayOnNormalOutput() {
+        val cases = listOf(
+            inputs(jack = wired, driver = WiredHiResDriver.STANDARD_AUDIO_TRACK),
+            inputs(BitPerfectMode.OFF, usb = usbDirect, android = androidUsb, jack = wired),
+            inputs(jack = wired, bluetooth = true),
+            inputs(usb = usbDirect, bluetooth = true, preferUsb = false),
+            inputs(usb = usbDirect, jack = wired, selected = AudioRouting.Kind.BLUETOOTH),
+            inputs(usb = usbDirect, jack = wired, selected = AudioRouting.Kind.PHONE),
+            inputs(),
+        )
+        for (case in cases) assertTrue("$case", OutputRoutePlanner.plan(case).steps.isEmpty())
+    }
+
+    @Test fun selectedOutputAndUsbPreferencePickTheDevice() {
+        assertEquals(
+            AAUDIO_EXCLUSIVE,
+            route(inputs(usb = usbDirect, jack = wired, selected = AudioRouting.Kind.WIRED)).first().first,
+        )
+        assertEquals(USB_DIRECT, route(inputs(usb = usbDirect, jack = wired, bluetooth = true)).first().first)
+    }
+
+    @Test fun android8OffersOnlyTheDriversItHas() {
+        assertEquals(listOf(AAUDIO_EXCLUSIVE), route(inputs(sdk = 27, jack = wired)).map { it.first })
+        assertTrue(route(inputs(sdk = 26, jack = wired)).isEmpty())
+    }
+
+    @Test fun depthLadderClimbsFromTheSourceAndNarrowsOnlyWhenConverting() {
+        val all = setOf(16, 24, 32)
+        assertEquals(listOf(16, 24, 32), OutputRoutePlanner.directDepthLadder(16, all, convert = false))
+        assertEquals(listOf(24, 32), OutputRoutePlanner.directDepthLadder(24, all, convert = false))
+        assertEquals(listOf(32), OutputRoutePlanner.directDepthLadder(32, all, convert = false))
+        assertEquals(listOf(32, 24, 16), OutputRoutePlanner.directDepthLadder(32, all, convert = true))
+        assertEquals(listOf(24, 32, 16), OutputRoutePlanner.directDepthLadder(24, all, convert = true))
+        assertEquals(emptyList<Int>(), OutputRoutePlanner.directDepthLadder(24, setOf(16), convert = false))
+        assertEquals(listOf(32, 24), OutputRoutePlanner.directDepthLadder(24, all, false, preferred = listOf(32)))
+    }
+
+    @Test fun convertingDirectPcmWalksTheRankedRates() {
+        val jack = wired.copy(
+            aaudioExclusive = false,
+            directDepths = linkedMapOf(96_000 to emptySet(), 48_000 to setOf(16)),
+        )
+        val converted = OutputRoutePlanner.plan(inputs(jack = jack, convert = true)).candidates.single()
+        assertEquals(48_000 to 16, converted.sampleRate to converted.bits)
+        assertTrue(OutputRoutePlanner.plan(inputs(jack = jack)).candidates.isEmpty())
+    }
+
+    @Test fun volumePolicyRequiresAnApprovedWayToControlOrBypassVolume() {
+        assertEquals(UsbVolumeMode.HARDWARE, OutputRoutePlanner.volumeMode(true, true, true))
+        assertEquals(UsbVolumeMode.SOFTWARE, OutputRoutePlanner.volumeMode(false, true, true))
+        assertEquals(UsbVolumeMode.FIXED, OutputRoutePlanner.volumeMode(false, false, true))
+        assertNull(OutputRoutePlanner.volumeMode(false, false, false))
+    }
+
+    @Test fun channelCountsBeyondStereoHaveNoRoute() {
+        val surround = inputs(jack = wired).let { it.copy(format = it.format.copy(channels = 6)) }
+        assertTrue(OutputRoutePlanner.plan(surround).steps.isEmpty())
+    }
+
+    @Test fun driverLabelsStayStable() {
+        assertEquals("Direct Hi-Res PCM", BitPerfectDriver.DIRECT_PCM.label)
+    }
+}

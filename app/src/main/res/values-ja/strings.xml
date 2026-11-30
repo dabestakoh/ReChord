@@ -1697,4 +1697,10 @@
     <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
+    <string name="pipeline_route_note">経路メモ</string>
+    <string name="route_note_permission">%1$s をスキップ: USB の権限が必要です</string>
+    <string name="route_note_volume">%1$s をスキップ: 音量の承認が必要です</string>
+    <string name="route_note_unsupported">%1$s をスキップ: 非対応の形式です</string>
+    <string name="route_note_stalled">%1$s をスキップ: この端末で再生が停止しました</string>
+    <string name="route_note_failed">%1$s をスキップ: 失敗しました</string>
 </resources>
