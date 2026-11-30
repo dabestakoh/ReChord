@@ -268,7 +268,7 @@ internal class UsbDirectTransport private constructor(
                 val plan = plans[UsbDirectNative.chosen(handle)]
                 val control = nativeControl(handle)
                 // Startup attenuation happens inside Volume.open, before any audio.
-                val volume = UsbVolume.feature(raw, plan.alternate.control, plan.alternate.terminal, channels)
+                val volume = UsbVolume.feature(raw, plan.alternate.control, plan.alternate.terminal, plan.format.channels)
                     ?.let { feature -> runCatching { UsbVolume.Volume.open(control, feature) }.getOrNull() }
                 if (volume == null && !allowFixedVolume && !softwareVolume) throw BitPerfectTransportException("volume_unavailable")
                 if (volume != null && rememberedDb != null) {

@@ -41,6 +41,7 @@ internal class DirectAudioTrackTransport private constructor(
     override val channelCount: Int,
     override val outputBits: Int,
     override val bufferSizeFrames: Long,
+    private val strictDevice: Boolean = false,
 ) : BitPerfectTransport {
 
     override val driver = BitPerfectDriver.DIRECT_PCM
@@ -56,7 +57,7 @@ internal class DirectAudioTrackTransport private constructor(
 
     private val routing = AudioRouting.OnRoutingChangedListener {
         val routed = track.routedDevice
-        if (routed != null && routed.id != device.id && !isEligibleDevice(routed)) {
+        if (routed != null && (if (strictDevice) routed.id != device.id else routed.id != device.id && !isEligibleDevice(routed))) {
             failure = "Direct Hi-Res route changed"
         }
     }
@@ -265,6 +266,7 @@ internal class DirectAudioTrackTransport private constructor(
                         channelCount = channels,
                         outputBits = chosenBits,
                         bufferSizeFrames = track.bufferSizeInFrames.toLong(),
+                        strictDevice = targetDevice != null,
                     )
                 } catch (error: Exception) {
                     runCatching { track?.release() }
