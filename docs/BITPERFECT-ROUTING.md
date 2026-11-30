@@ -76,7 +76,7 @@ ReChord's volume applies to Direct USB and to the Android bit-perfect mixer, whi
 - On Direct USB a DAC with no saved level starts at 40%, or lower if its own volume is lower. Silence is never saved.
 - Hardware volume is set before audio. If it cannot be read, set or confirmed, the app's volume applies at the same level.
 - On close Direct USB opens the DAC's own volume fully, so the media volume alone sets the loudness afterwards.
-- After Direct USB closes, and for a USB DAC first opened by a Direct PCM output, the media volume is lowered to at most 40% once Android drives the DAC. It is never raised. If that cannot be confirmed, no audio is written and playback pauses. Built-in jacks are left alone.
+- After Direct USB closes, and for a USB DAC new to Android's outputs (bit-perfect on or off), the media volume is lowered to at most 40% once Android drives the DAC. It is never raised. If that cannot be confirmed, no audio is written and playback pauses. Built-in jacks are left alone.
 - Not covered: an app killed during Direct USB cannot lower the media volume, and an output that ignores it without saying so plays at the DAC's full level.
 - A DAC without a saved driver uses the default driver. A choice made while it is connected belongs to it.
 - A declined USB permission is not saved.

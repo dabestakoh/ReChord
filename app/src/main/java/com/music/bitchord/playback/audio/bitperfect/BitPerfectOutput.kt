@@ -358,6 +358,7 @@ internal object BitPerfectOutput {
             UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)
         } else null
         applySavedDriver(context)
+        armMediaCapForNewDac(context, audio)
         applyMediaCap(context)
         refreshFixedVolumeDevice(context, directDevice)
         val direct = active as? UsbDirectTransport
@@ -993,6 +994,18 @@ internal object BitPerfectOutput {
 
     /** Told to pause playback when the media volume cannot be lowered. */
     @Volatile var onVolumeUnsafe: (() -> Unit)? = null
+
+    /** A USB DAC new to Android's outputs is due the cap, bit-perfect on or off. */
+    private fun armMediaCapForNewDac(context: Context, audio: AudioManager?) {
+        val usb = audio?.let(MixerTransport::usbDevice) ?: return
+        // Direct USB is about to take this one over and set its own volume.
+        val manager = UsbDirectDevices.manager(context)
+        val direct = effectiveMode == BitPerfectMode.USB_DIRECT &&
+            manager?.let(UsbDirectDevices::audioDevice)?.let(manager::hasPermission) == true
+        if (direct) return
+        val id = dacId(context, audio, ANDROID_USB_ATTACHMENT + usb.id) ?: return
+        if (!dacMemory(context).mediaCapped(id)) pendingMediaCap = true
+    }
 
     /**
      * Lowers, never raises, the media volume to the starting cap before sound
