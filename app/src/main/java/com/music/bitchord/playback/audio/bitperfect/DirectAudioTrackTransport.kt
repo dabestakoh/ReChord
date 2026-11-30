@@ -69,7 +69,7 @@ internal class DirectAudioTrackTransport private constructor(
 ) : BitPerfectTransport {
 
     override val driver = BitPerfectDriver.DIRECT_PCM
-    override val startHeadroomFrames: Int = BitPerfectAudioSink.CHUNK_FRAMES
+    override val startHeadroomFrames: Int get() = bufferSizeFrames.toInt()
     override val deviceName: String =
         device.productName?.toString().orEmpty().ifBlank { "Wired Hi-Res DAC" }
 

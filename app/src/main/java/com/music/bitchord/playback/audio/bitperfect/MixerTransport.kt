@@ -47,6 +47,7 @@ internal class MixerTransport private constructor(
 ) : BitPerfectTransport {
 
     override val driver = BitPerfectDriver.ANDROID_MIXER
+    override val startHeadroomFrames: Int get() = bufferSizeFrames.toInt()
     override val deviceName: String = device.productName?.toString().orEmpty().ifBlank { "USB audio" }
 
     private val session = AudioTrackTransportSession(
@@ -174,6 +175,9 @@ internal class MixerTransport private constructor(
                 ) {
                     throw BitPerfectTransportException("format")
                 }
+                // Finishes any track replacement the preferred device caused, before
+                // there is audio for it to discard.
+                track.playbackHeadPosition
                 // Never change STREAM_MUSIC volume: the DAC owns volume in this mode.
                 track.setVolume(1f)
                 track.setStartThresholdInFrames(1)

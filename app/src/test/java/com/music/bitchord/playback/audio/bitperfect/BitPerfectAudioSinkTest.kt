@@ -859,12 +859,12 @@ class BitPerfectAudioSinkTest {
     // ---- Outputs that discard their first writes -----------------------------------------
 
     /** Frames the output ends up holding; it starts only once that fills its buffer. */
-    private fun heldAfterFeeding(headroom: Int): Long {
+    private fun heldAfterFeeding(headroom: Int, lost: Int = 4096): Long {
         val outputs = object : BitPerfectOutputs by FakeOutputs() {
             lateinit var transport: FakeTransport
             override fun open(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any): BitPerfectTransport =
                 FakeTransport(sampleRate, channels, 24, capacityFrames = 22_050, driver = BitPerfectDriver.DIRECT_PCM)
-                    .apply { lostFrames = 4096; startHeadroomFrames = headroom }
+                    .apply { lostFrames = lost; startHeadroomFrames = headroom }
                     .also { transport = it }
 
             override fun release(requester: Any) = Unit
@@ -881,6 +881,52 @@ class BitPerfectAudioSinkTest {
     fun headroomLetsAnOutputThatLostItsFirstWritesStillFill() {
         assertTrue(heldAfterFeeding(headroom = 0) < 22_050)
         assertTrue(heldAfterFeeding(headroom = BitPerfectAudioSink.CHUNK_FRAMES) >= 22_050)
+        // A whole spare buffer covers losing far more of the start than one chunk.
+        assertTrue(heldAfterFeeding(headroom = 22_050, lost = 16_000) >= 22_050)
+    }
+
+    @Test
+    fun drainEndsWhenOnlyDiscardedFramesRemain() {
+        assertTrue(drainedShortOfLostFrames(remaining = 4_096, confirmed = 90_000, bufferFrames = 22_050, idleMs = 500))
+        assertFalse("still moving", drainedShortOfLostFrames(4_096, 90_000, 22_050, idleMs = 499))
+        assertFalse("never started", drainedShortOfLostFrames(4_096, confirmed = 0, bufferFrames = 22_050, idleMs = 900))
+        assertFalse("too much left", drainedShortOfLostFrames(30_000, 90_000, 22_050, idleMs = 900))
+    }
+
+    @Test
+    fun fallbackToALargerOutputGetsRoomToFillIt() {
+        val outputs = object : BitPerfectOutputs by FakeOutputs() {
+            val opened = mutableListOf<FakeTransport>()
+            override fun open(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any): BitPerfectTransport {
+                val first = opened.isEmpty()
+                return FakeTransport(
+                    sampleRate, channels, 24,
+                    capacityFrames = if (first) 2_048 else 22_050,
+                    driver = if (first) BitPerfectDriver.USB_DIRECT else BitPerfectDriver.DIRECT_PCM,
+                ).apply {
+                    if (!first) {
+                        lostFrames = 4_096
+                        startHeadroomFrames = 22_050
+                    }
+                }.also(opened::add)
+            }
+
+            override fun recover(transport: BitPerfectTransport, reason: TransportFailure, requester: Any) =
+                opened.size == 1
+
+            override fun release(requester: Any) = Unit
+        }
+        val sink = BitPerfectAudioSink(outputs)
+        sink.configure(config(format()))
+        sink.play()
+        val input = pcm16(40_000)
+        sink.handleBuffer(input, 0, 1)
+        outputs.opened.single().fault = TransportFailure(FailureKind.TIMEOUT, "stalled")
+        sink.getCurrentPositionUs(false)
+        repeat(20) { sink.handleBuffer(input, 0, 1) }
+        val second = outputs.opened.last()
+        assertEquals(2, outputs.opened.size)
+        assertTrue(second.written - second.lostFrames >= 22_050)
     }
 
     // ---- Recovery ladder ------------------------------------------------------------------

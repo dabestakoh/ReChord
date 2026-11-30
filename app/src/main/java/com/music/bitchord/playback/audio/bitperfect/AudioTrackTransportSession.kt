@@ -10,6 +10,7 @@ package com.music.bitchord.playback.audio.bitperfect
 
 import android.media.AudioDeviceInfo
 import android.media.AudioTrack
+import android.os.Build
 import android.os.SystemClock
 import java.nio.ByteBuffer
 import java.util.concurrent.ExecutionException
@@ -17,6 +18,16 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+
+private const val DRAIN_IDLE_MS = 500L
+
+/**
+ * Whether a draining track has played all it holds. Frames Android discarded
+ * while replacing the track are never presented, so the position stops short of
+ * what was accepted: at most one buffer short, after having moved.
+ */
+internal fun drainedShortOfLostFrames(remaining: Long, confirmed: Long, bufferFrames: Long, idleMs: Long): Boolean =
+    confirmed > 0 && remaining <= bufferFrames && idleMs >= DRAIN_IDLE_MS
 
 /** Owns the AudioTrack frame cursor and watchdog for a single pinned Android route. */
 internal class AudioTrackTransportSession(
@@ -145,6 +156,9 @@ internal class AudioTrackTransportSession(
             return
         }
         drainEnd = finalFrame
+        // Nothing more is coming, so a tail shorter than the buffer must start
+        // without waiting for it to fill.
+        if (Build.VERSION.SDK_INT >= 31) runCatching { track.setStartThresholdInFrames(1) }
         if (confirmedFrame == finalFrame) {
             state = TransportState.DRAINED
         } else if (state == TransportState.RUNNING) {
@@ -197,6 +211,19 @@ internal class AudioTrackTransportSession(
         val before = confirmedFrame
         if (routeVerified) updateConfirmed()
         if (state == TransportState.DRAINING && confirmedFrame == drainEnd) {
+            state = TransportState.DRAINED
+            return
+        }
+        val idleSince = progressSinceMs
+        if (state == TransportState.DRAINING && routeVerified && idleSince != null && confirmedFrame == before &&
+            drainedShortOfLostFrames(
+                remaining = acceptedFrame - confirmedFrame,
+                confirmed = confirmedFrame,
+                bufferFrames = track.bufferSizeInFrames.toLong(),
+                idleMs = now - idleSince,
+            )
+        ) {
+            confirmedFrame = acceptedFrame
             state = TransportState.DRAINED
             return
         }

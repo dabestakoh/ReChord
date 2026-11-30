@@ -537,7 +537,9 @@ internal class BitPerfectAudioSink(
         val stagingFrames = (deviceSourceFrames + if (convertingRate) CONVERSION_LOOKAHEAD_FRAMES else 0)
             .coerceIn(CHUNK_FRAMES.toLong(), maxOf(CHUNK_FRAMES.toLong(), input.sampleRate.toLong() * MAX_STAGING_SECONDS)) +
             headroomSourceFrames
-        val pcm = staging ?: DecodedPcmStaging(
+        // A stream that moved to another output keeps its PCM, but the room it
+        // may stage must suit the output now open, not the first one tried.
+        val pcm = staging?.also { it.capacityFrames = stagingFrames } ?: DecodedPcmStaging(
             input.format, input.frameBytes, stagingFrames, listener,
             encoderDelay = remainingPrimingAfterSeek ?: input.format.encoderDelay,
         ).also { staging = it }
@@ -693,7 +695,8 @@ internal class BitPerfectAudioSink(
 internal class DecodedPcmStaging(
     private val format: Format,
     private val frameBytes: Int,
-    private val capacityFrames: Long,
+    /** Unconfirmed frames this queue may hold; set again when the stream changes output. */
+    var capacityFrames: Long,
     private val listener: AudioSink.Listener?,
     encoderDelay: Int,
 ) {

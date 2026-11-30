@@ -39,9 +39,11 @@ internal interface BitPerfectTransport {
     val bufferSizeFrames: Long
 
     /**
-     * Frames the sink must be able to hand over beyond [bufferSizeFrames]: an
-     * output that waits for a full buffer before starting, and may discard what
-     * was written while Android moved it, would otherwise never be topped up.
+     * Frames the sink must be able to hand over beyond [bufferSizeFrames]. An
+     * output that starts only once its buffer is full, and may discard what was
+     * written while Android moved the track, needs a whole spare buffer: the
+     * sink then keeps writing until the output pushes back, however much of the
+     * start was lost.
      */
     val startHeadroomFrames: Int get() = 0
 
