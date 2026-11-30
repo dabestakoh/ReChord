@@ -475,7 +475,8 @@ internal object BitPerfectOutput {
     /** The DAC's Feature Unit volume while direct USB output is open; null otherwise. */
     private val _hardwareVolume = MutableStateFlow<UsbVolume.Snapshot?>(null)
     val hardwareVolume: StateFlow<UsbVolume.Snapshot?> = _hardwareVolume.asStateFlow()
-    private val pendingVolume = AtomicReference<Double?>(null)
+    private data class PendingVolume(val transport: UsbDirectTransport, val db: Double)
+    private val pendingVolume = AtomicReference<PendingVolume?>(null)
     private val volumeExecutor = Executors.newSingleThreadExecutor { Thread(it, "BitChord-USB-volume") }
 
     init {
@@ -791,11 +792,12 @@ internal object BitPerfectOutput {
      * arrive as fast as a slider moves; only the latest pending one is sent.
      */
     fun setHardwareVolume(db: Double) {
-        if (pendingVolume.getAndSet(db) != null) return
+        val targetTransport = active as? UsbDirectTransport ?: return
+        if (pendingVolume.getAndSet(PendingVolume(targetTransport, db)) != null) return
         volumeExecutor.execute {
-            val target = pendingVolume.getAndSet(null) ?: return@execute
-            val transport = synchronized(this) { active as? UsbDirectTransport } ?: return@execute
-            runCatching { transport.setVolume(target) }
+            val pending = pendingVolume.getAndSet(null) ?: return@execute
+            val transport = (active as? UsbDirectTransport)?.takeIf { it === pending.transport } ?: return@execute
+            runCatching { transport.setVolume(pending.db) }
                 .onSuccess { snapshot ->
                     UsbDirectDevices.rememberVolume(transport.usbDeviceId, snapshot.currentDb)
                     synchronized(DacVolume) {

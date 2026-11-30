@@ -209,7 +209,24 @@ public:
     }
 
     ~Session() {
-        const bool drained = drain();
+        bool drained = drain();
+        if (!drained && activeControl && controlTransfer) {
+            libusb_cancel_transfer(controlTransfer.get());
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+            auto anyPending = [&]() {
+                if (activeControl) return true;
+                if (feedbackSlot && feedbackSlot->pending) return true;
+                for (const auto &slot : slots) {
+                    if (slot && slot->pending) return true;
+                }
+                return false;
+            };
+            while (anyPending() && std::chrono::steady_clock::now() < deadline) {
+                timeval timeout{0, 1000};
+                libusb_handle_events_timeout(context, &timeout);
+            }
+            drained = !anyPending();
+        }
         if (!drained) {
             for (auto &slot : slots) {
                 if (slot && slot->pending) slot.release();

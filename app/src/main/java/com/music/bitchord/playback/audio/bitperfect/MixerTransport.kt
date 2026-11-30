@@ -59,6 +59,8 @@ internal class MixerTransport private constructor(
     val routeVerified: Boolean get() = matchedRoute && failure == null
     private var previousHead = 0L
     private var headWrap = 0L
+    private var lastProgressFrames = 0L
+    private var lastProgressMs = 0L
 
     private val routing = AudioRouting.OnRoutingChangedListener {
         val routed = track.routedDevice
@@ -73,12 +75,26 @@ internal class MixerTransport private constructor(
         checkRoute()
         val written = track.write(buffer, buffer.remaining(), AudioTrack.WRITE_NON_BLOCKING)
         if (written < 0) throw BitPerfectTransportException("USB write failed: $written")
+        val now = SystemClock.elapsedRealtime()
+        if (written > 0) {
+            lastProgressMs = now
+        } else if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+            val played = playedFrames()
+            if (played > lastProgressFrames || lastProgressMs == 0L) {
+                lastProgressFrames = played
+                lastProgressMs = now
+            } else if (now - lastProgressMs >= STALL_TIMEOUT_MS) {
+                throw BitPerfectTransportException("Android USB mixer stalled")
+            }
+        }
         return written
     }
 
     override fun play() {
         failure?.let { throw BitPerfectTransportException(it) }
         track.play()
+        lastProgressFrames = playedFrames()
+        lastProgressMs = SystemClock.elapsedRealtime()
         // AudioTrack can report no route until playback starts consuming its
         // prebuffer. Keep the status unverified while Android resolves it.
         matchedRoute = false
@@ -96,6 +112,8 @@ internal class MixerTransport private constructor(
         track.flush()
         previousHead = 0
         headWrap = 0
+        lastProgressFrames = 0L
+        lastProgressMs = 0L
     }
 
     override fun stop() {
@@ -104,6 +122,7 @@ internal class MixerTransport private constructor(
 
     override fun playedFrames(): Long {
         val head = track.playbackHeadPosition.toLong() and 0xffffffffL
+        if (track.playState == AudioTrack.PLAYSTATE_STOPPED && head == 0L) return headWrap + previousHead
         if (head < previousHead) headWrap += 1L shl 32
         previousHead = head
         return headWrap + head
@@ -135,6 +154,7 @@ internal class MixerTransport private constructor(
 
     companion object {
         private const val ROUTE_CHECK_MS = 250L
+        private const val STALL_TIMEOUT_MS = 1500L
 
         val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)

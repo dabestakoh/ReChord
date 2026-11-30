@@ -241,8 +241,9 @@ internal class DirectAudioTrackTransport private constructor(
                         .setTransferMode(AudioTrack.MODE_STREAM)
                         .setBufferSizeInBytes(bufferBytes)
                         .build()
-                    if (targetDevice != null) {
-                        track.setPreferredDevice(targetDevice)
+                    if (targetDevice != null && !track.setPreferredDevice(targetDevice)) {
+                        track.release()
+                        continue
                     }
                     if (track.state != AudioTrack.STATE_INITIALIZED ||
                         track.sampleRate != candidateRate ||
