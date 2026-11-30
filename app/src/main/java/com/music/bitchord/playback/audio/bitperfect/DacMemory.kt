@@ -1,0 +1,113 @@
+package com.music.bitchord.playback.audio.bitperfect
+
+import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.playback.audio.bitperfect.route.RouteCandidate
+import com.music.bitchord.playback.audio.bitperfect.route.SkipReason
+
+/**
+ * The names one DAC is saved under, in [write], and looked up under, in [read]:
+ * its own name first, then names that may stand for another unit of its model.
+ * A USB serial number is only readable with access to the DAC, so a DAC is also
+ * known by its model.
+ */
+internal data class DacId(val read: List<String>, val write: List<String>) {
+    companion object {
+        fun usb(model: String, serial: String): DacId {
+            val shared = "usb:$model"
+            // "anon" holds only what was saved while no serial was readable.
+            val hidden = "anon:$model"
+            val own = if (serial.isEmpty()) hidden else "$shared:$serial"
+            val other = if (serial.isEmpty()) shared else hidden
+            return DacId(read = listOf(own, other), write = listOf(own, shared))
+        }
+
+        fun output(type: Int, product: String, address: String): DacId {
+            val key = "out:$type|$product|$address"
+            return DacId(listOf(key), listOf(key))
+        }
+    }
+}
+
+/**
+ * What ReChord remembers about each DAC across connections and restarts: its
+ * volume, the USB driver chosen for it, and the outputs known to fail on it.
+ *
+ * [stamp] names the app and Android build; failures learned under another one
+ * are forgotten, since an update may have fixed them.
+ */
+internal class DacMemory(private val store: Store, private val stamp: String) {
+    interface Store {
+        fun get(key: String): String?
+        fun put(key: String, value: String)
+        fun clear()
+    }
+
+    /** A level that may belong to another unit of the model counts only up to [START_CAP]. */
+    fun volume(id: DacId): Float? {
+        fun level(name: String) = store.get("$VOLUME$name")?.toFloatOrNull()?.takeIf { it > 0f && it <= 1f }
+        return level(id.read.first())
+            ?: id.read.drop(1).firstNotNullOfOrNull(::level)?.coerceAtMost(START_CAP)
+    }
+
+    /** Silence is never saved: a DAC comes back at the last level that could be heard. */
+    fun saveVolume(id: DacId, level: Float) {
+        if (level > 0f && level <= 1f) save(id, VOLUME, level.toString())
+    }
+
+    fun driver(id: DacId): BitPerfectMode? = first(id, DRIVER)?.let(::driverNamed)
+
+    fun saveDriver(id: DacId, driver: BitPerfectMode) = save(id, DRIVER, driver.name)
+
+    /** The driver for a DAC with no choice of its own. */
+    var defaultDriver: BitPerfectMode?
+        get() = store.get(DEFAULT_DRIVER)?.let(::driverNamed)
+        set(value) {
+            if (value != null) store.put(DEFAULT_DRIVER, value.name)
+        }
+
+    fun failure(id: DacId, candidate: RouteCandidate): SkipReason? {
+        val prefix = signature(candidate) + "="
+        val reason = failures(id).firstOrNull { it.startsWith(prefix) }?.removePrefix(prefix) ?: return null
+        return SkipReason.entries.firstOrNull { it.name == reason }
+    }
+
+    fun saveFailure(id: DacId, candidate: RouteCandidate, reason: SkipReason) {
+        val signature = signature(candidate)
+        val kept = failures(id).filterNot { it.startsWith("$signature=") }.takeLast(MAX_FAILURES - 1)
+        save(id, FAILURES, (listOf(stamp) + kept + "$signature=${reason.name}").joinToString("\n"))
+    }
+
+    fun clear() = store.clear()
+
+    private fun failures(id: DacId): List<String> {
+        val lines = first(id, FAILURES)?.split('\n') ?: return emptyList()
+        return if (lines.firstOrNull() == stamp) lines.drop(1) else emptyList()
+    }
+
+    private fun signature(candidate: RouteCandidate) = with(candidate) {
+        "${driver.name}|$sampleRate|$channels|$bits|$convert"
+    }
+
+    private fun driverNamed(name: String) = BitPerfectMode.entries.firstOrNull { it.name == name }
+
+    private fun first(id: DacId, field: String): String? = id.read.firstNotNullOfOrNull { store.get("$field$it") }
+
+    private fun save(id: DacId, field: String, value: String) = id.write.forEach { store.put("$field$it", value) }
+
+    companion object {
+        /** The loudest a DAC may start at before the listener has set a level for it. */
+        const val START_CAP = 0.4f
+
+        /**
+         * Where a DAC starts: the level saved for it, else [START_CAP], and never
+         * louder than a quieter [current] level of its own.
+         */
+        fun startLevel(saved: Float?, current: Float?): Float = saved ?: minOf(START_CAP, current ?: START_CAP)
+
+        private const val VOLUME = "vol:"
+        private const val DRIVER = "drv:"
+        private const val FAILURES = "fail:"
+        private const val DEFAULT_DRIVER = "default_driver"
+        private const val MAX_FAILURES = 64
+    }
+}

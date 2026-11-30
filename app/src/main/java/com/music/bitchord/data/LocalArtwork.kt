@@ -15,6 +15,7 @@ import coil3.decode.ImageSource
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
+import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.Song
 import java.io.File
 import java.util.Locale
@@ -52,7 +53,11 @@ internal object LocalArtwork {
     )
     private val artworkDispatcher = Dispatchers.IO.limitedParallelism(2)
     private const val THUMB_PX = 256
-    private const val THUMB_FETCH_MAX_PX = 768
+    /** Rows and cards use the cached thumbnail; headers and the player read the full cover. */
+    private const val THUMB_FETCH_MAX_PX = CARD_ART_PX
+
+    internal fun usesThumbnail(widthPx: Int?, heightPx: Int?): Boolean =
+        widthPx != null && heightPx != null && widthPx <= THUMB_FETCH_MAX_PX && heightPx <= THUMB_FETCH_MAX_PX
     private const val THUMB_CACHE_BYTES = 256L * 1024 * 1024
     private const val THUMB_CACHE_DIR = "local-thumbnails"
     private const val TRASH_SUFFIX = ".trash-"
@@ -243,6 +248,17 @@ internal object LocalArtwork {
         }.orEmpty()
     }.getOrDefault(emptyList())
 
+    /**
+     * Covers for a file opened on its own. Only images named as covers count: its
+     * folder was never scanned, so any other picture there may be unrelated.
+     */
+    fun decorateSingle(song: Song): Song {
+        val folder = song.localPath?.let { File(it).parentFile }
+        val covers = folder?.let(::scanDirectoryCovers).orEmpty()
+            .filter { coverSortOrder(it.signature.substringBefore(':')) < 100 }
+        return decorateOne(song, covers)
+    }
+
     fun albumCover(tracks: List<Song>): String? =
         tracks.firstNotNullOfOrNull { it.localAlbumArtwork?.takeIf { u -> u.startsWith(PREFIX) } }
             ?: tracks.firstNotNullOfOrNull { it.thumbnailUrl }
@@ -406,7 +422,7 @@ internal object LocalArtwork {
                     val thumbnails = thumbnailCache(context)
                     val width = options.size.width as? Dimension.Pixels
                     val height = options.size.height as? Dimension.Pixels
-                    val small = width != null && height != null && width.px <= THUMB_FETCH_MAX_PX && height.px <= THUMB_FETCH_MAX_PX
+                    val small = usesThumbnail(width?.px, height?.px)
                     if (small) {
                         cachedThumbnail(thumbnails, url)?.let { return it }
                     }

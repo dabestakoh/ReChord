@@ -1597,4 +1597,9 @@
     <string name="local_filter_hi_res_only">Hi-Res only</string>
     <string name="no_hi_res_tracks">No Hi-Res tracks here</string>
     <string name="playlist_updating">Updating</string>
+    <string name="reset_dac_settings">Reset saved DAC settings</string>
+    <string name="reset_dac_settings_subtitle">Forget the volume, driver and outputs saved for each DAC</string>
+    <string name="reset_dac_settings_warning" formatted="false">Every DAC will start as new, at 40% volume or lower. The connected DAC changes now.</string>
+    <string name="reset_dac_settings_confirm">Reset</string>
+    <string name="dac_volume_software">Software volume</string>
 </resources>

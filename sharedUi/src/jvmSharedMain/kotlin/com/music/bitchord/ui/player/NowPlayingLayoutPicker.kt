@@ -2,6 +2,12 @@ package com.music.bitchord.ui.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -126,52 +132,73 @@ fun NowPlayingLayoutPicker(
         val useWideLandscape = maxWidth >= 520.dp && (viewportHeight == null || maxWidth > viewportHeight || viewportHeight < 520.dp)
 
         if (useWideLandscape) {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (showTitle) {
+            // Two panes in a fixed height: only the skin list and the options move.
+            // A scrolling host gives no bound, and its window height still
+            // counts the system bars, so leave room for them.
+            val paneHeight = if (maxHeight != androidx.compose.ui.unit.Dp.Infinity) maxHeight
+            else ((viewportHeight ?: 360.dp) - 40.dp).coerceAtLeast(220.dp)
+            Column(
+                Modifier.fillMaxWidth().height(paneHeight).padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (showTitle && paneHeight >= 480.dp) {
                     Text(
                         stringResource(Res.string.now_playing_layout),
                         style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
+                        modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
                     )
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.Top,
                 ) {
-                    BoxWithConstraints(Modifier.weight(0.42f)) {
-                        val targetHeight = ((viewportHeight ?: 420.dp) * 0.56f).coerceIn(168.dp, 270.dp)
-                        val cardWidth = (targetHeight * 0.56f).coerceAtMost((maxWidth - 16.dp).coerceAtLeast(100.dp))
-                        val cardHeight = cardWidth / 0.56f
-                        HorizontalPager(
+                    BoxWithConstraints(Modifier.weight(0.56f).fillMaxHeight()) {
+                        // Short of the full height, so the neighbouring skins peek in.
+                        val cardHeight = minOf(maxWidth / LANDSCAPE_PREVIEW_RATIO, maxHeight * 0.78f)
+                        val cardWidth = cardHeight * LANDSCAPE_PREVIEW_RATIO
+                        VerticalPager(
                             state = pages,
-                            pageSize = PageSize.Fixed(cardWidth),
-                            contentPadding = PaddingValues(horizontal = ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)),
-                            pageSpacing = 12.dp,
-                            modifier = Modifier.fillMaxWidth(),
+                            pageSize = PageSize.Fixed(cardHeight),
+                            contentPadding = PaddingValues(vertical = ((maxHeight - cardHeight) / 2).coerceAtLeast(0.dp)),
+                            pageSpacing = 10.dp,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxSize(),
                         ) { page ->
-                            LayoutPreview(
-                                layout = layouts[page],
-                                artwork = artwork,
-                                hideVolume = hideVolumeFor?.invoke(layouts[page]),
-                                fullBleed = defaultArtworkFullBleed,
-                                playerTheme = defaultPlayerTheme,
-                                modifier = Modifier.fillMaxWidth().height(cardHeight),
-                            )
+                            Box(
+                                Modifier.size(cardWidth, cardHeight)
+                                    .clickable { scope.launch { pages.animateScrollToPage(page) } },
+                            ) {
+                                LayoutPreview(
+                                    layout = layouts[page],
+                                    artwork = artwork,
+                                    hideVolume = hideVolumeFor?.invoke(layouts[page]),
+                                    fullBleed = defaultArtworkFullBleed,
+                                    playerTheme = defaultPlayerTheme,
+                                    modifier = Modifier.fillMaxSize(),
+                                    landscape = true,
+                                    highlighted = pages.currentPage == page,
+                                )
+                            }
                         }
                     }
-                    Column(
-                        modifier = Modifier.weight(0.58f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+                    Column(Modifier.weight(0.44f).fillMaxHeight()) {
                         layoutTabs()
+                        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+                            options(layouts[pages.currentPage])
+                        }
                         actionButtons(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp))
-                        options(layouts[pages.currentPage])
                     }
                 }
             }
         } else {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            // A host that bounds the height cannot scroll this for us; one that
+            // leaves it unbounded already scrolls.
+            val ownScroll = if (maxHeight != androidx.compose.ui.unit.Dp.Infinity) {
+                Modifier.verticalScroll(rememberScrollState())
+            } else {
+                Modifier
+            }
+            Column(Modifier.fillMaxWidth().then(ownScroll), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (showTitle) {
                     Text(
                         stringResource(Res.string.now_playing_layout),
@@ -212,10 +239,16 @@ fun NowPlayingLayoutPicker(
     }
 }
 
+/** The phone-sized screen a preview draws before scaling it into its card. */
+private val STAGE_SHORT_SIDE = 408.dp
+private val STAGE_LONG_SIDE = 776.dp
+private val LANDSCAPE_PREVIEW_RATIO = STAGE_LONG_SIDE / STAGE_SHORT_SIDE
+
 @Composable
 private fun LayoutPreview(
     layout: NowPlayingLayout, artwork: Any?, hideVolume: Boolean?,
     fullBleed: Boolean?, playerTheme: PlayerTheme?, modifier: Modifier,
+    landscape: Boolean = false, highlighted: Boolean = false,
 ) {
     val savedHideVolume by PlayerSettings.hideVolumeBarFor(layout).collectAsStateWithLifecycle()
     val volumeHidden = hideVolume ?: savedHideVolume
@@ -227,7 +260,11 @@ private fun LayoutPreview(
     val line = stringResource(Res.string.lyrics_style_sample)
     Layout(
         modifier = modifier.clip(shape).background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, ink.copy(alpha = 0.16f), shape).clearAndSetSemantics {},
+            .border(
+                if (highlighted) 2.dp else 1.dp,
+                if (highlighted) tint else ink.copy(alpha = 0.16f),
+                shape,
+            ).clearAndSetSemantics {},
         content = {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 if (layout == NowPlayingLayout.DEFAULT) {
@@ -274,6 +311,7 @@ private fun LayoutPreview(
                         quality = {},
                         actions = { Box(Modifier.height(44.dp)) },
                         preview = true,
+                        landscape = landscape,
                     )
                 }
                 // Keep the preview inert while leaving horizontal paging to its parent.
@@ -283,8 +321,9 @@ private fun LayoutPreview(
             }
         },
     ) { children, bounds ->
-        val height = 776.dp.roundToPx()
-        val width = minOf(408.dp.roundToPx(), (height * bounds.maxWidth.toFloat() / bounds.maxHeight).toInt())
+        val height = (if (landscape) STAGE_SHORT_SIDE else STAGE_LONG_SIDE).roundToPx()
+        val longestWidth = (if (landscape) STAGE_LONG_SIDE else STAGE_SHORT_SIDE).roundToPx()
+        val width = minOf(longestWidth, (height * bounds.maxWidth.toFloat() / bounds.maxHeight).toInt())
             .coerceAtLeast(1)
         val stage = children.single().measure(Constraints.fixed(width, height))
         val factor = minOf(bounds.maxWidth.toFloat() / width, bounds.maxHeight.toFloat() / height)

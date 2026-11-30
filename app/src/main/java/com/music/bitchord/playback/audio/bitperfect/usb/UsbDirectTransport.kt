@@ -18,6 +18,9 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectPcm
+import com.music.bitchord.playback.audio.bitperfect.DacMemory
+import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectTransport
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectTransportException
 import com.music.bitchord.playback.audio.bitperfect.FailureKind
@@ -141,7 +144,7 @@ internal class UsbDirectTransport private constructor(
         val volume = volumeControl ?: throw IllegalStateException("USB hardware volume unavailable")
         return synchronized(volume) {
             check(handle != 0L && !detached) { "USB output is closed" }
-            volume.set(control, db)
+            volume.set(control, db).also { restoreCeilingDb = it.currentDb }
         }
     }
 
@@ -149,12 +152,18 @@ internal class UsbDirectTransport private constructor(
         detached = true
     }
 
-    @Volatile private var softwareGain: Double = computeGain(initialLevel)
+    /** The level playback started at, saved for this DAC when it is new. */
+    val startLevel: Float = initialLevel
+
+    /** The loudest the DAC may be left on close: the last level heard through it. */
+    @Volatile private var restoreCeilingDb: Double = volumeControl?.snapshot?.currentDb ?: 0.0
+
+    @Volatile private var softwareGain: Double = BitPerfectPcm.softwareGain(initialLevel)
 
     @Volatile var softwareLevel: Float = initialLevel
         set(value) {
             field = value
-            softwareGain = computeGain(value)
+            softwareGain = BitPerfectPcm.softwareGain(value)
         }
 
     private val scaled by lazy { ByteBuffer.allocateDirect(MAX_WRITE) }
@@ -178,17 +187,8 @@ internal class UsbDirectTransport private constructor(
         if (changed && gainChanges.size == MAX_GAIN_CHANGES) return WriteResult.Backpressure
         val input = if (gain != 1.0) {
             scaled.clear()
-            val end = buffer.position() + bytes
-            for (offset in buffer.position() until end step sampleBytes) {
-                var sample = buffer.get(offset + sampleBytes - 1).toInt()
-                for (byte in sampleBytes - 2 downTo 0) {
-                    sample = (sample shl 8) or (buffer.get(offset + byte).toInt() and 255)
-                }
-                val padding = outputBits - validBits
-                val value = (((sample shr padding) * gain).toInt()) shl padding
-                for (byte in 0 until sampleBytes) scaled.put((value shr (byte * 8)).toByte())
-            }
-            scaled.flip()
+            BitPerfectPcm.applyGain(buffer, buffer.position(), scaled, 0, bytes, outputBits, validBits, gain)
+            scaled.limit(bytes)
             scaled
         } else buffer
         val count = try {
@@ -322,18 +322,21 @@ internal class UsbDirectTransport private constructor(
                 val restored = !detached && runCatching {
                     val fenced = UsbDirectNative.fence(closing)
                     updateConfirmed(UsbDirectNative.frames(closing))
-                    fenced && volume.restore(control).let { true }
+                    fenced && volume.restore(control, restoreCeilingDb).let { true }
                 }.getOrDefault(false)
                 confirmClose(closing)
                 if (!restored && !detached) {
                     // The Java descriptor is still open after libusb releases its interfaces.
                     runCatching {
-                        volume.restore { input, request, value, index, data ->
-                            val transferred = connection.controlTransfer(
-                                if (input) 0xA1 else 0x21, request, value, index, data, data.size, 250,
-                            )
-                            check(transferred == data.size) { "USB volume control transfer failed" }
-                        }
+                        volume.restore(
+                            { input, request, value, index, data ->
+                                val transferred = connection.controlTransfer(
+                                    if (input) 0xA1 else 0x21, request, value, index, data, data.size, 250,
+                                )
+                                check(transferred == data.size) { "USB volume control transfer failed" }
+                            },
+                            restoreCeilingDb,
+                        )
                     }.onFailure {
                         com.music.bitchord.data.AppDiagnostics.record("USB volume handoff failed", it)
                     }
@@ -378,9 +381,6 @@ internal class UsbDirectTransport private constructor(
         private const val MAX_GAIN_CHANGES = 512
         private const val PROGRESS_TIMEOUT_NS = 2_500_000_000L
 
-        private fun computeGain(level: Float): Double =
-            if (level <= 0f) 0.0 else Math.pow(10.0, (level - 1.0) * 3.0)
-
         private fun nativeControl(nativeHandle: Long): UsbControl = UsbControl { input, request, value, index, data ->
             val reply = UsbDirectNative.control(nativeHandle, input, request, value, index, data)
             if (input) reply.copyInto(data)
@@ -394,9 +394,8 @@ internal class UsbDirectTransport private constructor(
             sourceBits: Int,
             convert: Boolean,
             allowFixedVolume: Boolean,
-            rememberedDb: Double?,
+            savedLevel: Float?,
             softwareVolume: Boolean,
-            softwareLevel: Float,
             keepAliveSpeaker: AudioDeviceInfo? = null,
         ): UsbDirectTransport {
             if (!leasedDevices.add(device.deviceId)) throw BitPerfectTransportException("usb_busy")
@@ -428,12 +427,30 @@ internal class UsbDirectTransport private constructor(
                 }
                 val plan = plans[UsbDirectNative.chosen(handle)]
                 val control = nativeControl(handle)
-                // Startup attenuation happens inside Volume.open, before any audio.
-                val volume = UsbVolume.feature(raw, plan.alternate.control, plan.alternate.terminal, plan.format.channels)
-                    ?.let { feature -> runCatching { UsbVolume.Volume.open(control, feature) }.getOrNull() }
-                if (volume == null && !allowFixedVolume && !softwareVolume) throw BitPerfectTransportException("volume_unavailable")
-                if (volume != null && rememberedDb != null) {
-                    runCatching { volume.set(control, minOf(rememberedDb, volume.snapshot.restoreLimitDb)) }
+                val feature = UsbVolume.feature(raw, plan.alternate.control, plan.alternate.terminal, plan.format.channels)
+                if (feature == null && !allowFixedVolume && !softwareVolume) {
+                    throw BitPerfectTransportException("volume_unavailable")
+                }
+                // The starting level is in place before any audio. A DAC whose own
+                // volume cannot be read, set or confirmed gets the app's instead.
+                var startLevel = DacMemory.startLevel(savedLevel, current = null)
+                val volume = feature?.let {
+                    runCatching {
+                        val opened = UsbVolume.Volume.open(control, it)
+                        val current = DacVolume.fractionOf(opened.snapshot)
+                        val target = DacMemory.startLevel(savedLevel, current)
+                        // A DAC never seen before is only ever turned down.
+                        val targetDb = DacVolume.dbOf(opened.snapshot, target)
+                        if (savedLevel != null) {
+                            opened.set(control, targetDb)
+                        } else if (target < current) {
+                            opened.limit(control, targetDb)
+                        }
+                        startLevel = target
+                        opened
+                    }.onFailure { error ->
+                        com.music.bitchord.data.AppDiagnostics.record("USB volume unavailable", error)
+                    }.getOrNull()
                 }
                 return UsbDirectTransport(
                     connection = connection,
@@ -442,8 +459,8 @@ internal class UsbDirectTransport private constructor(
                     deviceName = device.productName?.takeIf { it.isNotBlank() } ?: "USB audio",
                     format = plan.format,
                     volumeControl = volume,
-                    softwareVolume = volume == null && softwareVolume,
-                    initialLevel = softwareLevel,
+                    softwareVolume = volume == null,
+                    initialLevel = startLevel,
                     keepAliveSpeaker = keepAliveSpeaker,
                 )
             } catch (error: Throwable) {

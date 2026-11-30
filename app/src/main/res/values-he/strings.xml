@@ -1730,4 +1730,9 @@
     <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
+    <string name="reset_dac_settings">איפוס הגדרות DAC שמורות</string>
+    <string name="reset_dac_settings_subtitle">שכחת עוצמת הקול, מנהל ההתקן והפלטים שנשמרו לכל DAC</string>
+    <string name="reset_dac_settings_warning" formatted="false">כל DAC יתחיל כמו חדש, בעוצמה של 40% או פחות. ה‑DAC המחובר ישתנה עכשיו.</string>
+    <string name="reset_dac_settings_confirm">איפוס</string>
+    <string name="dac_volume_software">עוצמת קול בתוכנה</string>
 </resources>

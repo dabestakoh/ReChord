@@ -148,12 +148,18 @@ internal object UsbVolume {
         }
 
         /**
-         * Puts every channel back to the level it had before [open], so the
-         * DAC is left as it was found. The attenuator lives in the DAC, not in
-         * the stream, and would otherwise follow it into Android's own driver
-         * and every other app.
+         * Puts every channel back to the level it had before [open], but never
+         * louder than [ceilingDb], the level the listener last heard here. The
+         * attenuator lives in the DAC, not in the stream, and follows it into
+         * Android's own driver and every other app.
          */
-        fun restore(control: UsbControl): Snapshot = setTargets(control, original)
+        fun restore(control: UsbControl, ceilingDb: Double): Snapshot = limit(control, ceilingDb)
+
+        /** Turns each channel down to [ceilingDb] if it was louder before [open]; none is raised. */
+        fun limit(control: UsbControl, ceilingDb: Double): Snapshot {
+            val ceiling = floor(ceilingDb * 256.0).toInt()
+            return setTargets(control, original.map { minOf(it, ceiling) })
+        }
 
         internal fun setTargets(control: UsbControl, targets: List<Int>): Snapshot {
             val index = (feature.unit shl 8) or feature.interface_
@@ -187,9 +193,8 @@ internal object UsbVolume {
             private const val UAC1_GET_CUR = 0x81
 
             /**
-             * Reads every controlled channel's range and current level, leaving
-             * the DAC at its existing hardware volume so ReChord syncs to the
-             * DAC rather than overriding it.
+             * Reads every controlled channel's range and current level without
+             * changing it; the caller decides where playback starts.
              */
             fun open(control: UsbControl, feature: Feature): Volume {
                 val index = (feature.unit shl 8) or feature.interface_

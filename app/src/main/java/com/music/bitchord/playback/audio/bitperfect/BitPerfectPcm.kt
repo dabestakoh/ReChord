@@ -158,6 +158,36 @@ internal object BitPerfectPcm {
         }
     }
 
+    /** The linear gain a software volume [level] stands for: 60 dB of travel, silent at zero. */
+    internal fun softwareGain(level: Float): Double =
+        if (level <= 0f) 0.0 else Math.pow(10.0, (level - 1.0) * 3.0)
+
+    /**
+     * Scales [bytes] of little-endian integer PCM from [input] into [output],
+     * which may be the same buffer. Both offsets are absolute; positions do not move.
+     */
+    internal fun applyGain(
+        input: ByteBuffer,
+        inputStart: Int,
+        output: ByteBuffer,
+        outputStart: Int,
+        bytes: Int,
+        outputBits: Int,
+        validBits: Int,
+        gain: Double,
+    ) {
+        val sampleBytes = outputBits / 8
+        val padding = outputBits - validBits
+        for (offset in 0 until bytes step sampleBytes) {
+            var sample = input.get(inputStart + offset + sampleBytes - 1).toInt()
+            for (byte in sampleBytes - 2 downTo 0) {
+                sample = (sample shl 8) or (input.get(inputStart + offset + byte).toInt() and 255)
+            }
+            val value = (((sample shr padding) * gain).toInt()) shl padding
+            for (byte in 0 until sampleBytes) output.put(outputStart + offset + byte, (value shr (byte * 8)).toByte())
+        }
+    }
+
     /** Writes a sample left-aligned in 32 bits to a little-endian container of [outputBits]. */
     internal fun putSample(output: ByteBuffer, sample: Int, outputBits: Int) {
         when (outputBits) {

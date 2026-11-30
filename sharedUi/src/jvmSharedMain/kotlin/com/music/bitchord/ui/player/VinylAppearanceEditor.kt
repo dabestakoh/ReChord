@@ -11,7 +11,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -72,12 +75,10 @@ fun VinylAppearanceEditor(
     val colorEditable = value.finish != VinylFinish.PICTURE_DISC && value.finish != VinylFinish.GOLD_RECORD
     val usesAccent = value.finish != VinylFinish.PLAIN && value.finish != VinylFinish.TRANSLUCENT
 
-    val showcaseCard: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { cardHeight ->
+    val showcaseCard: @Composable (Modifier) -> Unit = { cardModifier ->
         // Live spinning showcase card on an ambient dark platter backdrop.
         Box(
-            Modifier
-                .fillMaxWidth()
-                .height(cardHeight)
+            cardModifier
                 .clip(RoundedCornerShape(22.dp))
                 .background(Brush.verticalGradient(listOf(backdropTint, backdropBase)))
                 .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(22.dp)),
@@ -85,9 +86,9 @@ fun VinylAppearanceEditor(
         ) {
             Box(
                 Modifier
-                    .padding(vertical = 10.dp)
-                    .aspectRatio(0.84f, matchHeightConstraintsFirst = true)
-                    .clip(RoundedCornerShape(14.dp)),
+                    .padding(10.dp)
+                    // Wide enough for the whole disc with its arm beside it.
+                    .aspectRatio(1.15f),
             ) {
                 VinylArtwork(
                     artwork = artwork,
@@ -96,6 +97,7 @@ fun VinylAppearanceEditor(
                     modifier = Modifier.fillMaxSize(),
                     appearance = value,
                     palette = activePalette,
+                    landscape = true,
                 )
             }
         }
@@ -305,29 +307,29 @@ fun VinylAppearanceEditor(
     }
 
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
-        val viewportHeight = availableHeight ?: if (maxHeight != androidx.compose.ui.unit.Dp.Infinity) maxHeight else null
-        val useWideLandscape = maxWidth >= 560.dp && (viewportHeight == null || maxWidth > viewportHeight || viewportHeight < 520.dp)
+        val bounded = maxHeight != androidx.compose.ui.unit.Dp.Infinity
+        val height = if (bounded) maxHeight else availableHeight ?: 520.dp
+        val useWideLandscape = maxWidth >= 520.dp && maxWidth > height
+        // The preview stays put; only the options scroll.
         if (useWideLandscape) {
-            val previewHeight = ((viewportHeight ?: 420.dp) * 0.56f).coerceIn(168.dp, 236.dp)
-            val rightCols = ((maxWidth * 0.62f) / 98.dp).toInt().coerceIn(3, 5)
+            val rightCols = ((maxWidth * 0.56f) / 98.dp).toInt().coerceIn(3, 5)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(height),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.Top,
             ) {
-                Box(Modifier.weight(0.36f)) { showcaseCard(previewHeight) }
-                Box(Modifier.weight(0.64f)) { controlsContent(rightCols) }
+                showcaseCard(Modifier.weight(0.44f).fillMaxHeight())
+                Column(Modifier.weight(0.56f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                    controlsContent(rightCols)
+                }
             }
         } else {
-            val previewHeight = if (viewportHeight != null) {
-                minOf(232.dp, (viewportHeight * 0.34f).coerceAtLeast(168.dp))
-            } else {
-                232.dp
-            }
+            val previewHeight = minOf(232.dp, (height * 0.4f).coerceAtLeast(150.dp))
             val cols = (maxWidth / 104.dp).toInt().coerceIn(3, 5)
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                showcaseCard(previewHeight)
-                controlsContent(cols)
+            Column(Modifier.fillMaxWidth().height(height), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                showcaseCard(Modifier.fillMaxWidth().height(previewHeight))
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+                    controlsContent(cols)
+                }
             }
         }
     }

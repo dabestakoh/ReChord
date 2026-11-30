@@ -345,7 +345,19 @@ internal class BitPerfectAudioSink(
             converterDrained = convert?.drain(wire) ?: true
         }
         wire.flip()
+        outputs.softwareLevel(active)?.let { level ->
+            val gain = BitPerfectPcm.softwareGain(level)
+            if (gain != 1.0) {
+                BitPerfectPcm.applyGain(
+                    wire, 0, wire, 0, wire.limit(), active.outputBits, active.validBits, gain,
+                )
+            }
+        }
     }
+
+    /** The gain in effect on [active]: the sink's own where it scales, else the transport's. */
+    private fun gainOn(active: BitPerfectTransport): Float =
+        outputs.softwareLevel(active)?.let { BitPerfectPcm.softwareGain(it).toFloat() } ?: active.appliedGain
 
     private fun refresh(active: BitPerfectTransport, pcm: DecodedPcmStaging, fencing: Boolean = false) {
         val health = active.healthCheck()
@@ -370,7 +382,7 @@ internal class BitPerfectAudioSink(
         if (health.state == TransportState.FAILED || health.state == TransportState.CLOSED) {
             latch(TransportFailure(FailureKind.IO, "Output stopped"))
         }
-        presentedGain = active.appliedGain
+        presentedGain = gainOn(active)
         if (playing && confirmedWireFrames > 0 && failure == null) {
             val mixerVerified = active.driver == BitPerfectDriver.ANDROID_MIXER &&
                 (active !is MixerTransport || active.routeVerified)
@@ -570,7 +582,7 @@ internal class BitPerfectAudioSink(
         exact = true
         advancingReported = false
         androidStatusPublished = false
-        presentedGain = active.appliedGain
+        presentedGain = gainOn(active)
         pausedAtMs = null
         firstWriteBlockedAtMs = null
         Log.i(
@@ -643,7 +655,11 @@ internal class BitPerfectAudioSink(
                 sourceRateHz = current?.sampleRate ?: 0,
                 exact = exact && converter == null,
                 dacLimited = converter != null,
-                selectedVolumeMode = active.selectedVolumeMode,
+                selectedVolumeMode = if (outputs.softwareLevel(active) != null) {
+                    UsbVolumeMode.SOFTWARE
+                } else {
+                    active.selectedVolumeMode
+                },
                 appliedGain = presentedGain,
                 generation = active.generation,
             ),

@@ -1702,4 +1702,9 @@
     <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
+    <string name="reset_dac_settings">รีเซ็ตการตั้งค่า DAC ที่บันทึกไว้</string>
+    <string name="reset_dac_settings_subtitle">ลืมระดับเสียง ไดรเวอร์ และเอาต์พุตที่บันทึกไว้ของ DAC แต่ละตัว</string>
+    <string name="reset_dac_settings_warning" formatted="false">DAC ทุกตัวจะเริ่มใหม่ที่ระดับเสียง 40% หรือต่ำกว่า DAC ที่เชื่อมต่ออยู่จะเปลี่ยนทันที</string>
+    <string name="reset_dac_settings_confirm">รีเซ็ต</string>
+    <string name="dac_volume_software">ระดับเสียงด้วยซอฟต์แวร์</string>
 </resources>

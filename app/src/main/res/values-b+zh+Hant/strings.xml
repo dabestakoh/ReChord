@@ -1691,4 +1691,9 @@
     <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
+    <string name="reset_dac_settings">重設已儲存的 DAC 設定</string>
+    <string name="reset_dac_settings_subtitle">清除每個 DAC 儲存的音量、驅動程式與輸出</string>
+    <string name="reset_dac_settings_warning" formatted="false">所有 DAC 都會視為新裝置，音量從 40% 或更低開始。目前連接的 DAC 會立即變更。</string>
+    <string name="reset_dac_settings_confirm">重設</string>
+    <string name="dac_volume_software">軟體音量</string>
 </resources>

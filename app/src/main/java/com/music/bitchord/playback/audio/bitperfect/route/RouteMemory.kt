@@ -4,15 +4,18 @@ import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.FailureKind
 
 /**
- * Failures learned while the process runs, per candidate. Nothing is written to
- * disk, so no learned failure outlives a restart.
+ * Failures learned while the process runs, per candidate. Those that will not
+ * expire are also handed to [onLasting], which may save them per DAC.
  *
  * A rejected format stays blocked until the device or a routing setting
  * changes. A stalled output gets one more chance after [STALL_RETRY_MS] and
  * then stays blocked the same way, so a broken one does not keep interrupting.
  * Anything else is retried after [TRANSIENT_MS].
  */
-internal class RouteMemory(private val clock: () -> Long) {
+internal class RouteMemory(
+    private val onLasting: (RouteCandidate, SkipReason) -> Unit = { _, _ -> },
+    private val clock: () -> Long,
+) {
     data class UsbAttachment(
         val deviceId: Int,
         val deviceName: String,
@@ -51,6 +54,7 @@ internal class RouteMemory(private val clock: () -> Long) {
         entries.remove(candidate)
         entries[candidate] = Entry(reason, expiresAt)
         if (entries.size > MAX_ENTRIES) entries.remove(entries.keys.first())
+        if (expiresAt == Long.MAX_VALUE) onLasting(candidate, reason)
     }
 
     @Synchronized

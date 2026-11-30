@@ -8,6 +8,7 @@ import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
 import coil3.SingletonImageLoader
+import com.music.bitchord.data.model.NOTIFICATION_ART_PX
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
@@ -29,7 +30,7 @@ internal class SessionArtworkLoader(
         return scope.future(Dispatchers.IO) {
             val request = ImageRequest.Builder(context)
                 .data(uri.toString())
-                .size(256)
+                .size(NOTIFICATION_ART_PX)
                 .build()
             val result = SingletonImageLoader.get(context).execute(request)
             (result as? SuccessResult)?.image?.toBitmap()

@@ -1682,4 +1682,9 @@
     <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
+    <string name="reset_dac_settings">Kayıtlı DAC ayarlarını sıfırla</string>
+    <string name="reset_dac_settings_subtitle">Her DAC için kaydedilen ses düzeyi, sürücü ve çıkışları unut</string>
+    <string name="reset_dac_settings_warning" formatted="false">Her DAC yeni gibi, %40 veya daha düşük ses düzeyiyle başlar. Bağlı DAC hemen değişir.</string>
+    <string name="reset_dac_settings_confirm">Sıfırla</string>
+    <string name="dac_volume_software">Yazılımsal ses düzeyi</string>
 </resources>

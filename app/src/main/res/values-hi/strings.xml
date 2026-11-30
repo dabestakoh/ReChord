@@ -1725,4 +1725,9 @@
     <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
+    <string name="reset_dac_settings">सहेजी गई DAC सेटिंग रीसेट करें</string>
+    <string name="reset_dac_settings_subtitle">हर DAC के लिए सहेजा गया वॉल्यूम, ड्राइवर और आउटपुट भूल जाएँ</string>
+    <string name="reset_dac_settings_warning" formatted="false">हर DAC नए की तरह, 40% या उससे कम वॉल्यूम पर शुरू होगा। जुड़ा हुआ DAC अभी बदल जाएगा।</string>
+    <string name="reset_dac_settings_confirm">रीसेट करें</string>
+    <string name="dac_volume_software">सॉफ़्टवेयर वॉल्यूम</string>
 </resources>

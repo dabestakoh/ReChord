@@ -1061,13 +1061,13 @@ object LocalMediaRepository {
      * the sending app gave it.
      */
     suspend fun songFromUri(context: Context, uri: Uri): Song = withContext(Dispatchers.IO) {
-        mediaStoreRow(context, uri)?.let { return@withContext it }
+        mediaStoreRow(context, uri)?.let { return@withContext LocalArtwork.decorateSingle(it) }
         val name = runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) cursor.getString(0) else null
             }
         }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Audio"
-        buildSongFromUri(context, uri.toString(), name)
+        LocalArtwork.decorateSingle(buildSongFromUri(context, uri.toString(), name))
     }
 
     /** The MediaStore row behind [uri], when there is one this app may read. */

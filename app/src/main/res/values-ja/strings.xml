@@ -1697,4 +1697,9 @@
     <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
+    <string name="reset_dac_settings">保存した DAC 設定をリセット</string>
+    <string name="reset_dac_settings_subtitle">各 DAC の音量、ドライバー、出力の保存内容を消去します</string>
+    <string name="reset_dac_settings_warning" formatted="false">すべての DAC は新規扱いになり、音量は 40% 以下で始まります。接続中の DAC にはすぐ反映されます。</string>
+    <string name="reset_dac_settings_confirm">リセット</string>
+    <string name="dac_volume_software">ソフトウェア音量</string>
 </resources>

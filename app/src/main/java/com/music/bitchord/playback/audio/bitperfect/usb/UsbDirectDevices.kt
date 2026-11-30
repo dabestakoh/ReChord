@@ -29,8 +29,8 @@ import com.music.bitchord.data.settings.BitPerfectMode
 
 /**
  * The USB side of the direct driver that is not about streaming: which
- * attached device is a USB audio DAC, Android's permission to open it, its
- * descriptors, and the volume the listener last chose on it.
+ * attached device is a USB audio DAC, Android's permission to open it and its
+ * descriptors.
  *
  * Permission is asked for once, when the mode is on and a DAC is attached;
  * the answer arrives asynchronously, and [onChanged] tells the player to
@@ -46,7 +46,6 @@ internal object UsbDirectDevices {
     private var requested: Int? = null
     private val declined = HashSet<Int>()
     private val descriptors = HashMap<Int, ByteArray>()
-    private val volumes = HashMap<Int, Double>()
 
     /** A DAC was attached, detached or granted: whatever is playing should decide again. */
     @Volatile var onChanged: (() -> Unit)? = null
@@ -64,7 +63,6 @@ internal object UsbDirectDevices {
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     synchronized(this@UsbDirectDevices) {
                         descriptors.remove(device.deviceId)
-                        volumes.remove(device.deviceId)
                         declined.remove(device.deviceId)
                         if (requested == device.deviceId) requested = null
                     }
@@ -155,14 +153,6 @@ internal object UsbDirectDevices {
         } finally {
             connection.close()
         }
-    }
-
-    @Synchronized
-    fun rememberedVolume(deviceId: Int): Double? = volumes[deviceId]
-
-    @Synchronized
-    fun rememberVolume(deviceId: Int, db: Double) {
-        volumes[deviceId] = db
     }
 
     /** Called by [UsbAttachActivity] after the user approves a system USB attach prompt. */

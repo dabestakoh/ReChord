@@ -851,6 +851,7 @@ internal fun AlternateNowPlaying(
                                                     coverAlpha = { if (vinylMain && current) liveCoverAlpha() else 1f },
                                                     mountTopInset = mountTopInset,
                                                     maxDiscBottom = vinylMaxDiscBottom,
+                                                    wholeDisc = preview,
                                                     dropElevation = if (current) {
                                                         { swipe.currentDropElevation(song) }
                                                     } else {
@@ -866,6 +867,7 @@ internal fun AlternateNowPlaying(
                                             trackKey = song.swipeIdentity,
                                             mountTopInset = mountTopInset,
                                             maxDiscBottom = vinylMaxDiscBottom,
+                                            wholeDisc = preview,
                                             isPlaying = isPlaying,
                                             recordLanded = vinylRecordLanded,
                                             onNeedleSeated = { tonearmSeated = it },

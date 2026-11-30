@@ -32,6 +32,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -173,6 +180,7 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.OutputPcmMode
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.playback.AudioOutputStatus
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.R
@@ -378,6 +386,7 @@ fun SettingsScreen(
     var importStatus by remember { mutableStateOf<String?>(null) }
     var confirmImport by remember { mutableStateOf(false) }
     var confirmClearSongCache by remember { mutableStateOf(false) }
+    var confirmResetDacSettings by remember { mutableStateOf(false) }
     var showPerformanceWarning by remember { mutableStateOf(false) }
     var showPerformanceConfirmation by remember { mutableStateOf(false) }
     val backupScope = rememberCoroutineScope()
@@ -722,7 +731,8 @@ fun SettingsScreen(
                         title = bitPerfectTitle,
                         subtitle = when {
                             !bitPerfectEnabled -> stringResource(R.string.bit_perfect_off_summary)
-                            softwareVolume != null -> stringResource(R.string.usb_volume_software_inexact)
+                            softwareVolume != null && bitPerfectStatus.driver == BitPerfectDriver.USB_DIRECT.label ->
+                                stringResource(R.string.usb_volume_software_inexact)
                             bitPerfectStatus.dacOutputVerified || bitPerfectStatus.exclusiveOutputVerified ||
                                 bitPerfectStatus.androidMixerOutputVerified ->
                                 bitPerfectSubtitle(bitPerfectMode, bitPerfectStatus)
@@ -750,7 +760,13 @@ fun SettingsScreen(
                             SliderRow(
                                 icon = SfIcons.VolumeUp,
                                 title = title,
-                                subtitle = stringResource(R.string.usb_volume_software_active),
+                                subtitle = stringResource(
+                                    if (bitPerfectStatus.driver == BitPerfectDriver.USB_DIRECT.label) {
+                                        R.string.usb_volume_software_active
+                                    } else {
+                                        R.string.dac_volume_software
+                                    },
+                                ),
                                 value = "${(level * 100).toInt()}%",
                                 sliderValue = level,
                                 onSliderValue = { com.music.bitchord.playback.audio.bitperfect.DacVolume.set(it) },
@@ -783,6 +799,15 @@ fun SettingsScreen(
                             onCheckedChange = AppSettings::setUsbSoftwareVolume,
                         )
                     }
+                }
+                val resetDacTitle = stringResource(R.string.reset_dac_settings)
+                row(resetDacTitle, "usb", "dac", "volume", "reset", divided = false) {
+                    SettingsRow(
+                        icon = SfIcons.Usb,
+                        title = resetDacTitle,
+                        subtitle = stringResource(R.string.reset_dac_settings_subtitle),
+                        onClick = { confirmResetDacSettings = true },
+                    )
                 }
                 val advancedAudioTitle = stringResource(R.string.advanced_audio)
                 val advancedChevronRotation by animateFloatAsState(
@@ -846,7 +871,7 @@ fun SettingsScreen(
                                 SegmentedControl(
                                     options = usbDriverLabels,
                                     selectedIndex = usbDrivers.indexOf(usbBitPerfectDriver).coerceAtLeast(0),
-                                    onSelect = { AppSettings.setUsbBitPerfectDriver(usbDrivers[it]) },
+                                    onSelect = { BitPerfectOutput.chooseUsbDriver(context, usbDrivers[it]) },
                                     modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
                                 )
                             }
@@ -2215,6 +2240,27 @@ fun SettingsScreen(
         )
     }
 
+    if (confirmResetDacSettings) {
+        AlertDialog(
+            onDismissRequest = { confirmResetDacSettings = false },
+            title = { Text(stringResource(R.string.reset_dac_settings)) },
+            text = { Text(stringResource(R.string.reset_dac_settings_warning)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmResetDacSettings = false
+                    BitPerfectOutput.resetSavedDacSettings(context)
+                }) {
+                    Text(stringResource(R.string.reset_dac_settings_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetDacSettings = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
     // Deleting also turns Automix off: left on, its next analysis pass would
     // simply download the model again.
     // Asked before the picker opens rather than after a file is chosen: the
@@ -3377,13 +3423,38 @@ fun SettingsChoicePage(
     onOpenChoice: (SettingsChoiceKind) -> Unit = {},
     onSpotifyCanvasAuth: () -> Unit = {},
 ) {
+    // The vinyl editor, and the skin picker in landscape, keep their preview on
+    // screen and scroll their own options, so the page around them must not.
+    val landscapeWindow = windowWidth > windowHeight && windowWidth >= 560.dp
+    val fixedPage = choice == SettingsChoiceKind.VINYL_APPEARANCE || (
+        landscapeWindow && choice in listOf(
+            SettingsChoiceKind.NOW_PLAYING_LAYOUT,
+            SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
+            SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
+            SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
+        )
+        )
+    val pageScroll = rememberScrollState()
+    // In landscape the tabs and mini player share one row, so a fixed page
+    // reserves only that much instead of the scrolling pages' deeper clearance.
+    val pagePadding = if (fixedPage && landscapeWindow) {
+        val direction = LocalLayoutDirection.current
+        val oneRow = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp
+        PaddingValues(
+            start = contentPadding.calculateStartPadding(direction),
+            top = contentPadding.calculateTopPadding(),
+            end = contentPadding.calculateEndPadding(direction),
+            bottom = minOf(contentPadding.calculateBottomPadding(), oneRow),
+        )
+    } else contentPadding
     Column(
         modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
+            .then(if (fixedPage) Modifier.fillMaxHeight() else Modifier.verticalScroll(pageScroll))
+            .padding(pagePadding),
     ) {
-        SettingsPageTitle(stringResource(choice.title))
+        // A short fixed page gives its title's room to the preview.
+        if (!fixedPage || windowHeight >= 480.dp) SettingsPageTitle(stringResource(choice.title))
         when (choice) {
             SettingsChoiceKind.AUDIO_QUALITY_WIFI, SettingsChoiceKind.AUDIO_QUALITY_CELLULAR -> {
                 val wifi = choice == SettingsChoiceKind.AUDIO_QUALITY_WIFI
@@ -3502,7 +3573,7 @@ fun SettingsChoicePage(
                         onChosen()
                     },
                     onDismiss = onChosen,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = if (fixedPage) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
                     showTitle = false,
                     artwork = currentArtwork,
                     hideVolumeFor = hideVolume,
@@ -3619,7 +3690,7 @@ fun SettingsChoicePage(
                 val appearance by AppSettings.vinylAppearance.collectAsStateWithLifecycle()
                 VinylAppearanceEditor(
                     appearance, AppSettings::setVinylAppearance, currentArtwork,
-                    Modifier.fillMaxWidth().padding(horizontal = ROW_INSET),
+                    Modifier.fillMaxWidth().weight(1f).padding(horizontal = ROW_INSET),
                     availableHeight = windowHeight,
                 )
             }
@@ -3648,7 +3719,7 @@ fun SettingsChoicePage(
                 }
             }
         }
-        Spacer(Modifier.height(32.dp))
+        if (!fixedPage) Spacer(Modifier.height(32.dp))
     }
 }
 

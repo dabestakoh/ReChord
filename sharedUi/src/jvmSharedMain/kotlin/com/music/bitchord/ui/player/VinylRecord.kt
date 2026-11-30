@@ -96,23 +96,27 @@ internal class RecordGeometry(
     mountTopInset: Int = 0,
     maxDiscBottom: Float? = null,
     landscape: Boolean = false,
+    /** Keeps all of a portrait disc and its arm on screen, for previews. */
+    wholeDisc: Boolean = false,
 ) {
+    private val beside = landscape || wholeDisc
     val radius = if (landscape) {
         minOf(size.height * 0.48f, size.width * 0.405f)
     } else {
-        val base = minOf(size.width * RECORD_WIDTH_FRACTION, size.height * RECORD_HEIGHT_FRACTION)
+        val widthFraction = if (wholeDisc) 0.405f else RECORD_WIDTH_FRACTION
+        val base = minOf(size.width * widthFraction, size.height * RECORD_HEIGHT_FRACTION)
         if (maxDiscBottom != null && maxDiscBottom > 0f) minOf(base, maxDiscBottom / 2f) else base
     }
     val unit = radius / RECORD_WIDTH_FRACTION
-    val reach = (radius * if (landscape) 1.24f else 1.39f).coerceAtLeast(1f)
+    val reach = (radius * if (beside) 1.24f else 1.39f).coerceAtLeast(1f)
     val outer = radius * 0.952f
     val inner = radius * 0.565f
     val center: Offset
     val pivot: Offset
 
     init {
-        if (landscape) {
-            center = Offset(radius + size.width * 0.025f, size.height * 0.50f)
+        if (beside) {
+            center = Offset(radius + size.width * 0.025f, if (landscape) size.height * 0.50f else radius)
             pivot = Offset(
                 (center.x + radius * 1.11f).coerceAtMost(size.width - unit * 0.09f),
                 (center.y - radius * 0.62f).coerceAtLeast(unit * 0.13f),
@@ -166,6 +170,7 @@ internal fun VinylArtwork(
     appearance: VinylAppearance? = null,
     moving: () -> Float = { 0f },
     showArm: Boolean = true,
+    landscape: Boolean = false,
 ) {
     val saved by PlayerSettings.vinylAppearance.collectAsStateWithLifecycle()
     val style = appearance ?: saved
@@ -173,11 +178,15 @@ internal fun VinylArtwork(
     val blurReduced by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     var seeking by remember { mutableStateOf(false) }
     Box(modifier) {
-        VinylDisc(artwork, trackKey, style, palette, isPlaying && !reduced, shown, { seeking }, Modifier.fillMaxSize())
+        VinylDisc(
+            artwork, trackKey, style, palette, isPlaying && !reduced, shown, { seeking }, Modifier.fillMaxSize(),
+            landscape = landscape,
+        )
         if (showArm) {
             VinylTonearm(
                 shown, onScrub, onFinish, onCancel, { seeking = it }, reduced, blurReduced, moving,
                 Modifier.fillMaxSize(),
+                landscape = landscape,
             )
         }
     }
@@ -284,6 +293,7 @@ internal fun VinylDisc(
     maxDiscBottom: Float? = null,
     landscape: Boolean = false,
     dropElevation: () -> Float = { 0f },
+    wholeDisc: Boolean = false,
 ) {
     var rotation by remember(trackKey) { mutableFloatStateOf(lastRecordPhases[trackKey] ?: 0f) }
     val foreground = com.music.bitchord.ui.rememberIsForeground()
@@ -353,7 +363,7 @@ internal fun VinylDisc(
 
     BoxWithConstraints(modifier) {
         val geometry = with(density) {
-            RecordGeometry(Size(maxWidth.toPx(), maxHeight.toPx()), mountTopInset, maxDiscBottom, landscape)
+            RecordGeometry(Size(maxWidth.toPx(), maxHeight.toPx()), mountTopInset, maxDiscBottom, landscape, wholeDisc)
         }
         val radius = with(density) { geometry.radius.toDp() }
         val left = with(density) { (geometry.center.x - geometry.radius).toDp() }
@@ -364,7 +374,7 @@ internal fun VinylDisc(
         // Soft drop shadow behind the disc: dynamically softens, widens, and offsets while the
         // vinyl is dropping down onto the platter, then tightens right underneath as it lands.
         Box(Modifier.fillMaxSize().drawWithCache {
-            val g = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape)
+            val g = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape, wholeDisc)
             val baseShadowAt = g.center + Offset(g.radius * 0.024f, g.radius * 0.057f)
             val baseOuter = (g.radius * 1.16f).coerceAtLeast(1f)
             val restShadow = Brush.radialGradient(
@@ -507,7 +517,7 @@ internal fun VinylDisc(
         // Lightweight dynamic needle-tip highlight arc (decoupled from the static groove layer so
         // 500ms progress ticks never invalidate or redraw the vinyl grooves).
         Box(Modifier.fillMaxSize().drawWithCache {
-            val g = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape)
+            val g = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape, wholeDisc)
             val c = g.center
             val idleLight = Brush.sweepGradient(
                 0f to Color.Transparent, 0.034f to Color.White.copy(alpha = 0.16f),
@@ -955,6 +965,7 @@ internal fun VinylTonearm(
     landscape: Boolean = false,
     recordLanded: Boolean = true,
     onNeedleSeated: (Boolean) -> Unit = {},
+    wholeDisc: Boolean = false,
 ) {
     val measurer = rememberTextMeasurer()
     val timeStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
@@ -1043,7 +1054,7 @@ internal fun VinylTonearm(
     val gesture = Modifier.seekArtwork(
         armPosition, onScrub, onFinish, onCancel, claimDown = true,
         accepts = { bounds, down, tolerance, fraction ->
-            val g = RecordGeometry(bounds, mountTopInset, maxDiscBottom, landscape)
+            val g = RecordGeometry(bounds, mountTopInset, maxDiscBottom, landscape, wholeDisc)
             val tip = g.tip(fraction)
             val armDir = tip - g.pivot
             // Restrict touch hitbox to the headshell and lower 40% of the arm
@@ -1057,7 +1068,7 @@ internal fun VinylTonearm(
         },
         along = { _, _, _ -> true },
         fraction = { bounds, down, current, initial ->
-            val g = RecordGeometry(bounds, mountTopInset, maxDiscBottom, landscape)
+            val g = RecordGeometry(bounds, mountTopInset, maxDiscBottom, landscape, wholeDisc)
             val before = down - g.pivot
             val after = current - g.pivot
             val change = atan2(after.y, after.x) - atan2(before.y, before.x)
@@ -1069,7 +1080,7 @@ internal fun VinylTonearm(
         // Static plinth mount, cue lever, and gimbal base: cached brushes with zero offscreen GPU texture,
         // smooth machined shading with zero harsh stroke outlines.
         Box(Modifier.fillMaxSize().drawWithCache {
-            val g = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape)
+            val g = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape, wholeDisc)
             val u = g.unit
             val mountSize = Size(u * 0.148f, u * 0.248f)
             val mount = g.pivot - Offset(mountSize.width * 0.5f, mountSize.height * 0.34f)
@@ -1115,7 +1126,7 @@ internal fun VinylTonearm(
             }
         })
         Canvas(Modifier.fillMaxSize().then(gesture).artworkSeekControls(shown, durationMs, onScrub, onFinish)) {
-            val g = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape)
+            val g = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape, wholeDisc)
             if (g.radius <= 1f) return@Canvas
             val u = g.unit
             val phase = trip.value

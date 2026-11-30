@@ -1726,4 +1726,9 @@
     <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
+    <string name="reset_dac_settings">Réinitialiser les réglages DAC enregistrés</string>
+    <string name="reset_dac_settings_subtitle">Oublier le volume, le pilote et les sorties enregistrés pour chaque DAC</string>
+    <string name="reset_dac_settings_warning" formatted="false">Chaque DAC repartira comme neuf, à 40 % de volume ou moins. Le DAC connecté change immédiatement.</string>
+    <string name="reset_dac_settings_confirm">Réinitialiser</string>
+    <string name="dac_volume_software">Volume logiciel</string>
 </resources>

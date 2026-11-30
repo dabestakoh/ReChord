@@ -34,7 +34,7 @@ Normal output is always the last resort. **Exact** outputs keep the track's samp
 - A converting step is offered only where that driver has no exact format to offer (AAudio, which cannot be asked, skips the exact format instead).
 - A USB fallback from Direct USB, and Direct PCM on USB, never convert.
 - Direct PCM needs Android to report direct support for the format; it needs no bit-perfect profile from the DAC.
-- Software volume on Direct USB is reported as 100 / 100 Bit-Perfect at any level above silence.
+- Software volume is reported as 100 / 100 Bit-Perfect at any level above silence, on every path.
 
 ## Direct PCM depth ladder
 
@@ -65,7 +65,19 @@ Steering (`DirectRouting`):
 | Stalled again | as for a rejected format |
 | Anything else | 30 seconds (and never again within the same stream) |
 
-Nothing learned from a failure is written to disk. The probed capabilities of a built-in output are still cached in `rechord_dac_capabilities`.
+A failure blocked "as for a rejected format" is also saved for that DAC (`DacMemory`), until an app or Android update or **Reset saved DAC settings**. One-off failures are never saved. The probed capabilities of a built-in output are cached in `rechord_dac_capabilities`.
+
+## DAC volume and saved settings
+
+No path starts louder than the listener set it. `DacMemory` keeps, per DAC (USB: vendor, product, serial; Android outputs: type, product name, address): volume, USB driver choice and lasting failures.
+
+- A DAC with no saved level starts at 40%, or lower if its own volume is lower. Silence is never saved.
+- Direct USB hardware volume is set before audio. If it cannot be read, set or confirmed, the app's volume applies at the same level.
+- On close the DAC is restored to its earlier level, never louder than the level last heard.
+- Android bit-perfect, Direct PCM and AAudio have no DAC volume the app can reach: the sink scales the samples, and the volume buttons and in-app bar control it.
+- A DAC without a saved driver uses the default driver. A choice made while it is connected belongs to it.
+- A declined USB permission is not saved.
+- **Reset saved DAC settings** forgets everything and lowers a connected DAC to 40% at once.
 
 ## Ready indicator
 

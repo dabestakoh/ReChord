@@ -210,8 +210,13 @@ class UsbAudioLogicTest {
         val volume = UsbVolume.Volume.open(io, UsbVolume.Feature(2, 0, true, listOf(1, 2)))
         volume.set(io, -12.0)
         assertEquals(-12 * 256, io.levels[0])
-        volume.restore(io)
+        volume.restore(io, 0.0)
         assertEquals(0, io.levels[0])
+        assertEquals(Short.MIN_VALUE.toInt(), io.levels[1])
+
+        // A DAC found louder than the level in use is not handed back that loud.
+        volume.restore(io, -20.0)
+        assertEquals(-20 * 256, io.levels[0])
         assertEquals(Short.MIN_VALUE.toInt(), io.levels[1])
     }
 

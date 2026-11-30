@@ -15,6 +15,7 @@ import android.hardware.usb.UsbManager
 import android.media.AudioManager
 import android.os.Build
 import android.util.Log
+import com.music.bitchord.BuildConfig
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.playback.AudioRouting
@@ -68,6 +69,9 @@ internal interface BitPerfectOutputs {
 
     /** See [BitPerfectOutput.normalOutputPending]. */
     fun normalOutputPending(): Boolean
+
+    /** The volume the sink must apply to [transport]'s samples; null when it applies none. */
+    fun softwareLevel(transport: BitPerfectTransport): Float? = null
 }
 
 /**
@@ -161,6 +165,8 @@ internal object BitPerfectOutput {
     @Volatile private var effectiveMode: BitPerfectMode = BitPerfectMode.OFF
 
     private const val CAPABILITY_PREFS = "rechord_dac_capabilities"
+    private const val MEMORY_PREFS = "rechord_dac_memory"
+    private const val LEGACY_VOLUME_PREFIX = "usb_sw_vol_"
     private val probeExecutor = Executors.newSingleThreadExecutor { Thread(it, "ReChord-DAC-probe") }
 
     internal data class WiredCapabilities(
@@ -351,6 +357,7 @@ internal object BitPerfectOutput {
         val directDevice = if (mode == BitPerfectMode.USB_DIRECT) {
             UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)
         } else null
+        applySavedDriver(context)
         refreshFixedVolumeDevice(context, directDevice)
         val direct = active as? UsbDirectTransport
         val attachment = usbSettings.attachment
@@ -412,6 +419,8 @@ internal object BitPerfectOutput {
             }
 
             override fun normalOutputPending() = normalOutputPending(app)
+
+            override fun softwareLevel(transport: BitPerfectTransport) = sinkLevel(transport)
         }
     }
 
@@ -564,7 +573,10 @@ internal object BitPerfectOutput {
         context.getSystemService(AudioManager::class.java)?.let(MixerTransport::usbDevice) != null
     }
 
-    private val routeMemory = RouteMemory { android.os.SystemClock.elapsedRealtime() }
+    private val routeMemory = RouteMemory(
+        clock = { android.os.SystemClock.elapsedRealtime() },
+        onLasting = { candidate, reason -> saveLastingFailure(candidate, reason) },
+    )
     private var routedSettings: SettingsSnapshot? = null
     private var routedWiredId: Int? = null
     @Volatile private var activeUsbPolicy: ActiveUsbPolicy? = null
@@ -751,7 +763,14 @@ internal object BitPerfectOutput {
     }
 
     private fun plan(context: Context, inputs: RoutingInputs): RoutePlan {
-        val plan = OutputRoutePlanner.plan(inputs, routeMemory::blocked)
+        val memory = dacMemory(context)
+        val audio = context.getSystemService(AudioManager::class.java)
+        val ids = HashMap<String, DacId?>()
+        val plan = OutputRoutePlanner.plan(inputs) { candidate ->
+            routeMemory.blocked(candidate) ?: ids.getOrPut(candidate.attachment) {
+                dacId(context, audio, candidate.attachment)
+            }?.let { memory.failure(it, candidate) }
+        }
         // While the DAC is between drivers its absence proves nothing.
         if (!normalOutputPending(context)) {
             routeExhausted = OutputRoutePlanner.exhausted(plan, inputs.format.channels, routeExhausted)
@@ -799,8 +818,11 @@ internal object BitPerfectOutput {
         offerBlockedApproval(context, plan)
         val usbRevision = routeMemory.usbRevision
         val softwareVolume = AppSettings.usbSoftwareVolume.value
+        var chosen: RouteCandidate? = null
         val transport = try {
-            supervisor.open(plan) { candidate -> openCandidate(context, audio, inputs, candidate) }
+            supervisor.open(plan) { candidate ->
+                openCandidate(context, audio, inputs, candidate).also { chosen = candidate }
+            }
         } catch (error: BitPerfectTransportException) {
             if (!error.awaitsHandback && plan.mode == BitPerfectMode.USB_DIRECT &&
                 inputs.device.androidUsb == null && normalOutputPending(context)
@@ -818,8 +840,19 @@ internal object BitPerfectOutput {
         if (direct != null) _usbHasHardwareVolume.value = direct.volume != null
         activeUsbPolicy = direct?.let { ActiveUsbPolicy(usbRevision, softwareVolume, inputs.settings.convert) }
         active = transport
+        // Outputs with no volume of their own that the app can reach start at the
+        // DAC's saved level, and are scaled by the sink.
+        if (direct == null) {
+            val id = chosen?.let { dacId(context, audio, it.attachment) }
+            val level = DacMemory.startLevel(id?.let(dacMemory(context)::volume), current = null)
+            id?.let { dacMemory(context).saveVolume(it, level) }
+            sinkVolume = SinkVolume(transport, level)
+            volumeTarget = id?.let { VolumeTarget(transport, it) }
+        }
         publishVolume(direct?.volume)
-        DacVolume.onSoftwareLevel(direct?.takeIf { it.softwareVolume }?.softwareLevel)
+        DacVolume.onSoftwareLevel(
+            if (direct == null) sinkVolume?.level else direct.takeIf { it.softwareVolume }?.softwareLevel,
+        )
         return transport
     }
 
@@ -892,7 +925,11 @@ internal object BitPerfectOutput {
         }
         val devKey = deviceKey(device)
         val prefs = context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
-        val persistedLevel = prefs.getFloat("usb_sw_vol_$devKey", -1f).takeIf { it in 0f..1f }
+        val id = usbDacId(device)
+        val memory = dacMemory(context)
+        // A level saved by an earlier version counts only up to the starting cap.
+        val saved = memory.volume(id) ?: prefs.getFloat("$LEGACY_VOLUME_PREFIX$devKey", -1f)
+            .takeIf { it > 0f && it <= 1f }?.coerceAtMost(DacMemory.START_CAP)
         try {
             return UsbDirectTransport.open(
                 manager = usb,
@@ -902,15 +939,15 @@ internal object BitPerfectOutput {
                 sourceBits = format.sourceBits,
                 convert = convert,
                 allowFixedVolume = isFixedVolumeApproved(context, device),
-                rememberedDb = UsbDirectDevices.rememberedVolume(device.deviceId),
+                savedLevel = saved,
                 softwareVolume = AppSettings.usbSoftwareVolume.value,
-                softwareLevel = persistedLevel ?: 0.5f,
                 keepAliveSpeaker = context.getSystemService(AudioManager::class.java)
                     ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
                     ?.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER },
             ).also { direct ->
                 prefs.edit().putBoolean("usb_hw_vol_$devKey", direct.volume != null).apply()
-                usbVolumeTarget = UsbVolumeTarget(direct, devKey)
+                memory.saveVolume(id, direct.startLevel)
+                volumeTarget = VolumeTarget(direct, id)
             }
         } catch (error: BitPerfectTransportException) {
             if (error.awaitsHandback) handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
@@ -923,16 +960,131 @@ internal object BitPerfectOutput {
         }
     }
 
-    private data class UsbVolumeTarget(val transport: UsbDirectTransport, val preferenceKey: String)
-    @Volatile private var usbVolumeTarget: UsbVolumeTarget? = null
+    private data class VolumeTarget(val transport: BitPerfectTransport, val dac: DacId)
+    @Volatile private var volumeTarget: VolumeTarget? = null
+
+    /** The app's own volume for an open output the sink scales. */
+    private data class SinkVolume(val transport: BitPerfectTransport, val level: Float)
+    @Volatile private var sinkVolume: SinkVolume? = null
+
+    /** Null when the transport handles its own volume; otherwise the level the sink applies. */
+    private fun sinkLevel(transport: BitPerfectTransport): Float? {
+        if (transport is UsbDirectTransport) return null
+        return sinkVolume?.takeIf { it.transport === transport }?.level ?: DacMemory.START_CAP
+    }
+
+    @Volatile private var memoryInstance: DacMemory? = null
+
+    private fun dacMemory(context: Context): DacMemory = memoryInstance ?: synchronized(this) {
+        memoryInstance ?: DacMemory(
+            object : DacMemory.Store {
+                private val prefs = context.applicationContext
+                    .getSharedPreferences(MEMORY_PREFS, Context.MODE_PRIVATE)
+
+                override fun get(key: String): String? = prefs.getString(key, null)
+                override fun put(key: String, value: String) = prefs.edit().putString(key, value).apply()
+                override fun clear() = prefs.edit().clear().apply()
+            },
+            stamp = "${BuildConfig.VERSION_CODE}|${Build.FINGERPRINT}",
+        ).also { memoryInstance = it }
+    }
+
+    private fun usbDacId(device: UsbDevice): DacId = DacId.usb(
+        model = "${device.vendorId}:${device.productId}:${device.manufacturerName.orEmpty()}:" +
+            device.productName.orEmpty(),
+        serial = runCatching { device.serialNumber }.getOrNull().orEmpty(),
+    )
+
+    /** Which DAC a candidate's attachment stands for, the same one whichever path reaches it. */
+    private fun dacId(context: Context, audio: AudioManager?, attachment: String): DacId? {
+        val wired = attachment.startsWith(WIRED_ATTACHMENT)
+        val device = audio?.let {
+            if (wired) ExclusiveTransport.wiredHiResDevice(it) else MixerTransport.usbDevice(it)
+        }
+        if (!wired) {
+            val manager = UsbDirectDevices.manager(context)
+            val direct = manager?.let(UsbDirectDevices::audioDevice)
+            // With several USB devices attached, the USB identity must belong to
+            // the output Android names; Direct USB has no Android output.
+            val matches = direct != null && (device == null || manager.deviceList.size == 1 ||
+                direct.productName?.let { device.productName?.toString()?.contains(it) } == true)
+            if (matches) return usbDacId(requireNotNull(direct))
+        }
+        if (device == null) return null
+        val address = if (Build.VERSION.SDK_INT >= 28) device.address.orEmpty() else ""
+        return DacId.output(device.type, device.productName?.toString().orEmpty(), address)
+    }
+
+    private fun saveLastingFailure(candidate: RouteCandidate, reason: SkipReason) {
+        val context = appContextForApprovals ?: return
+        val audio = context.getSystemService(AudioManager::class.java)
+        val id = dacId(context, audio, candidate.attachment) ?: return
+        dacMemory(context).saveFailure(id, candidate, reason)
+    }
+
+    private var driverDac: String? = null
+
+    /** Applies the USB driver saved for a newly connected DAC, or the default without one. */
+    private fun applySavedDriver(context: Context) {
+        val id = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)?.let(::usbDacId)
+        val name = id?.read?.first()
+        if (name == driverDac) return
+        driverDac = name
+        val memory = dacMemory(context)
+        val current = AppSettings.usbBitPerfectDriver.value
+        val saved = id?.let(memory::driver)
+        if (saved != null && memory.defaultDriver == null) memory.defaultDriver = current
+        val wanted = saved ?: memory.defaultDriver ?: return
+        if (wanted != current) AppSettings.setUsbBitPerfectDriver(wanted)
+    }
+
+    /** The listener chose a USB driver: it belongs to the connected DAC, or is the default. */
+    @Synchronized
+    fun chooseUsbDriver(context: Context, driver: BitPerfectMode) {
+        val memory = dacMemory(context)
+        val id = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)?.let(::usbDacId)
+        if (id == null) {
+            memory.defaultDriver = driver
+        } else {
+            if (memory.defaultDriver == null) memory.defaultDriver = AppSettings.usbBitPerfectDriver.value
+            memory.saveDriver(id, driver)
+        }
+        AppSettings.setUsbBitPerfectDriver(driver)
+    }
+
+    /** Forgets every DAC. A connected one drops to the starting level at once. */
+    fun resetSavedDacSettings(context: Context) {
+        synchronized(this) {
+            val memory = dacMemory(context)
+            val defaultDriver = memory.defaultDriver
+            memory.clear()
+            defaultDriver?.let(AppSettings::setUsbBitPerfectDriver)
+            val prefs = context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
+            val legacy = prefs.all.keys.filter { it.startsWith(LEGACY_VOLUME_PREFIX) }
+            prefs.edit().apply { legacy.forEach(::remove) }.apply()
+            routeMemory.clear()
+            routeExhausted = false
+        }
+        // Outside the lock: DacVolume calls back into this object while holding its own.
+        DacVolume.level.value?.takeIf { it > DacMemory.START_CAP }?.let { DacVolume.set(DacMemory.START_CAP) }
+        refreshReady(context)
+        UsbDirectDevices.onChanged?.invoke()
+    }
 
     fun setSoftwareVolume(level: Float) {
-        val (direct, key) = usbVolumeTarget ?: return
-        if (active !== direct || !direct.softwareVolume) return
-        direct.softwareLevel = level
-        appContextForApprovals?.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)?.edit()
-            ?.putFloat("usb_sw_vol_$key", level)
-            ?.apply()
+        val (transport, dac) = volumeTarget ?: run {
+            // An output with no name to save under still follows the control.
+            sinkVolume?.takeIf { it.transport === active }?.let { sinkVolume = it.copy(level = level) }
+            return
+        }
+        if (active !== transport) return
+        if (transport is UsbDirectTransport) {
+            if (!transport.softwareVolume) return
+            transport.softwareLevel = level
+        } else {
+            sinkVolume = SinkVolume(transport, level)
+        }
+        appContextForApprovals?.let { dacMemory(it).saveVolume(dac, level) }
     }
 
     private fun publishVolume(snapshot: UsbVolume.Snapshot?) {
@@ -952,7 +1104,8 @@ internal object BitPerfectOutput {
         leasedStatus = null
         owner = null
         active = null
-        usbVolumeTarget = null
+        volumeTarget = null
+        sinkVolume = null
         activeUsbPolicy = null
         publishVolume(null)
         DacVolume.onSoftwareLevel(null)
@@ -970,7 +1123,12 @@ internal object BitPerfectOutput {
             val transport = (active as? UsbDirectTransport)?.takeIf { it === pending.transport } ?: return@execute
             runCatching { transport.setVolume(pending.db) }
                 .onSuccess { snapshot ->
-                    UsbDirectDevices.rememberVolume(transport.usbDeviceId, snapshot.currentDb)
+                    val level = DacVolume.fractionOf(
+                        snapshot.copy(currentDb = pending.db.coerceAtMost(snapshot.maxDb)),
+                    )
+                    volumeTarget?.takeIf { it.transport === transport }?.let { target ->
+                        appContextForApprovals?.let { dacMemory(it).saveVolume(target.dac, level) }
+                    }
                     synchronized(this) {
                         if (active !== transport) return@onSuccess
                         synchronized(DacVolume) {
