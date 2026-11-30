@@ -11497,6 +11497,7 @@ private open class FfmpegFallbackRenderersFactory(context: Context) : DefaultRen
 private fun withoutUnreliablePlatformDecoders(selector: MediaCodecSelector) =
     MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
         val ffmpegFirst = when (mimeType) {
+            MimeTypes.AUDIO_FLAC -> ffmpegDecodesFlac
             MimeTypes.AUDIO_ALAC -> ffmpegDecodesAlac
             MimeTypes.AUDIO_AC4 -> ffmpegDecodesAc4
             else -> false
@@ -11513,6 +11514,7 @@ private fun withoutUnreliablePlatformDecoders(selector: MediaCodecSelector) =
  * native library then loads on the playback thread, as it did before, rather
  * than on the main thread while a player is built.
  */
+private val ffmpegDecodesFlac by lazy { FfmpegLibrary.supportsFormat(MimeTypes.AUDIO_FLAC) }
 private val ffmpegDecodesAlac by lazy { FfmpegLibrary.supportsFormat(MimeTypes.AUDIO_ALAC) }
 private val ffmpegDecodesAc4 by lazy { FfmpegLibrary.supportsFormat(MimeTypes.AUDIO_AC4) }
 

@@ -444,7 +444,7 @@ public:
         auto primingSince = std::chrono::steady_clock::now();
         const size_t primeTarget = std::min(
             state.bytes.capacity() / 2,
-            std::max<size_t>(static_cast<size_t>(chosen.format.sampleRate) * frame / 10, 8192)
+            std::max<size_t>(static_cast<size_t>(chosen.format.sampleRate) * frame / 4, 16384)
         ) / frame * frame;
         constexpr size_t kMinSlots = 6;
         size_t activeSlots = slots.size();
@@ -479,7 +479,7 @@ public:
             if (state.closed) break;
             if (state.flush != state.flushed) {
                 lock.unlock();
-                recoverInterface();
+                require(drain(), "USB cancellation timed out");
                 lock.lock();
                 state.bytes.clear();
                 state.frames = 0;
@@ -495,6 +495,7 @@ public:
                 hadInFlight = false;
                 needsReset = false;
                 priming = true;
+                primingSince = std::chrono::steady_clock::now();
                 state.changed.notify_all();
             }
             // Account for transfers that completed, playing or not, so a pause
@@ -574,7 +575,7 @@ public:
                     if (queued == 0) {
                         primingSince = std::chrono::steady_clock::now();
                     } else if (queued >= primeTarget ||
-                               std::chrono::steady_clock::now() - primingSince >= std::chrono::milliseconds(150)) {
+                               std::chrono::steady_clock::now() - primingSince >= std::chrono::milliseconds(350)) {
                         priming = false;
                     }
                 }
@@ -695,7 +696,7 @@ public:
                 session = std::make_unique<Session>(fd, candidates);
                 const auto &fmt = session->chosen.format;
                 const size_t fBytes = static_cast<size_t>(fmt.subslot) * fmt.channels;
-                const size_t rawCap = std::max<size_t>((static_cast<size_t>(fmt.sampleRate) * fBytes * 3) / 5, 512 * 1024);
+                const size_t rawCap = std::max<size_t>(static_cast<size_t>(fmt.sampleRate) * fBytes, 768 * 1024);
                 const size_t cap = (rawCap / fBytes) * fBytes;
                 {
                     std::lock_guard<std::mutex> lock(state.mutex);
