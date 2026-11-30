@@ -14,6 +14,15 @@ Run Gradle only via the `flash_lite` Build Scout using `--console=plain --quiet`
 - Locale strings check: `./gradlew :app:testDevDebugUnitTest --tests "com.music.bitchord.LocaleStringsTest" --console=plain --quiet`
 - Phone / TV compile: `./gradlew :app:compileDevDebugKotlin --console=plain --quiet` and `./gradlew :tv:compileDevDebugKotlin --console=plain --quiet` (when shared/BuildConfig affects TV)
 
+## Working Rules
+- **Ask vs. Act:** A question is not a request to change anything. Edit only after the user asks for the change.
+- **Evidence:** Check logs, code or device output before naming a cause, and mark anything unproven. For a regression, find the last working version and compare it first.
+- **Verification:** Passing tests do not prove hardware or on-screen behaviour. State what was not checked on a real device.
+- **Safety & Recovery:** Every failure path must recover or fall back safely. When unsure, take the safe default, and never silently lose saved data or quality.
+- **User-Facing Changes:** Add no popups or screen wording unless asked. Keep wording positive unless something is really wrong.
+- **Plans & Reporting:** Keep the plan file current (done, open, known limits) and report every difference from the approved plan.
+- **Review:** Review changes before committing (see Delegation Policy).
+
 ## Hard Guardrails
 - **Giant Files & Planning:** Never read entire giant UI files (e.g., `NowPlayingScreen.kt`, `MainActivity.kt`, `SettingsSheet.kt`) without first querying symbol outlines or targeted `StartLine..EndLine` ranges. Keep `/plan` read-only until approved; keep chat responses in plain, non-technical English.
 - **UI & Build Workarounds:** Preserve the `com.android.tools:r8:8.13.23` D8/R8 debug register-allocation workaround in root `build.gradle.kts` and keep `MainActivity.BitChordApp` under the 64 KB JVM method limit. Audit Portrait/Landscape/DAP/Car/Tablet, `navigationBars ∪ displayCutout` insets, and all toggleable Settings (`reduceDynamicBlur`, `reduceAnimation`, Light/Dark theme).
