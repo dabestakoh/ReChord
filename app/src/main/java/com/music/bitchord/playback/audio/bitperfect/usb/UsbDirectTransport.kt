@@ -313,30 +313,44 @@ internal class UsbDirectTransport private constructor(
  * aware that media playback is active during app switches or screen-off transitions.
  */
 private object SilentKeepAlive {
+    private val executor = java.util.concurrent.Executors.newSingleThreadExecutor {
+        Thread(it, "ReChord-keepalive").apply { isDaemon = true }
+    }
+    @Volatile private var unsupported = false
     private var track: AudioTrack? = null
 
-    @Synchronized
     fun start(speaker: AudioDeviceInfo?) {
-        runCatching {
-            val active = track ?: createTrack(speaker).also { track = it } ?: return
-            if (active.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                active.play()
-                if (active.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                    runCatching { active.release() }
-                    track = null
+        if (unsupported) return
+        executor.execute {
+            runCatching {
+                if (unsupported) return@execute
+                val active = track ?: createTrack(speaker)?.also { track = it } ?: run {
+                    unsupported = true
+                    return@execute
                 }
+                if (active.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    active.play()
+                    if (active.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                        runCatching { active.release() }
+                        track = null
+                        unsupported = true
+                    }
+                }
+            }.onFailure {
+                runCatching { track?.release() }
+                track = null
+                unsupported = true
+                Log.w("UsbDirectTransport", "SilentKeepAlive start failed; disabling", it)
             }
-        }.onFailure {
-            runCatching { track?.release() }
-            track = null
-            Log.w("UsbDirectTransport", "SilentKeepAlive start failed", it)
         }
     }
 
-    @Synchronized
     fun pause() {
-        runCatching {
-            track?.takeIf { it.playState == AudioTrack.PLAYSTATE_PLAYING }?.pause()
+        if (unsupported) return
+        executor.execute {
+            runCatching {
+                track?.takeIf { it.playState == AudioTrack.PLAYSTATE_PLAYING }?.pause()
+            }
         }
     }
 

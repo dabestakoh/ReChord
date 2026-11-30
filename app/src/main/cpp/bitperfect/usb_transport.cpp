@@ -436,6 +436,7 @@ public:
         PacketClock clock(chosen.format.sampleRate, interval);
         uint8_t marker = 0x05;
         auto lastFeedback = std::chrono::steady_clock::now();
+        auto lastUnderrunLog = std::chrono::steady_clock::time_point{};
         bool started = false;
         bool hadInFlight = false;
         bool needsReset = false;
@@ -602,7 +603,11 @@ public:
                     }
                     const size_t available = priming ? 0 : state.bytes.read(slot->bytes.data(), total / frame * frame);
                     if (!priming && available < total) {
-                        __android_log_print(ANDROID_LOG_WARN, "ReChordUsb", "underrun: available=%zu total=%zu", available, total);
+                        const auto now = std::chrono::steady_clock::now();
+                        if (now - lastUnderrunLog >= std::chrono::seconds(1)) {
+                            lastUnderrunLog = now;
+                            __android_log_print(ANDROID_LOG_WARN, "ReChordUsb", "underrun: available=%zu total=%zu", available, total);
+                        }
                     }
                     finishTransfer(slot->bytes.data(), total, available, chosen.format, marker);
                     slot->musicFrames = available / frame;

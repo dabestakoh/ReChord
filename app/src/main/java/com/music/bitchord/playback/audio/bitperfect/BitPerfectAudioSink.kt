@@ -506,7 +506,7 @@ internal class BitPerfectAudioSink(
     /** Releases the device once playing has been stopped for [IDLE_RELEASE_MS]. */
     private fun releaseIfIdle() {
         val active = transport ?: return
-        if (playing || !active.driver.releasesWhenIdle) return
+        if (playing || writtenFrames == 0L || !active.driver.releasesWhenIdle) return
         // Opened without ever playing (a queue restored paused, say): count from now.
         if (pausedAtMs == NOT_PAUSED) pausedAtMs = clock()
         if (clock() - pausedAtMs >= IDLE_RELEASE_MS) suspend()
@@ -758,7 +758,7 @@ internal class BitPerfectAudioSink(
         private const val MAX_TIMESTAMP_DRIFT_US = 200_000L
 
         /** A pause this long releases a direct USB or AAudio exclusive device. */
-        const val IDLE_RELEASE_MS = 500L
+        const val IDLE_RELEASE_MS = 5_000L
         private const val NOT_PAUSED = -1L
     }
 }
