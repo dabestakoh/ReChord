@@ -89,10 +89,20 @@ internal class BitPerfectRoutingSink(
         presentationTimeUs: Long,
         encodedAccessUnitCount: Int,
     ): Boolean {
-        retiring?.let { outgoing ->
-            outgoing.playToEndOfStream()
-            if (!outgoing.isEnded()) return false
-            outgoing.reset()
+        try {
+            retiring?.let { outgoing ->
+                outgoing.playToEndOfStream()
+                if (!outgoing.isEnded()) return false
+                outgoing.reset()
+                retiring = null
+                if (playing) active.play()
+            }
+        } catch (_: AudioSink.InitializationException) {
+            runCatching { retiring?.reset() }
+            retiring = null
+            if (playing) active.play()
+        } catch (_: AudioSink.WriteException) {
+            runCatching { retiring?.reset() }
             retiring = null
             if (playing) active.play()
         }

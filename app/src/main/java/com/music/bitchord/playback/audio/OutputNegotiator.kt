@@ -234,7 +234,6 @@ object OutputNegotiator {
             return OutputDescriptor(
                 transport = TransportType.AUDIO_TRACK,
                 encoding = when {
-                    native24 && !processingEnabled -> PcmEncoding.PCM_24BIT_PACKED
                     float -> PcmEncoding.PCM_FLOAT
                     native24 -> PcmEncoding.PCM_24BIT_PACKED
                     else -> PcmEncoding.PCM_16BIT

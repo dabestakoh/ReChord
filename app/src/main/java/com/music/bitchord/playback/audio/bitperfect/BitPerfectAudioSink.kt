@@ -745,6 +745,10 @@ internal class BitPerfectAudioSink(
             current?.let {
                 outputs.markFailed(it.sampleRate, it.channelCount, it.sourceBits, error.message ?: "direct_pcm_failed")
             }
+        } else if (transport is UsbDirectTransport) {
+            current?.let {
+                outputs.markFailed(it.sampleRate, it.channelCount, it.sourceBits, error.message ?: "usb_direct_failed")
+            }
         }
         return AudioSink.WriteException(
             AudioTrack.ERROR_DEAD_OBJECT,

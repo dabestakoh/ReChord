@@ -132,7 +132,7 @@ internal class DirectAudioTrackTransport private constructor(
     companion object {
         private const val TAG = "DirectAudioTrack"
         private const val MAX_RATE_ATTEMPTS = 3
-        private const val STALL_TIMEOUT_MS = 1500L
+        private const val STALL_TIMEOUT_MS = 800L
 
         val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -147,8 +147,8 @@ internal class DirectAudioTrackTransport private constructor(
             val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
             val candidateDepths = buildList {
                 if (Build.VERSION.SDK_INT >= 31) {
-                    add(24)
                     add(32)
+                    add(24)
                 }
                 add(16)
             }
@@ -206,8 +206,8 @@ internal class DirectAudioTrackTransport private constructor(
             }
             val candidateDepths = buildList {
                 if (Build.VERSION.SDK_INT >= 31) {
-                    add(24)
                     add(32)
+                    add(24)
                 }
                 add(16)
             }
@@ -220,10 +220,10 @@ internal class DirectAudioTrackTransport private constructor(
                         isDirectSupported(format)
                     }
                 if (supportedDepths.isEmpty()) continue
-                val chosenBits = (if (convert) {
-                    BitPerfectPcm.dacBits(sourceBits, supportedDepths)
-                } else {
-                    BitPerfectPcm.outputBits(sourceBits, supportedDepths)
+                val chosenBits = (when {
+                    sourceBits >= 24 && 32 in supportedDepths -> 32
+                    convert -> BitPerfectPcm.dacBits(sourceBits, supportedDepths)
+                    else -> BitPerfectPcm.outputBits(sourceBits, supportedDepths)
                 }) ?: continue
                 val encoding = encodingForBits(chosenBits) ?: continue
                 val audioFormat = buildAudioFormat(candidateRate, mask, chosenBits) ?: continue

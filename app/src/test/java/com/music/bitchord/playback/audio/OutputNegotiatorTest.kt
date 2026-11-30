@@ -41,7 +41,8 @@ class OutputNegotiatorTest {
             ).output
 
         assertEquals(PcmEncoding.PCM_16BIT, select(16, true, true).encoding)
-        assertEquals(PcmEncoding.PCM_24BIT_PACKED, select(24, true, true).encoding)
+        assertEquals(PcmEncoding.PCM_FLOAT, select(24, true, true).encoding)
+        assertEquals(PcmEncoding.PCM_24BIT_PACKED, select(24, false, true).encoding)
         assertEquals(PcmEncoding.PCM_FLOAT, select(24, true, false).encoding)
         assertEquals(PcmEncoding.PCM_FLOAT, select(32, true, true).encoding)
         assertEquals(PcmEncoding.PCM_FLOAT, select(16, true, false, processing = true).encoding)
