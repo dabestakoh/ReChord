@@ -27,6 +27,7 @@ class BitPerfectAudioSinkTest {
         override val driver: BitPerfectDriver = BitPerfectDriver.ANDROID_MIXER,
     ) : BitPerfectTransport {
         override val deviceName = "Fake DAC"
+        override val generation = nextTransportGeneration()
         override val bufferSizeFrames = capacityFrames.toLong()
         val frameBytes = channelCount * outputBits / 8
         val bytes = java.io.ByteArrayOutputStream()
@@ -36,22 +37,44 @@ class BitPerfectAudioSinkTest {
         var stopped = false
         var released = false
         var failOnWrite = false
+        var faultAfterWrite = false
+        var fault: TransportFailure? = null
+        var maxWriteFrames = Int.MAX_VALUE
+        var staleHealth = false
 
-        override fun write(buffer: ByteBuffer): Int {
-            if (failOnWrite) throw BitPerfectTransportException("route_changed")
-            val room = ((capacityFrames - (written - played)) * frameBytes).toInt()
-            val count = minOf(room, buffer.remaining()) / frameBytes * frameBytes
-            repeat(count) { bytes.write(buffer.get().toInt()) }
-            written += count / frameBytes
-            return count
+        override fun write(buffer: ByteBuffer, generation: Long, startFrame: Long): WriteResult {
+            assertEquals(this.generation, generation)
+            assertEquals(written, startFrame)
+            if (failOnWrite) return WriteResult.Failed(TransportFailure(FailureKind.ROUTE_CHANGED, "route_changed"))
+            val room = (capacityFrames - (written - played)).toInt()
+            val frames = minOf(room, buffer.remaining() / frameBytes, maxWriteFrames)
+            if (frames == 0) return WriteResult.Backpressure
+            val view = buffer.duplicate()
+            repeat(frames * frameBytes) { bytes.write(view.get().toInt()) }
+            written += frames
+            if (faultAfterWrite) fault = TransportFailure(FailureKind.IO, "failed after accepting a prefix")
+            return WriteResult.Accepted(frames)
         }
 
         override fun play() { playing = true }
         override fun pause() { playing = false }
         override fun flush() { written = 0; played = 0; bytes.reset() }
-        override fun stop() { stopped = true }
-        override fun playedFrames() = played
-        override fun release() { released = true }
+        override fun requestDrain(finalFrame: Long) {
+            assertEquals(written, finalFrame)
+            stopped = true
+        }
+        override fun healthCheck(): HealthSnapshot {
+            val state = when {
+                released -> TransportState.CLOSED
+                fault != null -> TransportState.FAILED
+                stopped && played == written -> TransportState.DRAINED
+                stopped -> TransportState.DRAINING
+                playing -> TransportState.RUNNING
+                else -> TransportState.PAUSED
+            }
+            return HealthSnapshot(if (staleHealth) generation - 1 else generation, state, played, fault)
+        }
+        override fun close() { released = true }
 
         fun advance(frames: Long) {
             played = minOf(written, played + frames)
@@ -63,7 +86,6 @@ class BitPerfectAudioSinkTest {
         val statuses = mutableListOf<BitPerfectOutput.Status>()
         var available = true
         var failOpen = false
-        var failures = 0
         val normalConfigurations = mutableListOf<Triple<Int, Int, Int>>()
 
         /** A DAC that stops here, as one on a capped USB-C dongle does. */
@@ -71,20 +93,32 @@ class BitPerfectAudioSinkTest {
         var dacBits: Int? = null
         var driver = BitPerfectDriver.ANDROID_MIXER
         var releases = 0
+        var policyCurrent = true
+        var maxWriteFrames = Int.MAX_VALUE
+        private var owner: Any? = null
 
-        override fun canOpen(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) = available
+        override fun canOpen(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) =
+            available && (owner == null || owner === requester)
 
         override fun open(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any): BitPerfectTransport {
             if (failOpen) throw BitPerfectTransportException("unsupported")
+            check(owner == null)
+            owner = requester
             return FakeTransport(dacRate ?: sampleRate, channels, dacBits ?: maxOf(sourceBits, 24), driver = driver)
+                .apply { maxWriteFrames = this@FakeOutputs.maxWriteFrames }
                 .also(opened::add)
         }
 
-        override fun release(requester: Any) { releases++ }
-        override fun markFailed(sampleRate: Int, channels: Int, sourceBits: Int, reason: String) { failures++ }
-        override fun publish(status: BitPerfectOutput.Status) { statuses += status }
-        override fun publishIdle() = Unit
-        override fun reportAndroidMixerFallback(sampleRate: Int, channels: Int, sourceBits: Int) {
+        override fun release(requester: Any) {
+            if (owner === requester) {
+                releases++
+                owner = null
+            }
+        }
+        override fun publish(status: BitPerfectOutput.Status, requester: Any) { statuses += status }
+        override fun publishIdle(requester: Any) = Unit
+        override fun isPolicyCurrent(transport: BitPerfectTransport) = policyCurrent
+        override fun reportAndroidMixerFallback(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) {
             normalConfigurations.add(Triple(sampleRate, channels, sourceBits))
         }
         var pendingNormal = false
@@ -111,7 +145,7 @@ class BitPerfectAudioSinkTest {
     }
 
     @Test
-    fun reusesDirectUsbForSamePcmWithNewTrackTrim() {
+    fun endsPreviousGenerationBeforeNewTrackTrim() {
         val outputs = FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
         val sink = BitPerfectAudioSink(outputs)
         sink.configure(config(format(delay = 1)))
@@ -125,9 +159,9 @@ class BitPerfectAudioSinkTest {
 
         sink.configure(config(format(delay = 2)))
         assertTrue(sink.handleBuffer(pcm16(4, start = 10), 0, 1))
-        assertEquals(1, outputs.opened.size)
-        assertFalse(transport.released)
-        assertEquals(2L, transport.written)
+        assertEquals(2, outputs.opened.size)
+        assertTrue(transport.released)
+        assertEquals(2L, outputs.opened.last().written)
         assertTrue(outputs.statuses.last().openingUsb)
     }
 
@@ -214,6 +248,7 @@ class BitPerfectAudioSinkTest {
         assertFalse(sink.isEnded())
         assertTrue(sink.hasPendingData())
         transport.advance(100)
+        sink.getCurrentPositionUs(true)
         assertTrue(sink.isEnded())
     }
 
@@ -226,7 +261,7 @@ class BitPerfectAudioSinkTest {
         val big = pcm16(20_000)
         assertFalse(sink.handleBuffer(big, 0, 1))
         val transport = outputs.opened.single()
-        assertEquals(8192, transport.written)
+        assertEquals(8192L, transport.written)
         transport.advance(8192)
         // Re-handed the same buffer, as the renderer does.
         while (!sink.handleBuffer(big, 0, 1)) transport.advance(8192)
@@ -235,7 +270,7 @@ class BitPerfectAudioSinkTest {
     }
 
     @Test
-    fun flushKeepsTheDeviceOpenAndRestartsTheClock() {
+    fun flushFencesTheOldGenerationAndRestartsTheClock() {
         val outputs = FakeOutputs()
         val sink = BitPerfectAudioSink(outputs)
         sink.play()
@@ -244,7 +279,8 @@ class BitPerfectAudioSinkTest {
         sink.flush()
         assertEquals(AudioSink.CURRENT_POSITION_NOT_SET, sink.getCurrentPositionUs(false))
         sink.handleBuffer(pcm16(441), 30_000_000, 1)
-        assertEquals(1, outputs.opened.size)
+        assertEquals(2, outputs.opened.size)
+        assertTrue(outputs.opened.first().released)
         assertEquals(30_000_000, sink.getCurrentPositionUs(false))
     }
 
@@ -330,6 +366,7 @@ class BitPerfectAudioSinkTest {
         assertEquals(50_000, sink.getCurrentPositionUs(false))
         assertFalse(sink.isEnded())
         transport.advance(2400)
+        sink.getCurrentPositionUs(true)
         assertTrue(sink.isEnded())
     }
 
@@ -345,7 +382,7 @@ class BitPerfectAudioSinkTest {
     }
 
     @Test
-    fun failedOpenIsRecordedAndRaisedAsRecoverable() {
+    fun failedOpenIsRaisedAsRecoverable() {
         val outputs = FakeOutputs().apply { failOpen = true }
         val sink = BitPerfectAudioSink(outputs)
         sink.configure(config(format()))
@@ -355,7 +392,6 @@ class BitPerfectAudioSinkTest {
         } catch (error: AudioSink.InitializationException) {
             assertTrue(error.isRecoverable)
         }
-        assertEquals(1, outputs.failures)
     }
 
     @Test
@@ -458,19 +494,6 @@ class BitPerfectAudioSinkTest {
         assertEquals(60_000_000, sink.getCurrentPositionUs(false))
     }
 
-    @Test
-    fun recentBytesKeepsTheNewestAcrossTheWrap() {
-        val recent = RecentBytes(8)
-        val source = ByteBuffer.allocateDirect(12)
-        repeat(12) { source.put(it.toByte()) }
-        recent.record(source, 0, 5)
-        recent.record(source, 5, 7)
-        assertEquals(8, recent.size)
-        val out = ByteBuffer.allocate(6)
-        recent.copyLast(6, out)
-        assertTrue(byteArrayOf(6, 7, 8, 9, 10, 11).contentEquals(out.array()))
-    }
-
     // ---- Routing --------------------------------------------------------------------------
 
     /** Just enough of an AudioSink to see what the router hands it. */
@@ -480,10 +503,18 @@ class BitPerfectAudioSinkTest {
         var pending = false
         var resets = 0
         var played = false
+        val samples = mutableListOf<Short>()
+        val timestamps = mutableListOf<Long>()
+        var backpressure = false
 
         override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) { configured = audioSinkConfig.format }
         override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+            if (backpressure) return false
             buffers++
+            timestamps += presentationTimeUs
+            if (configured?.pcmEncoding == C.ENCODING_PCM_16BIT) {
+                while (buffer.remaining() >= 2) samples += buffer.short
+            }
             buffer.position(buffer.limit())
             return true
         }
@@ -614,7 +645,202 @@ class BitPerfectAudioSinkTest {
         assertEquals(0, normal.buffers)
         outputs.pendingNormal = false
         assertTrue(router.handleBuffer(input, 1_000, 1))
-        assertEquals(1, normal.buffers)
+        assertEquals(2, normal.buffers)
+    }
+
+    @Test
+    fun positiveShortWriteThenFaultReplaysFromConfirmedFrameWithSingleTrim() {
+        val outputs = FakeOutputs().apply { dacBits = 16 }
+        val normal = RecordingSink()
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs))
+        val input = format(rate = 48000, delay = 2).buildUpon().setEncoderPadding(1).build()
+        router.configure(config(input))
+        router.play()
+
+        assertTrue(router.handleBuffer(pcm16(6), 1_000_000, 1))
+        val transport = outputs.opened.single()
+        transport.advance(2)
+        transport.maxWriteFrames = 1
+        transport.faultAfterWrite = true
+        assertTrue(router.handleBuffer(pcm16(5, start = 12), 1_000_125, 1))
+        assertFalse(router.isBitPerfect)
+        assertTrue(transport.released)
+        assertEquals(4L, transport.written)
+        assertEquals(0, normal.configured?.encoderDelay)
+        assertEquals(0, normal.configured?.encoderPadding)
+
+        router.playToEndOfStream()
+        assertEquals((8..19).map(Int::toShort), normal.samples)
+        assertEquals(1_000_041L, normal.timestamps.first())
+        assertTrue(router.isEnded())
+    }
+
+    @Test
+    fun drainFaultReplaysWithoutAnotherRendererBuffer() {
+        val outputs = FakeOutputs().apply { dacBits = 16 }
+        val normal = RecordingSink()
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs))
+        router.configure(config(format(rate = 48000)))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(10), 0, 1))
+        val transport = outputs.opened.single()
+        transport.advance(4)
+        router.playToEndOfStream()
+        assertTrue(transport.stopped)
+        transport.fault = TransportFailure(FailureKind.TIMEOUT, "drain stalled")
+        router.getCurrentPositionUs(true)
+        assertEquals((8..19).map(Int::toShort), normal.samples)
+        assertEquals(listOf(83L), normal.timestamps)
+        assertTrue(router.isEnded())
+    }
+
+    @Test
+    fun rateConvertedFailureReplaysDecodedSourceAtItsOriginalRate() {
+        val outputs = FakeOutputs().apply { dacRate = 48000; dacBits = 16 }
+        val normal = RecordingSink()
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs))
+        router.configure(config(format(rate = 96000)))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(1024), 1_000_000, 1))
+        val transport = outputs.opened.single()
+        transport.advance(256)
+        transport.fault = TransportFailure(FailureKind.IO, "transport disconnected")
+        router.getCurrentPositionUs(false)
+
+        assertEquals(96000, normal.configured?.sampleRate)
+        assertEquals((1024..2047).map(Int::toShort), normal.samples)
+        assertEquals(listOf(1_005_333L), normal.timestamps)
+    }
+
+    @Test
+    fun retiringTransportReplaysOldFormatBeforeAcceptingNewFormat() {
+        val outputs = FakeOutputs().apply { dacBits = 16 }
+        val normal = RecordingSink()
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs))
+        router.configure(config(format(rate = 48000)))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(10), 0, 1))
+        val first = outputs.opened.single()
+        first.advance(4)
+
+        val nextFormat = format().buildUpon().setChannelCount(6).build()
+        val next = ByteBuffer.allocateDirect(12)
+        router.configure(config(nextFormat))
+        router.getCurrentPositionUs(false)
+        assertTrue(first.stopped)
+        assertEquals(0, normal.buffers)
+        first.fault = TransportFailure(FailureKind.TIMEOUT, "drain stalled")
+        router.getCurrentPositionUs(false)
+        assertTrue(router.handleBuffer(next, 1_000, 1))
+        assertTrue(first.released)
+        assertSame(nextFormat, normal.configured)
+        assertEquals((8..19).map(Int::toShort), normal.samples.take(12))
+        assertEquals(listOf(83L, 1_000L), normal.timestamps)
+    }
+
+    @Test
+    fun seekDuringHandoffDropsReplayedTailAndStaysOnNormalForTheConfiguration() {
+        val outputs = FakeOutputs().apply { dacBits = 16 }
+        val normal = RecordingSink().apply { backpressure = true }
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs))
+        router.configure(config(format(delay = 2)))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(10), 0, 1))
+        outputs.policyCurrent = false
+        router.getCurrentPositionUs(false)
+        assertFalse(router.isBitPerfect)
+        assertTrue(normal.samples.isEmpty())
+
+        router.flush()
+        normal.backpressure = false
+        assertTrue(router.handleBuffer(pcm16(3, start = 100), 100_000, 1))
+        assertEquals((100..105).map(Int::toShort), normal.samples)
+        assertEquals(listOf(100_000L), normal.timestamps)
+        assertEquals(1, outputs.opened.size)
+    }
+
+    @Test
+    fun policyInvalidationHandsOffAtTheNextPositionTick() {
+        val outputs = FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
+        val normal = RecordingSink()
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs))
+        router.configure(config(format(rate = 48000)))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(12), 1_000_000, 1))
+        val transport = outputs.opened.single()
+        transport.advance(5)
+        outputs.policyCurrent = false
+
+        router.getCurrentPositionUs(false)
+
+        assertFalse(router.isBitPerfect)
+        assertTrue(transport.released)
+        assertEquals((10..23).map(Int::toShort), normal.samples)
+        assertEquals(listOf(1_000_104L), normal.timestamps)
+        assertEquals(1, outputs.opened.size)
+    }
+
+    @Test
+    fun staleGenerationHealthCannotRetireStagedFrames() {
+        val outputs = FakeOutputs().apply { dacBits = 16 }
+        val normal = RecordingSink()
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs))
+        router.configure(config(format()))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(6), 0, 1))
+        val transport = outputs.opened.single()
+        transport.advance(6)
+        transport.staleHealth = true
+        router.getCurrentPositionUs(false)
+        assertTrue(router.hasPendingData())
+
+        outputs.policyCurrent = false
+        router.getCurrentPositionUs(false)
+        assertEquals((0..11).map(Int::toShort), normal.samples)
+        assertTrue(transport.released)
+    }
+
+    @Test
+    fun firstWriteBackpressureTimesOutOnlyWhilePlaying() {
+        var now = 0L
+        val outputs = FakeOutputs().apply { maxWriteFrames = 0 }
+        val normal = RecordingSink()
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs) { now })
+        router.configure(config(format()))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(10), 0, 1))
+        router.pause()
+
+        now = 60_000L
+        router.getCurrentPositionUs(false)
+        assertTrue(router.isBitPerfect)
+        router.play()
+        router.getCurrentPositionUs(false)
+        assertTrue(router.isBitPerfect)
+
+        now += 2_000L
+        router.getCurrentPositionUs(false)
+        assertFalse(router.isBitPerfect)
+        assertEquals((0..19).map(Int::toShort), normal.samples)
+    }
+
+    @Test
+    fun secondRouterCannotFenceTheFirstRoutersLease() {
+        val outputs = FakeOutputs()
+        val first = BitPerfectRoutingSink(RecordingSink(), BitPerfectAudioSink(outputs))
+        first.configure(config(format()))
+        first.play()
+        assertTrue(first.handleBuffer(pcm16(10), 0, 1))
+
+        val second = BitPerfectRoutingSink(RecordingSink(), BitPerfectAudioSink(outputs))
+        second.configure(config(format()))
+        second.play()
+        assertFalse(second.isBitPerfect)
+        assertTrue(second.handleBuffer(pcm16(10), 0, 1))
+        second.reset()
+        assertTrue(first.isBitPerfect)
+        assertFalse(outputs.opened.single().released)
+        assertEquals(0, outputs.releases)
     }
 
     @Test
@@ -645,17 +871,9 @@ class BitPerfectAudioSinkTest {
                 val opened = mutableListOf<FakeTransport>()
                 var releases = 0
                 override fun open(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any): BitPerfectTransport =
-                    object : FakeTransport(sampleRate, channels, bits, capacityFrames, BitPerfectDriver.USB_DIRECT) {
-                        override fun write(buffer: ByteBuffer): Int {
-                            val maxWrite = 256 * 1024
-                            val capped = (minOf(buffer.remaining(), maxWrite) / frameBytes) * frameBytes
-                            val slice = buffer.duplicate()
-                            slice.limit(buffer.position() + capped)
-                            val taken = super.write(slice)
-                            buffer.position(buffer.position() + taken)
-                            return taken
-                        }
-                    }.also(opened::add)
+                    FakeTransport(sampleRate, channels, bits, capacityFrames, BitPerfectDriver.USB_DIRECT)
+                        .apply { maxWriteFrames = 256 * 1024 / frameBytes }
+                        .also(opened::add)
 
                 override fun release(requester: Any) { releases++ }
             }
@@ -731,8 +949,8 @@ class BitPerfectAudioSinkTest {
         val track3Buf = ByteBuffer.allocateDirect(480 * 6).order(ByteOrder.LITTLE_ENDIAN)
         track3Buf.position(480 * 6).flip()
         assertTrue(sink.handleBuffer(track3Buf, 0, 1))
-        assertFalse(second.released)
-        assertEquals(480L, second.written)
+        assertTrue(second.released)
+        assertEquals(480L, outputs.opened.last().written)
     }
 
     @Test

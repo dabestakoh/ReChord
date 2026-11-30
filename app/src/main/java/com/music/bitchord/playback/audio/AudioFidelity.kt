@@ -7,6 +7,7 @@
 package com.music.bitchord.playback.audio
 
 import com.music.bitchord.playback.AudioRouting
+import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
 
 /**
  * Diagnostic estimate of modifications between decoded PCM and the DAC.
@@ -52,6 +53,8 @@ object AudioFidelity {
         val sourceRateHz: Int? = null,
         val outputRateHz: Int? = null,
         val usbOpening: Boolean = false,
+        val selectedVolumeMode: UsbVolumeMode? = null,
+        val appliedGain: Float = 1f,
     )
 
     data class Deduction(val label: String, val points: Int)
@@ -80,6 +83,7 @@ object AudioFidelity {
     private const val NARROW_ENCODING_POINTS = 12
     private const val RESAMPLE_POINTS = 8
     private const val DSD_CONVERSION_POINTS = 6
+    private const val SOFTWARE_VOLUME_POINTS = 8
 
     private const val LOUDNESS_POINTS = 4
     private const val EQUALIZER_POINTS = 8
@@ -101,6 +105,14 @@ object AudioFidelity {
 
         val verifiedPath = inputs.verifiedTransportActive &&
             inputs.verifiedTransportExact && !inputs.dacLimited
+
+        if (inputs.selectedVolumeMode == UsbVolumeMode.SOFTWARE && inputs.appliedGain < 1f) {
+            val muted = inputs.appliedGain <= 0f
+            deductions += Deduction(
+                if (muted) "USB software volume muted" else "USB software volume attenuated PCM",
+                if (muted) 100 else SOFTWARE_VOLUME_POINTS,
+            )
+        }
 
         if (inputs.verifiedTransportActive) {
             if (!verifiedPath) {

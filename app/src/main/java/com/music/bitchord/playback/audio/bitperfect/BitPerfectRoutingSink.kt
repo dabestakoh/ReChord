@@ -26,168 +26,247 @@ import androidx.media3.exoplayer.audio.AudioSink
 import java.nio.ByteBuffer
 
 /**
- * Sends each stream either to [bitPerfect] or to the app's ordinary sink.
+ * Chooses an output per [configure]. An outgoing stream drains before a new
+ * format takes its endpoint. A failed exclusive stream is fenced once and its
+ * original, unconfirmed PCM is replayed through [normal] before new samples.
  *
- * The choice is made per [configure], which Media3 calls for every new
- * format: a track the exclusive output can carry unchanged goes there, and
- * everything else — a lossy stream with encoder priming, a format the DAC
- * does not offer, any track while the mode is off — takes the [normal] path
- * exactly as before. With the mode off this class only forwards.
- *
- * Switching sinks mid-playlist hands over cleanly. The outgoing sink plays
- * out what it holds before the incoming one writes a frame, because both end
- * at the same DAC, and Android's bit-perfect mixer cannot be engaged under a
- * track that is still playing through the shared mixer, or released from
- * under one that is not.
- *
- * If the exclusive output fails — it could not open, or the route changed
- * under it — the stream continues on [normal] from the next buffer rather
- * than surfacing a playback error. After the direct USB driver lets a DAC go,
- * [normal] waits for Android to take it back, so nothing meant for the DAC
- * starts on the phone's speaker in between. Settings that both sinks must hold
- * (attributes, session, volume, listener) are always given to both, so
- * whichever one is chosen next is already up to date.
+ * After the direct USB driver releases a DAC, normal output waits for Android
+ * to reclaim it so audio intended for the DAC does not start on the speaker
+ * in between. Attributes, session, volume, and listener are shared by both
+ * sinks.
  */
 @OptIn(UnstableApi::class)
 internal class BitPerfectRoutingSink(
     private val normal: AudioSink,
     private val bitPerfect: BitPerfectAudioSink,
 ) : AudioSink {
-
     private var active: AudioSink = normal
-
-    /** The sink being played out after a switch, before [active] writes. */
-    private var retiring: AudioSink? = null
-    private var lastConfig: AudioSink.AudioSinkConfig? = null
+    private var activeConfig: AudioSink.AudioSinkConfig? = null
+    private var nextConfig: AudioSink.AudioSinkConfig? = null
+    private var replay: DecodedPcmStaging? = null
     private var reportNormalConfig = false
+    private var failedOver = false
+    private var awaitingNormalPosition = AudioSink.CURRENT_POSITION_NOT_SET
+    private var endRequested = false
+    private var normalDrainStarted = false
     private var playing = false
+    private var deferredNormalError: Exception? = null
 
-    /** Whether the current stream is going to the exclusive output. */
-    val isBitPerfect: Boolean get() = active === bitPerfect
+    /** Whether the newly configured stream will use the exclusive output. */
+    val isBitPerfect: Boolean
+        get() = nextConfig?.let(bitPerfect::canAccept) ?: (active === bitPerfect)
 
     override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
-        lastConfig = audioSinkConfig
-        val target = if (bitPerfect.canAccept(audioSinkConfig.format)) {
+        val wantsExclusive = bitPerfect.canAccept(audioSinkConfig)
+        val continues = if (active === bitPerfect) {
+            wantsExclusive && bitPerfect.canContinue(audioSinkConfig.format)
+        } else {
+            !wantsExclusive && replay == null
+        }
+        if (activeConfig == null || (nextConfig == null && continues)) {
+            activate(audioSinkConfig, wantsExclusive)
+        } else {
+            // Keep the outgoing configuration and staging intact until its
+            // last frame has drained, including on a fault during this drain.
+            nextConfig = audioSinkConfig
+        }
+    }
+
+    private fun activate(config: AudioSink.AudioSinkConfig, wantsExclusive: Boolean = bitPerfect.canAccept(config)) {
+        activeConfig = config
+        failedOver = false
+        reportNormalConfig = false
+        endRequested = false
+        normalDrainStarted = false
+        awaitingNormalPosition = AudioSink.CURRENT_POSITION_NOT_SET
+        if (wantsExclusive) {
             try {
-                bitPerfect.configure(audioSinkConfig)
-                bitPerfect
+                bitPerfect.configureSelected(config)
+                active = bitPerfect
             } catch (error: AudioSink.ConfigurationException) {
                 Log.i(TAG, "Using normal output: ${error.message}")
-                normal.configure(audioSinkConfig)
-                normal
+                active = normal
             }
         } else {
-            normal.configure(audioSinkConfig)
-            normal
+            active = normal
         }
-        reportNormalConfig = target === normal
-        switchTo(target)
+        if (active === normal) {
+            normal.configure(config)
+            reportNormalConfig = true
+        }
+        if (playing) active.play()
     }
 
-    override fun handleBuffer(
-        buffer: ByteBuffer,
-        presentationTimeUs: Long,
-        encodedAccessUnitCount: Int,
-    ): Boolean {
-        try {
-            retiring?.let { outgoing ->
-                outgoing.playToEndOfStream()
-                if (!outgoing.isEnded()) return false
-                outgoing.reset()
-                retiring = null
-                if (playing) active.play()
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        throwDeferredNormalError()
+        if (!advanceConfiguration()) return false
+        if (active === bitPerfect) {
+            try {
+                return bitPerfect.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+            } catch (error: AudioSink.InitializationException) {
+                beginHandoff(error)
+            } catch (error: AudioSink.WriteException) {
+                beginHandoff(error)
             }
-        } catch (_: AudioSink.InitializationException) {
-            runCatching { retiring?.reset() }
-            retiring = null
-            if (playing) active.play()
-        } catch (_: AudioSink.WriteException) {
-            runCatching { retiring?.reset() }
-            retiring = null
-            if (playing) active.play()
         }
-        if (active !== bitPerfect) {
-            return handleNormalBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        if (!prepareNormal()) return false
+        val pcm = replay ?: return normal.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        if (!pcm.replayTo(normal)) return false
+        while (buffer.hasRemaining()) {
+            val before = buffer.position()
+            pcm.offer(buffer, presentationTimeUs)
+            val ready = pcm.replayTo(normal)
+            if (!buffer.hasRemaining()) return true
+            if (!ready || buffer.position() == before) return false
         }
-        return try {
-            bitPerfect.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
-        } catch (error: AudioSink.InitializationException) {
-            fallBack(error)
-            handleNormalBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
-        } catch (error: AudioSink.WriteException) {
-            fallBack(error)
-            handleNormalBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
-        }
+        return true
     }
 
-    private fun handleNormalBuffer(
-        buffer: ByteBuffer,
-        presentationTimeUs: Long,
-        encodedAccessUnitCount: Int,
-    ): Boolean {
+    private fun advanceConfiguration(): Boolean {
+        val pending = nextConfig ?: return true
+        if (!drainActive()) return false
+        active.reset()
+        replay = null
+        nextConfig = null
+        activate(pending)
+        return true
+    }
+
+    private fun prepareNormal(): Boolean {
         // Android must reclaim the USB interface before normal output starts,
         // including the first buffer after an exclusive transport fails.
         if (bitPerfect.holdsNormalOutput()) return false
         if (reportNormalConfig) {
             reportNormalConfig = false
-            lastConfig?.format?.let(bitPerfect::reportAndroidMixerFallback)
+            activeConfig?.format?.let(bitPerfect::reportAndroidMixerFallback)
         }
-        return normal.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        return true
     }
 
     override fun playToEndOfStream() {
-        retiring?.let { outgoing ->
-            outgoing.playToEndOfStream()
-            if (!outgoing.isEnded()) return
-            outgoing.reset()
-            retiring = null
-            if (playing) active.play()
-        }
-        if (active !== bitPerfect) return active.playToEndOfStream()
-        try {
-            bitPerfect.playToEndOfStream()
-        } catch (error: AudioSink.WriteException) {
-            fallBack(error)
-        }
+        throwDeferredNormalError()
+        if (!advanceConfiguration()) return
+        endRequested = true
+        drainActive()
     }
 
-    override fun isEnded(): Boolean = retiring == null && active.isEnded()
+    private fun drainActive(): Boolean {
+        if (active === bitPerfect) {
+            try {
+                bitPerfect.playToEndOfStream()
+                return bitPerfect.isEnded()
+            } catch (error: AudioSink.WriteException) {
+                beginHandoff(error)
+            }
+        }
+        val pcm = replay
+        if (pcm != null) {
+            pcm.finish()
+            if (!prepareNormal() || !pcm.replayTo(normal)) return false
+        }
+        normal.playToEndOfStream()
+        normalDrainStarted = true
+        return normal.isEnded()
+    }
 
-    override fun hasPendingData(): Boolean = retiring?.hasPendingData() == true || active.hasPendingData()
+    override fun isEnded(): Boolean = nextConfig == null && deferredNormalError == null &&
+        if (active === bitPerfect) bitPerfect.isEnded()
+        else (!endRequested || normalDrainStarted) && replay?.hasPlayableFrames != true && normal.isEnded()
 
-    override fun getCurrentPositionUs(sourceEnded: Boolean): Long =
-        (retiring ?: active).getCurrentPositionUs(sourceEnded)
+    override fun hasPendingData(): Boolean =
+        nextConfig != null || deferredNormalError != null || replay?.hasPlayableFrames == true ||
+            (endRequested && active === normal && !normalDrainStarted) || active.hasPendingData()
+
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+        // Health must keep advancing through renderer starvation and EOS.
+        // Media3 accepts checked sink errors from buffer and drain calls.
+        var outgoingPosition = AudioSink.CURRENT_POSITION_NOT_SET
+        if (active === bitPerfect) {
+            outgoingPosition = bitPerfect.getCurrentPositionUs(sourceEnded)
+            val reason = bitPerfect.pendingFailure()
+            if (deferredNormalError == null) {
+                runNormalOnPositionTick {
+                    if (reason != null) {
+                        beginHandoff(BitPerfectTransportException(reason.message, kind = reason.kind))
+                    } else if (nextConfig != null) {
+                        advanceConfiguration()
+                    }
+                }
+            }
+            if (active === bitPerfect) return outgoingPosition
+        }
+        if (deferredNormalError == null && replay != null) {
+            runNormalOnPositionTick {
+                if (nextConfig != null) {
+                    advanceConfiguration()
+                } else if (endRequested) {
+                    drainActive()
+                } else if (prepareNormal()) {
+                    replay?.replayTo(normal)
+                }
+            }
+        }
+        val position = normal.getCurrentPositionUs(sourceEnded)
+        if (position == AudioSink.CURRENT_POSITION_NOT_SET) {
+            return if (awaitingNormalPosition != AudioSink.CURRENT_POSITION_NOT_SET) {
+                awaitingNormalPosition
+            } else {
+                outgoingPosition
+            }
+        }
+        awaitingNormalPosition = AudioSink.CURRENT_POSITION_NOT_SET
+        return position
+    }
 
     override fun play() {
         playing = true
-        (retiring ?: active).play()
+        active.play()
     }
 
     override fun pause() {
         playing = false
-        retiring?.pause()
         active.pause()
     }
 
     override fun flush() {
-        retiring?.let { it.flush(); it.reset() }
-        retiring = null
         active.flush()
+        replay = if (failedOver) replay?.fresh() else null
+        endRequested = false
+        normalDrainStarted = false
+        deferredNormalError = null
+        awaitingNormalPosition = AudioSink.CURRENT_POSITION_NOT_SET
+        nextConfig?.let {
+            nextConfig = null
+            active.reset()
+            activate(it)
+        }
     }
 
     override fun reset() {
-        retiring?.reset()
-        retiring = null
+        nextConfig = null
+        activeConfig = null
+        replay = null
+        failedOver = false
+        endRequested = false
+        normalDrainStarted = false
+        deferredNormalError = null
+        reportNormalConfig = false
+        awaitingNormalPosition = AudioSink.CURRENT_POSITION_NOT_SET
         normal.reset()
         bitPerfect.reset()
+        active = normal
     }
 
     override fun release() {
+        replay = null
         normal.release()
         bitPerfect.release()
     }
 
-    override fun handleDiscontinuity() = active.handleDiscontinuity()
+    override fun handleDiscontinuity() {
+        replay?.handleDiscontinuity()
+        active.handleDiscontinuity()
+    }
 
     override fun supportsFormat(format: Format): Boolean =
         bitPerfect.canAccept(format) || normal.supportsFormat(format)
@@ -241,27 +320,50 @@ internal class BitPerfectRoutingSink(
     override fun enableTunnelingV21() = normal.enableTunnelingV21()
     override fun disableTunneling() = normal.disableTunneling()
 
-    private fun switchTo(target: AudioSink) {
-        if (target === active) return
-        val outgoing = active
-        active = target
-        if (outgoing.hasPendingData()) {
-            // Gapless boundary: let the previous track finish where it is playing.
-            retiring = outgoing
+    private fun beginHandoff(error: Exception) {
+        if (failedOver) return
+        failedOver = true
+        com.music.bitchord.data.AppDiagnostics.record("Exclusive audio fallback", error)
+        Log.w(TAG, "Bit-perfect output failed; continuing on normal output", error)
+        val pcm = bitPerfect.beginHandoff()
+        awaitingNormalPosition = pcm?.positionUs ?: AudioSink.CURRENT_POSITION_NOT_SET
+        replay = pcm
+        active = normal
+        val config = requireNotNull(activeConfig)
+        val format = config.format
+        val normalConfig = if (pcm == null || (format.encoderDelay == 0 && format.encoderPadding == 0)) {
+            config
         } else {
-            outgoing.reset()
-            if (playing) target.play()
+            val trimmed = format.buildUpon().setEncoderDelay(0).setEncoderPadding(0).build()
+            AudioSink.AudioSinkConfig.Builder(trimmed)
+                .setPreferredBufferSizeOverride(config.preferredBufferSizeOverride)
+                .setOutputChannelMapping(config.outputChannelMapping)
+                .setTimeline(config.timeline)
+                .setMediaPeriodId(config.mediaPeriodId)
+                .build()
+        }
+        normal.configure(normalConfig)
+        reportNormalConfig = true
+        normalDrainStarted = false
+        if (playing) normal.play()
+    }
+
+    private fun runNormalOnPositionTick(tick: () -> Unit) {
+        try {
+            tick()
+        } catch (error: AudioSink.ConfigurationException) {
+            deferredNormalError = error
+        } catch (error: AudioSink.InitializationException) {
+            deferredNormalError = error
+        } catch (error: AudioSink.WriteException) {
+            deferredNormalError = error
         }
     }
 
-    /** The exclusive output failed; the stream carries on through [normal]. */
-    private fun fallBack(error: Exception) {
-        com.music.bitchord.data.AppDiagnostics.record("Exclusive audio fallback", error)
-        Log.w(TAG, "Bit-perfect output failed; continuing on normal output", error)
-        bitPerfect.reset()
-        active = normal
-        lastConfig?.let(normal::configure)
-        if (playing) normal.play()
+    private fun throwDeferredNormalError() {
+        val error = deferredNormalError ?: return
+        deferredNormalError = null
+        throw error
     }
 
     private inline fun both(action: (AudioSink) -> Unit) {

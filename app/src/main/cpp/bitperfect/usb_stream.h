@@ -14,6 +14,7 @@
 // how a transfer is completed when the queue runs short.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +31,76 @@ struct Format {
     int bits = 0;
     int subslot = 0;
     Encoding encoding = Encoding::Pcm;
+};
+
+struct MusicPacket {
+    uint64_t generation = 0;
+    uint64_t start = 0;
+    size_t musicFrames = 0;
+};
+
+// Completion order need not match submission order. Keep the filled gaps
+// until there is evidence for a contiguous prefix, even during cancellation.
+class MusicCompletions {
+    struct Range { uint64_t start; uint64_t end; };
+    // Sixteen slots of at most 32 packets each can complete out of order.
+    std::array<Range, 512> later{};
+    size_t count = 0;
+    uint64_t generation = 0;
+    uint64_t confirmed = 0;
+
+public:
+    void restart(uint64_t nextGeneration, uint64_t firstFrame) {
+        generation = nextGeneration;
+        confirmed = firstFrame;
+        count = 0;
+    }
+
+    uint64_t frames() const { return confirmed; }
+
+    void nextAttempt(uint64_t nextGeneration) { generation = nextGeneration; }
+
+    uint64_t firstUnresolved(uint64_t frame) const {
+        frame = std::max(frame, confirmed);
+        for (size_t i = 0; i < count; ++i) {
+            if (later[i].start <= frame && frame < later[i].end) return later[i].end;
+        }
+        return frame;
+    }
+
+    size_t unresolvedPrefix(uint64_t frame, size_t maxFrames) const {
+        for (size_t i = 0; i < count; ++i) {
+            if (later[i].start >= frame) {
+                maxFrames = std::min<uint64_t>(maxFrames, later[i].start - frame);
+            }
+        }
+        return maxFrames;
+    }
+
+    bool complete(const MusicPacket &packet, size_t wholeFrames) {
+        const auto end = packet.start + std::min(wholeFrames, packet.musicFrames);
+        if (packet.generation != generation || packet.musicFrames == 0 || end <= confirmed || end == packet.start) {
+            return true;
+        }
+        Range merged{packet.start, end};
+        for (size_t i = 0; i < count;) {
+            if (later[i].end < merged.start || later[i].start > merged.end) {
+                ++i;
+                continue;
+            }
+            merged.start = std::min(merged.start, later[i].start);
+            merged.end = std::max(merged.end, later[i].end);
+            later[i] = later[--count];
+            i = 0;
+        }
+        if (merged.start <= confirmed) {
+            confirmed = merged.end;
+            return true;
+        }
+        if (count == later.size()) return false;
+        later[count++] = merged;
+        return true;
+    }
 };
 
 // Frames per packet at the nominal rate, or at the rate the DAC's feedback
@@ -138,11 +209,13 @@ public:
         return n;
     }
 
-    size_t peek(uint8_t *dest, size_t maxBytes) const {
-        const size_t n = std::min(maxBytes, count_);
+    size_t peek(uint8_t *dest, size_t maxBytes, size_t offset = 0) const {
+        if (offset >= count_) return 0;
+        const size_t n = std::min(maxBytes, count_ - offset);
         if (n == 0) return 0;
-        const size_t first = std::min(n, buf_.size() - head_);
-        std::memcpy(dest, buf_.data() + head_, first);
+        const size_t start = (head_ + offset) % buf_.size();
+        const size_t first = std::min(n, buf_.size() - start);
+        std::memcpy(dest, buf_.data() + start, first);
         if (n > first) {
             std::memcpy(dest + first, buf_.data(), n - first);
         }

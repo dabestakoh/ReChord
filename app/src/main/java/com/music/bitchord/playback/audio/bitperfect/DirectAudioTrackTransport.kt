@@ -13,12 +13,8 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioRouting
 import android.media.AudioTrack
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresApi
 import java.nio.ByteBuffer
@@ -36,107 +32,34 @@ import java.nio.ByteBuffer
 @RequiresApi(29)
 internal class DirectAudioTrackTransport private constructor(
     private val device: AudioDeviceInfo,
-    private val track: AudioTrack,
+    track: AudioTrack,
     override val sampleRate: Int,
     override val channelCount: Int,
     override val outputBits: Int,
     override val bufferSizeFrames: Long,
-    private val strictDevice: Boolean = false,
 ) : BitPerfectTransport {
 
     override val driver = BitPerfectDriver.DIRECT_PCM
     override val deviceName: String =
         device.productName?.toString().orEmpty().ifBlank { "Wired Hi-Res DAC" }
 
-    @Volatile private var failure: String? = null
-    private var previousHead = 0L
-    private var headWrap = 0L
-    private var lastProgressFrames = 0L
-    private var lastProgressMs = 0L
-    private var writtenFrames = 0L
-    private val frameBytes = (outputBits / 8) * channelCount
+    private val session = AudioTrackTransportSession(track, device, sampleRate, channelCount, outputBits)
+    override val generation: Long get() = session.generation
+    val routeVerified: Boolean get() = session.routeVerified
 
-    private val routing = AudioRouting.OnRoutingChangedListener {
-        val routed = track.routedDevice
-        if (routed != null && (if (strictDevice) routed.id != device.id else routed.id != device.id && !isEligibleDevice(routed))) {
-            failure = "Direct Hi-Res route changed"
-        }
-    }
+    override fun write(buffer: ByteBuffer, generation: Long, startFrame: Long) =
+        session.write(buffer, generation, startFrame)
 
-    init {
-        track.addOnRoutingChangedListener(routing, Handler(Looper.getMainLooper()))
-    }
-
-    override fun write(buffer: ByteBuffer): Int {
-        failure?.let { throw BitPerfectTransportException(it) }
-        val bytes = (buffer.remaining() / frameBytes) * frameBytes
-        if (bytes == 0) return 0
-        val written = track.write(buffer, bytes, AudioTrack.WRITE_NON_BLOCKING)
-        if (written < 0) throw BitPerfectTransportException("Direct PCM write failed: $written")
-        writtenFrames += written / frameBytes
-        val now = SystemClock.elapsedRealtime()
-        if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-            val played = playedFrames()
-            if (played >= writtenFrames) {
-                lastProgressFrames = played
-                lastProgressMs = 0L
-            } else if (played > lastProgressFrames || lastProgressMs == 0L) {
-                lastProgressFrames = played
-                lastProgressMs = now
-            } else if (now - lastProgressMs >= STALL_TIMEOUT_MS) {
-                throw BitPerfectTransportException("Direct PCM stalled (dead track)")
-            }
-        }
-        return written
-    }
-
-    override fun play() {
-        failure?.let { throw BitPerfectTransportException(it) }
-        track.play()
-        if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
-            throw BitPerfectTransportException("Direct PCM start failed")
-        }
-        lastProgressFrames = playedFrames()
-        lastProgressMs = SystemClock.elapsedRealtime()
-    }
-
-    override fun pause() {
-        if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.pause()
-    }
-
-    override fun flush() {
-        pause()
-        track.flush()
-        previousHead = 0L
-        headWrap = 0L
-        lastProgressFrames = 0L
-        lastProgressMs = 0L
-        writtenFrames = 0L
-    }
-
-    override fun stop() {
-        if (track.playState != AudioTrack.PLAYSTATE_STOPPED) track.stop()
-    }
-
-    override fun playedFrames(): Long {
-        val head = track.playbackHeadPosition.toLong() and 0xffffffffL
-        if (track.playState == AudioTrack.PLAYSTATE_STOPPED && head == 0L) {
-            return headWrap + previousHead
-        }
-        if (head < previousHead) headWrap += 1L shl 32
-        previousHead = head
-        return headWrap + head
-    }
-
-    override fun release() {
-        runCatching { track.removeOnRoutingChangedListener(routing) }
-        runCatching { track.release() }
-    }
+    override fun play() = session.play()
+    override fun pause() = session.pause()
+    override fun flush() = session.flush()
+    override fun requestDrain(finalFrame: Long) = session.requestDrain(finalFrame)
+    override fun healthCheck() = session.healthCheck()
+    override fun close() = session.close()
 
     companion object {
         private const val TAG = "DirectAudioTrack"
         private const val MAX_RATE_ATTEMPTS = 3
-        private const val STALL_TIMEOUT_MS = 800L
 
         val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -149,13 +72,7 @@ internal class DirectAudioTrackTransport private constructor(
          */
         fun probeCapabilities(channels: Int = 2): Map<Int, Set<Int>> {
             val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
-            val candidateDepths = buildList {
-                if (Build.VERSION.SDK_INT >= 31) {
-                    add(32)
-                    add(24)
-                }
-                add(16)
-            }
+            val candidateDepths = directPcmDepths(16, convert = false, widePcm = Build.VERSION.SDK_INT >= 31)
             val result = LinkedHashMap<Int, Set<Int>>()
             for (rate in BitPerfectPcm.STANDARD_RATES.filter { it <= 384_000 }) {
                 val supported = candidateDepths.filterTo(LinkedHashSet()) { bits ->
@@ -167,21 +84,10 @@ internal class DirectAudioTrackTransport private constructor(
             return result
         }
 
-        private fun isEligibleDevice(device: AudioDeviceInfo): Boolean =
-            ExclusiveTransport.isWiredHiResDevice(device) ||
-                device.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                device.type == AudioDeviceInfo.TYPE_USB_HEADSET
-
         fun canOpenExact(rate: Int, channels: Int, sourceBits: Int): Boolean {
             if (Build.VERSION.SDK_INT < 29 || channels !in 1..2) return false
             val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
-            val candidateDepths = buildList {
-                if (Build.VERSION.SDK_INT >= 31) {
-                    if (sourceBits <= 24) add(24)
-                    add(32)
-                }
-                if (sourceBits <= 16) add(16)
-            }
+            val candidateDepths = directPcmDepths(sourceBits, convert = false, widePcm = Build.VERSION.SDK_INT >= 31)
             return candidateDepths.any { bits ->
                 val format = buildAudioFormat(rate, mask, bits) ?: return@any false
                 isDirectSupported(format)
@@ -208,29 +114,24 @@ internal class DirectAudioTrackTransport private constructor(
             } else {
                 listOf(rate)
             }
-            val candidateDepths = buildList {
-                if (Build.VERSION.SDK_INT >= 31) {
-                    add(32)
-                    add(24)
-                }
-                add(16)
-            }
+            val candidateDepths = directPcmDepths(sourceBits, convert, widePcm = Build.VERSION.SDK_INT >= 31)
 
             var lastError: Throwable? = null
-            for (candidateRate in rates) {
-                val supportedDepths = cachedCapabilities?.get(candidateRate)?.toList()
-                    ?: candidateDepths.filter { bits ->
-                        val format = buildAudioFormat(candidateRate, mask, bits) ?: return@filter false
-                        isDirectSupported(format)
-                    }
-                if (supportedDepths.isEmpty()) continue
-                val chosenBits = (when {
-                    sourceBits >= 24 && 32 in supportedDepths -> 32
-                    convert -> BitPerfectPcm.dacBits(sourceBits, supportedDepths)
-                    else -> BitPerfectPcm.outputBits(sourceBits, supportedDepths)
-                }) ?: continue
+            var supportedFormat = false
+            val candidates = rates.flatMap { candidateRate -> candidateDepths.map { candidateRate to it } }
+            for ((candidateRate, chosenBits) in candidates) {
                 val encoding = encodingForBits(chosenBits) ?: continue
                 val audioFormat = buildAudioFormat(candidateRate, mask, chosenBits) ?: continue
+                if (cachedCapabilities?.get(candidateRate)?.contains(chosenBits) != true) {
+                    val supported = try {
+                        queryDirectSupport(audioFormat)
+                    } catch (error: Exception) {
+                        lastError = error
+                        continue
+                    }
+                    if (!supported) continue
+                }
+                supportedFormat = true
 
                 var track: AudioTrack? = null
                 try {
@@ -246,7 +147,7 @@ internal class DirectAudioTrackTransport private constructor(
                         .setTransferMode(AudioTrack.MODE_STREAM)
                         .setBufferSizeInBytes(bufferBytes)
                         .build()
-                    if (targetDevice != null && !track.setPreferredDevice(targetDevice)) {
+                    if (!track.setPreferredDevice(wired)) {
                         track.release()
                         continue
                     }
@@ -259,6 +160,7 @@ internal class DirectAudioTrackTransport private constructor(
                         continue
                     }
                     track.setVolume(1f)
+                    if (Build.VERSION.SDK_INT >= 31) track.setStartThresholdInFrames(1)
                     Log.i(
                         TAG,
                         "Opened Direct Hi-Res PCM on ${wired.productName}: ${candidateRate}Hz/${chosenBits}-bit (source ${rate}Hz/${sourceBits}-bit)",
@@ -270,14 +172,17 @@ internal class DirectAudioTrackTransport private constructor(
                         channelCount = channels,
                         outputBits = chosenBits,
                         bufferSizeFrames = track.bufferSizeInFrames.toLong(),
-                        strictDevice = targetDevice != null,
                     )
                 } catch (error: Exception) {
                     runCatching { track?.release() }
                     lastError = error
                 }
             }
-            throw BitPerfectTransportException("exclusive_unavailable", lastError)
+            throw BitPerfectTransportException(
+                "exclusive_unavailable",
+                lastError,
+                kind = if (supportedFormat || lastError != null) FailureKind.IO else FailureKind.FORMAT_REJECTED,
+            )
         }
 
         private fun encodingForBits(bits: Int): Int? = when (bits) {
@@ -298,7 +203,10 @@ internal class DirectAudioTrackTransport private constructor(
             }.getOrNull()
         }
 
-        private fun isDirectSupported(format: AudioFormat): Boolean = runCatching {
+        private fun isDirectSupported(format: AudioFormat): Boolean =
+            runCatching { queryDirectSupport(format) }.getOrDefault(false)
+
+        private fun queryDirectSupport(format: AudioFormat): Boolean =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 AudioManager.getDirectPlaybackSupport(format, ATTRIBUTES) !=
                     AudioManager.DIRECT_PLAYBACK_NOT_SUPPORTED
@@ -306,6 +214,8 @@ internal class DirectAudioTrackTransport private constructor(
                 @Suppress("DEPRECATION")
                 AudioTrack.isDirectPlaybackSupported(format, ATTRIBUTES)
             }
-        }.getOrDefault(false)
     }
 }
+
+internal fun directPcmDepths(sourceBits: Int, convert: Boolean, widePcm: Boolean): List<Int> =
+    (if (widePcm) listOf(32, 24, 16) else listOf(16)).filter { convert || it >= sourceBits }

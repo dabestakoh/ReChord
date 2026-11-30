@@ -1,6 +1,7 @@
 package com.music.bitchord.playback.audio
 
 import com.music.bitchord.playback.AudioRouting
+import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,6 +46,22 @@ class AudioFidelityTest {
         assertEquals("Bit-Perfect", a.grade)
         assertEquals("Direct USB", a.outputLabel)
         assertTrue(a.bitPerfectVerified)
+    }
+
+    @Test fun usbVolumeFidelityFollowsTheAppliedGain() {
+        val exact = input(verified = true, bypass = true)
+        for (mode in UsbVolumeMode.entries) {
+            val assessment = AudioFidelity.assess(exact.copy(selectedVolumeMode = mode))
+            assertEquals(100, assessment.score)
+            assertTrue(assessment.bitPerfectVerified)
+        }
+        val software = exact.copy(selectedVolumeMode = UsbVolumeMode.SOFTWARE)
+        val attenuated = AudioFidelity.assess(software.copy(appliedGain = 0.5f))
+        assertEquals("USB software volume attenuated PCM", attenuated.deductions.single().label)
+        assertFalse(attenuated.bitPerfectVerified)
+        val muted = AudioFidelity.assess(software.copy(appliedGain = 0f))
+        assertEquals("USB software volume muted", muted.deductions.single().label)
+        assertEquals(0, muted.score)
     }
 
     @Test fun androidBitPerfectMixerAlsoGets100WithoutPenalty() {

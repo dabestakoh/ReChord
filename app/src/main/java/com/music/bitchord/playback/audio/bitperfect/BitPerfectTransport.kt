@@ -10,21 +10,20 @@
 package com.music.bitchord.playback.audio.bitperfect
 
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * One exclusive, mixer-free output opened at a track's own rate and channel
  * count, or at the closest the DAC offers when it cannot take the track's own;
  * [sampleRate] and [validBits] say which. [BitPerfectAudioSink] owns exactly
- * one at a time and drives it from the playback thread; nothing here
- * resamples, mixes or applies gain.
+ * one at a time and drives it from the playback thread. Direct USB may
+ * apply the negotiated software-volume gain to each accepted range.
  *
- * Every call except [release] may throw [BitPerfectTransportException] once
- * the route is lost. The sink turns that into a recoverable Media3 error, so
- * the player rebuilds its output rather than carrying on into a device that
- * is no longer the one this stream was verified against.
+ * Writes reserve a contiguous prefix. Only hardware presentation or USB
+ * completion may advance the confirmed boundary.
  */
 internal interface BitPerfectTransport {
-    /** Which of the three output paths this is, for status and logs. */
+    /** Which output path this is, for status and logs. */
     val driver: BitPerfectDriver
     val deviceName: String
     val sampleRate: Int
@@ -39,30 +38,34 @@ internal interface BitPerfectTransport {
     /** How much audio the transport itself buffers, in frames. */
     val bufferSizeFrames: Long
 
-    /** Copies as much of [buffer] as fits without blocking; returns the byte count taken. */
-    fun write(buffer: ByteBuffer): Int
+    val generation: Long
+    val selectedVolumeMode: UsbVolumeMode? get() = null
+    val appliedGain: Float get() = 1f
+
+    /**
+     * Accepts a contiguous prefix of whole output frames without changing the caller's cursor.
+     * A fault after acceptance is reported by [healthCheck]; the write still returns the prefix.
+     */
+    fun write(buffer: ByteBuffer, generation: Long, startFrame: Long): WriteResult
 
     fun play()
-
     fun pause()
-
-    /** Drops buffered audio and resets [playedFrames] to zero. */
     fun flush()
 
-    /** No more audio follows: play out what is buffered. */
-    fun stop()
+    /** Declares the exclusive upper bound of the frames in this stream. */
+    fun requestDrain(finalFrame: Long)
 
-    /** Frames the device has actually played since the last [flush], excluding inserted silence. */
-    fun playedFrames(): Long
+    /** Returns the latest confirmation and checks progress even when no writes arrive. */
+    fun healthCheck(): HealthSnapshot
 
-    fun release()
+    /** Fences the endpoint within its transport-specific deadline. */
+    fun close()
 }
 
 /**
  * [releasesWhenIdle]: whether a long pause should hand the device back. The
- * mixer path is an AudioTrack, which Android puts into standby by itself; the
- * other two hold the DAC, and the USB one a worker thread, for as long as they
- * stay open.
+ * AudioTrack paths enter standby through Android. Direct USB and AAudio
+ * retain their exclusive device leases for as long as they stay open.
  */
 internal enum class BitPerfectDriver(val label: String, val releasesWhenIdle: Boolean) {
     ANDROID_MIXER("Android 14+ USB (Bit-Perfect)", releasesWhenIdle = false),
@@ -71,4 +74,32 @@ internal enum class BitPerfectDriver(val label: String, val releasesWhenIdle: Bo
     DIRECT_PCM("Direct Hi-Res PCM", releasesWhenIdle = false),
 }
 
-internal class BitPerfectTransportException(message: String, cause: Throwable? = null) : Exception(message, cause)
+internal class BitPerfectTransportException(
+    message: String,
+    cause: Throwable? = null,
+    val kind: FailureKind = FailureKind.IO,
+) : Exception(message, cause)
+
+internal enum class FailureKind { FORMAT_REJECTED, ROUTE_CHANGED, IO, TIMEOUT, PROTOCOL }
+
+internal data class TransportFailure(val kind: FailureKind, val message: String)
+
+internal sealed interface WriteResult {
+    data class Accepted(val frames: Int) : WriteResult
+    data object Backpressure : WriteResult
+    data class Failed(val reason: TransportFailure) : WriteResult
+}
+
+internal enum class TransportState { READY, RUNNING, PAUSED, DRAINING, DRAINED, FAILED, CLOSED }
+
+internal data class HealthSnapshot(
+    val generation: Long,
+    val state: TransportState,
+    /** First unconfirmed frame in this generation, measured in the negotiated output format. */
+    val confirmedFrame: Long,
+    val failureReason: TransportFailure? = null,
+)
+
+private val transportGeneration = AtomicLong()
+
+internal fun nextTransportGeneration(): Long = transportGeneration.incrementAndGet()

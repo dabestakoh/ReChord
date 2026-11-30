@@ -376,7 +376,7 @@ private fun AudioOutputStatus.Snapshot.toOutputFormat(bitPerfect: BitPerfectOutp
     return OutputFormatUi(
         summary = if (dacLimited) "$format · DAC max" else format,
         bitPerfect = (bitPerfect.dacOutputVerified || bitPerfect.exclusiveOutputVerified ||
-            bitPerfect.androidMixerOutputVerified) && bitPerfect.exact,
+            bitPerfect.androidMixerOutputVerified) && bitPerfect.exact && bitPerfect.appliedGain == 1f,
         dacLimited = dacLimited,
     )
 }

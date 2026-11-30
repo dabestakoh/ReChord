@@ -352,6 +352,7 @@ class PlaybackService : MediaLibraryService() {
         PlaybackMemoryBudget(runtime.maxMemory(), getSystemService(ActivityManager::class.java)?.isLowRamDevice == true)
     }
     private val songCache by lazy { LruCache<String, Song>(memoryBudget.browseCacheEntries) }
+    private val bitPerfectPlayerTokens = mutableMapOf<ExoPlayer, Any>()
     private val bufferControls = mutableMapOf<ExoPlayer, PlaybackBufferControl>()
     private val qualityCheckMutex = Mutex()
     private var qualityCheckPlayer: ExoPlayer? = null
@@ -375,6 +376,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun releaseBufferedPlayer(target: ExoPlayer) {
+        bitPerfectPlayerTokens.remove(target)
         if (bufferControls.remove(target) == null) return
         if (qualityCheckPlayer === target) qualityCheckPlayer = null
         target.release()
@@ -686,6 +688,9 @@ class PlaybackService : MediaLibraryService() {
                 AudioRouting.forget()
             }
             BitPerfectOutput.refreshReady(this@PlaybackService)
+            if (BitPerfectOutput.hasActiveDirectUsb && removedDevices.all { AudioRouting.kindOf(it.type) == AudioRouting.Kind.USB }) {
+                return
+            }
             requestOutputReconfiguration(rebuild = shouldRebuildBitPerfectOutput(removedDevices))
         }
 
@@ -694,9 +699,7 @@ class PlaybackService : MediaLibraryService() {
             val mode = AppSettings.bitPerfectMode.value
             // Direct claims/releases the kernel interface itself. Physical USB
             // attach/detach and permissions are handled by UsbDirectDevices.
-            if (mode != BitPerfectMode.USB_DIRECT &&
-                !(mode == BitPerfectMode.USB_ANDROID && BitPerfectOutput.directHandbackRecent)
-            ) return false
+            if (mode != BitPerfectMode.USB_DIRECT && !BitPerfectOutput.directHandbackRecent) return false
             applyOutputRoute()
             return true
         }
@@ -1974,6 +1977,7 @@ class PlaybackService : MediaLibraryService() {
             ownsSession = false,
         )
         player = exoPlayer
+        BitPerfectOutput.setAudiblePlayer(bitPerfectPlayerTokens[exoPlayer])
         spare = sparePlayer
         // Both sinks feed the same session id, so the system equalizer and any
         // other effect attached to the app applies to whichever player happens
@@ -2924,6 +2928,7 @@ class PlaybackService : MediaLibraryService() {
         outgoing.removeAnalyticsListener(formatListener)
 
         player = incoming
+        BitPerfectOutput.setAudiblePlayer(bitPerfectPlayerTokens[incoming])
         spare = outgoing
         updatePlayerBufferRoles(outgoing, incoming)
 
@@ -4303,10 +4308,11 @@ class PlaybackService : MediaLibraryService() {
         loudness: LoudnessProcessor,
         ownsSession: Boolean,
     ): ExoPlayer {
+        val playerToken = Any()
         val role = if (ownsSession) PlaybackBufferRole.ACTIVE else PlaybackBufferRole.STANDBY
         val loadControl = playbackLoadControl(role)
         return ExoPlayer.Builder(this)
-            .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, filter, loudness))
+            .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, filter, loudness, playerToken))
             .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
             .setLoadControl(loadControl)
             .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
@@ -4314,7 +4320,10 @@ class PlaybackService : MediaLibraryService() {
             // Direct USB and AAudio exclusive feed the DAC from this process.
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setMaxSeekToPreviousPositionMs(BACK_RESTARTS_AFTER_MS)
-            .build().also { bufferControls[it] = loadControl }
+            .build().also {
+                bufferControls[it] = loadControl
+                bitPerfectPlayerTokens[it] = playerToken
+            }
     }
 
     /**
@@ -4335,6 +4344,7 @@ class PlaybackService : MediaLibraryService() {
         // The fields move before the listeners are attached, so anything the
         // first callback reads already describes the new arrangement.
         player = incoming
+        BitPerfectOutput.setAudiblePlayer(bitPerfectPlayerTokens[incoming])
         spare = outgoing
         updatePlayerBufferRoles(outgoing, incoming)
         val heldFilter = activeFilter
@@ -5703,6 +5713,7 @@ class PlaybackService : MediaLibraryService() {
         outgoing.removeListener(playbackListener)
         outgoing.removeAnalyticsListener(formatListener)
         player = incoming
+        BitPerfectOutput.setAudiblePlayer(bitPerfectPlayerTokens[incoming])
         spare = outgoing
         updatePlayerBufferRoles(outgoing, incoming)
         val previousFilter = activeFilter
@@ -8035,6 +8046,7 @@ class PlaybackService : MediaLibraryService() {
         equalizer: EqualizerProcessor,
         transition: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
+        playerToken: Any,
     ) = object : FfmpegFallbackRenderersFactory(this) {
         private var rendererSourceFormat: Format? = null
 
@@ -8161,7 +8173,7 @@ class PlaybackService : MediaLibraryService() {
             )
             // In front of everything above: a track the bit-perfect output can
             // carry skips the DSP chain and Media3's sink altogether.
-            return BitPerfectRoutingSink(precision, BitPerfectAudioSink(BitPerfectOutput.forContext(context)))
+            return BitPerfectRoutingSink(precision, BitPerfectAudioSink(BitPerfectOutput.forContext(context, playerToken)))
         }
     }
 
@@ -8435,6 +8447,7 @@ class PlaybackService : MediaLibraryService() {
             ownsSession = false,
         )
         player = newActive
+        BitPerfectOutput.setAudiblePlayer(bitPerfectPlayerTokens[newActive])
         spare = newSpare
         newSpare.audioSessionId = newActive.audioSessionId
         AppSettings.audioSessionId.value = newActive.audioSessionId
@@ -8580,12 +8593,14 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             AppSettings.preferUsbDac.drop(1).collect {
                 BitPerfectOutput.refreshReady(this@PlaybackService)
+                if (BitPerfectOutput.hasActiveDirectUsb) return@collect
                 requestOutputReconfiguration(rebuild = AppSettings.bitPerfectMode.value != BitPerfectMode.OFF)
             }
         }
         scope.launch {
             AudioRouting.selectedId.drop(1).collect {
                 BitPerfectOutput.refreshReady(this@PlaybackService)
+                if (BitPerfectOutput.hasActiveDirectUsb) return@collect
                 requestOutputReconfiguration(rebuild = AppSettings.bitPerfectMode.value != BitPerfectMode.OFF)
             }
         }
@@ -8593,8 +8608,8 @@ class PlaybackService : MediaLibraryService() {
             AppSettings.outputPcmMode.drop(1).collect { requestOutputReconfiguration() }
         }
         // Direct USB needs Android's permission to the DAC, asked for when the
-        // mode is chosen and again whenever a DAC is attached; an answer, an
-        // attach or a detach all send the playing track back to be re-routed.
+        // mode is chosen and again whenever a DAC is attached. An attachment
+        // or permission change invalidates the active USB session.
         UsbDirectDevices.init(this)
         BitPerfectOutput.watch(this)
         scope.launch {
@@ -8610,7 +8625,6 @@ class PlaybackService : MediaLibraryService() {
             scope.launch {
                 if (AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT) {
                     UsbDirectDevices.requestPermission(this@PlaybackService)
-                    requestOutputReconfiguration(rebuild = true)
                 }
             }
         }
@@ -8639,6 +8653,7 @@ class PlaybackService : MediaLibraryService() {
         }
         scope.launch {
             AppSettings.usbSoftwareVolume.drop(1).collect {
+                BitPerfectOutput.refreshReady(this@PlaybackService)
                 if (AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT) {
                     requestOutputReconfiguration(rebuild = true)
                 }
@@ -9259,6 +9274,7 @@ class PlaybackService : MediaLibraryService() {
         player?.removeAnalyticsListener(formatListener)
         player?.let(::releaseBufferedPlayer)
         player = null
+        BitPerfectOutput.setAudiblePlayer(null)
         // Released too, and not conditionally: mid-crossfade it is holding a
         // decoder and an open audio track of its own, and the service going away
         // is not a reason to leave either behind.

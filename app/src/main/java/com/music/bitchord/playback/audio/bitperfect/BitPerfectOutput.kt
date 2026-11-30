@@ -10,6 +10,8 @@
 package com.music.bitchord.playback.audio.bitperfect
 
 import android.content.Context
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
 import android.media.AudioManager
 import android.os.Build
 import android.util.Log
@@ -33,13 +35,13 @@ internal interface BitPerfectOutputs {
 
     fun release(requester: Any)
 
-    fun markFailed(sampleRate: Int, channels: Int, sourceBits: Int, reason: String)
+    fun publish(status: BitPerfectOutput.Status, requester: Any)
 
-    fun publish(status: BitPerfectOutput.Status)
+    fun publishIdle(requester: Any)
 
-    fun publishIdle()
+    fun isPolicyCurrent(transport: BitPerfectTransport): Boolean = true
 
-    fun reportAndroidMixerFallback(sampleRate: Int, channels: Int, sourceBits: Int) = Unit
+    fun reportAndroidMixerFallback(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) = Unit
 
     /** See [BitPerfectOutput.normalOutputPending]. */
     fun normalOutputPending(): Boolean
@@ -61,7 +63,6 @@ internal interface BitPerfectOutputs {
 internal object BitPerfectOutput {
 
     private const val TAG = "BitPerfectOutput"
-    private const val NO_DEVICE = -1
     const val NO_ANDROID_MIXER_PROFILE = "no_android_mixer_profile"
     const val ANDROID_MIXER_FORMAT_MISMATCH = "android_mixer_format_mismatch"
     const val ANDROID_MIXER_REJECTED = "android_mixer_rejected"
@@ -90,6 +91,9 @@ internal object BitPerfectOutput {
         val openingUsb: Boolean = false,
         val androidMixerOutputVerified: Boolean = false,
         val exclusiveOutputVerified: Boolean = false,
+        val generation: Long? = null,
+        val selectedVolumeMode: UsbVolumeMode? = null,
+        val appliedGain: Float = 1f,
     )
 
     private val _status = MutableStateFlow(Status())
@@ -143,7 +147,6 @@ internal object BitPerfectOutput {
 
     @Volatile private var wiredCapabilities: WiredCapabilities? = null
     @Volatile private var probingWiredKey: String? = null
-    @Volatile private var probingWiredFuture: java.util.concurrent.Future<*>? = null
 
     private val _usbHasHardwareVolume = MutableStateFlow(false)
     val usbHasHardwareVolume: StateFlow<Boolean> = _usbHasHardwareVolume.asStateFlow()
@@ -206,7 +209,7 @@ internal object BitPerfectOutput {
         if (probingWiredKey == key) return
         probingWiredKey = key
         val app = context.applicationContext
-        probingWiredFuture = probeExecutor.submit {
+        probeExecutor.execute {
             val directMap = if (Build.VERSION.SDK_INT >= 29) {
                 DirectAudioTrackTransport.probeCapabilities()
             } else {
@@ -214,7 +217,7 @@ internal object BitPerfectOutput {
             }
             val aaudioOk = if (Build.VERSION.SDK_INT >= 27) {
                 runCatching {
-                    ExclusiveTransport.open(audio, 48_000, 2, 16, convert = true).release()
+                    ExclusiveTransport.open(audio, 48_000, 2, 16, convert = true).close()
                     true
                 }.getOrDefault(false)
             } else {
@@ -230,7 +233,6 @@ internal object BitPerfectOutput {
                 if (probingWiredKey == key) {
                     wiredCapabilities = probed
                     probingWiredKey = null
-                    probingWiredFuture = null
                     recomputeReady()
                 }
             }
@@ -300,12 +302,13 @@ internal object BitPerfectOutput {
         val audio = context.getSystemService(AudioManager::class.java)
         val mode = resolveEffectiveMode(context, audio)
         effectiveMode = mode
+        val policy = snapshot(context, mode)
         ensureWiredCapabilities(context, audio)
         val androidUsb = if (mode == BitPerfectMode.USB_ANDROID && Build.VERSION.SDK_INT >= 34) {
             audio?.let(MixerTransport::usbDevice)
         } else null
         if (mode != lastOutputMode || androidUsb?.id != lastAndroidUsbId) {
-            _status.value = Status()
+            if (active == null) _status.value = Status()
             lastOutputMode = mode
             lastAndroidUsbId = androidUsb?.id
         }
@@ -321,12 +324,18 @@ internal object BitPerfectOutput {
                 audio?.let(ExclusiveTransport::wiredHiResDevice) != null
         }
         this.attached = attached
-        refreshFixedVolumeDevice(
-            context,
-            if (mode == BitPerfectMode.USB_DIRECT)
-                UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)
-            else null,
-        )
+        val directDevice = if (mode == BitPerfectMode.USB_DIRECT) {
+            UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)
+        } else null
+        refreshFixedVolumeDevice(context, directDevice)
+        val direct = active as? UsbDirectTransport
+        val attachment = policy.usb.attachment
+        if (directDevice != null && direct != null && direct.usbDeviceId == directDevice.deviceId &&
+            attachment != null && attachment.matches(directDevice) && attachment.permitted &&
+            BitPerfectRoutePolicy.volumeMode(direct.volume != null, policy.usb.softwareVolume, attachment.fixedApproved) == null
+        ) {
+            offerFixedVolumeApproval()
+        }
         recomputeReady()
     }
 
@@ -350,7 +359,7 @@ internal object BitPerfectOutput {
             (attached || currentStatus.active)
     }
 
-    fun forContext(context: Context): BitPerfectOutputs {
+    fun forContext(context: Context, playerToken: Any? = null): BitPerfectOutputs {
         val app = context.applicationContext
         return object : BitPerfectOutputs {
             override fun canOpen(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) =
@@ -361,15 +370,17 @@ internal object BitPerfectOutput {
 
             override fun release(requester: Any) = this@BitPerfectOutput.release(requester)
 
-            override fun markFailed(sampleRate: Int, channels: Int, sourceBits: Int, reason: String) =
-                markFailed(app, sampleRate, channels, sourceBits, reason)
+            override fun publish(status: Status, requester: Any) =
+                publishScoped(status, requester, playerToken)
 
-            override fun publish(status: Status) = this@BitPerfectOutput.publish(status)
+            override fun publishIdle(requester: Any) = clearScoped(requester, playerToken)
 
-            override fun publishIdle() = this@BitPerfectOutput.publishIdle()
+            override fun isPolicyCurrent(transport: BitPerfectTransport) =
+                this@BitPerfectOutput.isPolicyCurrent(transport)
 
-            override fun reportAndroidMixerFallback(sampleRate: Int, channels: Int, sourceBits: Int) =
-                reportAndroidMixerFallback(app, sampleRate, channels, sourceBits)
+            override fun reportAndroidMixerFallback(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) {
+                reportForPlayer(app, sampleRate, channels, sourceBits, playerToken)
+            }
 
             override fun normalOutputPending() = normalOutputPending(app)
         }
@@ -384,7 +395,7 @@ internal object BitPerfectOutput {
     val fixedVolumeApprovalRequest: StateFlow<FixedVolumeDevice?> = _fixedVolumeApprovalRequest.asStateFlow()
     private var declinedDuringAttachment: String? = null
 
-    private fun deviceKey(device: android.hardware.usb.UsbDevice): String {
+    private fun deviceKey(device: UsbDevice): String {
         // A serial distinguishes two identical models when Android exposes it.
         // Otherwise permission is remembered per USB model, not transient deviceId.
         val serial = runCatching { device.serialNumber }.getOrNull().orEmpty()
@@ -392,11 +403,11 @@ internal object BitPerfectOutput {
             "${device.productName.orEmpty()}:$serial"
     }
 
-    private fun isFixedVolumeApproved(context: Context, device: android.hardware.usb.UsbDevice): Boolean =
+    private fun isFixedVolumeApproved(context: Context, device: UsbDevice): Boolean =
         context.getSharedPreferences(FIXED_VOLUME_PREFS, Context.MODE_PRIVATE)
             .getBoolean(deviceKey(device), false)
 
-    private fun refreshFixedVolumeDevice(context: Context, device: android.hardware.usb.UsbDevice?) {
+    private fun refreshFixedVolumeDevice(context: Context, device: UsbDevice?) {
         if (device == null) {
             _fixedVolumeDevice.value = null
             _fixedVolumeApprovalRequest.value = null
@@ -420,9 +431,9 @@ internal object BitPerfectOutput {
             val raw = if (usb != null && usb.hasPermission(device)) UsbDirectDevices.rawDescriptors(usb, device) else null
             if (raw != null) {
                 val plans = UsbDirectTransport.plans(raw, 48_000, 2, 16, convert = true)
-                val hasHwVol = plans.firstOrNull()?.let { plan ->
-                    UsbVolume.feature(raw, plan.alternate.control, plan.alternate.terminal, 2) != null
-                } ?: false
+                val hasHwVol = plans.any { plan ->
+                    UsbVolume.feature(raw, plan.alternate.control, plan.alternate.terminal, plan.format.channels) != null
+                }
                 prefs.edit().putBoolean(prefKey, hasHwVol).apply()
                 _usbHasHardwareVolume.value = hasHwVol
             } else {
@@ -431,8 +442,12 @@ internal object BitPerfectOutput {
         }
     }
 
-    private fun requestFixedVolumeApproval(context: Context, device: android.hardware.usb.UsbDevice) {
+    private fun requestFixedVolumeApproval(context: Context, device: UsbDevice) {
         refreshFixedVolumeDevice(context, device)
+        offerFixedVolumeApproval()
+    }
+
+    private fun offerFixedVolumeApproval() {
         val info = _fixedVolumeDevice.value ?: return
         if (!info.approved && declinedDuringAttachment != info.key) {
             _fixedVolumeApprovalRequest.value = info
@@ -447,7 +462,7 @@ internal object BitPerfectOutput {
         context.getSharedPreferences(FIXED_VOLUME_PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(request.key, true).apply()
         declinedDuringAttachment = null
-        refreshFixedVolumeDevice(context, device)
+        refreshReady(context)
         UsbDirectDevices.onChanged?.invoke()
     }
 
@@ -468,7 +483,7 @@ internal object BitPerfectOutput {
         val device = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) ?: return
         context.getSharedPreferences(FIXED_VOLUME_PREFS, Context.MODE_PRIVATE).edit()
             .remove(deviceKey(device)).apply()
-        refreshFixedVolumeDevice(context, device)
+        refreshReady(context)
         UsbDirectDevices.onChanged?.invoke()
     }
 
@@ -488,7 +503,7 @@ internal object BitPerfectOutput {
                     publishVolume(null)
                     DacVolume.onSoftwareLevel(null)
                 }
-                softwareLevels.remove(deviceId)
+                routePolicy.invalidateUsb()
             }
         }
     }
@@ -497,6 +512,8 @@ internal object BitPerfectOutput {
     @Volatile private var active: BitPerfectTransport? = null
 
     @Volatile private var directReleasedAtMs = 0L
+
+    val hasActiveDirectUsb: Boolean get() = active is UsbDirectTransport
 
     val directHandbackRecent: Boolean
         get() = directReleasedAtMs != 0L &&
@@ -522,8 +539,59 @@ internal object BitPerfectOutput {
             ?.let(MixerTransport::usbDevice) != null
         return !usbOutput
     }
-    private val failed = HashSet<String>()
-    private var failedFor: String? = null
+    private val routePolicy = BitPerfectRoutePolicy()
+    @Volatile private var activeUsbPolicy: ActiveUsbPolicy? = null
+    private data class ActiveUsbPolicy(
+        val revision: Long,
+        val softwareVolume: Boolean,
+        val convert: Boolean,
+    )
+
+    private fun snapshot(context: Context, mode: BitPerfectMode): BitPerfectRoutePolicy.Snapshot {
+        val manager = UsbDirectDevices.manager(context)
+        val usb = manager?.let(UsbDirectDevices::audioDevice)
+        val attachment = if (manager != null && usb != null) {
+            BitPerfectRoutePolicy.UsbAttachment(
+                usb.deviceId, usb.deviceName, manager.hasPermission(usb), isFixedVolumeApproved(context, usb),
+            )
+        } else null
+        val usbSettings = BitPerfectRoutePolicy.UsbSettings(attachment, AppSettings.usbSoftwareVolume.value)
+        routePolicy.updateUsb(usbSettings)
+        return BitPerfectRoutePolicy.Snapshot(mode, AppSettings.convertForLimitedDac.value, usbSettings)
+    }
+
+    private fun BitPerfectRoutePolicy.UsbAttachment.matches(device: UsbDevice): Boolean =
+        deviceId == device.deviceId && deviceName == device.deviceName
+
+    private fun isPolicyCurrent(transport: BitPerfectTransport): Boolean {
+        if (active !== transport) return false
+        if (transport !is UsbDirectTransport) return true
+        val policy = activeUsbPolicy ?: return false
+        return effectiveMode == BitPerfectMode.USB_DIRECT && policy.revision == routePolicy.usbRevision &&
+            policy.softwareVolume == AppSettings.usbSoftwareVolume.value &&
+            policy.convert == AppSettings.convertForLimitedDac.value
+    }
+
+    private inline fun <T : BitPerfectTransport> openCandidate(
+        attachment: String,
+        driver: BitPerfectDriver,
+        rate: Int,
+        channels: Int,
+        bits: Int,
+        convert: Boolean,
+        open: () -> T,
+    ): T {
+        val candidate = BitPerfectRoutePolicy.Candidate(attachment, driver, rate, channels, bits, convert)
+        if (!routePolicy.isEligible(candidate)) {
+            throw BitPerfectTransportException("format", kind = FailureKind.FORMAT_REJECTED)
+        }
+        try {
+            return open()
+        } catch (error: BitPerfectTransportException) {
+            routePolicy.recordFailure(candidate, error.kind)
+            throw error
+        }
+    }
 
     /** Whether a sink asking for this stream now could get the exclusive output. */
     @Synchronized
@@ -533,20 +601,10 @@ internal object BitPerfectOutput {
         val mode = resolveEffectiveMode(context, manager)
         effectiveMode = mode
         if (mode == BitPerfectMode.OFF) return false
-        return when (mode) {
+        val policy = snapshot(context, mode)
+        return when (policy.mode) {
             BitPerfectMode.OFF -> false
-            BitPerfectMode.USB_ANDROID -> {
-                val device = MixerTransport.usbDevice(manager) ?: return false
-                if (Build.VERSION.SDK_INT >= 34) {
-                    val profiles = MixerTransport.bitPerfectProfiles(manager, device)
-                    if (profiles != null &&
-                        MixerTransport.bestFormat(profiles, sampleRate, channels, sourceBits, AppSettings.convertForLimitedDac.value) != null
-                    ) {
-                        return true
-                    }
-                }
-                DirectAudioTrackTransport.canOpenExact(sampleRate, channels, sourceBits)
-            }
+            BitPerfectMode.USB_ANDROID -> canOpenAndroidUsb(manager, sampleRate, channels, sourceBits, policy.convert)
             // Nothing short of opening a stream says whether Android will grant
             // exclusive mode, so the first track of each format finds out.
             BitPerfectMode.DAP_EXCLUSIVE -> {
@@ -555,24 +613,55 @@ internal object BitPerfectOutput {
                 val caps = wiredCapabilities?.takeIf { it.key == wiredKey(wired) }
                     ?: loadWiredCapabilities(context, wiredKey(wired))?.also { wiredCapabilities = it }
                 if (caps != null && !caps.supportsAnyBitPerfect) return false
-                key(mode, NO_DEVICE, sampleRate, channels, sourceBits) !in currentFailures(mode, NO_DEVICE)
+                listOf(BitPerfectDriver.AAUDIO_EXCLUSIVE, BitPerfectDriver.DIRECT_PCM).any { driver ->
+                    routePolicy.isEligible(BitPerfectRoutePolicy.Candidate(wired.id.toString(), driver, sampleRate, channels, sourceBits, policy.convert))
+                }
             }
             // Permission is asked for by the service when the mode is chosen or a
             // DAC is attached; until it is granted, tracks use normal output.
             BitPerfectMode.USB_DIRECT -> {
                 val direct = active as? UsbDirectTransport
-                if (owner === requester && direct?.accepts(sampleRate, channels, sourceBits) == true) return true
+                if (owner === requester && direct != null && direct.accepts(sampleRate, channels, sourceBits) &&
+                    isPolicyCurrent(direct)
+                ) return true
                 val usb = UsbDirectDevices.manager(context)
                 val device = usb?.let(UsbDirectDevices::audioDevice)
-                val usbReady = usb != null && device != null && usb.hasPermission(device) &&
-                    key(mode, device.deviceId, sampleRate, channels, sourceBits) !in currentFailures(mode, device.deviceId) &&
-                    UsbDirectDevices.rawDescriptors(usb, device)?.let { raw ->
-                        UsbDirectTransport.plans(raw, sampleRate, channels, sourceBits, AppSettings.convertForLimitedDac.value).isNotEmpty()
-                    } == true
+                val attachment = policy.usb.attachment
+                val usbReady = usb != null && device != null && attachment != null && attachment.matches(device) &&
+                    attachment.permitted && canOpenDirectUsb(context, usb, device, policy, sampleRate, channels, sourceBits)
                 if (usbReady) return true
-                canOpenAndroidNoResampleFallback(manager, sampleRate, channels, sourceBits)
+                canOpenAndroidUsb(manager, sampleRate, channels, sourceBits, convert = false)
             }
         }
+    }
+
+    private fun canOpenDirectUsb(
+        context: Context,
+        manager: UsbManager,
+        device: UsbDevice,
+        policy: BitPerfectRoutePolicy.Snapshot,
+        rate: Int,
+        channels: Int,
+        bits: Int,
+    ): Boolean {
+        val candidate = BitPerfectRoutePolicy.Candidate(
+            device.deviceName, BitPerfectDriver.USB_DIRECT, rate, channels, bits, policy.convert,
+        )
+        if (!routePolicy.isEligible(candidate)) return false
+        val raw = UsbDirectDevices.rawDescriptors(manager, device) ?: return false
+        val plans = UsbDirectTransport.plans(raw, rate, channels, bits, policy.convert)
+        if (plans.isEmpty()) {
+            routePolicy.recordFailure(candidate, FailureKind.FORMAT_REJECTED)
+            return false
+        }
+        val hardware = plans.any { plan ->
+            UsbVolume.feature(raw, plan.alternate.control, plan.alternate.terminal, plan.format.channels) != null
+        }
+        val volumeMode = BitPerfectRoutePolicy.volumeMode(
+            hardware, policy.usb.softwareVolume, policy.usb.attachment?.fixedApproved == true,
+        )
+        if (volumeMode == null) requestFixedVolumeApproval(context, device)
+        return volumeMode != null
     }
 
     /** Opens the exclusive output for [requester], or throws with the reason. */
@@ -589,49 +678,38 @@ internal object BitPerfectOutput {
             ?: throw BitPerfectTransportException("no_audio_manager")
         val mode = resolveEffectiveMode(context, manager)
         effectiveMode = mode
-        val convert = AppSettings.convertForLimitedDac.value
-        val transport = when (mode) {
+        val policy = snapshot(context, mode)
+        val convert = policy.convert
+        val transport = when (policy.mode) {
             BitPerfectMode.OFF -> throw BitPerfectTransportException("off")
             BitPerfectMode.USB_ANDROID -> {
-                if (Build.VERSION.SDK_INT >= 34) {
-                    try {
-                        MixerTransport.open(manager, sampleRate, channels, sourceBits, convert)
-                    } catch (error: BitPerfectTransportException) {
-                        val usbAudio = MixerTransport.usbDevice(manager)
-                            ?: throw error
-                        runCatching {
-                            DirectAudioTrackTransport.open(manager, sampleRate, channels, sourceBits, convert = false, targetDevice = usbAudio)
-                        }.getOrElse { throw error }
-                    }
-                } else {
-                    val usbAudio = MixerTransport.usbDevice(manager)
-                        ?: throw BitPerfectTransportException("android_version")
-                    DirectAudioTrackTransport.open(manager, sampleRate, channels, sourceBits, convert = false, targetDevice = usbAudio)
-                }
+                openAndroidUsb(manager, sampleRate, channels, sourceBits, convert)
             }
             BitPerfectMode.DAP_EXCLUSIVE -> {
                 if (Build.VERSION.SDK_INT < 27) throw BitPerfectTransportException("android_version")
                 val wired = ExclusiveTransport.wiredHiResDevice(manager)
                     ?: throw BitPerfectTransportException("exclusive_unavailable")
                 val key = wiredKey(wired)
-                val inFlight = probingWiredFuture
-                if (inFlight != null && probingWiredKey == key) {
-                    runCatching { inFlight.get(1500, java.util.concurrent.TimeUnit.MILLISECONDS) }
-                }
                 val caps = wiredCapabilities?.takeIf { it.key == key }
                     ?: loadWiredCapabilities(context, key)?.also { wiredCapabilities = it }
                 val cachedForChannels = caps?.directRatesByDepth?.takeIf { channels == 2 }
                 if (caps != null && !caps.aaudioExclusiveSupported && caps.directRatesByDepth.isNotEmpty() && Build.VERSION.SDK_INT >= 29) {
-                    DirectAudioTrackTransport.open(manager, sampleRate, channels, sourceBits, convert, cachedForChannels)
+                    openCandidate(wired.id.toString(), BitPerfectDriver.DIRECT_PCM, sampleRate, channels, sourceBits, convert) {
+                        DirectAudioTrackTransport.open(manager, sampleRate, channels, sourceBits, convert, cachedForChannels, targetDevice = wired)
+                    }
                 } else if (caps != null && !caps.supportsAnyBitPerfect) {
                     throw BitPerfectTransportException("exclusive_unavailable")
                 } else {
                     try {
-                        ExclusiveTransport.open(manager, sampleRate, channels, sourceBits, convert)
+                        openCandidate(wired.id.toString(), BitPerfectDriver.AAUDIO_EXCLUSIVE, sampleRate, channels, sourceBits, convert) {
+                            ExclusiveTransport.open(manager, sampleRate, channels, sourceBits, convert)
+                        }
                     } catch (error: BitPerfectTransportException) {
-                        if (error.message == "exclusive_unavailable" && Build.VERSION.SDK_INT >= 29) {
+                        if ((error.message == "exclusive_unavailable" || error.kind == FailureKind.FORMAT_REJECTED) && Build.VERSION.SDK_INT >= 29) {
                             val directMap = cachedForChannels ?: DirectAudioTrackTransport.probeCapabilities(channels)
-                            DirectAudioTrackTransport.open(manager, sampleRate, channels, sourceBits, convert, directMap).also {
+                            openCandidate(wired.id.toString(), BitPerfectDriver.DIRECT_PCM, sampleRate, channels, sourceBits, convert) {
+                                DirectAudioTrackTransport.open(manager, sampleRate, channels, sourceBits, convert, directMap, targetDevice = wired)
+                            }.also {
                                 if (sampleRate == 48_000 && channels == 2 && sourceBits == 16) {
                                     val updated = WiredCapabilities(key, aaudioExclusiveSupported = false, directRatesByDepth = directMap)
                                     wiredCapabilities = updated
@@ -647,36 +725,45 @@ internal object BitPerfectOutput {
             BitPerfectMode.USB_DIRECT -> {
                 val usb = UsbDirectDevices.manager(context)
                 val device = usb?.let(UsbDirectDevices::audioDevice)
-                if (usb == null || device == null) {
+                val attachment = policy.usb.attachment
+                if (usb == null || device == null || attachment == null || !attachment.matches(device)) {
                     openAndroidNoResampleFallback(manager, sampleRate, channels, sourceBits)
                         ?: throw BitPerfectTransportException("no_usb")
-                } else if (!usb.hasPermission(device)) {
+                } else if (!attachment.permitted) {
                     openAndroidNoResampleFallback(manager, sampleRate, channels, sourceBits)
                         ?: throw BitPerfectTransportException("permission_denied")
                 } else {
                     val devKey = deviceKey(device)
                     val prefs = context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
                     val persistedLevel = prefs.getFloat("usb_sw_vol_$devKey", -1f).takeIf { it in 0f..1f }
-                    val initialSwLevel = softwareLevels[device.deviceId] ?: persistedLevel ?: 0.5f
-                    softwareLevels[device.deviceId] = initialSwLevel
-                    activeUsbDeviceKey = devKey
+                    val initialSwLevel = persistedLevel ?: 0.5f
                     try {
-                        UsbDirectTransport.open(
-                            manager = usb,
-                            device = device,
-                            rate = sampleRate,
-                            channels = channels,
-                            sourceBits = sourceBits,
-                            convert = convert,
-                            allowFixedVolume = true,
-                            rememberedDb = UsbDirectDevices.rememberedVolume(device.deviceId),
-                            softwareVolume = true,
-                            softwareLevel = initialSwLevel,
-                            keepAliveSpeaker = context.getSystemService(AudioManager::class.java)
-                                ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                                ?.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER },
-                        )
+                        openCandidate(device.deviceName, BitPerfectDriver.USB_DIRECT, sampleRate, channels, sourceBits, convert) {
+                            UsbDirectTransport.open(
+                                manager = usb,
+                                device = device,
+                                rate = sampleRate,
+                                channels = channels,
+                                sourceBits = sourceBits,
+                                convert = convert,
+                                allowFixedVolume = attachment.fixedApproved,
+                                rememberedDb = UsbDirectDevices.rememberedVolume(device.deviceId),
+                                softwareVolume = policy.usb.softwareVolume,
+                                softwareLevel = initialSwLevel,
+                                keepAliveSpeaker = context.getSystemService(AudioManager::class.java)
+                                    ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                                    ?.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER },
+                            ).also { direct ->
+                                prefs.edit().putBoolean("usb_hw_vol_$devKey", direct.volume != null).apply()
+                                usbVolumeTarget = UsbVolumeTarget(direct, devKey)
+                            }
+                        }
                     } catch (error: BitPerfectTransportException) {
+                        if (error.message == "volume_unavailable") {
+                            prefs.edit().putBoolean("usb_hw_vol_$devKey", false).apply()
+                            _usbHasHardwareVolume.value = false
+                            requestFixedVolumeApproval(context, device)
+                        }
                         openAndroidNoResampleFallback(manager, sampleRate, channels, sourceBits)
                             ?: throw error
                     }
@@ -684,38 +771,40 @@ internal object BitPerfectOutput {
             }
         }
         owner = requester
-        active = transport
         val direct = transport as? UsbDirectTransport
-        if (direct != null) {
-            val verifiedHwVol = direct.volume != null
-            _usbHasHardwareVolume.value = verifiedHwVol
-            UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)?.let { usbDev ->
-                context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE).edit()
-                    .putBoolean("usb_hw_vol_${deviceKey(usbDev)}", verifiedHwVol)
-                    .apply()
-            }
+        if (direct != null) _usbHasHardwareVolume.value = direct.volume != null
+        activeUsbPolicy = direct?.let {
+            ActiveUsbPolicy(routePolicy.usbRevision, policy.usb.softwareVolume, policy.convert)
         }
+        active = transport
         publishVolume(direct?.volume)
         DacVolume.onSoftwareLevel(direct?.takeIf { it.softwareVolume }?.softwareLevel)
         return transport
     }
 
-    private fun canOpenAndroidNoResampleFallback(
+    private fun canOpenAndroidUsb(
         manager: AudioManager,
         sampleRate: Int,
         channels: Int,
         sourceBits: Int,
+        convert: Boolean,
     ): Boolean {
         val usbAudio = MixerTransport.usbDevice(manager) ?: return false
-        if (Build.VERSION.SDK_INT >= 34) {
+        val attachment = usbAudio.id.toString()
+        val mixer = BitPerfectRoutePolicy.Candidate(
+            attachment, BitPerfectDriver.ANDROID_MIXER, sampleRate, channels, sourceBits, convert,
+        )
+        if (Build.VERSION.SDK_INT >= 34 && routePolicy.isEligible(mixer)) {
             val profiles = MixerTransport.bitPerfectProfiles(manager, usbAudio)
             if (profiles != null &&
-                MixerTransport.bestFormat(profiles, sampleRate, channels, sourceBits, convert = false) != null
+                MixerTransport.bestFormat(profiles, sampleRate, channels, sourceBits, convert) != null
             ) {
                 return true
             }
         }
-        return DirectAudioTrackTransport.canOpenExact(sampleRate, channels, sourceBits)
+        val direct = mixer.copy(transport = BitPerfectDriver.DIRECT_PCM, convert = false)
+        return routePolicy.isEligible(direct) &&
+            DirectAudioTrackTransport.canOpenExact(sampleRate, channels, sourceBits)
     }
 
     private fun openAndroidNoResampleFallback(
@@ -723,40 +812,48 @@ internal object BitPerfectOutput {
         sampleRate: Int,
         channels: Int,
         sourceBits: Int,
-    ): BitPerfectTransport? {
-        val usbAudio = MixerTransport.usbDevice(manager) ?: return null
-        if (Build.VERSION.SDK_INT >= 34) {
-            runCatching {
-                return MixerTransport.open(manager, sampleRate, channels, sourceBits, convert = false)
-            }
-        }
-        if (Build.VERSION.SDK_INT >= 29) {
-            runCatching {
-                return DirectAudioTrackTransport.open(
-                    manager = manager,
-                    rate = sampleRate,
-                    channels = channels,
-                    sourceBits = sourceBits,
-                    convert = false,
-                    targetDevice = usbAudio,
-                )
-            }
-        }
-        return null
+    ): BitPerfectTransport? = try {
+        openAndroidUsb(manager, sampleRate, channels, sourceBits, convert = false)
+    } catch (_: BitPerfectTransportException) {
+        null
     }
 
-    /**
-     * A newer request still queued keeps [DacVolume]'s level where it was
-     * dragged to; only the last one's read-back is allowed to move it.
-     */
-    private val softwareLevels = java.util.concurrent.ConcurrentHashMap<Int, Float>()
-    @Volatile private var activeUsbDeviceKey: String? = null
+    private fun openAndroidUsb(
+        manager: AudioManager,
+        rate: Int,
+        channels: Int,
+        bits: Int,
+        convert: Boolean,
+    ): BitPerfectTransport {
+        val device = MixerTransport.usbDevice(manager)
+            ?: throw BitPerfectTransportException("no_android_usb")
+        val attachment = device.id.toString()
+        var mixerError: BitPerfectTransportException? = null
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                return openCandidate(attachment, BitPerfectDriver.ANDROID_MIXER, rate, channels, bits, convert) {
+                    MixerTransport.open(manager, rate, channels, bits, convert, targetDevice = device)
+                }
+            } catch (error: BitPerfectTransportException) {
+                mixerError = error
+            }
+        }
+        try {
+            return openCandidate(attachment, BitPerfectDriver.DIRECT_PCM, rate, channels, bits, convert = false) {
+                DirectAudioTrackTransport.open(manager, rate, channels, bits, convert = false, targetDevice = device)
+            }
+        } catch (error: BitPerfectTransportException) {
+            throw mixerError ?: error
+        }
+    }
+
+    private data class UsbVolumeTarget(val transport: UsbDirectTransport, val preferenceKey: String)
+    @Volatile private var usbVolumeTarget: UsbVolumeTarget? = null
 
     fun setSoftwareVolume(level: Float) {
-        val direct = (active as? UsbDirectTransport)?.takeIf { it.softwareVolume } ?: return
+        val (direct, key) = usbVolumeTarget ?: return
+        if (active !== direct || !direct.softwareVolume) return
         direct.softwareLevel = level
-        softwareLevels[direct.usbDeviceId] = level
-        val key = activeUsbDeviceKey ?: return
         appContextForApprovals?.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)?.edit()
             ?.putFloat("usb_sw_vol_$key", level)
             ?.apply()
@@ -780,9 +877,11 @@ internal object BitPerfectOutput {
                 directReleasedAtMs = 0L
             }
         }
+        leasedStatus = null
         owner = null
         active = null
-        activeUsbDeviceKey = null
+        usbVolumeTarget = null
+        activeUsbPolicy = null
         publishVolume(null)
         DacVolume.onSoftwareLevel(null)
     }
@@ -800,8 +899,11 @@ internal object BitPerfectOutput {
             runCatching { transport.setVolume(pending.db) }
                 .onSuccess { snapshot ->
                     UsbDirectDevices.rememberVolume(transport.usbDeviceId, snapshot.currentDb)
-                    synchronized(DacVolume) {
-                        if (pendingVolume.get() == null) publishVolume(snapshot) else _hardwareVolume.value = snapshot
+                    synchronized(this) {
+                        if (active !== transport) return@onSuccess
+                        synchronized(DacVolume) {
+                            if (pendingVolume.get() == null) publishVolume(snapshot) else _hardwareVolume.value = snapshot
+                        }
                     }
                 }
                 .onFailure { Log.w(TAG, "USB volume change failed", it) }
@@ -829,56 +931,54 @@ internal object BitPerfectOutput {
         _status.value = Status(fallbackReason = reason)
     }
 
-    /** Records that this stream could not be opened on the attached device. */
+    private var statusOwner: Any? = null
+    private var audiblePlayerToken: Any? = null
+    private var leasedStatus: LeasedStatus? = null
+
+    private data class LeasedStatus(val requester: Any, val player: Any?, val status: Status)
+
     @Synchronized
-    fun markFailed(context: Context, sampleRate: Int, channels: Int, sourceBits: Int, reason: String) {
-        val audio = context.getSystemService(AudioManager::class.java)
-        val mode = resolveEffectiveMode(context, audio)
-        effectiveMode = mode
-        if (reason == ANDROID_MIXER_REJECTED && mode != BitPerfectMode.USB_ANDROID) return
-        val deviceId = when (mode) {
-            BitPerfectMode.USB_DIRECT ->
-                UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)?.deviceId ?: NO_DEVICE
-            else -> NO_DEVICE
+    fun setAudiblePlayer(token: Any?) {
+        if (audiblePlayerToken === token) return
+        audiblePlayerToken = token
+        val current = leasedStatus?.takeIf {
+            it.player === token && it.requester === owner && it.status.generation == active?.generation
         }
-        // Android can reject an otherwise supported request while its route
-        // is changing. The router falls back for this configuration, and a
-        // later configuration is allowed to request the mixer again.
-        if (mode != BitPerfectMode.USB_ANDROID && reason != "Wired Hi-Res route changed") {
-            currentFailures(mode, deviceId).add(key(mode, deviceId, sampleRate, channels, sourceBits))
-        }
-        Log.i(TAG, "Bit-perfect output unavailable ($reason) for $sampleRate Hz/$channels ch/$sourceBits-bit")
-        _status.value = Status(fallbackReason = reason)
-        recomputeReady()
+        statusOwner = current?.requester
+        publish(current?.status ?: Status())
     }
 
-    fun publish(status: Status) {
+    @Synchronized
+    private fun publishScoped(status: Status, requester: Any, playerToken: Any?) {
+        if (owner != null && owner !== requester) return
+        if (status.generation != null && active?.generation != status.generation) return
+        if (owner === requester) leasedStatus = LeasedStatus(requester, playerToken, status)
+        if (playerToken !== audiblePlayerToken) return
+        statusOwner = requester
+        publish(status)
+    }
+
+    @Synchronized
+    private fun clearScoped(requester: Any, playerToken: Any?) {
+        if (playerToken !== audiblePlayerToken || statusOwner !== requester) return
+        publishIdle()
+    }
+
+    @Synchronized
+    private fun reportForPlayer(context: Context, rate: Int, channels: Int, bits: Int, playerToken: Any?) {
+        if (playerToken === audiblePlayerToken) reportAndroidMixerFallback(context, rate, channels, bits)
+    }
+
+    private fun publish(status: Status) {
         _status.value = status
         recomputeReady()
     }
 
     /** Clears an active status, leaving a fallback reason in place for the settings row. */
-    fun publishIdle() {
+    private fun publishIdle() {
         val current = _status.value
         if ((current.active || current.openingUsb) && current.fallbackReason == null) _status.value = Status()
         recomputeReady()
     }
 
-    private fun currentFailures(mode: BitPerfectMode, deviceId: Int): MutableSet<String> {
-        // Fixed-volume permission changes USB_DIRECT eligibility: retry past failures.
-        val approved = if (mode == BitPerfectMode.USB_DIRECT) {
-            val app = appContextForApprovals
-            val device = app?.let(UsbDirectDevices::manager)?.let(UsbDirectDevices::audioDevice)
-            app != null && device != null && isFixedVolumeApproved(app, device)
-        } else false
-        val scope = "$mode/$deviceId/${AppSettings.convertForLimitedDac.value}/$approved"
-        if (failedFor != scope) {
-            failed.clear()
-            failedFor = scope
-        }
-        return failed
-    }
-
-    private fun key(mode: BitPerfectMode, deviceId: Int, rate: Int, channels: Int, bits: Int) =
-        "$mode/$deviceId/$rate/$channels/$bits"
 }

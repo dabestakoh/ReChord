@@ -75,6 +75,7 @@ import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
+import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
 import com.music.bitchord.playback.dsd.DsdFilter
 import com.music.bitchord.playback.dsd.DsdFormat
 import dev.chrisbanes.haze.HazeState
@@ -134,8 +135,8 @@ private fun bitExactVerdict(
     // otherwise survives; bit-exact here means both format dimensions.
     decodedRateHz != null && outputRateHz != null && decodedRateHz != outputRateHz ->
         "No — sample rate converted ${rateText(decodedRateHz)} → ${rateText(outputRateHz)}"
-    // Every DSP stage is bypassed on the exclusive output, so the only
-    // question left is whether the source itself was integer PCM.
+    bitPerfect.active && bitPerfect.selectedVolumeMode == UsbVolumeMode.SOFTWARE && bitPerfect.appliedGain < 1f ->
+        if (bitPerfect.appliedGain == 0f) "No — USB software volume muted" else "No — USB software volume attenuated PCM"
     bitPerfect.active && bitPerfect.exact -> "Yes — exact decoded PCM to ${bitPerfect.deviceName}"
     bitPerfect.active -> "No — transport altered decoded PCM"
     channelChanged -> "No — channel count changed"
@@ -305,6 +306,8 @@ fun AudioPipelineDialog(
                 AudioFidelity.Inputs(
                     routeKind = if (verifiedUsb) AudioRouting.Kind.USB else outputStatus.routeKind,
                     usbOpening = bitPerfect.openingUsb,
+                    selectedVolumeMode = bitPerfect.selectedVolumeMode,
+                    appliedGain = bitPerfect.appliedGain,
                     // This driver owns the audio stream when active. Its telemetry,
                     // not the old AudioTrack snapshot, describes the DAC endpoint.
                     verifiedTransportActive = verifiedDedicated,
@@ -585,6 +588,13 @@ fun AudioPipelineDialog(
                             else -> "Direct Hi-Res PCM"
                         },
                     )
+                    val volume = when (bitPerfect.selectedVolumeMode) {
+                        UsbVolumeMode.HARDWARE -> "DAC hardware"
+                        UsbVolumeMode.SOFTWARE -> "Software (${(bitPerfect.appliedGain * 100).toInt()}%)"
+                        UsbVolumeMode.FIXED -> "Fixed"
+                        null -> null
+                    }
+                    if (volume != null) PipelineRow("USB volume", volume)
                     val channelText = when (bitPerfect.channelCount) {
                         1 -> stringResource(R.string.mono)
                         2 -> stringResource(R.string.stereo)

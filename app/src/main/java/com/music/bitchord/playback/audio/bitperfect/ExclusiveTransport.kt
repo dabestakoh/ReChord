@@ -15,6 +15,10 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import java.nio.ByteBuffer
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /** JNI over `exclusive_output.cpp`. Handles are opaque ids, never pointers. */
 internal object ExclusiveNative {
@@ -31,6 +35,7 @@ internal object ExclusiveNative {
     external fun pause(handle: Long)
     external fun flush(handle: Long)
     external fun frames(handle: Long): Long
+    external fun failed(handle: Long): Boolean
     external fun close(handle: Long)
 }
 
@@ -48,7 +53,7 @@ internal object ExclusiveNative {
  */
 internal class ExclusiveTransport private constructor(
     private val manager: AudioManager,
-    private var handle: Long,
+    private val handle: Long,
     override val sampleRate: Int,
     override val channelCount: Int,
     override val outputBits: Int,
@@ -59,68 +64,175 @@ internal class ExclusiveTransport private constructor(
     override val driver = BitPerfectDriver.AAUDIO_EXCLUSIVE
     override val bufferSizeFrames: Long = ExclusiveNative.capacity(handle).toLong()
 
-    @Volatile private var failure: String? = null
+    override val generation = nextTransportGeneration()
 
-    /** AAudio reports no timestamp while paused; the clock must not run backwards meanwhile. */
+    private val failure = AtomicReference<TransportFailure>()
+    private val worker = Executors.newSingleThreadScheduledExecutor { task ->
+        Thread(task, "ReChord-AAudio").apply { isDaemon = true }
+    }
+    @Volatile private var confirmedFrames = 0L
+    private var acceptedFrames = 0L
     private var lastFrames = 0L
+    private var progressNs = 0L
+    private var finalFrame: Long? = null
+    private var drainDeadlineNs = 0L
+    private var reset: Future<*>? = null
+    private var playing = false
+    private var closed = false
 
     private val route = object : AudioDeviceCallback() {
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
-            if (removed.any { it.id == deviceId }) failure = "AAudio device disconnected"
+            if (removed.any { it.id == deviceId }) {
+                latch(FailureKind.ROUTE_CHANGED, "AAudio device disconnected")
+            }
         }
     }
 
     init {
         manager.registerAudioDeviceCallback(route, Handler(Looper.getMainLooper()))
+        worker.scheduleWithFixedDelay({ nativeControl(::samplePresentation) }, 0, 10, TimeUnit.MILLISECONDS)
     }
 
-    override fun write(buffer: ByteBuffer): Int {
+    override fun write(buffer: ByteBuffer, generation: Long, startFrame: Long): WriteResult {
+        if (generation != this.generation || startFrame != acceptedFrames || finalFrame != null) {
+            return WriteResult.Failed(TransportFailure(FailureKind.PROTOCOL, "Invalid AAudio write range"))
+        }
+        failure.get()?.let { return WriteResult.Failed(it) }
+        if (closed) return WriteResult.Failed(TransportFailure(FailureKind.IO, "AAudio output closed"))
+        if (reset?.isDone == false) return WriteResult.Backpressure
         val frameBytes = (outputBits / 8) * channelCount
+        if (buffer.remaining() % frameBytes != 0) {
+            return WriteResult.Failed(TransportFailure(FailureKind.PROTOCOL, "Unaligned AAudio write"))
+        }
         val bytes = (minOf(buffer.remaining(), MAX_WRITE) / frameBytes) * frameBytes
-        if (bytes == 0) return 0
-        val count = call { ExclusiveNative.write(handle, buffer, buffer.position(), bytes) }
-        buffer.position(buffer.position() + count)
-        return count
+        if (bytes == 0) return WriteResult.Backpressure
+        val written = try {
+            ExclusiveNative.write(handle, buffer, buffer.position(), bytes)
+        } catch (error: IllegalStateException) {
+            return WriteResult.Failed(latch(FailureKind.IO, error.message ?: "AAudio write failed"))
+        }
+        if (written == 0) return WriteResult.Backpressure
+        if (acceptedFrames == lastFrames) progressNs = System.nanoTime()
+        val frames = written / frameBytes
+        acceptedFrames += frames
+        return WriteResult.Accepted(frames)
     }
 
-    override fun play() = call { ExclusiveNative.start(handle) }
+    override fun play() {
+        if (closed || playing) return
+        playing = true
+        progressNs = System.nanoTime()
+        worker.execute { nativeControl { ExclusiveNative.start(handle) } }
+    }
 
-    override fun pause() = call { ExclusiveNative.pause(handle) }
+    override fun pause() {
+        if (closed || !playing) return
+        playing = false
+        drainDeadlineNs = 0L
+        worker.execute { nativeControl { ExclusiveNative.pause(handle) } }
+    }
 
     override fun flush() {
-        call { ExclusiveNative.flush(handle) }
+        if (closed) return
+        playing = false
+        acceptedFrames = 0
         lastFrames = 0
+        finalFrame = null
+        drainDeadlineNs = 0L
+        progressNs = System.nanoTime()
+        reset = worker.submit {
+            nativeControl { ExclusiveNative.flush(handle) }
+            confirmedFrames = 0L
+        }
     }
 
-    /** The ring simply runs dry; the callback fills with silence that the clock does not count. */
-    override fun stop() = Unit
-
-    override fun playedFrames(): Long {
-        if (handle == 0L || failure != null) return lastFrames
-        val frames = runCatching { ExclusiveNative.frames(handle) }.getOrDefault(lastFrames)
-        lastFrames = maxOf(lastFrames, frames)
-        return lastFrames
+    override fun requestDrain(finalFrame: Long) {
+        if (finalFrame != acceptedFrames) {
+            latch(FailureKind.PROTOCOL, "Invalid AAudio drain boundary")
+            return
+        }
+        this.finalFrame = finalFrame
     }
 
-    override fun release() {
+    override fun healthCheck(): HealthSnapshot {
+        val now = System.nanoTime()
+        if (reset?.isDone != false) {
+            val frames = confirmedFrames.coerceIn(lastFrames, acceptedFrames)
+            if (frames > lastFrames) progressNs = now
+            lastFrames = frames
+        }
+        if (playing && lastFrames < acceptedFrames && now - progressNs >= PROGRESS_TIMEOUT_NS) {
+            latch(FailureKind.TIMEOUT, "AAudio stopped presenting frames")
+        }
+        checkDrainDeadline(now)
+        val fault = failure.get()
+        val state = when {
+            closed -> TransportState.CLOSED
+            fault != null -> TransportState.FAILED
+            finalFrame == lastFrames -> TransportState.DRAINED
+            finalFrame != null && playing -> TransportState.DRAINING
+            playing -> TransportState.RUNNING
+            acceptedFrames == 0L -> TransportState.READY
+            else -> TransportState.PAUSED
+        }
+        return HealthSnapshot(generation, state, lastFrames, fault)
+    }
+
+    private fun checkDrainDeadline(now: Long) {
+        val end = finalFrame ?: return
+        if (!playing || lastFrames >= end) return
+        if (drainDeadlineNs == 0L) {
+            drainDeadlineNs = now + (end - lastFrames) * 1_000_000_000L / sampleRate + PROGRESS_TIMEOUT_NS
+        }
+        if (now >= drainDeadlineNs) latch(FailureKind.TIMEOUT, "AAudio output drain timed out")
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
         runCatching { manager.unregisterAudioDeviceCallback(route) }
-        if (handle != 0L) ExclusiveNative.close(handle)
-        handle = 0
+        val completion = worker.submit {
+            nativeControl(::samplePresentation)
+            nativeControl { ExclusiveNative.pause(handle) }
+            nativeControl(::samplePresentation)
+            ExclusiveNative.close(handle)
+        }
+        worker.shutdown()
+        try {
+            completion.get(CLOSE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (error: java.util.concurrent.TimeoutException) {
+            latch(FailureKind.TIMEOUT, "AAudio handback timed out")
+        } catch (error: java.util.concurrent.ExecutionException) {
+            latch(FailureKind.IO, "AAudio handback failed")
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            latch(FailureKind.IO, "AAudio handback interrupted")
+        }
     }
 
-    private inline fun <T> call(block: () -> T): T {
-        failure?.let { throw BitPerfectTransportException(it) }
-        return try {
+    private fun samplePresentation() {
+        confirmedFrames = maxOf(confirmedFrames, ExclusiveNative.frames(handle))
+        if (ExclusiveNative.failed(handle)) latch(FailureKind.IO, "AAudio stream failed")
+    }
+
+    private fun latch(kind: FailureKind, message: String): TransportFailure {
+        val fault = TransportFailure(kind, message)
+        return if (failure.compareAndSet(null, fault)) fault else checkNotNull(failure.get())
+    }
+
+    private inline fun nativeControl(block: () -> Unit) {
+        try {
             block()
         } catch (error: IllegalStateException) {
-            failure = error.message ?: "AAudio output failed"
-            throw BitPerfectTransportException(failure!!, error)
+            latch(FailureKind.IO, error.message ?: "AAudio output failed")
         }
     }
 
     companion object {
         /** The native side refuses larger single writes. */
         private const val MAX_WRITE = 262_144
+        private const val CLOSE_TIMEOUT_MS = 350L
+        private const val PROGRESS_TIMEOUT_NS = 1_500_000_000L
 
         /**
          * Each attempt opens a real stream on the playback thread, and a device

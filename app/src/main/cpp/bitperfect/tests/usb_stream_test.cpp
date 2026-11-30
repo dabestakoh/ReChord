@@ -118,6 +118,66 @@ static void primeTargetCoversInFlightWindow() {
     }
 }
 
+static void completedPacketsAdvanceOnlyContiguousMusic() {
+    MusicCompletions completions;
+    completions.restart(7, 0);
+    EXPECT(completions.complete({7, 4, 4}, 4));
+    EXPECT(completions.frames() == 0);
+    EXPECT(completions.complete({7, 0, 4}, 2)); // Short first packet.
+    EXPECT(completions.frames() == 2);
+    EXPECT(completions.complete({7, 8, 0}, 12)); // Inserted silence.
+    EXPECT(completions.frames() == 2);
+    EXPECT(completions.complete({7, 2, 2}, 2));
+    EXPECT(completions.frames() == 8);
+}
+
+static void pauseAndRecoveryReserveOnlyUnresolvedFrames() {
+    MusicCompletions completions;
+    completions.restart(1, 0);
+    EXPECT(completions.complete({1, 4, 4}, 4));
+    EXPECT(completions.complete({1, 0, 4}, 0)); // Cancelled after settling.
+    completions.nextAttempt(2);
+    EXPECT(completions.complete({1, 0, 4}, 4)); // Late callback.
+    EXPECT(completions.frames() == 0);
+    EXPECT(completions.unresolvedPrefix(0, 20) == 4);
+    EXPECT(completions.firstUnresolved(4) == 8);
+    EXPECT(completions.complete({2, 0, 4}, 4));
+    EXPECT(completions.frames() == 8);
+    completions.restart(3, 0); // Seek.
+    EXPECT(completions.complete({2, 0, 4}, 4));
+    EXPECT(completions.frames() == 0);
+}
+
+static void ringRetainsDataUntilCompletion() {
+    RingBuffer bytes(8);
+    uint8_t data[] = {0, 1, 2, 3, 4, 5, 6, 7};
+    uint8_t packet[4] = {};
+    EXPECT(bytes.write(data, 8) == 8);
+    EXPECT(bytes.peek(packet, 4, 4) == 4);
+    EXPECT(packet[0] == 4 && packet[3] == 7);
+    EXPECT(bytes.freeSpace() == 0); // A failed submit leaves the reservation readable.
+    EXPECT(bytes.peek(packet, 4) == 4);
+    EXPECT(packet[0] == 0 && packet[3] == 3);
+    bytes.consume(4);
+    EXPECT(bytes.write(data, 4) == 4);
+    EXPECT(bytes.peek(packet, 4, 2) == 4);
+    EXPECT(packet[0] == 6 && packet[1] == 7 && packet[2] == 0 && packet[3] == 1);
+}
+
+static void handoffKeepsUnresolvedFramesAfterDisconnectOrTimeout() {
+    MusicCompletions completions;
+    completions.restart(12, 0);
+    EXPECT(completions.complete({12, 0, 3}, 3));
+    // The next packet received no completion before disconnect or the
+    // cancellation deadline. A later completion cannot cover that gap.
+    EXPECT(completions.complete({12, 7, 3}, 3));
+    EXPECT(completions.frames() == 3);
+    EXPECT(completions.unresolvedPrefix(3, 7) == 4);
+    completions.restart(13, 0);
+    EXPECT(completions.complete({12, 3, 4}, 4));
+    EXPECT(completions.frames() == 0);
+}
+
 int main() {
     fractionalRatesDoNotDrift();
     invalidFeedbackCannotOverrunEndpoint();
@@ -126,6 +186,10 @@ int main() {
     nativeDsdAndPcmKeepOriginalDataAndUseDifferentSilence();
     ringBufferWrapAroundAndClear();
     primeTargetCoversInFlightWindow();
+    completedPacketsAdvanceOnlyContiguousMusic();
+    pauseAndRecoveryReserveOnlyUnresolvedFrames();
+    ringRetainsDataUntilCompletion();
+    handoffKeepsUnresolvedFramesAfterDisconnectOrTimeout();
     std::printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

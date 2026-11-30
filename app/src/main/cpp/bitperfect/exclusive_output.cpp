@@ -18,6 +18,7 @@
 #include <oboe/Oboe.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -70,12 +71,16 @@ public:
     }
 };
 
-class ExclusiveOutput final : public oboe::AudioStreamDataCallback {
+class ExclusiveOutput final : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErrorCallback {
     std::shared_ptr<oboe::AudioStream> stream;
     // Single producer (the playback thread), single consumer (the audio callback).
     std::vector<uint8_t> ring;
-    std::atomic<uint64_t> read{0}, written{0}, musicFrames{0};
-    std::atomic<int64_t> lastMusicEnd{0};
+    std::atomic<uint64_t> read{0}, written{0};
+    struct MusicSpan { int64_t wireStart; int64_t musicStart; int64_t frames; };
+    std::array<MusicSpan, 8192> spans{};
+    std::atomic<uint64_t> spanRead{0}, spanWritten{0};
+    std::atomic<bool> failed{false};
+    int64_t confirmed = 0;
     int64_t callbackFrames = 0;
     int frameBytes = 0;
     bool floatOutput = false;
@@ -116,6 +121,7 @@ public:
                     ->setFormat(format)
                     ->setDeviceId(device)
                     ->setDataCallback(this)
+                    ->setErrorCallback(this)
                     ->setChannelConversionAllowed(false)
                     ->setFormatConversionAllowed(false)
                     ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::None);
@@ -136,6 +142,7 @@ public:
                     bits = format == oboe::AudioFormat::I16 ? 16 : format == oboe::AudioFormat::I24 ? 24 : 32;
                     frameBytes = channels * (bits / 8);
                     ring.resize(static_cast<size_t>(rate / 4) * frameBytes);
+                    frameBase = stream->getFramesWritten();
                     return;
                 }
                 attempts << " actual=" << oboe::convertToText(stream->getSharingMode()) << "/"
@@ -154,11 +161,19 @@ public:
         if (stream) stream->close();
     }
 
+    bool onError(oboe::AudioStream *, oboe::Result) override {
+        failed.store(true, std::memory_order_release);
+        // The control worker samples the last timestamp and owns stream close.
+        return true;
+    }
+
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream *, void *audio, int32_t frames) override {
         const auto r = read.load(std::memory_order_relaxed);
         const auto w = written.load(std::memory_order_acquire);
         const size_t requested = static_cast<size_t>(frames) * frameBytes;
-        const size_t available = std::min<uint64_t>(requested, w - r);
+        const auto span = spanWritten.load(std::memory_order_relaxed);
+        const bool space = span - spanRead.load(std::memory_order_acquire) < spans.size();
+        const size_t available = space ? std::min<uint64_t>(requested, w - r) : 0;
         const size_t start = r % ring.size();
         const size_t first = std::min(available, ring.size() - start);
         auto *out = static_cast<uint8_t *>(audio);
@@ -166,19 +181,26 @@ public:
         std::memcpy(out + first, ring.data(), available - first);
         std::memset(out + available, 0, requested - available);
         read.store(r + available, std::memory_order_release);
-        musicFrames.fetch_add(available / frameBytes, std::memory_order_relaxed);
         if (available > 0) {
-            lastMusicEnd.store(frameBase + callbackFrames + static_cast<int64_t>(available / frameBytes),
-                               std::memory_order_release);
+            spans[span % spans.size()] = {
+                frameBase + callbackFrames,
+                static_cast<int64_t>(r / frameBytes),
+                static_cast<int64_t>(available / frameBytes),
+            };
+            spanWritten.store(span + 1, std::memory_order_release);
         }
         callbackFrames += frames;
         return oboe::DataCallbackResult::Continue;
     }
 
     void check() {
-        require(stream && stream->getState() != oboe::StreamState::Disconnected &&
-                stream->getState() != oboe::StreamState::Closed,
-                "AAudio output disconnected");
+        require(!hasFailed(), "AAudio output disconnected");
+    }
+
+    bool hasFailed() const {
+        return failed.load(std::memory_order_acquire) || !stream ||
+            stream->getState() == oboe::StreamState::Disconnected ||
+            stream->getState() == oboe::StreamState::Closed;
     }
 
     int write(const uint8_t *data, size_t size) {
@@ -218,7 +240,7 @@ public:
         check();
         const auto state = stream->getState();
         if (state == oboe::StreamState::Started || state == oboe::StreamState::Starting) {
-            require(stream->pause(2000000000LL) == oboe::Result::OK, "AAudio pause failed");
+            require(stream->pause(100000000LL) == oboe::Result::OK, "AAudio pause failed");
         }
     }
 
@@ -228,30 +250,35 @@ public:
         const auto state = stream->getState();
         if (state != oboe::StreamState::Open && state != oboe::StreamState::Flushed) {
             if (state != oboe::StreamState::Paused) {
-                require(stream->pause(2000000000LL) == oboe::Result::OK, "AAudio pause failed");
+                require(stream->pause(100000000LL) == oboe::Result::OK, "AAudio pause failed");
             }
-            require(stream->flush(2000000000LL) == oboe::Result::OK, "AAudio flush failed");
+            require(stream->flush(100000000LL) == oboe::Result::OK, "AAudio flush failed");
         }
         read.store(0);
         written.store(0);
-        musicFrames.store(0);
+        spanRead.store(0);
+        spanWritten.store(0);
+        confirmed = 0;
         frameBase = stream->getFramesWritten();
         callbackFrames = 0;
-        lastMusicEnd.store(frameBase);
     }
 
     // Music frames the hardware has presented, excluding the silence the
     // callback inserts when the ring runs dry.
     int64_t frames() {
-        check();
         int64_t presented = 0, nanos = 0;
-        auto music = static_cast<int64_t>(musicFrames.load(std::memory_order_relaxed));
         if (stream->getTimestamp(CLOCK_MONOTONIC, &presented, &nanos) == oboe::Result::OK) {
-            const auto pending = std::max<int64_t>(0, lastMusicEnd.load(std::memory_order_acquire) - presented);
-            return std::max<int64_t>(0, music - pending);
+            const auto end = spanWritten.load(std::memory_order_acquire);
+            auto at = spanRead.load(std::memory_order_relaxed);
+            for (; at < end; ++at) {
+                const auto &span = spans[at % spans.size()];
+                const auto played = std::clamp<int64_t>(presented - span.wireStart, 0, span.frames);
+                confirmed = std::max(confirmed, span.musicStart + played);
+                if (played < span.frames) break;
+            }
+            spanRead.store(at, std::memory_order_release);
         }
-        // A timestamp may not exist until the first hardware burst completes.
-        return 0;
+        return confirmed;
     }
 };
 
@@ -303,6 +330,9 @@ JNIEXPORT void JNICALL JNI_EXCLUSIVE(flush)(JNIEnv *env, jobject, jlong handle) 
 }
 JNIEXPORT jlong JNICALL JNI_EXCLUSIVE(frames)(JNIEnv *env, jobject, jlong handle) {
     try { return outputs.get(handle)->frames(); } catch (const std::exception &e) { report(env, e); return 0; }
+}
+JNIEXPORT jboolean JNICALL JNI_EXCLUSIVE(failed)(JNIEnv *, jobject, jlong handle) {
+    try { return outputs.get(handle)->hasFailed(); } catch (const std::exception &) { return true; }
 }
 JNIEXPORT void JNICALL JNI_EXCLUSIVE(close)(JNIEnv *, jobject, jlong handle) { outputs.remove(handle); }
 }
