@@ -135,6 +135,21 @@ class BitPerfectPcmTest {
         assertEquals(4, input.position())
     }
 
+    @Test
+    fun duplicatesMonoSamplesLosslesslyToStereo() {
+        val input = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
+            .putShort(0x1234).putShort(-0x2345)
+        input.flip()
+        val output = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+        val exact = BitPerfectPcm.convert(input, C.ENCODING_PCM_16BIT, 1, 16, output, outputChannels = 2)
+        assertTrue(exact)
+        output.flip()
+        assertEquals(0x1234.toShort(), output.short)
+        assertEquals(0x1234.toShort(), output.short)
+        assertEquals((-0x2345).toShort(), output.short)
+        assertEquals((-0x2345).toShort(), output.short)
+    }
+
     private fun sweep(): List<Int> {
         val random = Random(17)
         return listOf(-8388608, 8388607, -1, 0, 1) + List(10000) { random.nextInt(-8388608, 8388608) }

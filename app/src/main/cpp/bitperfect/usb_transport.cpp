@@ -249,24 +249,8 @@ public:
         require(n == size, "Short USB control response");
     }
 
-    void configure(const Candidate &c) {
+    void setSampleRate(const Candidate &c, bool verifyUac1) {
         const auto &ep = c.data;
-        require(ep.interval >= 1 && ep.interval <= 4 && ep.maxPacket > 0 && ep.maxPacket <= 3072,
-                "Unsupported USB interval/packet size");
-        const bool hs = (deviceSpeed == LIBUSB_SPEED_UNKNOWN)
-                            ? (c.uac2 || ep.maxPacket > 1023 || ep.interval > 1)
-                            : (deviceSpeed >= LIBUSB_SPEED_HIGH);
-        const uint32_t period = (hs ? 125u : 1000u) * (1u << (ep.interval - 1));
-        const uint64_t maximumFrames = (static_cast<uint64_t>(c.format.sampleRate) * period + 999999) / 1000000;
-        require(maximumFrames * c.format.channels * c.format.subslot <= ep.maxPacket,
-                "USB endpoint bandwidth too small");
-        for (int interface : {c.control, c.interface}) {
-            if (std::find(claimed.begin(), claimed.end(), interface) != claimed.end()) continue;
-            check(libusb_claim_interface(handle, interface));
-            claimed.push_back(interface);
-        }
-        chosen = c;
-        check(libusb_set_interface_alt_setting(handle, c.interface, 0));
         if (c.uac2) {
             const uint16_t index = static_cast<uint16_t>((c.clock << 8) | c.control);
             uint8_t rate[4];
@@ -303,18 +287,41 @@ public:
         if (!c.uac2 && ep.rateControl) {
             uint8_t rate[3] = {static_cast<uint8_t>(c.format.sampleRate), static_cast<uint8_t>(c.format.sampleRate >> 8),
                                static_cast<uint8_t>(c.format.sampleRate >> 16)};
-            uint8_t current[3] = {};
             control(false, 1, 0x100, ep.address, rate, 3, true);
             std::this_thread::sleep_for(std::chrono::milliseconds(30));
-            const int got = tryControl(true, 0x81, 0x100, ep.address, current, 3, true);
-            if (got == LIBUSB_ERROR_PIPE || (got >= 0 && got < 3)) {
-                __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
-                                    "UAC1 endpoint GET_CUR unsupported (rc=%d); proceeding", got);
-            } else {
-                check(got);
-                require(std::memcmp(current, rate, 3) == 0, "USB clock rate could not be verified");
+            if (verifyUac1) {
+                uint8_t current[3] = {};
+                const int got = tryControl(true, 0x81, 0x100, ep.address, current, 3, true);
+                if (got == LIBUSB_ERROR_PIPE || (got >= 0 && got < 3)) {
+                    __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
+                                        "UAC1 endpoint GET_CUR unsupported (rc=%d); proceeding", got);
+                } else {
+                    check(got);
+                    require(std::memcmp(current, rate, 3) == 0, "USB clock rate could not be verified");
+                }
             }
         }
+    }
+
+    void configure(const Candidate &c) {
+        const auto &ep = c.data;
+        require(ep.interval >= 1 && ep.interval <= 4 && ep.maxPacket > 0 && ep.maxPacket <= 3072,
+                "Unsupported USB interval/packet size");
+        const bool hs = (deviceSpeed == LIBUSB_SPEED_UNKNOWN)
+                            ? (c.uac2 || ep.maxPacket > 1023 || ep.interval > 1)
+                            : (deviceSpeed >= LIBUSB_SPEED_HIGH);
+        const uint32_t period = (hs ? 125u : 1000u) * (1u << (ep.interval - 1));
+        const uint64_t maximumFrames = (static_cast<uint64_t>(c.format.sampleRate) * period + 999999) / 1000000;
+        require(maximumFrames * c.format.channels * c.format.subslot <= ep.maxPacket,
+                "USB endpoint bandwidth too small");
+        for (int interface : {c.control, c.interface}) {
+            if (std::find(claimed.begin(), claimed.end(), interface) != claimed.end()) continue;
+            check(libusb_claim_interface(handle, interface));
+            claimed.push_back(interface);
+        }
+        chosen = c;
+        check(libusb_set_interface_alt_setting(handle, c.interface, 0));
+        setSampleRate(c, true);
         std::this_thread::sleep_for(std::chrono::milliseconds(15));
         highSpeed = hs;
         interval = period;
@@ -350,25 +357,7 @@ public:
     void recoverInterface() {
         require(drain(), "USB transfer cancellation timed out");
         check(libusb_set_interface_alt_setting(handle, chosen.interface, 0));
-        if (chosen.uac2) {
-            const uint16_t index = static_cast<uint16_t>((chosen.clock << 8) | chosen.control);
-            uint8_t rate[4];
-            std::memcpy(rate, &chosen.format.sampleRate, 4);
-            uint8_t current[4] = {};
-            control(true, 1, 0x100, index, current, 4, false);
-            if (std::memcmp(current, rate, 4) != 0) {
-                control(false, 1, 0x100, index, rate, 4, false);
-                std::this_thread::sleep_for(std::chrono::milliseconds(30));
-            }
-        }
-        check(libusb_set_interface_alt_setting(handle, chosen.interface, chosen.alternate));
-        if (!chosen.uac2 && chosen.data.rateControl) {
-            uint8_t rate[3] = {static_cast<uint8_t>(chosen.format.sampleRate),
-                               static_cast<uint8_t>(chosen.format.sampleRate >> 8),
-                               static_cast<uint8_t>(chosen.format.sampleRate >> 16)};
-            control(false, 1, 0x100, chosen.data.address, rate, 3, true);
-            std::this_thread::sleep_for(std::chrono::milliseconds(30));
-        }
+        setSampleRate(chosen, false);
         std::this_thread::sleep_for(std::chrono::milliseconds(15));
     }
 
@@ -457,7 +446,8 @@ public:
             marker = 0x05;
             hadInFlight = false;
             priming = true;
-            lastFeedback = std::chrono::steady_clock::now();
+            primingSince = std::chrono::steady_clock::now();
+            lastFeedback = primingSince;
         };
         libusb_set_pollfd_notifiers(context, onPollFdChanged, onPollFdRemoved, &pollFdsDirty);
         struct PollFdGuard {

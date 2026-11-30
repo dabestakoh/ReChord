@@ -96,7 +96,9 @@ internal class UsbDirectTransport private constructor(
     @Volatile private var lastFrames = 0L
 
     fun accepts(rate: Int, channels: Int, sourceBits: Int): Boolean =
-        failure == null && sampleRate == rate && channelCount == channels && validBits >= sourceBits
+        failure == null && sampleRate == rate &&
+            (channelCount == channels || (channels == 1 && channelCount == 2)) &&
+            validBits >= sourceBits
 
     private val control: UsbControl = nativeControl(handle)
 

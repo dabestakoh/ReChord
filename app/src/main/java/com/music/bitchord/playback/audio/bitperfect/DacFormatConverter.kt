@@ -38,9 +38,10 @@ internal class DacFormatConverter(
     outputRate: Int,
     validBits: Int,
     private val containerBits: Int,
+    private val outputChannels: Int = channels,
 ) {
     private val inFrameBytes = BitPerfectPcm.bytesPerSample(encoding) * channels
-    private val outFrameBytes = containerBits / 8 * channels
+    private val outFrameBytes = containerBits / 8 * outputChannels
     private val resampler = if (inputRate != outputRate) Resampler(inputRate, outputRate, channels) else null
     private val frame = DoubleArray(channels)
 
@@ -98,11 +99,14 @@ internal class DacFormatConverter(
     }
 
     private fun writeFrame(output: ByteBuffer) {
+        val duplicateMono = channels == 1 && outputChannels == 2
         for (channel in 0 until channels) {
             val sample = frame[channel]
             val scaled = if (sample == 0.0) 0.0 else sample * scale + random.nextDouble() - random.nextDouble()
             val rounded = floor(scaled + 0.5).coerceIn(-scale, scale - 1)
-            BitPerfectPcm.putSample(output, (rounded.toLong() shl leftShift).toInt(), containerBits)
+            val packed = (rounded.toLong() shl leftShift).toInt()
+            BitPerfectPcm.putSample(output, packed, containerBits)
+            if (duplicateMono) BitPerfectPcm.putSample(output, packed, containerBits)
         }
     }
 

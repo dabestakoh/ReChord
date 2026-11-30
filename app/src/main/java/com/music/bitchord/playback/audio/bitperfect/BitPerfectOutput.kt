@@ -535,10 +535,16 @@ internal object BitPerfectOutput {
         return when (mode) {
             BitPerfectMode.OFF -> false
             BitPerfectMode.USB_ANDROID -> {
-                if (Build.VERSION.SDK_INT < 34) return false
                 val device = MixerTransport.usbDevice(manager) ?: return false
-                val profiles = MixerTransport.bitPerfectProfiles(manager, device) ?: return false
-                MixerTransport.bestFormat(profiles, sampleRate, channels, sourceBits, AppSettings.convertForLimitedDac.value) != null
+                if (Build.VERSION.SDK_INT >= 34) {
+                    val profiles = MixerTransport.bitPerfectProfiles(manager, device)
+                    if (profiles != null &&
+                        MixerTransport.bestFormat(profiles, sampleRate, channels, sourceBits, AppSettings.convertForLimitedDac.value) != null
+                    ) {
+                        return true
+                    }
+                }
+                DirectAudioTrackTransport.canOpenExact(sampleRate, channels, sourceBits)
             }
             // Nothing short of opening a stream says whether Android will grant
             // exclusive mode, so the first track of each format finds out.
@@ -555,14 +561,15 @@ internal object BitPerfectOutput {
             BitPerfectMode.USB_DIRECT -> {
                 val direct = active as? UsbDirectTransport
                 if (owner === requester && direct?.accepts(sampleRate, channels, sourceBits) == true) return true
-                val usb = UsbDirectDevices.manager(context) ?: return false
-                val device = UsbDirectDevices.audioDevice(usb) ?: return false
-                if (!usb.hasPermission(device)) return false
-                if (key(mode, device.deviceId, sampleRate, channels, sourceBits) in currentFailures(mode, device.deviceId)) {
-                    return false
-                }
-                val raw = UsbDirectDevices.rawDescriptors(usb, device) ?: return false
-                UsbDirectTransport.plans(raw, sampleRate, channels, sourceBits, AppSettings.convertForLimitedDac.value).isNotEmpty()
+                val usb = UsbDirectDevices.manager(context)
+                val device = usb?.let(UsbDirectDevices::audioDevice)
+                val usbReady = usb != null && device != null && usb.hasPermission(device) &&
+                    key(mode, device.deviceId, sampleRate, channels, sourceBits) !in currentFailures(mode, device.deviceId) &&
+                    UsbDirectDevices.rawDescriptors(usb, device)?.let { raw ->
+                        UsbDirectTransport.plans(raw, sampleRate, channels, sourceBits, AppSettings.convertForLimitedDac.value).isNotEmpty()
+                    } == true
+                if (usbReady) return true
+                canOpenAndroidNoResampleFallback(manager, sampleRate, channels, sourceBits)
             }
         }
     }
@@ -585,8 +592,21 @@ internal object BitPerfectOutput {
         val transport = when (mode) {
             BitPerfectMode.OFF -> throw BitPerfectTransportException("off")
             BitPerfectMode.USB_ANDROID -> {
-                if (Build.VERSION.SDK_INT < 34) throw BitPerfectTransportException("android_version")
-                MixerTransport.open(manager, sampleRate, channels, sourceBits, convert)
+                if (Build.VERSION.SDK_INT >= 34) {
+                    try {
+                        MixerTransport.open(manager, sampleRate, channels, sourceBits, convert)
+                    } catch (error: BitPerfectTransportException) {
+                        val usbAudio = MixerTransport.usbDevice(manager)
+                            ?: throw error
+                        runCatching {
+                            DirectAudioTrackTransport.open(manager, sampleRate, channels, sourceBits, convert = false, targetDevice = usbAudio)
+                        }.getOrElse { throw error }
+                    }
+                } else {
+                    val usbAudio = MixerTransport.usbDevice(manager)
+                        ?: throw BitPerfectTransportException("android_version")
+                    DirectAudioTrackTransport.open(manager, sampleRate, channels, sourceBits, convert = false, targetDevice = usbAudio)
+                }
             }
             BitPerfectMode.DAP_EXCLUSIVE -> {
                 if (Build.VERSION.SDK_INT < 27) throw BitPerfectTransportException("android_version")
@@ -624,30 +644,42 @@ internal object BitPerfectOutput {
                 }
             }
             BitPerfectMode.USB_DIRECT -> {
-                val usb = UsbDirectDevices.manager(context) ?: throw BitPerfectTransportException("no_usb")
-                val device = UsbDirectDevices.audioDevice(usb) ?: throw BitPerfectTransportException("no_usb")
-                if (!usb.hasPermission(device)) throw BitPerfectTransportException("permission_denied")
-                val devKey = deviceKey(device)
-                val prefs = context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
-                val persistedLevel = prefs.getFloat("usb_sw_vol_$devKey", -1f).takeIf { it in 0f..1f }
-                val initialSwLevel = softwareLevels[device.deviceId] ?: persistedLevel ?: 0.5f
-                softwareLevels[device.deviceId] = initialSwLevel
-                activeUsbDeviceKey = devKey
-                UsbDirectTransport.open(
-                    manager = usb,
-                    device = device,
-                    rate = sampleRate,
-                    channels = channels,
-                    sourceBits = sourceBits,
-                    convert = convert,
-                    allowFixedVolume = true,
-                    rememberedDb = UsbDirectDevices.rememberedVolume(device.deviceId),
-                    softwareVolume = true,
-                    softwareLevel = initialSwLevel,
-                    keepAliveSpeaker = context.getSystemService(AudioManager::class.java)
-                        ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                        ?.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER },
-                )
+                val usb = UsbDirectDevices.manager(context)
+                val device = usb?.let(UsbDirectDevices::audioDevice)
+                if (usb == null || device == null) {
+                    openAndroidNoResampleFallback(manager, sampleRate, channels, sourceBits)
+                        ?: throw BitPerfectTransportException("no_usb")
+                } else if (!usb.hasPermission(device)) {
+                    openAndroidNoResampleFallback(manager, sampleRate, channels, sourceBits)
+                        ?: throw BitPerfectTransportException("permission_denied")
+                } else {
+                    val devKey = deviceKey(device)
+                    val prefs = context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
+                    val persistedLevel = prefs.getFloat("usb_sw_vol_$devKey", -1f).takeIf { it in 0f..1f }
+                    val initialSwLevel = softwareLevels[device.deviceId] ?: persistedLevel ?: 0.5f
+                    softwareLevels[device.deviceId] = initialSwLevel
+                    activeUsbDeviceKey = devKey
+                    try {
+                        UsbDirectTransport.open(
+                            manager = usb,
+                            device = device,
+                            rate = sampleRate,
+                            channels = channels,
+                            sourceBits = sourceBits,
+                            convert = convert,
+                            allowFixedVolume = true,
+                            rememberedDb = UsbDirectDevices.rememberedVolume(device.deviceId),
+                            softwareVolume = true,
+                            softwareLevel = initialSwLevel,
+                            keepAliveSpeaker = context.getSystemService(AudioManager::class.java)
+                                ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                                ?.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER },
+                        )
+                    } catch (error: BitPerfectTransportException) {
+                        openAndroidNoResampleFallback(manager, sampleRate, channels, sourceBits)
+                            ?: throw error
+                    }
+                }
             }
         }
         owner = requester
@@ -665,6 +697,51 @@ internal object BitPerfectOutput {
         publishVolume(direct?.volume)
         DacVolume.onSoftwareLevel(direct?.takeIf { it.softwareVolume }?.softwareLevel)
         return transport
+    }
+
+    private fun canOpenAndroidNoResampleFallback(
+        manager: AudioManager,
+        sampleRate: Int,
+        channels: Int,
+        sourceBits: Int,
+    ): Boolean {
+        val usbAudio = MixerTransport.usbDevice(manager) ?: return false
+        if (Build.VERSION.SDK_INT >= 34) {
+            val profiles = MixerTransport.bitPerfectProfiles(manager, usbAudio)
+            if (profiles != null &&
+                MixerTransport.bestFormat(profiles, sampleRate, channels, sourceBits, convert = false) != null
+            ) {
+                return true
+            }
+        }
+        return DirectAudioTrackTransport.canOpenExact(sampleRate, channels, sourceBits)
+    }
+
+    private fun openAndroidNoResampleFallback(
+        manager: AudioManager,
+        sampleRate: Int,
+        channels: Int,
+        sourceBits: Int,
+    ): BitPerfectTransport? {
+        val usbAudio = MixerTransport.usbDevice(manager) ?: return null
+        if (Build.VERSION.SDK_INT >= 34) {
+            runCatching {
+                return MixerTransport.open(manager, sampleRate, channels, sourceBits, convert = false)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            runCatching {
+                return DirectAudioTrackTransport.open(
+                    manager = manager,
+                    rate = sampleRate,
+                    channels = channels,
+                    sourceBits = sourceBits,
+                    convert = false,
+                    targetDevice = usbAudio,
+                )
+            }
+        }
+        return null
     }
 
     /**

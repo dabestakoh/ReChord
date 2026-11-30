@@ -323,4 +323,47 @@ class UsbAudioLogicTest {
         assertNotNull(feature)
         assertEquals(2, feature!!.unit)
     }
+
+    @Test
+    fun resolvesMultiPinUac2ClockSelectorAndMonoOnStereoDac() {
+        val raw = bytes(
+            9, 4, 2, 0, 0, 1, 1, 0x20, 0,
+            // Clock Source id=11, id=12
+            8, 0x24, 0x0a, 11, 1, 1, 0, 0,
+            8, 0x24, 0x0a, 12, 1, 1, 0, 0,
+            // Clock Selector id=9 (bNrInPins=2, pins=[11, 12], len=9)
+            9, 0x24, 0x0b, 9, 2, 11, 12, 0, 0,
+            // Input Terminal id=7 (bCSourceID=9)
+            17, 0x24, 2, 7, 1, 1, 0, 9, 2, 3, 0, 0, 0, 0, 0, 0, 0,
+            // AS interface 3 alt 1 (2 channels, 24-bit)
+            9, 4, 3, 1, 1, 1, 2, 0x20, 0,
+            16, 0x24, 1, 7, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+            6, 0x24, 2, 1, 4, 24,
+            7, 5, 1, 5, 0, 4, 1,
+        )
+        val device = UsbDescriptors.parse(raw)
+        val monoMatches = UsbDescriptors.formats(device, 96000, 1, 24, dsd = false, dop = false)
+        assertEquals(2, monoMatches.size)
+        assertEquals(listOf(11, 12), monoMatches.map { it.first.clock })
+        assertEquals(2, monoMatches[0].second.channels)
+    }
+
+    @Test
+    fun usbVolumeIgnoresConfig2AndZeroPinSelector() {
+        val raw = bytes(
+            9, 2, 0, 0, 1, 1, 0, 0x80, 50,
+            9, 4, 0, 0, 0, 1, 1, 0, 0,
+            10, 0x24, 6, 2, 1, 1, 3, 0, 0, 0,
+            // 0-pin Selector Unit (should be ignored)
+            6, 0x24, 5, 4, 0, 2,
+            9, 0x24, 3, 3, 1, 3, 0, 2, 0,
+            // Config 2 with bogus feature unit (should be ignored)
+            9, 2, 0, 0, 1, 2, 0, 0x80, 50,
+            9, 4, 0, 0, 0, 1, 1, 0, 0,
+            10, 0x24, 6, 9, 1, 1, 3, 0, 0, 0,
+        )
+        val feature = UsbVolume.feature(raw, 0, 1, 2)
+        assertNotNull(feature)
+        assertEquals(2, feature!!.unit)
+    }
 }

@@ -56,8 +56,8 @@ internal class DirectAudioTrackTransport private constructor(
 
     private val routing = AudioRouting.OnRoutingChangedListener {
         val routed = track.routedDevice
-        if (routed != null && !ExclusiveTransport.isWiredHiResDevice(routed)) {
-            failure = "Wired Hi-Res route changed"
+        if (routed != null && routed.id != device.id && !isEligibleDevice(routed)) {
+            failure = "Direct Hi-Res route changed"
         }
     }
 
@@ -162,6 +162,27 @@ internal class DirectAudioTrackTransport private constructor(
             return result
         }
 
+        private fun isEligibleDevice(device: AudioDeviceInfo): Boolean =
+            ExclusiveTransport.isWiredHiResDevice(device) ||
+                device.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                device.type == AudioDeviceInfo.TYPE_USB_HEADSET
+
+        fun canOpenExact(rate: Int, channels: Int, sourceBits: Int): Boolean {
+            if (Build.VERSION.SDK_INT < 29 || channels !in 1..2) return false
+            val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
+            val candidateDepths = buildList {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    if (sourceBits <= 24) add(24)
+                    add(32)
+                }
+                if (sourceBits <= 16) add(16)
+            }
+            return candidateDepths.any { bits ->
+                val format = buildAudioFormat(rate, mask, bits) ?: return@any false
+                isDirectSupported(format)
+            }
+        }
+
         fun open(
             manager: AudioManager,
             rate: Int,
@@ -169,8 +190,9 @@ internal class DirectAudioTrackTransport private constructor(
             sourceBits: Int,
             convert: Boolean,
             cachedCapabilities: Map<Int, Set<Int>>? = null,
+            targetDevice: AudioDeviceInfo? = null,
         ): DirectAudioTrackTransport {
-            val wired = ExclusiveTransport.wiredHiResDevice(manager)
+            val wired = targetDevice ?: ExclusiveTransport.wiredHiResDevice(manager)
                 ?: throw BitPerfectTransportException("exclusive_unavailable")
             val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
             val offered = cachedCapabilities?.keys?.takeIf { it.isNotEmpty() }?.toList()
@@ -219,6 +241,9 @@ internal class DirectAudioTrackTransport private constructor(
                         .setTransferMode(AudioTrack.MODE_STREAM)
                         .setBufferSizeInBytes(bufferBytes)
                         .build()
+                    if (targetDevice != null) {
+                        track.setPreferredDevice(targetDevice)
+                    }
                     if (track.state != AudioTrack.STATE_INITIALIZED ||
                         track.sampleRate != candidateRate ||
                         track.audioFormat != encoding ||

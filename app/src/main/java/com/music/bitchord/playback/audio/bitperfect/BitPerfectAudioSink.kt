@@ -281,7 +281,7 @@ internal class BitPerfectAudioSink(
                 val converter = converter
                 if (converter != null) {
                     converter.process(pcm, output)
-                } else if (!BitPerfectPcm.convert(pcm, input.encoding, input.channelCount, requireNotNull(transport).outputBits, output)) {
+                } else if (!BitPerfectPcm.convert(pcm, input.encoding, input.channelCount, requireNotNull(transport).outputBits, output, requireNotNull(transport).channelCount)) {
                     markInexact()
                 }
                 if (!input.needsTrim) submittedFrames += (pcm.position() - before) / input.frameBytes
@@ -443,6 +443,7 @@ internal class BitPerfectAudioSink(
                 outputRate = opened.sampleRate,
                 validBits = opened.validBits,
                 containerBits = opened.outputBits,
+                outputChannels = opened.channelCount,
             )
         } else {
             null

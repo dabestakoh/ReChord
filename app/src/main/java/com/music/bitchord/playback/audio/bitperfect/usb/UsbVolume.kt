@@ -51,9 +51,15 @@ internal object UsbVolume {
         val features = HashMap<Int, Feature>()
         val outputs = mutableListOf<Int>()
         var valid = true
+        var configurations = 0
+        var skipConfig = false
         UsbDescriptors.forEachDescriptor(raw, onMalformed = { valid = false }) { offset, len, type ->
+            if (skipConfig) return@forEachDescriptor
             fun u(i: Int) = raw[offset + i].toInt() and 255
-            if (type == 4 && len >= 9) {
+            if (type == 2) {
+                configurations++
+                if (configurations > 1) skipConfig = true
+            } else if (type == 4 && len >= 9) {
                 active = u(2) == interface_ && u(5) == 1 && u(6) == 1
                 uac2 = u(7) == 0x20
             } else if (active && type == 0x24 && len >= 4) {
@@ -62,7 +68,7 @@ internal object UsbVolume {
                         sources[u(3)] = u(7)
                         outputs += u(3)
                     }
-                    4, 5 -> if (len >= 6) {
+                    4, 5 -> if (len >= 6 && u(4) >= 1) {
                         sources[u(3)] = u(5)
                     }
                     6 -> if (len >= 7) {

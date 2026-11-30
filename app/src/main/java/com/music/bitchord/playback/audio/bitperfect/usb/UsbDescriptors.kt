@@ -93,7 +93,7 @@ internal object UsbDescriptors {
         var isControl = false
         val clocks = HashMap<Pair<Int, Int>, Int>()
         val clockSources = HashSet<Pair<Int, Int>>()
-        val clockSelectors = HashMap<Pair<Int, Int>, Int>()
+        val clockSelectors = HashMap<Pair<Int, Int>, List<Int>>()
         val clockMultipliers = HashMap<Pair<Int, Int>, Int>()
         var configurations = 0
         var skipConfig = false
@@ -128,8 +128,8 @@ internal object UsbDescriptors {
                         // UAC2 input terminal: which clock source/selector/multiplier drives it.
                         2 -> if (length >= 9) clocks[control to u(3)] = u(7)
                         0x0a -> if (length >= 5) clockSources.add(control to u(3))
-                        0x0b -> if (length >= 7 && u(4) >= 1 && length >= 6 + u(4)) {
-                            clockSelectors[control to u(3)] = u(5)
+                        0x0b -> if (length >= 7 && u(4) >= 1 && length >= 5 + u(4)) {
+                            clockSelectors[control to u(3)] = (0 until u(4)).map { u(5 + it) }
                         }
                         0x0c -> if (length >= 7) clockMultipliers[control to u(3)] = u(4)
                     }
@@ -163,20 +163,29 @@ internal object UsbDescriptors {
             }
         }
         current?.let(alternates::add)
-        fun resolveClock(ctrl: Int, startId: Int): Int {
-            var id = startId
-            val visited = HashSet<Int>()
-            while (id != 0 && visited.add(id)) {
-                if ((ctrl to id) in clockSources) return id
-                id = clockSelectors[ctrl to id] ?: clockMultipliers[ctrl to id] ?: return id
+        fun resolveClocks(ctrl: Int, startId: Int): List<Int> {
+            fun walk(id: Int, visited: Set<Int>): List<Int> {
+                if (id == 0 || id in visited) return emptyList()
+                val nextVisited = visited + id
+                if ((ctrl to id) in clockSources) return listOf(id)
+                clockSelectors[ctrl to id]?.let { pins ->
+                    return pins.flatMap { pin -> walk(pin, nextVisited) }.distinct()
+                }
+                clockMultipliers[ctrl to id]?.let { src ->
+                    return walk(src, nextVisited)
+                }
+                return listOf(id)
             }
-            return startId
+            return walk(startId, emptySet()).ifEmpty { listOf(startId) }
         }
         return Device(
             vendor = vendor,
             product = product,
             revision = revision,
-            alternates = alternates.map { it.copy(clock = resolveClock(it.control, clocks[it.control to it.terminal] ?: 0)) },
+            alternates = alternates.flatMap { alt ->
+                val startClock = clocks[alt.control to alt.terminal] ?: 0
+                resolveClocks(alt.control, startClock).map { clockId -> alt.copy(clock = clockId) }
+            },
         )
     }
 
@@ -238,9 +247,12 @@ internal object UsbDescriptors {
     ): List<Pair<Alternate, OutputFormat>> {
         val result = mutableListOf<Pair<Alternate, OutputFormat>>()
         for (a in device.alternates) {
-            if (a.channels != channels || channels !in 1..2 || a.subslot !in 2..4) continue
+            if ((a.channels != channels && !(channels == 1 && a.channels == 2)) ||
+                channels !in 1..2 || a.subslot !in 2..4
+            ) continue
             val native = nativeEncoding(device, a)
             val (wireRate, encoding, precision) = if (dsd) {
+                if (a.channels != channels) continue
                 when {
                     native != null -> Triple(rate / 32, native, 1)
                     dop && a.pcm && a.bits >= 24 && a.subslot >= 3 -> Triple(rate / 16, Encoding.DOP, 24)
@@ -252,9 +264,15 @@ internal object UsbDescriptors {
             }
             if (wireRate == 0 || a.bits > a.subslot * 8 || (a.uac2 && a.clock == 0)) continue
             if (!a.uac2 && a.rates.none { (min, max) -> wireRate in min..max }) continue
-            result += a to OutputFormat(wireRate, channels, precision, a.subslot, encoding)
+            result += a to OutputFormat(wireRate, a.channels, precision, a.subslot, encoding)
         }
-        return result.sortedWith(compareBy({ if (it.second.encoding.name.startsWith("DSD")) 0 else 1 }, { it.second.subslot }))
+        return result.sortedWith(
+            compareBy(
+                { if (it.second.encoding.name.startsWith("DSD")) 0 else 1 },
+                { if (it.second.channels == channels) 0 else 1 },
+                { it.second.subslot },
+            ),
+        )
     }
 
     /**

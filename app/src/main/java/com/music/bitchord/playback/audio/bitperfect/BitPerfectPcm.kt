@@ -106,20 +106,24 @@ internal object BitPerfectPcm {
         channelCount: Int,
         outputBits: Int,
         output: ByteBuffer,
+        outputChannels: Int = channelCount,
     ): Boolean {
         val inBytes = bytesPerSample(encoding)
         val outBytes = outputBits / 8
         val sourceBits = requireNotNull(sourceBits(encoding)) { "Unsupported PCM encoding $encoding" }
         require(outputBits in INTEGER_BITS && outputBits >= sourceBits) { "Output would reduce precision" }
+        require(outputChannels == channelCount || (channelCount == 1 && outputChannels == 2)) {
+            "Unsupported channel conversion $channelCount -> $outputChannels"
+        }
         val frames = minOf(
             input.remaining() / (inBytes * channelCount),
-            output.remaining() / (outBytes * channelCount),
+            output.remaining() / (outBytes * outputChannels),
         )
         if (frames == 0) return true
         val savedOrder = input.order()
         output.order(ByteOrder.LITTLE_ENDIAN)
         try {
-            if (!isBigEndian(encoding) && inBytes == outBytes && encoding != C.ENCODING_PCM_FLOAT) {
+            if (outputChannels == channelCount && !isBigEndian(encoding) && inBytes == outBytes && encoding != C.ENCODING_PCM_FLOAT) {
                 val byteCount = frames * inBytes * channelCount
                 val slice = input.duplicate()
                 slice.limit(input.position() + byteCount)
@@ -129,6 +133,7 @@ internal object BitPerfectPcm {
             }
             input.order(byteOrder(encoding))
             var exact = true
+            val duplicateMono = channelCount == 1 && outputChannels == 2
             repeat(frames * channelCount) {
                 // Left-aligned in 32 bits, so every source depth shares one writer.
                 val sample = when (inBytes) {
@@ -145,6 +150,7 @@ internal object BitPerfectPcm {
                     else -> error("Unsupported PCM encoding $encoding")
                 }
                 putSample(output, sample, outputBits)
+                if (duplicateMono) putSample(output, sample, outputBits)
             }
             return exact
         } finally {
