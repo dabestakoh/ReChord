@@ -21,8 +21,17 @@ import java.nio.ByteBuffer
 
 /** How a Direct PCM track is steered to its device. */
 internal enum class DirectRouting(val requiresReportedRoute: Boolean) {
-    /** USB: the DAC must accept being the preferred device and be reported as the route. */
+    /**
+     * USB while another output competes: the DAC must accept being the
+     * preferred device and be reported as the route.
+     */
     PINNED(requiresReportedRoute = true),
+
+    /**
+     * USB on its own: Android routes there unasked. Forcing it leaves some DAP
+     * HALs with a track that never plays, so only the reported route is checked.
+     */
+    USB(requiresReportedRoute = true),
 
     /**
      * A wired jack while a USB DAC competes for the audio: asked for, tolerated
@@ -38,8 +47,8 @@ internal enum class DirectRouting(val requiresReportedRoute: Boolean) {
     SYSTEM(requiresReportedRoute = false);
 
     companion object {
-        fun of(wired: Boolean, usbAttached: Boolean): DirectRouting = when {
-            !wired -> PINNED
+        fun of(wired: Boolean, usbAttached: Boolean, competing: Boolean = false): DirectRouting = when {
+            !wired -> if (competing) PINNED else USB
             usbAttached -> REQUESTED
             else -> SYSTEM
         }
@@ -77,10 +86,11 @@ internal class DirectAudioTrackTransport private constructor(
         track, device, sampleRate, channelCount, outputBits,
         requireReportedRoute = routing.requiresReportedRoute,
         acceptsRoute = { routed ->
-            if (routing == DirectRouting.PINNED) {
-                routed.id == device.id
-            } else {
-                ExclusiveTransport.isWiredHiResDevice(routed)
+            when (routing) {
+                DirectRouting.PINNED -> routed.id == device.id
+                DirectRouting.USB -> routed.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                    routed.type == AudioDeviceInfo.TYPE_USB_HEADSET
+                DirectRouting.REQUESTED, DirectRouting.SYSTEM -> ExclusiveTransport.isWiredHiResDevice(routed)
             }
         },
         progressTimeoutMs = progressTimeoutMs,
@@ -164,15 +174,14 @@ internal class DirectAudioTrackTransport private constructor(
                     .setBufferSizeInBytes(bufferBytes)
                     .build()
                 track = built
-                if (routing != DirectRouting.SYSTEM && !built.setPreferredDevice(device) &&
-                    routing == DirectRouting.PINNED
-                ) {
+                val forced = routing == DirectRouting.PINNED || routing == DirectRouting.REQUESTED
+                if (forced && !built.setPreferredDevice(device) && routing == DirectRouting.PINNED) {
                     throw BitPerfectTransportException("exclusive_unavailable")
                 }
                 // A preferred device can make Android replace the track underneath.
                 // Reading the position completes that now: left to the first writes,
                 // the replacement discards them and a HiBy never starts.
-                if (routing != DirectRouting.SYSTEM) built.playbackHeadPosition
+                if (forced) built.playbackHeadPosition
                 if (built.state != AudioTrack.STATE_INITIALIZED ||
                     built.sampleRate != rate ||
                     built.audioFormat != encoding ||

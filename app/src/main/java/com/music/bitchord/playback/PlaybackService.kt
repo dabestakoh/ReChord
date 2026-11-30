@@ -8230,7 +8230,11 @@ class PlaybackService : MediaLibraryService() {
         val manager = audioManager ?: return
         val usb = preferredUsbDevice()
         val chosen = AudioRouting.infoFor(manager, AudioRouting.selectedId.value)
-        val preferred = chosen ?: usb.takeIf { AppSettings.preferUsbDac.value }
+        // Android already routes to a lone USB DAC, and some players stall when
+        // it is forced: ask for it only while Bluetooth competes.
+        val bluetooth = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .any { AudioRouting.kindOf(it.type) == AudioRouting.Kind.BLUETOOTH }
+        val preferred = chosen ?: usb.takeIf { AppSettings.preferUsbDac.value && bluetooth }
         eachPlayer { it.setPreferredAudioDevice(preferred) }
 
         val activeDevice = resolveActiveOutputDevice()

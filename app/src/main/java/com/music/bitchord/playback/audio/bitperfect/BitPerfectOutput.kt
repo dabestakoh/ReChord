@@ -875,6 +875,7 @@ internal object BitPerfectOutput {
                         wired,
                         usbAttached = MixerTransport.usbDevice(audio) != null ||
                             UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null,
+                        competing = inputs.device.hasBluetooth || inputs.device.selectedOutputKind != null,
                     ),
                     progressTimeoutMs = requireNotNull(profile).progressTimeoutMs,
                 )

@@ -42,7 +42,8 @@ Exact: every supported depth that holds the source, at the track's rate, narrowe
 
 Steering (`DirectRouting`):
 
-- **USB:** pinned to the DAC.
+- **USB on its own:** no preferred device (a HiBy never plays a forced track); the route must be reported as USB.
+- **USB with Bluetooth or a picked output:** pinned to the DAC.
 - **Wired jack, no USB DAC attached:** no preferred device; the playback head proves progress even when Android reports no routed device.
 - **Wired jack, USB DAC attached:** the jack is requested (a refusal is tolerated) and the output is accepted only once Android reports a wired route.
 

@@ -240,7 +240,8 @@ class OutputRoutePlannerTest {
     }
 
     @Test fun directPcmSteeringDependsOnACompetingUsbDac() {
-        assertEquals(DirectRouting.PINNED, DirectRouting.of(wired = false, usbAttached = true))
+        assertEquals(DirectRouting.USB, DirectRouting.of(wired = false, usbAttached = true))
+        assertEquals(DirectRouting.PINNED, DirectRouting.of(wired = false, usbAttached = true, competing = true))
         assertEquals(DirectRouting.REQUESTED, DirectRouting.of(wired = true, usbAttached = true))
         assertEquals(DirectRouting.SYSTEM, DirectRouting.of(wired = true, usbAttached = false))
         assertTrue(DirectRouting.REQUESTED.requiresReportedRoute)
