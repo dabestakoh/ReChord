@@ -92,15 +92,21 @@ internal object UsbDescriptors {
         var control = 0
         var isControl = false
         val clocks = HashMap<Pair<Int, Int>, Int>()
+        val clockSources = HashSet<Pair<Int, Int>>()
+        val clockSelectors = HashMap<Pair<Int, Int>, Int>()
+        val clockMultipliers = HashMap<Pair<Int, Int>, Int>()
         var configurations = 0
+        var skipConfig = false
         forEachDescriptor(bytes) { offset, length, type ->
+            if (skipConfig) return@forEachDescriptor
             val d = bytes.copyOfRange(offset, offset + length)
             fun u(i: Int) = d[i].toInt() and 255
             when (type) {
                 2 -> {
                     configurations++
                     if (configurations > 1) {
-                        throw MalformedDescriptorException("Multiple USB configurations are not supported")
+                        // Android activates Configuration 1; ignore subsequent configurations.
+                        skipConfig = true
                     }
                 }
                 1 -> if (length >= 18) {
@@ -117,9 +123,16 @@ internal object UsbDescriptors {
                         current = Alternate(control = control, interface_ = u(2), alternate = u(3), uac2 = u(7) == 0x20)
                     }
                 }
-                0x24 -> if (isControl && length >= 9 && u(2) == 2) {
-                    // UAC2 input terminal: which clock source drives it.
-                    clocks[control to u(3)] = u(7)
+                0x24 -> if (isControl && length >= 4) {
+                    when (u(2)) {
+                        // UAC2 input terminal: which clock source/selector/multiplier drives it.
+                        2 -> if (length >= 9) clocks[control to u(3)] = u(7)
+                        0x0a -> if (length >= 5) clockSources.add(control to u(3))
+                        0x0b -> if (length >= 7 && u(4) >= 1 && length >= 6 + u(4)) {
+                            clockSelectors[control to u(3)] = u(5)
+                        }
+                        0x0c -> if (length >= 7) clockMultipliers[control to u(3)] = u(4)
+                    }
                 } else {
                     current = current?.let { a -> classSpecific(a, d, length) }
                 }
@@ -150,11 +163,20 @@ internal object UsbDescriptors {
             }
         }
         current?.let(alternates::add)
+        fun resolveClock(ctrl: Int, startId: Int): Int {
+            var id = startId
+            val visited = HashSet<Int>()
+            while (id != 0 && visited.add(id)) {
+                if ((ctrl to id) in clockSources) return id
+                id = clockSelectors[ctrl to id] ?: clockMultipliers[ctrl to id] ?: return id
+            }
+            return startId
+        }
         return Device(
             vendor = vendor,
             product = product,
             revision = revision,
-            alternates = alternates.map { it.copy(clock = clocks[it.control to it.terminal] ?: 0) },
+            alternates = alternates.map { it.copy(clock = resolveClock(it.control, clocks[it.control to it.terminal] ?: 0)) },
         )
     }
 
@@ -274,8 +296,6 @@ internal object UsbDescriptors {
             it.address and 0x80 != 0 && it.attributes and 3 == 1 &&
                 (it.address == data.syncAddress || it.attributes and 0x30 == 0x10)
         }
-        // Implicit feedback means following the DAC's capture stream: not supported.
-        if ((data.attributes shr 2) and 3 == 1 && feedback == null) return null
         if (feedback != null && feedback.maxPacket !in 3..64) return null
         if (!alternate.uac2 && !data.rateControl && alternate.rates != listOf(format.sampleRate to format.sampleRate)) {
             return null

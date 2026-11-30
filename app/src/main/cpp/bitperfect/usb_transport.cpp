@@ -167,6 +167,7 @@ public:
     std::vector<int> claimed;
     Candidate chosen;
     int chosenIndex = -1;
+    int deviceSpeed = LIBUSB_SPEED_UNKNOWN;
     bool highSpeed = false;
     uint32_t interval = 0;
     std::vector<std::unique_ptr<Slot>> slots;
@@ -180,7 +181,8 @@ public:
             option.option = LIBUSB_OPTION_NO_DEVICE_DISCOVERY;
             check(libusb_init_context(&context, &option, 1));
             check(libusb_wrap_sys_device(context, static_cast<intptr_t>(fd), &handle));
-            highSpeed = libusb_get_device_speed(libusb_get_device(handle)) >= LIBUSB_SPEED_HIGH;
+            deviceSpeed = libusb_get_device_speed(libusb_get_device(handle));
+            highSpeed = deviceSpeed >= LIBUSB_SPEED_HIGH;
             check(libusb_set_auto_detach_kernel_driver(handle, 1));
             std::string failure = "No supported USB endpoint";
             for (size_t i = 0; i < candidates.size(); ++i) {
@@ -234,10 +236,15 @@ public:
         return static_cast<int>(std::min<uint32_t>(std::max<uint32_t>(4000 / interval, 1), 32));
     }
 
+    int tryControl(bool input, uint8_t request, uint16_t value, uint16_t index, uint8_t *data, uint16_t size,
+                   bool endpoint) {
+        const uint8_t kind = (input ? 0x80 : 0) | 0x20 | (endpoint ? 2 : 1);
+        return libusb_control_transfer(handle, kind, request, value, index, data, size, 500);
+    }
+
     void control(bool input, uint8_t request, uint16_t value, uint16_t index, uint8_t *data, uint16_t size,
                  bool endpoint) {
-        const uint8_t kind = (input ? 0x80 : 0) | 0x20 | (endpoint ? 2 : 1);
-        const int n = libusb_control_transfer(handle, kind, request, value, index, data, size, 500);
+        const int n = tryControl(input, request, value, index, data, size, endpoint);
         check(n);
         require(n == size, "Short USB control response");
     }
@@ -246,7 +253,10 @@ public:
         const auto &ep = c.data;
         require(ep.interval >= 1 && ep.interval <= 4 && ep.maxPacket > 0 && ep.maxPacket <= 3072,
                 "Unsupported USB interval/packet size");
-        const uint32_t period = (highSpeed ? 125u : 1000u) * (1u << (ep.interval - 1));
+        const bool hs = (deviceSpeed == LIBUSB_SPEED_UNKNOWN)
+                            ? (c.uac2 || ep.maxPacket > 1023 || ep.interval > 1)
+                            : (deviceSpeed >= LIBUSB_SPEED_HIGH);
+        const uint32_t period = (hs ? 125u : 1000u) * (1u << (ep.interval - 1));
         const uint64_t maximumFrames = (static_cast<uint64_t>(c.format.sampleRate) * period + 999999) / 1000000;
         require(maximumFrames * c.format.channels * c.format.subslot <= ep.maxPacket,
                 "USB endpoint bandwidth too small");
@@ -261,15 +271,33 @@ public:
             const uint16_t index = static_cast<uint16_t>((c.clock << 8) | c.control);
             uint8_t rate[4];
             std::memcpy(rate, &c.format.sampleRate, 4);
-            // A read-only clock already at the exact rate needs no SET_CUR.
+            // A read-only clock already at the exact rate needs no SET_CUR; if GET_CUR stalls, try SET_CUR anyway.
             uint8_t current[4] = {};
-            control(true, 1, 0x100, index, current, 4, false);
-            if (std::memcmp(current, rate, 4) != 0) {
+            const int pre = tryControl(true, 1, 0x100, index, current, 4, false);
+            if (pre != 4 || std::memcmp(current, rate, 4) != 0) {
                 control(false, 1, 0x100, index, rate, 4, false);
-                std::this_thread::sleep_for(std::chrono::milliseconds(30));
+                bool verified = false;
+                bool stalled = false;
+                for (int attempt = 0; attempt < 5; ++attempt) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                    const int got = tryControl(true, 1, 0x100, index, current, 4, false);
+                    if (got == 4 && std::memcmp(current, rate, 4) == 0) {
+                        verified = true;
+                        break;
+                    }
+                    if (got == LIBUSB_ERROR_PIPE) {
+                        stalled = true;
+                        break;
+                    }
+                    if (got < 0) check(got);
+                }
+                if (stalled) {
+                    __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
+                                        "UAC2 clock GET_CUR stalled after SET_CUR; proceeding");
+                } else {
+                    require(verified, "USB clock rate could not be verified");
+                }
             }
-            control(true, 1, 0x100, index, current, 4, false);
-            require(std::memcmp(current, rate, 4) == 0, "USB clock rate could not be verified");
         }
         check(libusb_set_interface_alt_setting(handle, c.interface, c.alternate));
         if (!c.uac2 && ep.rateControl) {
@@ -278,10 +306,17 @@ public:
             uint8_t current[3] = {};
             control(false, 1, 0x100, ep.address, rate, 3, true);
             std::this_thread::sleep_for(std::chrono::milliseconds(30));
-            control(true, 0x81, 0x100, ep.address, current, 3, true);
-            require(std::memcmp(current, rate, 3) == 0, "USB clock rate could not be verified");
+            const int got = tryControl(true, 0x81, 0x100, ep.address, current, 3, true);
+            if (got == LIBUSB_ERROR_PIPE || (got >= 0 && got < 3)) {
+                __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
+                                    "UAC1 endpoint GET_CUR unsupported (rc=%d); proceeding", got);
+            } else {
+                check(got);
+                require(std::memcmp(current, rate, 3) == 0, "USB clock rate could not be verified");
+            }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        highSpeed = hs;
         interval = period;
     }
 

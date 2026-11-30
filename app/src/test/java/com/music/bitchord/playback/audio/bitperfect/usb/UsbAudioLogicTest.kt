@@ -101,7 +101,7 @@ class UsbAudioLogicTest {
     }
 
     @Test
-    fun implicitFeedbackIsNotPlanned() {
+    fun implicitFeedbackIsPlanned() {
         val a = Alternate(
             uac2 = true,
             clock = 1,
@@ -109,11 +109,54 @@ class UsbAudioLogicTest {
             bits = 24,
             subslot = 4,
             pcm = true,
-            // Asynchronous OUT endpoint (sync type 1) with no feedback endpoint.
+            // Asynchronous OUT endpoint (sync type 1) with no explicit feedback endpoint.
             endpoints = listOf(UsbDescriptors.Endpoint(address = 1, attributes = 0x05, maxPacket = 512, interval = 1)),
         )
         val format = UsbDescriptors.formats(Device(alternates = listOf(a)), 96000, 2, 24, dsd = false, dop = false)
-        assertNull(UsbDescriptors.plan(format[0].first, format[0].second))
+        val plan = UsbDescriptors.plan(format[0].first, format[0].second)
+        assertNotNull(plan)
+        assertNull(plan!!.feedback)
+    }
+
+    @Test
+    fun ignoresAdditionalUsbConfigurations() {
+        val raw = bytes(
+            // Configuration 1 + UAC1 streaming alt
+            9, 2, 0, 0, 1, 1, 0, 0x80, 50,
+            9, 4, 0, 0, 0, 1, 1, 0, 0,
+            9, 4, 1, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 1, 1, 0,
+            11, 0x24, 2, 1, 2, 2, 16, 1, 0x80, 0xbb, 0,
+            9, 5, 1, 0x0d, 192, 0, 1, 0, 0,
+            // Configuration 2 (should be ignored without throwing)
+            9, 2, 0, 0, 1, 2, 0, 0x80, 50,
+        )
+        val device = UsbDescriptors.parse(raw)
+        assertEquals(1, UsbDescriptors.formats(device, 48000, 2, 16, dsd = false, dop = false).size)
+    }
+
+    @Test
+    fun resolvesUac2ClockSelectorAndMultiplier() {
+        val raw = bytes(
+            9, 4, 2, 0, 0, 1, 1, 0x20, 0,
+            // Clock Source id=11 (subtype 0x0A, len=8)
+            8, 0x24, 0x0a, 11, 1, 1, 0, 0,
+            // Clock Multiplier id=10 (subtype 0x0C, len=7, bCSourceID=11)
+            7, 0x24, 0x0c, 10, 11, 0, 0,
+            // Clock Selector id=9 (subtype 0x0B, len=7, bNrInPins=1, baCSourceID[0]=10)
+            7, 0x24, 0x0b, 9, 1, 10, 0,
+            // Input Terminal id=7 (subtype 2, bCSourceID=9)
+            17, 0x24, 2, 7, 1, 1, 0, 9, 2, 3, 0, 0, 0, 0, 0, 0, 0,
+            // AS interface 3 alt 1
+            9, 4, 3, 1, 1, 1, 2, 0x20, 0,
+            16, 0x24, 1, 7, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+            6, 0x24, 2, 1, 4, 24,
+            7, 5, 1, 5, 0, 4, 1,
+        )
+        val device = UsbDescriptors.parse(raw)
+        val matches = UsbDescriptors.formats(device, 96000, 2, 24, dsd = false, dop = false)
+        assertEquals(1, matches.size)
+        assertEquals(11, matches[0].first.clock)
     }
 
     // ---- Volume ---------------------------------------------------------------------------
@@ -261,5 +304,23 @@ class UsbAudioLogicTest {
         assertEquals(-70 * 256, io.levels[0])
         assertEquals(-10 * 256, io.levels[1])
         assertEquals(-70.0, volume.snapshot.restoreLimitDb, 0.0)
+    }
+
+    @Test
+    fun usbVolumeTraversesSelectorAndMultipleOutputs() {
+        val raw = bytes(
+            9, 4, 0, 0, 0, 1, 1, 0, 0,
+            // Feature Unit id=2 <- source id=1 (10 bytes, UAC1 master writable)
+            10, 0x24, 6, 2, 1, 1, 3, 0, 0, 0,
+            // Selector Unit id=4 <- source id=2 (6 bytes)
+            6, 0x24, 5, 4, 1, 2,
+            // Output Terminal 1 id=3 <- source id=4
+            9, 0x24, 3, 3, 1, 3, 0, 4, 0,
+            // Output Terminal 2 id=5 <- source id=4
+            9, 0x24, 3, 5, 2, 3, 0, 4, 0,
+        )
+        val feature = UsbVolume.feature(raw, 0, 1, 2)
+        assertNotNull(feature)
+        assertEquals(2, feature!!.unit)
     }
 }

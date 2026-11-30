@@ -62,6 +62,9 @@ internal object UsbVolume {
                         sources[u(3)] = u(7)
                         outputs += u(3)
                     }
+                    4, 5 -> if (len >= 6) {
+                        sources[u(3)] = u(5)
+                    }
                     6 -> if (len >= 7) {
                         sources[u(3)] = u(4)
                         val size = if (uac2) 4 else u(5)
@@ -96,7 +99,7 @@ internal object UsbVolume {
             if (id == terminal && candidate != null) matches += candidate
         }
         val distinct = matches.distinct()
-        return distinct.singleOrNull()
+        return distinct.firstOrNull()
     }
 
     private data class Range(val min: Int, val max: Int, val step: Int) {
