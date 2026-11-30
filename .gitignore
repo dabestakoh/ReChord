@@ -48,5 +48,8 @@ AGENTS.md
 *.apk
 *.aab
 
-# Claude Code session files (launch configs, worktrees)
-.claude/
+# Claude Code: share the project setup, keep personal settings and worktrees local
+.claude/*
+!.claude/rules/
+!.claude/agents/
+!.claude/skills/

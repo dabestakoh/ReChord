@@ -1,3 +1,12 @@
 @AGENTS.md
 
-Also follow the scoped rules in `.agents/rules/` (`architecture-state.md`, `audio-playback.md`, `data-network.md`, `go-backend.md`, `testing.md` and `ui-compose.md`) whenever editing matching files.
+# Claude Code
+
+`AGENTS.md` and `.agents/` are written for Antigravity. Everything there applies, except as overridden here. `.claude/` holds the Claude adapters; edit the rules themselves in `.agents/`.
+
+- **Role:** Claude plans, writes the code and runs verification. The Gemini planner / Codex coder split and its model names do not apply.
+- **Scoped rules:** `.claude/rules/` loads when you open a matching file. Read the `.agents/rules/` file it names before editing.
+- **Helper agents (permission to use them):** `gradle-ci-scout` for Gradle and CI, `search-scout` for broad searches, `ui-layout-reviewer` for UI changes. Do small, known lookups yourself. This replaces "never run raw Gradle builds or multi-file greps in main context".
+- **Codex:** read-only review before committing (`/codex-review`) when the `codex` command works; otherwise self-audit.
+- **Tool mapping:** `run_command` → Bash or PowerShell; `flash_lite` / `flash` → haiku; `pro` → sonnet or inherit; `/plan` → plan mode; `manage_task` / `NotificationTimeoutSeconds` → background commands. For UI preview, use `android` if it offers a preview command, else compile.
+- **Unchanged:** no edits before plan approval, plain-English chat, commit and push verified work, `[skip ci]` for docs-only commits.
