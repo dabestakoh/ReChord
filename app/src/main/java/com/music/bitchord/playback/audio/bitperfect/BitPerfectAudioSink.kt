@@ -393,6 +393,7 @@ internal class BitPerfectAudioSink(
 
     override fun getAudioTrackBufferSizeUs(): Long {
         val active = transport ?: return C.TIME_UNSET
+        if (active.driver == BitPerfectDriver.USB_DIRECT) return C.TIME_UNSET
         return Util.sampleCountToDurationUs(active.bufferSizeFrames, active.sampleRate)
     }
 

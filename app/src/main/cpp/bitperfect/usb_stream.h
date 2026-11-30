@@ -133,6 +133,12 @@ public:
     }
 
     size_t read(uint8_t *dest, size_t maxBytes) {
+        const size_t n = peek(dest, maxBytes);
+        consume(n);
+        return n;
+    }
+
+    size_t peek(uint8_t *dest, size_t maxBytes) const {
         const size_t n = std::min(maxBytes, count_);
         if (n == 0) return 0;
         const size_t first = std::min(n, buf_.size() - head_);
@@ -140,9 +146,14 @@ public:
         if (n > first) {
             std::memcpy(dest + first, buf_.data(), n - first);
         }
+        return n;
+    }
+
+    void consume(size_t len) {
+        const size_t n = std::min(len, count_);
+        if (n == 0) return;
         head_ = (head_ + n) % buf_.size();
         count_ -= n;
-        return n;
     }
 };
 

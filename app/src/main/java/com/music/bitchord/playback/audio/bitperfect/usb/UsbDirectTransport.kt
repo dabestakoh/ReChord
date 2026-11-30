@@ -320,6 +320,9 @@ private object SilentKeepAlive {
     private var track: AudioTrack? = null
 
     fun start(speaker: AudioDeviceInfo?) {
+        val isVivo = android.os.Build.MANUFACTURER.equals("vivo", ignoreCase = true) ||
+            android.os.Build.MANUFACTURER.equals("iqoo", ignoreCase = true)
+        if (!isVivo) return
         if (unsupported) return
         executor.execute {
             runCatching {

@@ -602,7 +602,7 @@ public:
                         require(lengths[i] <= chosen.data.maxPacket, "USB feedback exceeded endpoint capacity");
                         total += lengths[i];
                     }
-                    const size_t available = priming ? 0 : state.bytes.read(slot->bytes.data(), total / frame * frame);
+                    const size_t available = priming ? 0 : state.bytes.peek(slot->bytes.data(), total / frame * frame);
                     if (!priming && available < total) {
                         const auto now = std::chrono::steady_clock::now();
                         if (now - lastUnderrunLog >= std::chrono::seconds(1)) {
@@ -623,6 +623,7 @@ public:
                         }
                         throw;
                     }
+                    if (available > 0) state.bytes.consume(available);
                     ++inFlight;
                     hadInFlight = true;
                 }
@@ -741,8 +742,10 @@ public:
         require(size <= 256 * 1024 && size % frameBytes == 0, "Invalid USB frame buffer");
         std::lock_guard<std::mutex> lock(state.mutex);
         throwIfFailed();
+        const size_t before = state.bytes.size();
         const size_t aligned = std::min(size, state.bytes.freeSpace()) / frameBytes * frameBytes;
         const size_t n = state.bytes.write(data, aligned);
+        if (n > 0 && before < capacity / 2) state.wake();
         state.changed.notify_all();
         return static_cast<int>(n);
     }
