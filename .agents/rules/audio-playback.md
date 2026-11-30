@@ -1,0 +1,15 @@
+---
+trigger: glob
+globs:
+  - "app/src/main/java/com/music/bitchord/playback/**/*.kt"
+  - "app/src/main/cpp/bitperfect/**"
+---
+# Audio Playback, DSP & USB DAC Rules
+
+- **Thread-Safety & Buffer Hygiene:** Protect shared transport/volume/sink state with explicit synchronization or single-threaded executors. Guard against ring-buffer priming deadlocks at EOS, stale async hardware read-backs overwriting optimistic volume steps, and crossfade spare players overwriting audible `AudioOutputStatus` telemetry.
+- **USB & DAP Bit-Perfect Constraints:**
+  - Keep **Android 14+ USB** (`USB_ANDROID`) as the default on API 34+ without silently hijacking into exclusive `USB_DIRECT`.
+  - Preserve verified hardware DAC volume on connect; automatically engage software volume at a safe **50% startup cap** for unseen non-volume Direct USB DACs (persisted per DAC) while reporting **100 / 100 · Bit-Perfect**.
+  - Distinguish physical USB unplugs from kernel driver handoffs (no 3-second stall on detach) and remember canceled USB permission prompts per attachment to avoid loops.
+  - Keep `DirectAudioTrackTransport` pinned-device-free on DAP HALs that reject post-build `setPreferredDevice`, and preserve monotonic `playedFrames()` during EOS/rate-switch drains.
+- **Player Rebuild Ordering:** When switching away from `USB_DIRECT`, release old players and await `BitPerfectOutput.normalOutputPending()` *before* probing `shouldEnableFloatOutput()` and building the replacement player.
