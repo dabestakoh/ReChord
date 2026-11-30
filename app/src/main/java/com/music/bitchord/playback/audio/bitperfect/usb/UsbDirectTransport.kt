@@ -144,7 +144,7 @@ internal class UsbDirectTransport private constructor(
         val volume = volumeControl ?: throw IllegalStateException("USB hardware volume unavailable")
         return synchronized(volume) {
             check(handle != 0L && !detached) { "USB output is closed" }
-            volume.set(control, db).also { restoreCeilingDb = it.currentDb }
+            volume.set(control, db)
         }
     }
 
@@ -154,9 +154,6 @@ internal class UsbDirectTransport private constructor(
 
     /** The level playback started at, saved for this DAC when it is new. */
     val startLevel: Float = initialLevel
-
-    /** The loudest the DAC may be left on close: the last level heard through it. */
-    @Volatile private var restoreCeilingDb: Double = volumeControl?.snapshot?.currentDb ?: 0.0
 
     @Volatile private var softwareGain: Double = BitPerfectPcm.softwareGain(initialLevel)
 
@@ -318,25 +315,22 @@ internal class UsbDirectTransport private constructor(
             if (volume == null) {
                 confirmClose(closing)
             } else synchronized(volume) {
-                // Stop sending audio before restoring the pre-Direct hardware level.
+                // Stop sending audio before opening the DAC up for Android's driver.
                 val restored = !detached && runCatching {
                     val fenced = UsbDirectNative.fence(closing)
                     updateConfirmed(UsbDirectNative.frames(closing))
-                    fenced && volume.restore(control, restoreCeilingDb).let { true }
+                    fenced && volume.release(control).let { true }
                 }.getOrDefault(false)
                 confirmClose(closing)
                 if (!restored && !detached) {
                     // The Java descriptor is still open after libusb releases its interfaces.
                     runCatching {
-                        volume.restore(
-                            { input, request, value, index, data ->
-                                val transferred = connection.controlTransfer(
-                                    if (input) 0xA1 else 0x21, request, value, index, data, data.size, 250,
-                                )
-                                check(transferred == data.size) { "USB volume control transfer failed" }
-                            },
-                            restoreCeilingDb,
-                        )
+                        volume.release { input, request, value, index, data ->
+                            val transferred = connection.controlTransfer(
+                                if (input) 0xA1 else 0x21, request, value, index, data, data.size, 250,
+                            )
+                            check(transferred == data.size) { "USB volume control transfer failed" }
+                        }
                     }.onFailure {
                         com.music.bitchord.data.AppDiagnostics.record("USB volume handoff failed", it)
                     }

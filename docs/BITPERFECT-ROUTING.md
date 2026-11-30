@@ -34,7 +34,7 @@ Normal output is always the last resort. **Exact** outputs keep the track's samp
 - A converting step is offered only where that driver has no exact format to offer (AAudio, which cannot be asked, skips the exact format instead).
 - A USB fallback from Direct USB, and Direct PCM on USB, never convert.
 - Direct PCM needs Android to report direct support for the format; it needs no bit-perfect profile from the DAC.
-- Software volume is reported as 100 / 100 Bit-Perfect at any level above silence, on every path.
+- Software volume on Direct USB is reported as 100 / 100 Bit-Perfect at any level above silence.
 
 ## Direct PCM depth ladder
 
@@ -69,14 +69,18 @@ A failure blocked "as for a rejected format" is also saved for that DAC (`DacMem
 
 ## DAC volume and saved settings
 
-No path starts louder than the listener set it. `DacMemory` keeps, per DAC (USB: vendor, product, serial; Android outputs: type, product name, address): volume, USB driver choice and lasting failures.
+ReChord's volume applies to Direct USB and to the Android bit-perfect mixer, which ignores media volume. Every other Android output (USB Direct PCM, built-in jacks, AAudio, normal output) follows Android's media volume, and the app scales no samples there.
 
-- A DAC with no saved level starts at 40%, or lower if its own volume is lower. Silence is never saved.
-- Direct USB hardware volume is set before audio. If it cannot be read, set or confirmed, the app's volume applies at the same level.
-- On close the DAC is restored to its earlier level, never louder than the level last heard.
-- Android bit-perfect, Direct PCM and AAudio have no DAC volume the app can reach: the sink scales the samples, and the volume buttons and in-app bar control it.
+`DacMemory` keeps, per DAC (USB: vendor, product, serial; Android outputs: type, product name, address): ReChord volume, USB driver choice and lasting failures.
+
+- On Direct USB a DAC with no saved level starts at 40%, or lower if its own volume is lower. Silence is never saved.
+- Hardware volume is set before audio. If it cannot be read, set or confirmed, the app's volume applies at the same level.
+- On close Direct USB opens the DAC's own volume fully, so the media volume alone sets the loudness afterwards.
+- After Direct USB closes, and for a USB DAC first opened by a Direct PCM output, the media volume is lowered to at most 40% once Android drives the DAC. It is never raised. If that cannot be confirmed, no audio is written and playback pauses. Built-in jacks are left alone.
+- Not covered: an app killed during Direct USB cannot lower the media volume, and an output that ignores it without saying so plays at the DAC's full level.
 - A DAC without a saved driver uses the default driver. A choice made while it is connected belongs to it.
 - A declined USB permission is not saved.
+- Changing the USB driver with a DAC connected saves 40% for its Direct USB volume.
 - **Reset saved DAC settings** forgets everything and lowers a connected DAC to 40% at once.
 
 ## Ready indicator

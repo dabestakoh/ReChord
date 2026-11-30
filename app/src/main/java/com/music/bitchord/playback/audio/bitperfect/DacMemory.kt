@@ -54,6 +54,11 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
         if (level > 0f && level <= 1f) save(id, VOLUME, level.toString())
     }
 
+    /** Whether this DAC's Android media volume has been lowered once. */
+    fun mediaCapped(id: DacId): Boolean = store.get("$MEDIA${id.read.first()}") != null
+
+    fun markMediaCapped(id: DacId) = id.write.forEach { store.put("$MEDIA$it", "1") }
+
     fun driver(id: DacId): BitPerfectMode? = first(id, DRIVER)?.let(::driverNamed)
 
     fun saveDriver(id: DacId, driver: BitPerfectMode) = save(id, DRIVER, driver.name)
@@ -104,8 +109,12 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
          */
         fun startLevel(saved: Float?, current: Float?): Float = saved ?: minOf(START_CAP, current ?: START_CAP)
 
+        /** Android's media volume step for the starting cap: [current], or lower. */
+        fun mediaIndexCap(current: Int, max: Int): Int = minOf(current, (max * START_CAP).toInt())
+
         private const val VOLUME = "vol:"
         private const val DRIVER = "drv:"
+        private const val MEDIA = "media:"
         private const val FAILURES = "fail:"
         private const val DEFAULT_DRIVER = "default_driver"
         private const val MAX_FAILURES = 64

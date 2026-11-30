@@ -778,10 +778,10 @@ fun SettingsScreen(
                                 icon = SfIcons.VolumeUp,
                                 title = title,
                                 subtitle = stringResource(when {
-                                    bitPerfectStatus.active && bitPerfectMode == BitPerfectMode.USB_DIRECT ->
-                                        R.string.usb_volume_fixed
+                                    bitPerfectStatus.driver == BitPerfectDriver.USB_DIRECT.label &&
+                                        bitPerfectStatus.active -> R.string.usb_volume_fixed
+                                    bitPerfectStatus.active -> R.string.usb_volume_android
                                     bitPerfectMode == BitPerfectMode.USB_DIRECT -> R.string.usb_volume_waiting
-                                    bitPerfectStatus.active -> R.string.usb_volume_fixed
                                     else -> R.string.usb_volume_android
                                 }),
                             )

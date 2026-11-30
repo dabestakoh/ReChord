@@ -8634,6 +8634,7 @@ class PlaybackService : MediaLibraryService() {
                 available = now
             }
         }
+        BitPerfectOutput.onVolumeUnsafe = { scope.launch { mediaSession?.player?.pause() } }
         var usbAccess = BitPerfectOutput.usbAccessSignature(this)
         UsbDirectDevices.onChanged = {
             BitPerfectOutput.refreshReady(this)

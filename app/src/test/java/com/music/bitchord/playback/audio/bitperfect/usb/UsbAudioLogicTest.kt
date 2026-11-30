@@ -190,9 +190,9 @@ class UsbAudioLogicTest {
         assertEquals(-70.0, UsbVolume.Volume.open(io, master).snapshot.currentDb, 0.0)
     }
 
-    /** The attenuator lives in the DAC: closing the stream must hand it back as found. */
+    /** The attenuator lives in the DAC: closing the stream hands it to Android's volume. */
     @Test
-    fun restoreReturnsEveryChannelToItsLevelBeforeOpen() {
+    fun releaseOpensEveryAudibleChannelFully() {
         class Stereo(val levels: IntArray) : UsbControl {
             override fun transfer(input: Boolean, request: Int, value: Int, index: Int, data: ByteArray) {
                 val channel = (value and 255) - 1
@@ -210,12 +210,12 @@ class UsbAudioLogicTest {
         val volume = UsbVolume.Volume.open(io, UsbVolume.Feature(2, 0, true, listOf(1, 2)))
         volume.set(io, -12.0)
         assertEquals(-12 * 256, io.levels[0])
-        volume.restore(io, 0.0)
+        volume.release(io)
         assertEquals(0, io.levels[0])
         assertEquals(Short.MIN_VALUE.toInt(), io.levels[1])
 
-        // A DAC found louder than the level in use is not handed back that loud.
-        volume.restore(io, -20.0)
+        // A new DAC is only turned down, channel by channel.
+        volume.limit(io, -20.0)
         assertEquals(-20 * 256, io.levels[0])
         assertEquals(Short.MIN_VALUE.toInt(), io.levels[1])
     }

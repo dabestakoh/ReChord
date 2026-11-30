@@ -148,12 +148,13 @@ internal object UsbVolume {
         }
 
         /**
-         * Puts every channel back to the level it had before [open], but never
-         * louder than [ceilingDb], the level the listener last heard here. The
-         * attenuator lives in the DAC, not in the stream, and follows it into
-         * Android's own driver and every other app.
+         * Opens every channel fully on close, except one found silent, so that
+         * Android's media volume alone sets the loudness on its own driver.
          */
-        fun restore(control: UsbControl, ceilingDb: Double): Snapshot = limit(control, ceilingDb)
+        fun release(control: UsbControl): Snapshot {
+            val full = floor(snapshot.maxDb * 256.0).toInt()
+            return setTargets(control, original.map { if (it == Short.MIN_VALUE.toInt()) it else full })
+        }
 
         /** Turns each channel down to [ceilingDb] if it was louder before [open]; none is raised. */
         fun limit(control: UsbControl, ceilingDb: Double): Snapshot {

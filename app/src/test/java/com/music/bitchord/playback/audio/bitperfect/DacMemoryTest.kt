@@ -71,6 +71,22 @@ class DacMemoryTest {
     }
 
     @Test
+    fun theMediaVolumeIsOnlyEverLowered() {
+        assertEquals(60, DacMemory.mediaIndexCap(current = 150, max = 150))
+        assertEquals(10, DacMemory.mediaIndexCap(current = 10, max = 150))
+        assertEquals(6, DacMemory.mediaIndexCap(current = 15, max = 15))
+    }
+
+    @Test
+    fun theMediaCapIsRememberedApartFromTheVolume() {
+        memory.markMediaCapped(dac)
+        assertEquals(true, memory.mediaCapped(dac))
+        assertNull(memory.volume(dac))
+        memory.clear()
+        assertEquals(false, memory.mediaCapped(dac))
+    }
+
+    @Test
     fun softwareGainScalesIntegerSamplesAndKeepsFullScaleExact() {
         assertEquals(1.0, BitPerfectPcm.softwareGain(1f), 0.0)
         assertEquals(0.0, BitPerfectPcm.softwareGain(0f), 0.0)
