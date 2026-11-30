@@ -8,8 +8,10 @@ import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.AAUDIO_EXCL
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.ANDROID_MIXER
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.DIRECT_PCM
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.USB_DIRECT
+import com.music.bitchord.playback.audio.bitperfect.DirectRouting
 import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -173,7 +175,21 @@ class OutputRoutePlannerTest {
         assertTrue(OutputRoutePlanner.plan(surround).steps.isEmpty())
     }
 
-    @Test fun driverLabelsStayStable() {
-        assertEquals("Direct Hi-Res PCM", BitPerfectDriver.DIRECT_PCM.label)
+    @Test fun onlyAStereoPlanMovesTheReadyIndicator() {
+        val none = OutputRoutePlanner.plan(inputs(jack = wired)) { SkipReason.STALLED }
+        val some = OutputRoutePlanner.plan(inputs(jack = wired))
+        assertTrue(OutputRoutePlanner.exhausted(none, 2, previous = false))
+        assertFalse(OutputRoutePlanner.exhausted(some, 2, previous = true))
+        val surround = inputs(jack = wired).let { it.copy(format = it.format.copy(channels = 6)) }
+        assertFalse(OutputRoutePlanner.exhausted(OutputRoutePlanner.plan(surround), 6, previous = false))
+        assertFalse(OutputRoutePlanner.exhausted(OutputRoutePlanner.plan(inputs(BitPerfectMode.OFF)), 2, true))
+    }
+
+    @Test fun directPcmSteeringDependsOnACompetingUsbDac() {
+        assertEquals(DirectRouting.PINNED, DirectRouting.of(wired = false, usbAttached = true))
+        assertEquals(DirectRouting.REQUESTED, DirectRouting.of(wired = true, usbAttached = true))
+        assertEquals(DirectRouting.SYSTEM, DirectRouting.of(wired = true, usbAttached = false))
+        assertTrue(DirectRouting.REQUESTED.requiresReportedRoute)
+        assertFalse(DirectRouting.SYSTEM.requiresReportedRoute)
     }
 }

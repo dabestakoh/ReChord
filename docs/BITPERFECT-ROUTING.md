@@ -37,13 +37,18 @@ Normal output is always the last resort.
 
 Every supported depth that holds the source, narrowest first: a 24-bit track tries 24, then 32. Only with conversion on do narrower depths follow, widest first. With conversion on, up to three ranked sample rates are walked in turn.
 
-The built-in wired output is never given a preferred device, and its playback head proves progress even when Android reports no routed device. USB Direct PCM is pinned to the DAC.
+Steering (`DirectRouting`):
+
+- **USB:** pinned to the DAC.
+- **Wired jack, no USB DAC attached:** no preferred device; the playback head proves progress even when Android reports no routed device.
+- **Wired jack, USB DAC attached:** the jack is requested (a refusal is tolerated) and the output is accepted only once Android reports a wired route.
 
 ## Recovery
 
 1. A candidate that refuses to open is recorded and the next one is tried in the same call.
 2. Each transport's watchdog requires real playback progress (1.5 s for AudioTrack and AAudio). Written but unplayed audio does not count.
-3. On a fault the sink closes the device at its last confirmed frame and replays the rest into the next candidate, waiting for Android to reclaim a released USB DAC.
+3. On a fault the sink closes the device at its last confirmed frame and replays the rest into the next candidate, waiting for Android to reclaim a released USB DAC (`UsbHandback`, at most 3 s).
+   A Direct USB open that fails after claiming the DAC also waits, at least 500 ms, before the next candidate. A track that starts during a handback waits too.
 4. With no candidate left, normal output takes the same retained audio.
 5. A revoked policy (settings or permission changed under an open Direct USB stream) skips the ladder and goes to normal output.
 
@@ -52,10 +57,15 @@ The built-in wired output is never given a preferred device, and its playback he
 | Failure | Blocked until |
 |---|---|
 | Format rejected | a routing setting changes, the device is re-attached, or the app restarts |
-| Stalled | the same |
+| Stalled once | 5 minutes |
+| Stalled again | as for a rejected format |
 | Anything else | 30 seconds (and never again within the same stream) |
 
 Nothing learned from a failure is written to disk. The probed capabilities of a built-in output are still cached in `rechord_dac_capabilities`.
+
+## Ready indicator
+
+Bit-perfect is reported not ready when the last stereo plan had no candidate. Other channel counts do not change it.
 
 ## Explaining a route
 

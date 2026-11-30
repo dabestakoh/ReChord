@@ -27,7 +27,12 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
         note = null
     }
 
-    /** Opens the first candidate that will, or throws the first reason none did. */
+    /**
+     * Opens the first candidate that will, or throws the first reason none did.
+     * A failure that took the DAC ends the call at once: it is thrown still
+     * marked [BitPerfectTransportException.awaitsHandback] when candidates
+     * remain, for the caller to ask again once Android has the DAC back.
+     */
     @Synchronized
     fun <T> open(plan: RoutePlan, factory: (RouteCandidate) -> T): T {
         this.plan = plan
@@ -52,6 +57,11 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
                         failed += candidate
                         memory.record(candidate, error.kind)
                         passedOver = passedOver ?: skipOf(candidate, RouteMemory.reasonFor(error.kind))
+                        if (error.awaitsHandback) {
+                            note = passedOver
+                            if (hasRemaining(plan)) throw error
+                            throw BitPerfectTransportException(error.message.orEmpty(), error, error.kind)
+                        }
                         firstError = firstError ?: error
                     }
                 }
@@ -69,8 +79,11 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
         failed += candidate
         memory.record(candidate, kind)
         note = note ?: skipOf(candidate, RouteMemory.reasonFor(kind))
-        return plan?.candidates.orEmpty().any { it !in failed && memory.blocked(it) == null }
+        return plan?.let(::hasRemaining) == true
     }
+
+    private fun hasRemaining(plan: RoutePlan) =
+        plan.candidates.any { it !in failed && memory.blocked(it) == null }
 
     private fun skipOf(candidate: RouteCandidate, reason: SkipReason) = RouteSkip(
         candidate.driver, reason, candidate.bits.takeIf { candidate.driver == BitPerfectDriver.DIRECT_PCM },

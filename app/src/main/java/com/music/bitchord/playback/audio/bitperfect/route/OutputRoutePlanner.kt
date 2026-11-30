@@ -76,6 +76,13 @@ internal object OutputRoutePlanner {
         return RoutePlan(mode, steps.list)
     }
 
+    /**
+     * Whether [plan] shows that nothing exclusive is left for this device. Only
+     * a stereo stream says anything about that; any other keeps [previous].
+     */
+    fun exhausted(plan: RoutePlan, channels: Int, previous: Boolean): Boolean =
+        if (channels != 2) previous else plan.mode != BitPerfectMode.OFF && plan.candidates.isEmpty()
+
     fun volumeMode(
         hardwareAvailable: Boolean,
         softwareEnabled: Boolean,

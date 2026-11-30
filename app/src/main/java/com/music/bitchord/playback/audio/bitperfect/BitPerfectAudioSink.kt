@@ -166,6 +166,7 @@ internal class BitPerfectAudioSink(
         if (recovering != null) {
             if (outputs.normalOutputPending()) return false
             if (current == null) {
+                // Flushed during the wait: what comes next is a new stream.
                 recovering = null
             } else {
                 tick()
@@ -173,7 +174,7 @@ internal class BitPerfectAudioSink(
                 if (transport == null) return false
             }
         }
-        if (transport == null) open(input)
+        if (transport == null && !openOrAwait(input, newStream = staging == null)) return false
         val pcm = requireNotNull(staging)
         tick()
         throwIfFailed()
@@ -203,7 +204,7 @@ internal class BitPerfectAudioSink(
         }
         if (suspended && playing && current != null && !isEnded()) {
             try {
-                open(requireNotNull(current))
+                if (!openOrAwait(requireNotNull(current), newStream = false)) return
             } catch (error: AudioSink.InitializationException) {
                 latch(TransportFailure(FailureKind.IO, error.message.orEmpty()))
             }
@@ -258,10 +259,31 @@ internal class BitPerfectAudioSink(
         recovering = null
         if (input == null) return
         try {
-            open(input)
+            if (!openOrAwait(input, newStream = false)) recovering = fault
         } catch (error: AudioSink.InitializationException) {
             Log.w(TAG, "No other output opened: ${error.message}")
             latch(fault, final = true)
+        }
+    }
+
+    /**
+     * Opens an output for [input]. False when Direct USB took the DAC and failed:
+     * the stream, and what it has already ruled out, waits for the handback.
+     */
+    private fun openOrAwait(input: Input, newStream: Boolean): Boolean {
+        if (newStream) outputs.newStream()
+        return try {
+            open(input)
+            recovering = null
+            true
+        } catch (error: AudioSink.InitializationException) {
+            val cause = error.cause as? BitPerfectTransportException
+            if (cause?.awaitsHandback != true) throw error
+            Log.w(TAG, "Waiting for the DAC to return: ${cause.message}")
+            current = input
+            suspended = false
+            recovering = TransportFailure(cause.kind, cause.message.orEmpty())
+            false
         }
     }
 
@@ -413,6 +435,7 @@ internal class BitPerfectAudioSink(
 
     override fun hasPendingData(): Boolean =
         failure != null || staging?.hasPlayableFrames == true || wire.hasRemaining() ||
+            (endOfStream && recovering != null && current != null) ||
             (endOfStream && transport != null && !isEnded())
 
     override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
@@ -498,7 +521,6 @@ internal class BitPerfectAudioSink(
             audioPriorityRaised = true
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
         }
-        if (staging == null) outputs.newStream()
         val active = try {
             outputs.open(input.sampleRate, input.channelCount, input.sourceBits, this)
         } catch (error: BitPerfectTransportException) {

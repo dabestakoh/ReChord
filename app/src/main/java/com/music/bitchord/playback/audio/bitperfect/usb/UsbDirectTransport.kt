@@ -407,6 +407,7 @@ internal class UsbDirectTransport private constructor(
                 throw error
             }
             var handle = 0L
+            var claimed = false
             try {
                 val raw = connection.rawDescriptors ?: throw BitPerfectTransportException("no_descriptors")
                 val supported = plans(raw, rate, channels, sourceBits, convert)
@@ -415,6 +416,8 @@ internal class UsbDirectTransport private constructor(
                     UsbVolume.feature(raw, plan.alternate.control, plan.alternate.terminal, plan.format.channels) != null
                 }
                 if (plans.isEmpty()) throw BitPerfectTransportException("volume_unavailable")
+                // A native open that fails may already have detached Android's driver.
+                claimed = true
                 handle = try {
                     UsbDirectNative.open(connection.fileDescriptor, UsbDirectNative.encode(plans))
                 } catch (error: IllegalStateException) {
@@ -450,9 +453,14 @@ internal class UsbDirectTransport private constructor(
                 } finally {
                     leasedDevices.remove(device.deviceId)
                 }
-                if (error is BitPerfectTransportException) throw error
+                if (error is BitPerfectTransportException) {
+                    if (!claimed) throw error
+                    throw BitPerfectTransportException(
+                        error.message.orEmpty(), error.cause, error.kind, awaitsHandback = true,
+                    )
+                }
                 if (error is Exception || error is UnsatisfiedLinkError) {
-                    throw BitPerfectTransportException("unsupported", error)
+                    throw BitPerfectTransportException("unsupported", error, awaitsHandback = claimed)
                 }
                 throw error
             }

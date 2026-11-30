@@ -19,6 +19,33 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import java.nio.ByteBuffer
 
+/** How a Direct PCM track is steered to its device. */
+internal enum class DirectRouting(val requiresReportedRoute: Boolean) {
+    /** USB: the DAC must accept being the preferred device and be reported as the route. */
+    PINNED(requiresReportedRoute = true),
+
+    /**
+     * A wired jack while a USB DAC competes for the audio: asked for, tolerated
+     * if refused, and accepted only once Android reports a wired route.
+     */
+    REQUESTED(requiresReportedRoute = true),
+
+    /**
+     * A wired jack on its own: no preferred device, which some DAP HALs reject
+     * once the track is built. Several never report a routed device either, so
+     * the advancing playback head is the proof.
+     */
+    SYSTEM(requiresReportedRoute = false);
+
+    companion object {
+        fun of(wired: Boolean, usbAttached: Boolean): DirectRouting = when {
+            !wired -> PINNED
+            usbAttached -> REQUESTED
+            else -> SYSTEM
+        }
+    }
+}
+
 /**
  * Exact-rate, mixer-free PCM through Android's Direct AudioTrack path
  * (`AUDIO_OUTPUT_FLAG_DIRECT`), used on Android 10+ DAPs (HiBy DTA, FiiO,
@@ -37,7 +64,7 @@ internal class DirectAudioTrackTransport private constructor(
     override val channelCount: Int,
     override val outputBits: Int,
     override val bufferSizeFrames: Long,
-    pinned: Boolean,
+    routing: DirectRouting,
     progressTimeoutMs: Long,
 ) : BitPerfectTransport {
 
@@ -47,11 +74,13 @@ internal class DirectAudioTrackTransport private constructor(
 
     private val session = AudioTrackTransportSession(
         track, device, sampleRate, channelCount, outputBits,
-        // Several DAP HALs never report a routed device for a direct track, yet
-        // play it: the advancing playback head is the proof there.
-        requireReportedRoute = false,
+        requireReportedRoute = routing.requiresReportedRoute,
         acceptsRoute = { routed ->
-            if (pinned) routed.id == device.id else ExclusiveTransport.isWiredHiResDevice(routed)
+            if (routing == DirectRouting.PINNED) {
+                routed.id == device.id
+            } else {
+                ExclusiveTransport.isWiredHiResDevice(routed)
+            }
         },
         progressTimeoutMs = progressTimeoutMs,
     )
@@ -105,16 +134,15 @@ internal class DirectAudioTrackTransport private constructor(
 
         /**
          * Opens exactly [rate] and [bits] on [device], or throws; the route
-         * planner owns every retry. With [pin] false the track is never given a
-         * preferred device, which some DAP HALs reject once it is built; the
-         * session then accepts any built-in wired output.
+         * planner owns every retry. [routing] says how hard to steer the track
+         * there and what proves it arrived.
          */
         fun open(
             device: AudioDeviceInfo,
             rate: Int,
             channels: Int,
             bits: Int,
-            pin: Boolean,
+            routing: DirectRouting,
             progressTimeoutMs: Long,
         ): DirectAudioTrackTransport {
             val mask = channelMask(channels)
@@ -135,7 +163,9 @@ internal class DirectAudioTrackTransport private constructor(
                     .setBufferSizeInBytes(bufferBytes)
                     .build()
                 track = built
-                if (pin && !built.setPreferredDevice(device)) {
+                if (routing != DirectRouting.SYSTEM && !built.setPreferredDevice(device) &&
+                    routing == DirectRouting.PINNED
+                ) {
                     throw BitPerfectTransportException("exclusive_unavailable")
                 }
                 if (built.state != AudioTrack.STATE_INITIALIZED ||
@@ -154,7 +184,7 @@ internal class DirectAudioTrackTransport private constructor(
                     channelCount = channels,
                     outputBits = bits,
                     bufferSizeFrames = built.bufferSizeInFrames.toLong(),
-                    pinned = pin,
+                    routing = routing,
                     progressTimeoutMs = progressTimeoutMs,
                 )
                 Log.i(TAG, "Opened Direct Hi-Res PCM on ${device.productName}: ${rate}Hz/${bits}-bit")

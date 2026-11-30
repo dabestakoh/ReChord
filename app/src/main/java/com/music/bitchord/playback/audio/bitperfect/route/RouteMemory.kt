@@ -7,8 +7,10 @@ import com.music.bitchord.playback.audio.bitperfect.FailureKind
  * Failures learned while the process runs, per candidate. Nothing is written to
  * disk, so no learned failure outlives a restart.
  *
- * A rejected format and a stalled output stay blocked until the device or a
- * routing setting changes; anything else is retried after [TRANSIENT_MS].
+ * A rejected format stays blocked until the device or a routing setting
+ * changes. A stalled output gets one more chance after [STALL_RETRY_MS] and
+ * then stays blocked the same way, so a broken one does not keep interrupting.
+ * Anything else is retried after [TRANSIENT_MS].
  */
 internal class RouteMemory(private val clock: () -> Long) {
     data class UsbAttachment(
@@ -23,6 +25,7 @@ internal class RouteMemory(private val clock: () -> Long) {
     private data class Entry(val reason: SkipReason, val expiresAtMs: Long)
 
     private val entries = LinkedHashMap<RouteCandidate, Entry>()
+    private val stalled = HashSet<RouteCandidate>()
     private var usbSettings: UsbSettings? = null
 
     /** Moves whenever an open Direct USB session may no longer match its settings. */
@@ -40,7 +43,11 @@ internal class RouteMemory(private val clock: () -> Long) {
     @Synchronized
     fun record(candidate: RouteCandidate, kind: FailureKind) {
         val reason = reasonFor(kind)
-        val expiresAt = if (reason == SkipReason.FAILED) clock() + TRANSIENT_MS else Long.MAX_VALUE
+        val expiresAt = when (reason) {
+            SkipReason.FAILED -> clock() + TRANSIENT_MS
+            SkipReason.STALLED -> if (stalled.add(candidate)) clock() + STALL_RETRY_MS else Long.MAX_VALUE
+            else -> Long.MAX_VALUE
+        }
         entries.remove(candidate)
         entries[candidate] = Entry(reason, expiresAt)
         if (entries.size > MAX_ENTRIES) entries.remove(entries.keys.first())
@@ -49,16 +56,22 @@ internal class RouteMemory(private val clock: () -> Long) {
     @Synchronized
     fun invalidate(predicate: (RouteCandidate) -> Boolean) {
         entries.keys.removeAll(predicate)
+        stalled.removeAll(predicate)
     }
 
     @Synchronized
-    fun clear() = entries.clear()
+    fun clear() {
+        entries.clear()
+        stalled.clear()
+    }
 
+    /** True when the settings differ from the last ones seen. */
     @Synchronized
-    fun updateUsb(settings: UsbSettings) {
-        if (usbSettings == settings) return
+    fun updateUsb(settings: UsbSettings): Boolean {
+        if (usbSettings == settings) return false
         usbSettings = settings
         invalidateUsb()
+        return true
     }
 
     @Synchronized
@@ -69,6 +82,7 @@ internal class RouteMemory(private val clock: () -> Long) {
 
     companion object {
         const val TRANSIENT_MS = 30_000L
+        const val STALL_RETRY_MS = 5 * 60_000L
         private const val MAX_ENTRIES = 128
 
         fun reasonFor(kind: FailureKind): SkipReason = when (kind) {

@@ -507,7 +507,7 @@ class BitPerfectAudioSinkTest {
     // ---- Routing --------------------------------------------------------------------------
 
     /** Just enough of an AudioSink to see what the router hands it. */
-    private class RecordingSink : AudioSink by NoOpSink() {
+    internal class RecordingSink : AudioSink by NoOpSink() {
         var configured: Format? = null
         var buffers = 0
         var pending = false

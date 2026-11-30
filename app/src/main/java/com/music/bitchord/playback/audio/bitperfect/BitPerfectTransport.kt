@@ -78,6 +78,8 @@ internal class BitPerfectTransportException(
     message: String,
     cause: Throwable? = null,
     val kind: FailureKind = FailureKind.IO,
+    /** Direct USB took the DAC before failing: Android's outputs on it need a moment to return. */
+    val awaitsHandback: Boolean = false,
 ) : Exception(message, cause)
 
 internal enum class FailureKind { FORMAT_REJECTED, ROUTE_CHANGED, IO, TIMEOUT, PROTOCOL }

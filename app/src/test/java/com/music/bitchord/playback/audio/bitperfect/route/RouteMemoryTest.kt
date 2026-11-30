@@ -20,7 +20,23 @@ class RouteMemoryTest {
         assertNull(memory.blocked(usb))
     }
 
-    @Test fun stallAndRejectionLastUntilInvalidated() {
+    @Test fun stalledOutputGetsOneMoreChance() {
+        memory.record(usb, FailureKind.TIMEOUT)
+        now = RouteMemory.STALL_RETRY_MS - 1
+        assertEquals(SkipReason.STALLED, memory.blocked(usb))
+        now = RouteMemory.STALL_RETRY_MS
+        assertNull(memory.blocked(usb))
+        memory.record(usb, FailureKind.TIMEOUT)
+        now = Long.MAX_VALUE / 2
+        assertEquals(SkipReason.STALLED, memory.blocked(usb))
+        memory.invalidate { it == usb }
+        memory.record(usb, FailureKind.TIMEOUT)
+        now += RouteMemory.STALL_RETRY_MS
+        assertNull(memory.blocked(usb))
+    }
+
+    @Test fun repeatedStallAndRejectionLastUntilInvalidated() {
+        memory.record(usb, FailureKind.TIMEOUT)
         memory.record(usb, FailureKind.TIMEOUT)
         memory.record(mixer, FailureKind.FORMAT_REJECTED)
         now = Long.MAX_VALUE / 2
