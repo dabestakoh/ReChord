@@ -1,12 +1,6 @@
 ---
 trigger: glob
-globs:
-  - "**/*Screen*.kt"
-  - "**/*Component*.kt"
-  - "app/src/main/java/com/music/bitchord/ui/**/*.kt"
-  - "sharedUi/**/*.kt"
-  - "tv/**/*.kt"
-  - "wearos/**/*.kt"
+globs: "**/*Screen*.kt, **/*Component*.kt, app/src/main/java/com/music/bitchord/ui/**/*.kt, sharedUi/**/*.kt, tv/**/*.kt, wearos/**/*.kt"
 ---
 # UI & Compose Performance Rules
 

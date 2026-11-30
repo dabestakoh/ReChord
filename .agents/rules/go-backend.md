@@ -1,7 +1,6 @@
 ---
 trigger: glob
-globs:
-  - "backend/**/*.go"
+globs: "backend/**/*.go"
 ---
 # Go Backend Rules (`backend/`)
 

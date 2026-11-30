@@ -1,10 +1,6 @@
 ---
 trigger: glob
-globs:
-  - "app/src/main/java/com/music/bitchord/data/**/*.kt"
-  - "app/src/main/java/com/music/bitchord/auth/**/*.kt"
-  - "app/src/main/java/com/music/bitchord/download/**/*.kt"
-  - "shared/**/*.kt"
+globs: "app/src/main/java/com/music/bitchord/data/**/*.kt, app/src/main/java/com/music/bitchord/auth/**/*.kt, app/src/main/java/com/music/bitchord/download/**/*.kt, shared/**/*.kt"
 ---
 # Data, Storage & Networking Rules
 

@@ -1,8 +1,6 @@
 ---
 trigger: glob
-globs:
-  - "**/*Test.kt"
-  - "**/res/values*/strings.xml"
+globs: "**/*Test.kt, **/res/values*/strings.xml"
 ---
 # Testing & Localization Rules
 

@@ -1,8 +1,6 @@
 ---
 trigger: glob
-globs:
-  - "app/src/main/java/com/music/bitchord/playback/**/*.kt"
-  - "app/src/main/cpp/bitperfect/**"
+globs: "app/src/main/java/com/music/bitchord/playback/**/*.kt, app/src/main/cpp/bitperfect/**"
 ---
 # Audio Playback, DSP & USB DAC Rules
 

@@ -1,9 +1,6 @@
 ---
 trigger: glob
-globs:
-  - "app/src/main/java/com/music/bitchord/playback/**/*.kt"
-  - "app/src/main/java/com/music/bitchord/wear/**/*.kt"
-  - "shared/**/*.kt"
+globs: "app/src/main/java/com/music/bitchord/playback/**/*.kt, app/src/main/java/com/music/bitchord/wear/**/*.kt, shared/**/*.kt"
 ---
 # Architecture, State & Playback Rules
 
