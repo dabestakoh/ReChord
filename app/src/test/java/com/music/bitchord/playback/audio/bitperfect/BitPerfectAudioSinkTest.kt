@@ -41,12 +41,15 @@ class BitPerfectAudioSinkTest {
         var fault: TransportFailure? = null
         var maxWriteFrames = Int.MAX_VALUE
         var staleHealth = false
+        /** Frames Android threw away while moving the track: accepted, never presented. */
+        var lostFrames = 0
+        override var startHeadroomFrames = 0
 
         override fun write(buffer: ByteBuffer, generation: Long, startFrame: Long): WriteResult {
             assertEquals(this.generation, generation)
             assertEquals(written, startFrame)
             if (failOnWrite) return WriteResult.Failed(TransportFailure(FailureKind.ROUTE_CHANGED, "route_changed"))
-            val room = (capacityFrames - (written - played)).toInt()
+            val room = (capacityFrames + lostFrames - (written - played)).toInt()
             val frames = minOf(room, buffer.remaining() / frameBytes, maxWriteFrames)
             if (frames == 0) return WriteResult.Backpressure
             val view = buffer.duplicate()
@@ -851,6 +854,33 @@ class BitPerfectAudioSinkTest {
         assertTrue(first.isBitPerfect)
         assertFalse(outputs.opened.single().released)
         assertEquals(0, outputs.releases)
+    }
+
+    // ---- Outputs that discard their first writes -----------------------------------------
+
+    /** Frames the output ends up holding; it starts only once that fills its buffer. */
+    private fun heldAfterFeeding(headroom: Int): Long {
+        val outputs = object : BitPerfectOutputs by FakeOutputs() {
+            lateinit var transport: FakeTransport
+            override fun open(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any): BitPerfectTransport =
+                FakeTransport(sampleRate, channels, 24, capacityFrames = 22_050, driver = BitPerfectDriver.DIRECT_PCM)
+                    .apply { lostFrames = 4096; startHeadroomFrames = headroom }
+                    .also { transport = it }
+
+            override fun release(requester: Any) = Unit
+        }
+        val sink = BitPerfectAudioSink(outputs)
+        sink.configure(config(format()))
+        sink.play()
+        val input = pcm16(40_000)
+        repeat(20) { sink.handleBuffer(input, 0, 1) }
+        return outputs.transport.written - outputs.transport.lostFrames
+    }
+
+    @Test
+    fun headroomLetsAnOutputThatLostItsFirstWritesStillFill() {
+        assertTrue(heldAfterFeeding(headroom = 0) < 22_050)
+        assertTrue(heldAfterFeeding(headroom = BitPerfectAudioSink.CHUNK_FRAMES) >= 22_050)
     }
 
     // ---- Recovery ladder ------------------------------------------------------------------

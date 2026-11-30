@@ -533,8 +533,10 @@ internal class BitPerfectAudioSink(
         current = input
         val convertingRate = active.sampleRate != input.sampleRate
         val deviceSourceFrames = active.bufferSizeFrames * input.sampleRate / active.sampleRate
+        val headroomSourceFrames = active.startHeadroomFrames.toLong() * input.sampleRate / active.sampleRate
         val stagingFrames = (deviceSourceFrames + if (convertingRate) CONVERSION_LOOKAHEAD_FRAMES else 0)
-            .coerceIn(CHUNK_FRAMES.toLong(), maxOf(CHUNK_FRAMES.toLong(), input.sampleRate.toLong() * MAX_STAGING_SECONDS))
+            .coerceIn(CHUNK_FRAMES.toLong(), maxOf(CHUNK_FRAMES.toLong(), input.sampleRate.toLong() * MAX_STAGING_SECONDS)) +
+            headroomSourceFrames
         val pcm = staging ?: DecodedPcmStaging(
             input.format, input.frameBytes, stagingFrames, listener,
             encoderDelay = remainingPrimingAfterSeek ?: input.format.encoderDelay,

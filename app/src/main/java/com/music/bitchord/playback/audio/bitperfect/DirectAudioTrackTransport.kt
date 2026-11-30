@@ -69,6 +69,7 @@ internal class DirectAudioTrackTransport private constructor(
 ) : BitPerfectTransport {
 
     override val driver = BitPerfectDriver.DIRECT_PCM
+    override val startHeadroomFrames: Int = BitPerfectAudioSink.CHUNK_FRAMES
     override val deviceName: String =
         device.productName?.toString().orEmpty().ifBlank { "Wired Hi-Res DAC" }
 
@@ -168,6 +169,10 @@ internal class DirectAudioTrackTransport private constructor(
                 ) {
                     throw BitPerfectTransportException("exclusive_unavailable")
                 }
+                // A preferred device can make Android replace the track underneath.
+                // Reading the position completes that now: left to the first writes,
+                // the replacement discards them and a HiBy never starts.
+                if (routing != DirectRouting.SYSTEM) built.playbackHeadPosition
                 if (built.state != AudioTrack.STATE_INITIALIZED ||
                     built.sampleRate != rate ||
                     built.audioFormat != encoding ||

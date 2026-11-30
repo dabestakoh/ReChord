@@ -38,6 +38,13 @@ internal interface BitPerfectTransport {
     /** How much audio the transport itself buffers, in frames. */
     val bufferSizeFrames: Long
 
+    /**
+     * Frames the sink must be able to hand over beyond [bufferSizeFrames]: an
+     * output that waits for a full buffer before starting, and may discard what
+     * was written while Android moved it, would otherwise never be topped up.
+     */
+    val startHeadroomFrames: Int get() = 0
+
     val generation: Long
     val selectedVolumeMode: UsbVolumeMode? get() = null
     val appliedGain: Float get() = 1f
