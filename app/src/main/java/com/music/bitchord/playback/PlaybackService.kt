@@ -8231,10 +8231,8 @@ class PlaybackService : MediaLibraryService() {
         val usb = preferredUsbDevice()
         val chosen = AudioRouting.infoFor(manager, AudioRouting.selectedId.value)
         // Android already routes to a lone USB DAC, and some players stall when
-        // it is forced: ask for it only while Bluetooth competes.
-        val bluetooth = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            .any { AudioRouting.kindOf(it.type) == AudioRouting.Kind.BLUETOOTH }
-        val preferred = chosen ?: usb.takeIf { AppSettings.preferUsbDac.value && bluetooth }
+        // it is forced.
+        val preferred = chosen ?: usb.takeIf { prefersUsbOverBluetooth() }
         eachPlayer { it.setPreferredAudioDevice(preferred) }
 
         val activeDevice = resolveActiveOutputDevice()
@@ -8504,11 +8502,18 @@ class PlaybackService : MediaLibraryService() {
                 device.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
         }
 
+    /** Prefer USB DAC only ever decides between a USB DAC and connected Bluetooth. */
+    private fun prefersUsbOverBluetooth(): Boolean = AppSettings.preferUsbDac.value && hasBluetoothOutput()
+
+    private fun hasBluetoothOutput(): Boolean = audioManager
+        ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        ?.any { AudioRouting.kindOf(it.type) == AudioRouting.Kind.BLUETOOTH } == true
+
     private fun resolveActiveOutputDevice(): AudioDeviceInfo? {
         val manager = audioManager ?: return null
         val infos = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull() ?: return null
         val chosen = AudioRouting.infoFor(manager, AudioRouting.selectedId.value)
-        val preferred = chosen ?: preferredUsbDevice().takeIf { AppSettings.preferUsbDac.value }
+        val preferred = chosen ?: preferredUsbDevice().takeIf { prefersUsbOverBluetooth() }
         return preferred ?: AudioRouting.activeOf(infos, null)
     }
 
@@ -8601,7 +8606,8 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             AppSettings.preferUsbDac.drop(1).collect {
                 BitPerfectOutput.refreshReady(this@PlaybackService)
-                if (BitPerfectOutput.hasActiveDirectUsb) return@collect
+                // Without Bluetooth there is nothing to choose: leave playback alone.
+                if (BitPerfectOutput.hasActiveDirectUsb || !hasBluetoothOutput()) return@collect
                 requestOutputReconfiguration(rebuild = AppSettings.bitPerfectMode.value != BitPerfectMode.OFF)
             }
         }

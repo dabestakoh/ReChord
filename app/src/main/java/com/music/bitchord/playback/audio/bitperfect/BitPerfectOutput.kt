@@ -584,7 +584,8 @@ internal object BitPerfectOutput {
     /** Forgets whatever a changed setting or re-attached device has made stale. */
     @Synchronized
     private fun syncRouteMemory(context: Context, audio: AudioManager?): RouteMemory.UsbSettings {
-        val settings = settingsSnapshot()
+        // Prefer USB DAC picks a device; it says nothing about what failed on one.
+        val settings = settingsSnapshot().copy(preferUsbDac = false)
         if (routedSettings != settings) {
             if (routedSettings != null) routeMemory.clear()
             routedSettings = settings
