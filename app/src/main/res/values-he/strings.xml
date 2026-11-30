@@ -1730,10 +1730,4 @@
     <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
-    <string name="pipeline_route_note">הערת נתיב</string>
-    <string name="route_note_permission">%1$s דולג: נדרשת הרשאת USB</string>
-    <string name="route_note_volume">%1$s דולג: נדרש אישור לעוצמת הקול</string>
-    <string name="route_note_unsupported">%1$s דולג: הפורמט אינו נתמך</string>
-    <string name="route_note_stalled">%1$s דולג: ההשמעה נתקעה במכשיר זה</string>
-    <string name="route_note_failed">%1$s דולג: אירעה שגיאה</string>
 </resources>

@@ -1769,10 +1769,4 @@
     <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
-    <string name="pipeline_route_note">Примечание о маршруте</string>
-    <string name="route_note_permission">%1$s пропущен: нужно разрешение USB</string>
-    <string name="route_note_volume">%1$s пропущен: нужно подтвердить громкость</string>
-    <string name="route_note_unsupported">%1$s пропущен: формат не поддерживается</string>
-    <string name="route_note_stalled">%1$s пропущен: воспроизведение зависло на этом устройстве</string>
-    <string name="route_note_failed">%1$s пропущен: ошибка</string>
 </resources>

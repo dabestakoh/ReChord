@@ -72,4 +72,8 @@ Bit-perfect is reported not ready when the last stereo plan had no candidate. Ot
 
 ## Explaining a route
 
-The first output passed over is published as `Status.routeNote` and shown in the Audio Pipeline dialog, for example "Direct USB skipped: USB permission needed".
+Why an output was passed over is written to the log, never to the screen. The Audio Pipeline's **Transport** row shows the path in use.
+
+## Screen wording
+
+Route and output texts stay positive; an ordinary fallback uses the existing labels. Say something negative only when it is really bad, such as nothing being able to play or muted output.

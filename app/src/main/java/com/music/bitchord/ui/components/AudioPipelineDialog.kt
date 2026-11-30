@@ -75,8 +75,6 @@ import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
-import com.music.bitchord.playback.audio.bitperfect.route.RouteSkip
-import com.music.bitchord.playback.audio.bitperfect.route.SkipReason
 import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
 import com.music.bitchord.playback.dsd.DsdFilter
 import com.music.bitchord.playback.dsd.DsdFormat
@@ -637,10 +635,6 @@ fun AudioPipelineDialog(
                     PipelineRow(stringResource(R.string.pipeline_usb_mode), stringResource(R.string.bit_perfect_usb_request_failed))
                 }
 
-                bitPerfect.routeNote?.let {
-                    PipelineRow(stringResource(R.string.pipeline_route_note), routeNoteText(it))
-                }
-
                 outputStatus.usbEndpointFormat?.let {
                     PipelineRow("USB Device Capability", formatUsbCapability(it))
                     PipelineNote("Reported by Android for the connected USB device. This describes device capabilities and may differ from the active playback format.")
@@ -666,22 +660,6 @@ fun AudioPipelineDialog(
             }
         }
     }
-}
-
-/** "Direct USB skipped: …" in the listener's language. */
-@Composable
-private fun routeNoteText(skip: RouteSkip): String {
-    val output = skip.driver.label + skip.bits?.let { " $it-bit" }.orEmpty()
-    return stringResource(
-        when (skip.reason) {
-            SkipReason.PERMISSION_NEEDED -> R.string.route_note_permission
-            SkipReason.VOLUME_APPROVAL_NEEDED -> R.string.route_note_volume
-            SkipReason.UNSUPPORTED -> R.string.route_note_unsupported
-            SkipReason.STALLED -> R.string.route_note_stalled
-            SkipReason.FAILED -> R.string.route_note_failed
-        },
-        output,
-    )
 }
 
 /** The signal bus, the travelling pulse and the node rings behind the five stage icons. */

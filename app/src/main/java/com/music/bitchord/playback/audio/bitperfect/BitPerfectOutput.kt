@@ -26,7 +26,6 @@ import com.music.bitchord.playback.audio.bitperfect.route.OutputSupervisor
 import com.music.bitchord.playback.audio.bitperfect.route.RouteCandidate
 import com.music.bitchord.playback.audio.bitperfect.route.RouteMemory
 import com.music.bitchord.playback.audio.bitperfect.route.RoutePlan
-import com.music.bitchord.playback.audio.bitperfect.route.RouteSkip
 import com.music.bitchord.playback.audio.bitperfect.route.RoutingInputs
 import com.music.bitchord.playback.audio.bitperfect.route.SettingsSnapshot
 import com.music.bitchord.playback.audio.bitperfect.route.SkipReason
@@ -122,8 +121,6 @@ internal object BitPerfectOutput {
         val generation: Long? = null,
         val selectedVolumeMode: UsbVolumeMode? = null,
         val appliedGain: Float = 1f,
-        /** The highest-priority output passed over for this stream, if any. */
-        val routeNote: RouteSkip? = null,
     )
 
     private val _status = MutableStateFlow(Status())
@@ -403,7 +400,7 @@ internal object BitPerfectOutput {
             override fun release(requester: Any) = this@BitPerfectOutput.release(requester)
 
             override fun publish(status: Status, requester: Any) =
-                publishScoped(status.copy(routeNote = supervisor.note), requester, playerToken)
+                publishScoped(status, requester, playerToken)
 
             override fun publishIdle(requester: Any) = clearScoped(requester, playerToken)
 
@@ -813,6 +810,8 @@ internal object BitPerfectOutput {
             }
             throw error
         }
+        // Why a preferred output was passed over is for the logs, not the screen.
+        supervisor.note?.let { Log.i(TAG, "Using ${transport.driver.label} for $format; passed over $it") }
         owner = requester
         val direct = transport as? UsbDirectTransport
         if (direct != null) _usbHasHardwareVolume.value = direct.volume != null
@@ -989,7 +988,7 @@ internal object BitPerfectOutput {
         val inputs = routingInputs(context, audio, format)
         val plan = plan(context, inputs)
         if (plan.mode == BitPerfectMode.OFF) return
-        val note = plan.skipped.firstOrNull()
+        if (plan.skipped.isNotEmpty()) Log.i(TAG, "Normal output for $format: ${plan.skipped}")
         if (plan.mode == BitPerfectMode.USB_ANDROID && Build.VERSION.SDK_INT >= 34) {
             val device = MixerTransport.usbDevice(audio) ?: return
             val profiles = MixerTransport.bitPerfectProfiles(audio, device)
@@ -1004,15 +1003,8 @@ internal object BitPerfectOutput {
             }
             if (reason != null) {
                 Log.i(TAG, "Android USB fallback ($reason) for $format on ${device.productName}; profiles=$profiles")
-                publish(Status(fallbackReason = reason, routeNote = note))
-                return
+                publish(Status(fallbackReason = reason))
             }
-        }
-        if (note != null) {
-            Log.i(TAG, "Normal output for $format: ${plan.skipped}")
-            // A fault already being reported keeps its reason.
-            val current = _status.value
-            publish(Status(fallbackReason = current.fallbackReason, routeNote = current.routeNote ?: note))
         }
     }
 

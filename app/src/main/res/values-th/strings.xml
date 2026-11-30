@@ -1702,10 +1702,4 @@
     <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
-    <string name="pipeline_route_note">หมายเหตุเส้นทางเสียง</string>
-    <string name="route_note_permission">ข้าม %1$s: ต้องได้รับสิทธิ์ USB</string>
-    <string name="route_note_volume">ข้าม %1$s: ต้องอนุมัติระดับเสียง</string>
-    <string name="route_note_unsupported">ข้าม %1$s: ไม่รองรับรูปแบบนี้</string>
-    <string name="route_note_stalled">ข้าม %1$s: การเล่นค้างบนอุปกรณ์นี้</string>
-    <string name="route_note_failed">ข้าม %1$s: ล้มเหลว</string>
 </resources>

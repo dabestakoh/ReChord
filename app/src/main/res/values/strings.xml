@@ -1597,10 +1597,4 @@
     <string name="local_filter_hi_res_only">Hi-Res only</string>
     <string name="no_hi_res_tracks">No Hi-Res tracks here</string>
     <string name="playlist_updating">Updating</string>
-    <string name="pipeline_route_note">Route note</string>
-    <string name="route_note_permission">%1$s skipped: USB permission needed</string>
-    <string name="route_note_volume">%1$s skipped: volume approval needed</string>
-    <string name="route_note_unsupported">%1$s skipped: format not supported</string>
-    <string name="route_note_stalled">%1$s skipped: playback stalled on this device</string>
-    <string name="route_note_failed">%1$s skipped: it failed</string>
 </resources>
