@@ -6,7 +6,7 @@
 
 - **Role:** Claude plans, writes the code and runs verification. The Gemini planner / Codex coder split and its model names do not apply.
 - **Scoped rules:** `.claude/rules/` loads when you open a matching file. Read the `.agents/rules/` file it names before editing.
-- **Helper agents (permission to use them):** `gradle-ci-scout` for Gradle and CI, `search-scout` for broad searches, `ui-layout-reviewer` for UI changes. Do small, known lookups yourself. This replaces "never run raw Gradle builds or multi-file greps in main context".
+- **Helper agents (permission to use them):** `gradle-ci-scout` for Gradle and CI, `search-scout` for broad searches, `ui-layout-reviewer` for UI changes, `device-scout` for adb checks on connected devices, `locale-writer` for string catalogs. Do small, known lookups yourself. This replaces "never run raw Gradle builds or multi-file greps in main context".
 - **Codex:** read-only review before committing (`/codex-review`) when the `codex` command works; otherwise self-audit.
 - **Tool mapping:** `run_command` → Bash or PowerShell; `flash_lite` / `flash` → haiku; `pro` → sonnet or inherit; `/plan` → plan mode; `manage_task` / `NotificationTimeoutSeconds` → background commands. For UI preview, use `android` if it offers a preview command, else compile.
 - **Unchanged:** no edits before plan approval, plain-English chat, commit and push verified work, `[skip ci]` for docs-only commits.
