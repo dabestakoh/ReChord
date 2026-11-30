@@ -53,6 +53,7 @@ internal class DirectAudioTrackTransport private constructor(
     private var headWrap = 0L
     private var lastProgressFrames = 0L
     private var lastProgressMs = 0L
+    private var writtenFrames = 0L
     private val frameBytes = (outputBits / 8) * channelCount
 
     private val routing = AudioRouting.OnRoutingChangedListener {
@@ -72,12 +73,14 @@ internal class DirectAudioTrackTransport private constructor(
         if (bytes == 0) return 0
         val written = track.write(buffer, bytes, AudioTrack.WRITE_NON_BLOCKING)
         if (written < 0) throw BitPerfectTransportException("Direct PCM write failed: $written")
+        writtenFrames += written / frameBytes
         val now = SystemClock.elapsedRealtime()
-        if (written > 0) {
-            lastProgressMs = now
-        } else if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+        if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
             val played = playedFrames()
-            if (played > lastProgressFrames || lastProgressMs == 0L) {
+            if (played >= writtenFrames) {
+                lastProgressFrames = played
+                lastProgressMs = 0L
+            } else if (played > lastProgressFrames || lastProgressMs == 0L) {
                 lastProgressFrames = played
                 lastProgressMs = now
             } else if (now - lastProgressMs >= STALL_TIMEOUT_MS) {
@@ -108,6 +111,7 @@ internal class DirectAudioTrackTransport private constructor(
         headWrap = 0L
         lastProgressFrames = 0L
         lastProgressMs = 0L
+        writtenFrames = 0L
     }
 
     override fun stop() {
