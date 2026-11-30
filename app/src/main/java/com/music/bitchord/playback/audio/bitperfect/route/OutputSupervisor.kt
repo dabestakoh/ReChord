@@ -37,28 +37,28 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
     fun <T> open(plan: RoutePlan, factory: (RouteCandidate) -> T): T {
         this.plan = plan
         current = null
-        var passedOver: RouteSkip? = null
+        val passedOver = mutableListOf<RouteSkip>()
         var firstError: BitPerfectTransportException? = null
         for (step in plan.steps) {
             when (step) {
-                is RouteStep.Skip -> passedOver = passedOver ?: step.skip
+                is RouteStep.Skip -> passedOver += step.skip
                 is RouteStep.Try -> {
                     val candidate = step.candidate
                     if (candidate in failed) {
-                        passedOver = passedOver ?: skipOf(candidate, memory.blocked(candidate) ?: SkipReason.FAILED)
+                        passedOver += skipOf(candidate, memory.blocked(candidate) ?: SkipReason.FAILED)
                         continue
                     }
                     try {
                         val opened = factory(candidate)
                         current = candidate
-                        note = passedOver
+                        note = passedOver.firstOrNull { !it.isAnsweredBy(candidate) }
                         return opened
                     } catch (error: BitPerfectTransportException) {
                         failed += candidate
                         memory.record(candidate, error.kind)
-                        passedOver = passedOver ?: skipOf(candidate, RouteMemory.reasonFor(error.kind))
+                        passedOver += skipOf(candidate, RouteMemory.reasonFor(error.kind))
                         if (error.awaitsHandback) {
-                            note = passedOver
+                            note = passedOver.first()
                             if (hasRemaining(plan)) throw error
                             throw BitPerfectTransportException(error.message.orEmpty(), error, error.kind)
                         }
@@ -67,7 +67,7 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
                 }
             }
         }
-        note = passedOver
+        note = passedOver.firstOrNull()
         throw firstError ?: BitPerfectTransportException("format", kind = FailureKind.FORMAT_REJECTED)
     }
 
@@ -84,6 +84,9 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
 
     private fun hasRemaining(plan: RoutePlan) =
         plan.candidates.any { it !in failed && memory.blocked(it) == null }
+
+    private fun RouteSkip.isAnsweredBy(candidate: RouteCandidate) =
+        candidate.convert && driver == candidate.driver && reason == SkipReason.UNSUPPORTED
 
     private fun skipOf(candidate: RouteCandidate, reason: SkipReason) = RouteSkip(
         candidate.driver, reason, candidate.bits.takeIf { candidate.driver == BitPerfectDriver.DIRECT_PCM },

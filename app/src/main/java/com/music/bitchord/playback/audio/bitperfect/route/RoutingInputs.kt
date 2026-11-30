@@ -34,10 +34,13 @@ internal data class DeviceSnapshot(
 internal data class UsbDirectSnapshot(
     val attachment: String,
     val permitted: Boolean,
-    /** Whether its descriptors offer this stream; meaningless without permission. */
+    /** Whether its descriptors offer this stream unchanged; meaningless without permission. */
     val formatSupported: Boolean = false,
     /** Null when volume can be neither controlled nor bypassed with approval. */
     val volumeMode: UsbVolumeMode? = null,
+    /** The same two answers when the stream may be converted to fit the DAC. */
+    val convertedSupported: Boolean = false,
+    val convertedVolumeMode: UsbVolumeMode? = null,
 )
 
 /** The same DAC as one of Android's audio outputs. */

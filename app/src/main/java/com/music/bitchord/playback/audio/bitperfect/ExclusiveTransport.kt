@@ -250,7 +250,15 @@ internal class ExclusiveTransport private constructor(
         fun wiredHiResDevice(manager: AudioManager): AudioDeviceInfo? =
             manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull(::isWiredHiResDevice)
 
-        fun open(manager: AudioManager, rate: Int, channels: Int, sourceBits: Int, convert: Boolean): ExclusiveTransport {
+        /** With [skipExact], only formats other than the track's own are asked for. */
+        fun open(
+            manager: AudioManager,
+            rate: Int,
+            channels: Int,
+            sourceBits: Int,
+            convert: Boolean,
+            skipExact: Boolean = false,
+        ): ExclusiveTransport {
             val outputs = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             val wired = outputs.firstOrNull(::isWiredHiResDevice)
             val offered = wired?.sampleRates?.takeIf { it.isNotEmpty() }?.toList() ?: BitPerfectPcm.STANDARD_RATES
@@ -261,6 +269,7 @@ internal class ExclusiveTransport private constructor(
             var handle = 0L
             search@ for (candidate in rates) {
                 for (bits in depths) {
+                    if (skipExact && candidate == rate && bits == sourceBits) continue
                     try {
                         handle = ExclusiveNative.open(candidate, channels, bits, wired?.id ?: 0)
                         openedRate = candidate

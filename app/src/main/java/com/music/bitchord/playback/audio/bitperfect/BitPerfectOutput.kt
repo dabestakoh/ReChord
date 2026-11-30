@@ -664,17 +664,25 @@ internal object BitPerfectOutput {
         val base = UsbDirectSnapshot(device.deviceName, permitted = attachment?.permitted == true)
         if (!inUse || !base.permitted) return base
         val raw = UsbDirectDevices.rawDescriptors(manager, device) ?: return base
-        val plans = UsbDirectTransport.plans(
-            raw, format.sampleRate, format.channels, format.sourceBits, settings.convert,
-        )
-        val hardware = plans.any { plan ->
-            UsbVolume.feature(raw, plan.alternate.control, plan.alternate.terminal, plan.format.channels) != null
-        }
-        return base.copy(
-            formatSupported = plans.isNotEmpty(),
-            volumeMode = OutputRoutePlanner.volumeMode(
+        /** Whether the DAC takes the stream, and how its volume would then be handled. */
+        fun support(convert: Boolean): Pair<Boolean, UsbVolumeMode?> {
+            val plans = UsbDirectTransport.plans(
+                raw, format.sampleRate, format.channels, format.sourceBits, convert,
+            )
+            val hardware = plans.any { plan ->
+                UsbVolume.feature(raw, plan.alternate.control, plan.alternate.terminal, plan.format.channels) != null
+            }
+            return plans.isNotEmpty() to OutputRoutePlanner.volumeMode(
                 hardware, usbSettings.softwareVolume, attachment?.fixedApproved == true,
-            ),
+            )
+        }
+        val (exact, exactVolume) = support(convert = false)
+        val (converted, convertedVolume) = if (settings.convert) support(convert = true) else false to null
+        return base.copy(
+            formatSupported = exact,
+            volumeMode = exactVolume,
+            convertedSupported = converted,
+            convertedVolumeMode = convertedVolume,
         )
     }
 
@@ -846,6 +854,8 @@ internal object BitPerfectOutput {
                 if (Build.VERSION.SDK_INT < 27) throw BitPerfectTransportException("android_version")
                 ExclusiveTransport.open(
                     audio, format.sampleRate, format.channels, format.sourceBits, candidate.convert,
+                    // The exact candidate has already answered for the track's own format.
+                    skipExact = candidate.convert,
                 )
             }
             BitPerfectDriver.DIRECT_PCM -> {

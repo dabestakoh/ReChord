@@ -58,18 +58,23 @@ internal object OutputRoutePlanner {
         )
         val steps = Steps(blocked)
         if (format.channels in 1..2 && format.sampleRate > 0 && format.sourceBits > 0) {
+            // Every output that keeps the track's rate and depth, then, only if
+            // allowed, the ones that have to convert it.
             when (mode) {
                 BitPerfectMode.OFF -> Unit
                 BitPerfectMode.USB_DIRECT -> {
-                    device.usbDirect?.let { steps.usbDirect(it, format, settings.convert) }
-                    // A fallback from the user's chosen driver never resamples.
-                    device.androidUsb?.let { steps.androidUsb(it, device.sdkInt, format, mixerConvert = false) }
+                    device.usbDirect?.let { steps.usbDirect(it, format) }
+                    device.androidUsb?.let { steps.androidUsb(it, device.sdkInt, format) }
+                    // A fallback from the user's chosen driver never converts.
+                    if (settings.convert) device.usbDirect?.let { steps.usbDirectConverted(it, format) }
                 }
                 BitPerfectMode.USB_ANDROID -> device.androidUsb?.let {
-                    steps.androidUsb(it, device.sdkInt, format, mixerConvert = settings.convert)
+                    steps.androidUsb(it, device.sdkInt, format)
+                    if (settings.convert) steps.mixerConverted(it, device.sdkInt, format)
                 }
                 BitPerfectMode.DAP_EXCLUSIVE -> device.wired?.let {
-                    steps.wired(it, device.sdkInt, format, settings.convert)
+                    steps.wired(it, device.sdkInt, format)
+                    if (settings.convert) steps.wiredConverted(it, device.sdkInt, format)
                 }
             }
         }
@@ -127,65 +132,92 @@ internal object OutputRoutePlanner {
             }
         }
 
-        fun usbDirect(usb: UsbDirectSnapshot, format: StreamFormat, convert: Boolean) {
+        fun usbDirect(usb: UsbDirectSnapshot, format: StreamFormat) {
             val driver = BitPerfectDriver.USB_DIRECT
             when {
                 !usb.permitted -> skip(driver, SkipReason.PERMISSION_NEEDED)
                 !usb.formatSupported -> skip(driver, SkipReason.UNSUPPORTED)
                 usb.volumeMode == null -> skip(driver, SkipReason.VOLUME_APPROVAL_NEEDED)
-                else -> offer(candidate(driver, usb.attachment, format, convert))
+                else -> offer(candidate(driver, usb.attachment, format, convert = false))
             }
         }
 
-        fun androidUsb(usb: AndroidUsbSnapshot, sdkInt: Int, format: StreamFormat, mixerConvert: Boolean) {
+        /** Only for a DAC without the exact format: where it has it, the exact candidate speaks for it. */
+        fun usbDirectConverted(usb: UsbDirectSnapshot, format: StreamFormat) {
+            val driver = BitPerfectDriver.USB_DIRECT
+            if (!usb.permitted || usb.formatSupported || !usb.convertedSupported) return
+            if (usb.convertedVolumeMode == null) {
+                skip(driver, SkipReason.VOLUME_APPROVAL_NEEDED)
+            } else {
+                offer(candidate(driver, usb.attachment, format, convert = true))
+            }
+        }
+
+        fun androidUsb(usb: AndroidUsbSnapshot, sdkInt: Int, format: StreamFormat) {
             if (sdkInt >= ANDROID_MIXER_SDK) {
                 val driver = BitPerfectDriver.ANDROID_MIXER
-                if (if (mixerConvert) usb.mixerConverted else usb.mixerExact) {
-                    offer(candidate(driver, usb.attachment, format, mixerConvert))
+                if (usb.mixerExact) {
+                    offer(candidate(driver, usb.attachment, format, convert = false))
                 } else {
                     skip(driver, SkipReason.UNSUPPORTED)
                 }
             }
-            if (sdkInt >= DIRECT_PCM_SDK) {
-                directPcm(usb.attachment, usb.directDepths, usb.profile, format, convert = false)
+            if (sdkInt >= DIRECT_PCM_SDK) directPcm(usb.attachment, usb.directDepths, usb.profile, format)
+        }
+
+        fun mixerConverted(usb: AndroidUsbSnapshot, sdkInt: Int, format: StreamFormat) {
+            if (sdkInt >= ANDROID_MIXER_SDK && !usb.mixerExact && usb.mixerConverted) {
+                offer(candidate(BitPerfectDriver.ANDROID_MIXER, usb.attachment, format, convert = true))
             }
         }
 
-        fun wired(wired: WiredSnapshot, sdkInt: Int, format: StreamFormat, convert: Boolean) {
+        fun wired(wired: WiredSnapshot, sdkInt: Int, format: StreamFormat) {
             if (sdkInt >= AAUDIO_SDK) {
                 val driver = BitPerfectDriver.AAUDIO_EXCLUSIVE
                 if (wired.aaudioExclusive == false) {
                     skip(driver, SkipReason.UNSUPPORTED)
                 } else {
-                    offer(candidate(driver, wired.attachment, format, convert))
+                    offer(candidate(driver, wired.attachment, format, convert = false))
                 }
             }
-            if (sdkInt >= DIRECT_PCM_SDK) {
-                directPcm(wired.attachment, wired.directDepths, wired.profile, format, convert)
+            if (sdkInt >= DIRECT_PCM_SDK) directPcm(wired.attachment, wired.directDepths, wired.profile, format)
+        }
+
+        fun wiredConverted(wired: WiredSnapshot, sdkInt: Int, format: StreamFormat) {
+            if (sdkInt >= AAUDIO_SDK && wired.aaudioExclusive != false) {
+                offer(candidate(BitPerfectDriver.AAUDIO_EXCLUSIVE, wired.attachment, format, convert = true))
+            }
+            if (sdkInt < DIRECT_PCM_SDK) return
+            for ((rate, supported) in wired.directDepths) {
+                directDepthLadder(format.sourceBits, supported, convert = true, wired.profile.depthOrder)
+                    .filterNot { rate == format.sampleRate && it >= format.sourceBits }
+                    .forEach { offer(directCandidate(wired.attachment, rate, it, format, convert = true)) }
             }
         }
 
+        /** Direct PCM at the track's own rate, in a depth that holds it. */
         private fun directPcm(
             attachment: String,
             depthsByRate: Map<Int, Set<Int>>,
             profile: DeviceProfile,
             format: StreamFormat,
-            convert: Boolean,
         ) {
-            val driver = BitPerfectDriver.DIRECT_PCM
-            val rates = if (convert) depthsByRate.keys.toList() else listOf(format.sampleRate)
-            var any = false
-            for (rate in rates) {
-                val ladder = directDepthLadder(
-                    format.sourceBits, depthsByRate[rate].orEmpty(), convert, profile.depthOrder,
-                )
-                for (bits in ladder) {
-                    any = true
-                    offer(RouteCandidate(driver, attachment, rate, format.channels, bits, convert))
-                }
+            val ladder = directDepthLadder(
+                format.sourceBits, depthsByRate[format.sampleRate].orEmpty(), convert = false, profile.depthOrder,
+            )
+            if (ladder.isEmpty()) skip(BitPerfectDriver.DIRECT_PCM, SkipReason.UNSUPPORTED)
+            ladder.forEach {
+                offer(directCandidate(attachment, format.sampleRate, it, format, convert = false))
             }
-            if (!any) skip(driver, SkipReason.UNSUPPORTED)
         }
+
+        private fun directCandidate(
+            attachment: String,
+            rate: Int,
+            bits: Int,
+            format: StreamFormat,
+            convert: Boolean,
+        ) = RouteCandidate(BitPerfectDriver.DIRECT_PCM, attachment, rate, format.channels, bits, convert)
 
         private fun candidate(driver: BitPerfectDriver, attachment: String, format: StreamFormat, convert: Boolean) =
             RouteCandidate(driver, attachment, format.sampleRate, format.channels, format.sourceBits, convert)

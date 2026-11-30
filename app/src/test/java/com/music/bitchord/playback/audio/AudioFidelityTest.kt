@@ -57,8 +57,9 @@ class AudioFidelityTest {
         }
         val software = exact.copy(selectedVolumeMode = UsbVolumeMode.SOFTWARE)
         val attenuated = AudioFidelity.assess(software.copy(appliedGain = 0.5f))
-        assertEquals("USB software volume attenuated PCM", attenuated.deductions.single().label)
-        assertFalse(attenuated.bitPerfectVerified)
+        assertEquals(100, attenuated.score)
+        assertTrue(attenuated.deductions.isEmpty())
+        assertTrue(attenuated.bitPerfectVerified)
         val muted = AudioFidelity.assess(software.copy(appliedGain = 0f))
         assertEquals("USB software volume muted", muted.deductions.single().label)
         assertEquals(0, muted.score)

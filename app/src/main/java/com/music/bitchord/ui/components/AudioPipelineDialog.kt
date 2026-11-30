@@ -137,8 +137,8 @@ private fun bitExactVerdict(
     // otherwise survives; bit-exact here means both format dimensions.
     decodedRateHz != null && outputRateHz != null && decodedRateHz != outputRateHz ->
         "No — sample rate converted ${rateText(decodedRateHz)} → ${rateText(outputRateHz)}"
-    bitPerfect.active && bitPerfect.selectedVolumeMode == UsbVolumeMode.SOFTWARE && bitPerfect.appliedGain < 1f ->
-        if (bitPerfect.appliedGain == 0f) "No — USB software volume muted" else "No — USB software volume attenuated PCM"
+    bitPerfect.active && bitPerfect.selectedVolumeMode == UsbVolumeMode.SOFTWARE && bitPerfect.appliedGain <= 0f ->
+        "No — USB software volume muted"
     bitPerfect.active && bitPerfect.exact -> "Yes — exact decoded PCM to ${bitPerfect.deviceName}"
     bitPerfect.active -> "No — transport altered decoded PCM"
     channelChanged -> "No — channel count changed"

@@ -243,10 +243,7 @@ internal class BitPerfectAudioSink(
         val reason = failure ?: return
         val active = transport ?: return
         if (handingOff || failureIsFinal || !outputs.recover(active, reason, this)) return
-        Log.w(TAG, "${active.driver.label} failed (${reason.message}); trying the next output")
-        com.music.bitchord.data.AppDiagnostics.record(
-            "Exclusive output retry: ${active.driver.name}, ${reason.message}",
-        )
+        Log.w(TAG, "${active.driver.label} failed; trying the next output")
         fenceTransport()
         outputs.publishIdle(this)
         failure = null
@@ -654,6 +651,11 @@ internal class BitPerfectAudioSink(
         if (failure != null) return
         failure = reason
         failureIsFinal = final
+        val active = transport ?: return
+        val detail = "${active.driver.name} ${active.sampleRate} Hz/${active.outputBits}-bit, " +
+            "played $confirmedWireFrames of $acceptedWireFrames frames: ${reason.message}"
+        Log.w(TAG, "Output fault on $detail")
+        com.music.bitchord.data.AppDiagnostics.record("Exclusive output fault: $detail")
     }
 
     private fun throwIfFailed() {

@@ -78,6 +78,60 @@ class OutputRoutePlannerTest {
         assertTrue(plan.candidates.filter { it.driver == DIRECT_PCM }.none { it.convert })
     }
 
+    @Test fun everyExactOutputComesBeforeAnyConvertingOne() {
+        val onlyConverting = UsbDirectSnapshot(
+            "/dev/usb", permitted = true, convertedSupported = true, convertedVolumeMode = UsbVolumeMode.HARDWARE,
+        )
+        assertEquals(
+            listOf(ANDROID_MIXER to false, DIRECT_PCM to false, DIRECT_PCM to false, USB_DIRECT to true),
+            OutputRoutePlanner.plan(inputs(usb = onlyConverting, android = androidUsb, convert = true))
+                .candidates.map { it.driver to it.convert },
+        )
+        assertEquals(
+            listOf(DIRECT_PCM to false, DIRECT_PCM to false, ANDROID_MIXER to true),
+            OutputRoutePlanner.plan(
+                inputs(BitPerfectMode.USB_ANDROID, android = androidUsb.copy(mixerExact = false), convert = true),
+            ).candidates.map { it.driver to it.convert },
+        )
+        val jack = wired.copy(directDepths = linkedMapOf(96_000 to setOf(16, 24), 48_000 to setOf(24)))
+        assertEquals(
+            listOf(
+                Triple(AAUDIO_EXCLUSIVE, 96_000 to 24, false),
+                Triple(DIRECT_PCM, 96_000 to 24, false),
+                Triple(AAUDIO_EXCLUSIVE, 96_000 to 24, true),
+                Triple(DIRECT_PCM, 96_000 to 16, true),
+                Triple(DIRECT_PCM, 48_000 to 24, true),
+            ),
+            OutputRoutePlanner.plan(inputs(jack = jack, convert = true))
+                .candidates.map { Triple(it.driver, it.sampleRate to it.bits, it.convert) },
+        )
+    }
+
+    @Test fun nothingConvertsWithTheSettingOff() {
+        val usb = usbDirect.copy(
+            formatSupported = false, convertedSupported = true, convertedVolumeMode = UsbVolumeMode.HARDWARE,
+        )
+        val jack = wired.copy(directDepths = mapOf(96_000 to setOf(16), 48_000 to setOf(24)))
+        for (mode in listOf(BitPerfectMode.USB_DIRECT, BitPerfectMode.USB_ANDROID)) {
+            val plan = OutputRoutePlanner.plan(
+                inputs(mode, usb = usb, android = androidUsb.copy(mixerExact = false)),
+            )
+            assertTrue(plan.candidates.none { it.convert })
+        }
+        assertEquals(
+            listOf(AAUDIO_EXCLUSIVE),
+            OutputRoutePlanner.plan(inputs(jack = jack)).candidates.map { it.driver },
+        )
+    }
+
+    @Test fun convertingDirectUsbStillAsksForVolumeApproval() {
+        val plan = OutputRoutePlanner.plan(
+            inputs(usb = UsbDirectSnapshot("/dev/usb", permitted = true, convertedSupported = true), convert = true),
+        )
+        assertTrue(plan.candidates.isEmpty())
+        assertEquals(SkipReason.VOLUME_APPROVAL_NEEDED, plan.skipped.last().reason)
+    }
+
     @Test fun mixerFallbackFromDirectUsbNeverResamples() {
         val convertOnly = androidUsb.copy(mixerExact = false, directDepths = emptyMap())
         assertEquals(

@@ -176,7 +176,6 @@ internal class DirectAudioTrackTransport private constructor(
                     throw rejected()
                 }
                 built.setVolume(1f)
-                if (Build.VERSION.SDK_INT >= 31) built.setStartThresholdInFrames(1)
                 val transport = DirectAudioTrackTransport(
                     device = device,
                     track = built,

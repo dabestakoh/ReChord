@@ -18,24 +18,27 @@ Transports open exactly the candidate they are given. Add no fallback inside one
 
 ## Matrix
 
-Normal output is always the last resort.
+Normal output is always the last resort. **Exact** outputs keep the track's sample rate and depth (padding into a wider container is lossless). **Converting** outputs follow all exact ones, and only with "Convert for limited DAC" on.
 
-| Active output | Setting | Candidates, in order |
-|---|---|---|
-| USB DAC, permission granted | Direct USB | Direct USB → Android mixer (Android 14+) → Direct PCM on the DAC |
-| USB DAC, no permission or unapproved fixed volume | Direct USB | Android mixer (Android 14+) → Direct PCM on the DAC |
-| USB DAC | Android USB (Android 14+) | Android mixer → Direct PCM on the DAC |
-| Wired DAP output | Wired driver Auto | AAudio exclusive (Android 8.1+) → Direct PCM (Android 10+) |
-| Wired DAP output | Wired driver Standard | none |
-| Bluetooth, speaker, HDMI, other | any | none |
-| any | Off | none |
+| Active output | Setting | Exact, in order | Then converting |
+|---|---|---|---|
+| USB DAC, permission granted | Direct USB | Direct USB → Android mixer (Android 14+) → Direct PCM on the DAC | Direct USB |
+| USB DAC, no permission or unapproved fixed volume | Direct USB | Android mixer (Android 14+) → Direct PCM on the DAC | none |
+| USB DAC | Android USB (Android 14+) | Android mixer → Direct PCM on the DAC | Android mixer |
+| Wired DAP output | Wired driver Auto | AAudio exclusive (Android 8.1+) → Direct PCM (Android 10+) | AAudio exclusive → Direct PCM |
+| Wired DAP output | Wired driver Standard | none | none |
+| Bluetooth, speaker, HDMI, other | any | none | none |
+| any | Off | none | none |
 
 - The output picker and **Prefer USB DAC** choose the active device (`AudioPathPlanner.resolveEffectiveBitPerfectMode`). Android USB below Android 14 behaves as Direct USB.
-- "Convert for limited DAC" applies to the chosen driver and the wired path. A USB fallback from Direct USB, and Direct PCM on USB, never convert.
+- A converting step is offered only where that driver has no exact format to offer (AAudio, which cannot be asked, skips the exact format instead).
+- A USB fallback from Direct USB, and Direct PCM on USB, never convert.
+- Direct PCM needs Android to report direct support for the format; it needs no bit-perfect profile from the DAC.
+- Software volume on Direct USB is reported as 100 / 100 Bit-Perfect at any level above silence.
 
 ## Direct PCM depth ladder
 
-Every supported depth that holds the source, narrowest first: a 24-bit track tries 24, then 32. Only with conversion on do narrower depths follow, widest first. With conversion on, up to three ranked sample rates are walked in turn.
+Exact: every supported depth that holds the source, at the track's rate, narrowest first (a 24-bit track tries 24, then 32). Converting (wired only): narrower depths at that rate, widest first, then up to three ranked sample rates in turn.
 
 Steering (`DirectRouting`):
 
