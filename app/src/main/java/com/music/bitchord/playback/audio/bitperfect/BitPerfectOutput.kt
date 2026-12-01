@@ -418,9 +418,9 @@ internal object BitPerfectOutput {
         refreshRateSwitching(context)
         // A parked claim lasts only while Direct USB would still open it the same way.
         parkedStream?.let { if (!isParkedPolicyCurrent(it)) closeParked() }
-        // A DAC that has left owes nothing; a change of path asks it again.
-        if (!usbDacPresent(context) || effectiveMode != volumeMode) forgetMediaVolume()
-        volumeMode = effectiveMode
+        // A DAC that has left owes nothing. One still here is asked again only when
+        // Direct USB or the mixer gives it back, not as the driver is being settled.
+        if (!usbDacPresent(context)) forgetMediaVolume()
         leaveMediaIfOffDac(context)
         armMediaVolume(context)
         applyMediaVolume(context)
@@ -1134,7 +1134,6 @@ internal object BitPerfectOutput {
 
     /** The last media volume step seen on the DAC, so only a change counts as the listener's. */
     private var seenMediaIndex: Int? = null
-    private var volumeMode: BitPerfectMode? = null
     private var routeCheckedAtMs = 0L
 
     /**
