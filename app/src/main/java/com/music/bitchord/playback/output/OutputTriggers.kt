@@ -93,7 +93,10 @@ internal class OutputTriggers(
             mode = AppSettings.bitPerfectMode.value,
             handbackRecent = BitPerfectOutput.directHandbackRecent,
         )
-        if (folds) listener.reroute()
+        if (folds) {
+            BitPerfectOutput.refreshReady(context)
+            listener.reroute()
+        }
         return folds
     }
 
@@ -215,6 +218,7 @@ internal class OutputTriggers(
 
     /** Stops following devices. The collectors end with their scope. */
     fun close() {
+        UsbDirectDevices.onChanged = null
         audioManager?.unregisterAudioDeviceCallback(deviceCallback)
         runCatching { context.unregisterReceiver(noisyReceiver) }
     }

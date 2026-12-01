@@ -716,6 +716,14 @@ class PlaybackService : MediaLibraryService() {
     private var outputRevision = 0
 
     /** A device or pick has changed, so earlier output failures no longer count. */
+    /**
+     * Applies the route again, unless the players are being replaced: a rebuild
+     * applies it to the new ones when it starts them.
+     */
+    private fun refreshRoute() {
+        if (!playerRebuilder.isBusy) outputRouter.apply()
+    }
+
     private fun forgetOutputFailures() {
         outputRouter.useSystemOutput = false
         audioErrorRecovery.reset()
@@ -737,7 +745,7 @@ class PlaybackService : MediaLibraryService() {
         override fun needsRebuild() = outputRouter.floatOutput() != configuredFloatOutput
 
         override fun reroute() {
-            outputRouter.apply()
+            refreshRoute()
             // A player an earlier output failure stopped gets another go here.
             player?.takeIf(::stoppedByOutput)?.prepare()
         }
@@ -778,7 +786,7 @@ class PlaybackService : MediaLibraryService() {
 
                 override fun request(rebuild: Boolean) = requestOutputReconfiguration(rebuild)
 
-                override fun reroute() = outputRouter.apply()
+                override fun reroute() = refreshRoute()
             },
         )
     }
@@ -799,7 +807,7 @@ class PlaybackService : MediaLibraryService() {
             if (failedOn != outputRevision || failed !== player || !stoppedByOutput(failed)) return@launch
             // A new round of failures begins with the wanted output again.
             outputRouter.useSystemOutput = step == AudioErrorRecovery.Step.SYSTEM_DEFAULT
-            outputRouter.apply()
+            refreshRoute()
             failed.prepare()
         }
     }
@@ -1496,7 +1504,7 @@ class PlaybackService : MediaLibraryService() {
             publishNerdStats()
             currentAudioInputFormat = format
             measuredOutputSource = audioFormatFor?.let { it to format }
-            outputRouter.apply()
+            refreshRoute()
         }
 
         override fun onAudioDecoderInitialized(
@@ -2579,7 +2587,7 @@ class PlaybackService : MediaLibraryService() {
         // the standby player away from a transition already using it. The
         // reverse — Automix arming while a version swap is running — is
         // guarded symmetrically in [createCrossfadeController].
-        if (crossfade?.isTransitioning() == true || qualityUpgradeFadeActive) {
+        if (crossfade?.isTransitioning() == true || qualityUpgradeFadeActive || playerRebuilder.isBusy) {
             TrackLog.d("BitChord", "version swap deferred: audio transition is in progress", about = currentItem.mediaId)
             return
         }
@@ -5784,7 +5792,7 @@ class PlaybackService : MediaLibraryService() {
         currentAudioInputFormat = incoming.audioFormat
         activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(currentAudioInputFormat?.sampleMimeType)
         applySpatialAudioEnabled()
-        outputRouter.apply()
+        refreshRoute()
         outputConfig?.let {
             AudioOutputStatus.publishAudioTrack(
                 it.encoding, it.sampleRate, it.bufferSize, Integer.bitCount(it.channelConfig),
@@ -5816,7 +5824,7 @@ class PlaybackService : MediaLibraryService() {
         val index = active.currentMediaItemIndex
         if (!AppSettings.seamlessQualityUpgrade.value ||
             qualityUpgradeFadeActive || versionSwapJob?.isActive == true ||
-            crossfade?.isTransitioning() == true ||
+            crossfade?.isTransitioning() == true || playerRebuilder.isBusy ||
             ListenTogether.state.value.inParty ||
             castPlayback.active || CastController.state.value.casting ||
             BitPerfectOutput.ready.value || BitPerfectOutput.status.value.active ||

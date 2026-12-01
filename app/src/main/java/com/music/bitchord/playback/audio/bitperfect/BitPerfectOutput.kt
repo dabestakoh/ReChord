@@ -198,13 +198,8 @@ internal object BitPerfectOutput {
                 override fun onChange(selfChange: Boolean) = onMediaVolumeChanged(app)
             },
         )
-        app.getSystemService(AudioManager::class.java)?.registerAudioDeviceCallback(
-            object : android.media.AudioDeviceCallback() {
-                override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) = refreshReady(app)
-                override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) = refreshReady(app)
-            },
-            android.os.Handler(android.os.Looper.getMainLooper()),
-        )
+        // Device changes are the playback service's to report, once it has noted
+        // which output arrived: [refreshReady] depends on that order.
         refreshReady(app)
     }
 
