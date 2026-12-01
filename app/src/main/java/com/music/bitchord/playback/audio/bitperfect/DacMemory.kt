@@ -97,10 +97,16 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
             ?: id.read.drop(1).firstNotNullOfOrNull(::level)?.coerceAtMost(START_CAP)
     }
 
-    /** Silence is never saved: a DAC comes back at the last level that could be heard. */
+    /**
+     * Saves a level the listener set. Silence is never saved: a DAC comes back
+     * at the last level that could be heard.
+     */
     fun saveVolume(id: DacId, level: Float) {
         if (level > 0f && level <= 1f) save(id, VOLUME, level.toString())
     }
+
+    /** Drops the level saved for [id], so that it starts at [START_CAP] again. */
+    fun forgetVolume(id: DacId) = save(id, VOLUME, "")
 
     /** Whether this DAC's Android media volume has been lowered once. */
     fun mediaCapped(id: DacId): Boolean = store.get("$MEDIA${id.read.first()}") != null
@@ -168,17 +174,14 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
     private fun save(id: DacId, field: String, value: String) = id.write.forEach { store.put("$field$it", value) }
 
     companion object {
-        /** The loudest a DAC may start at before the listener has set a level for it. */
+        /** Where a DAC starts when the listener has set no level for it, or setting theirs fails. */
         const val START_CAP = 0.4f
 
         /** The loudest Android's media volume is left when a USB DAC comes to it. */
         const val MEDIA_CAP = 0.6f
 
-        /**
-         * Where a DAC starts: the level saved for it, else [START_CAP], and never
-         * louder than a quieter [current] level of its own.
-         */
-        fun startLevel(saved: Float?, current: Float?): Float = saved ?: minOf(START_CAP, current ?: START_CAP)
+        /** Where a DAC starts: the listener's level, however loud or quiet, else [START_CAP]. */
+        fun startLevel(saved: Float?): Float = saved ?: START_CAP
 
         /** Android's media volume step for [MEDIA_CAP]: [current], or lower. */
         fun mediaIndexCap(current: Int, max: Int): Int = minOf(current, (max * MEDIA_CAP).toInt())

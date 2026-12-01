@@ -73,8 +73,8 @@ ReChord's volume applies to Direct USB and to the Android bit-perfect mixer, whi
 
 `DacMemory` keeps, per DAC (USB: vendor, product, serial; Android outputs: type, product name, address): ReChord volume, USB driver choice and lasting failures.
 
-- On Direct USB a DAC with no saved level starts at 40%, or lower if its own volume is lower. Silence is never saved.
-- Hardware volume is set before audio. If it cannot be read, set or confirmed, the app's volume applies at the same level.
+- The listener's saved level comes first, however loud or quiet. With none saved, Direct USB and the bit-perfect mixer start at 40%, raising a quieter DAC. Only levels the listener sets are saved; silence is not.
+- Hardware volume is set before audio. A saved level the DAC refuses is replaced once by 40%. If that fails too, or the volume cannot be read, the app's volume applies at 40%.
 - On close Direct USB opens the DAC's own volume fully, so the media volume alone sets the loudness afterwards.
 - After Direct USB closes, and for a USB DAC new to Android's outputs (bit-perfect on or off), the media volume is lowered to at most 60% once Android drives the DAC. It is never raised. It is one request: if Android ignores it, playback carries on at the current volume. A DAC being unplugged is left alone. Built-in jacks are left alone.
 - Not covered: an app killed during Direct USB cannot lower the media volume, and an output that ignores it without saying so plays at the DAC's full level.
@@ -83,8 +83,7 @@ ReChord's volume applies to Direct USB and to the Android bit-perfect mixer, whi
 - A DAC without a saved driver uses the default driver.
 - Until the DAC's serial number is readable, its settings are read under the model's name, where the latest choice is. A choice made while it is connected belongs to it.
 - A declined USB permission is not saved.
-- Changing the USB driver with a DAC connected saves 40% for its Direct USB volume.
-- **Reset saved DAC settings** forgets everything and lowers a connected DAC to 40% at once. It is listed only while a USB DAC or wired output is attached.
+- **Reset saved DAC settings** forgets everything and puts a connected DAC at 40% at once, without saving it. It is listed only while a USB DAC or wired output is attached.
 
 ## Ready indicator
 

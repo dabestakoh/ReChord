@@ -9,6 +9,7 @@
  */
 package com.music.bitchord.playback.audio.bitperfect.usb
 
+import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import kotlin.math.floor
 
 /** A class-specific control request on the device's default pipe. */
@@ -156,10 +157,21 @@ internal object UsbVolume {
             return setTargets(control, original.map { if (it == Short.MIN_VALUE.toInt()) it else full })
         }
 
-        /** Turns each channel down to [ceilingDb] if it was louder before [open]; none is raised. */
-        fun limit(control: UsbControl, ceilingDb: Double): Snapshot {
-            val ceiling = floor(ceilingDb * 256.0).toInt()
-            return setTargets(control, original.map { minOf(it, ceiling) })
+        /**
+         * Puts every channel at [level] of the DAC's travel, raising it if need
+         * be, or once at [fallback] if that fails; one found silent stays silent.
+         * Returns the level in place.
+         */
+        fun start(control: UsbControl, level: Float, fallback: Float): Float {
+            fun apply(fraction: Float) {
+                val db = minOf(DacVolume.dbOf(snapshot, fraction), snapshot.maxDb)
+                val target = floor(db * 256.0).toInt()
+                setTargets(control, original.map { if (it == Short.MIN_VALUE.toInt()) it else target })
+            }
+            val failure = runCatching { apply(level) }.exceptionOrNull() ?: return level
+            if (level == fallback) throw failure
+            apply(fallback)
+            return fallback
         }
 
         /** Each controlled channel's level as the DAC reports it now. */

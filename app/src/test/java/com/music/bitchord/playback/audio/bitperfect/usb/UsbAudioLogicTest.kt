@@ -214,10 +214,32 @@ class UsbAudioLogicTest {
         assertEquals(0, io.levels[0])
         assertEquals(Short.MIN_VALUE.toInt(), io.levels[1])
 
-        // A new DAC is only turned down, channel by channel.
-        volume.limit(io, -20.0)
-        assertEquals(-20 * 256, io.levels[0])
+        // Starting raises a quiet channel too, and leaves a silent one silent.
+        volume.set(io, -90.0)
+        assertEquals(0.4f, volume.start(io, 0.4f, fallback = 0.4f))
+        assertEquals(-48 * 256, io.levels[0])
         assertEquals(Short.MIN_VALUE.toInt(), io.levels[1])
+    }
+
+    @Test
+    fun aLevelTheDacRefusesFallsBackOnceToTheStartingLevel() {
+        var writes = 0
+        val io = Fake(0)
+        val refusesFirst = UsbControl { input, request, value, index, data ->
+            if (!input && writes++ == 0) error("refused")
+            io.transfer(input, request, value, index, data)
+        }
+        val volume = UsbVolume.Volume.open(refusesFirst, master)
+        assertEquals(0.4f, volume.start(refusesFirst, 0.9f, fallback = 0.4f))
+        assertEquals(2, writes)
+
+        writes = 0
+        val refusesAll = UsbControl { input, request, value, index, data ->
+            if (!input) { writes++; error("refused") }
+            io.transfer(input, request, value, index, data)
+        }
+        runCatching { volume.start(refusesAll, 0.9f, fallback = 0.4f) }.onSuccess { fail("expected a refusal") }
+        assertEquals(2, writes)
     }
 
     @Test

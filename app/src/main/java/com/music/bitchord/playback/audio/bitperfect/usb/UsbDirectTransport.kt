@@ -487,22 +487,14 @@ internal class UsbDirectTransport private constructor(
                 }
                 // The starting level is in place before any audio. A DAC whose own
                 // volume cannot be read, set or confirmed gets the app's instead.
-                var startLevel = DacMemory.startLevel(savedLevel, current = null)
+                var startLevel = DacMemory.startLevel(savedLevel)
                 val volume = feature?.let {
                     runCatching {
                         val opened = UsbVolume.Volume.open(control, it)
-                        val current = DacVolume.fractionOf(opened.snapshot)
-                        val target = DacMemory.startLevel(savedLevel, current)
-                        // A DAC never seen before is only ever turned down.
-                        val targetDb = DacVolume.dbOf(opened.snapshot, target)
-                        if (savedLevel != null) {
-                            opened.set(control, targetDb)
-                        } else if (target < current) {
-                            opened.limit(control, targetDb)
-                        }
-                        startLevel = target
+                        startLevel = opened.start(control, startLevel, fallback = DacMemory.START_CAP)
                         opened
                     }.onFailure { error ->
+                        startLevel = DacMemory.START_CAP
                         com.music.bitchord.data.AppDiagnostics.record("USB volume unavailable", error)
                     }.getOrNull()
                 }

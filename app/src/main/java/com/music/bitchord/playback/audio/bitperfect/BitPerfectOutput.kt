@@ -936,7 +936,7 @@ internal object BitPerfectOutput {
             // Android passes a bit-perfect mixer's samples past its media volume,
             // so there the sink scales them at the DAC's level.
             if (transport.driver == BitPerfectDriver.ANDROID_MIXER) {
-                val level = DacMemory.startLevel(id?.let(dacMemory(context)::volume), current = null)
+                val level = DacMemory.startLevel(id?.let(dacMemory(context)::volume))
                 sinkVolume = SinkVolume(transport, level)
                 volumeTarget = id?.let { VolumeTarget(transport, it) }
             }
@@ -1040,7 +1040,6 @@ internal object BitPerfectOutput {
                     ?.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER },
             ).also { direct ->
                 prefs.edit().putBoolean("usb_hw_vol_$devKey", direct.volume != null).apply()
-                memory.saveVolume(id, direct.startLevel)
                 volumeTarget = VolumeTarget(direct, id)
             }
         } catch (error: BitPerfectTransportException) {
@@ -1390,7 +1389,7 @@ internal object BitPerfectOutput {
         AppSettings.setUsbBitPerfectDriver(driver)
     }
 
-    /** Forgets every DAC. A connected one drops to the starting level at once. */
+    /** Forgets every DAC. A connected one goes to the starting level at once. */
     fun resetSavedDacSettings(context: Context) {
         synchronized(this) {
             closeParked()
@@ -1407,7 +1406,11 @@ internal object BitPerfectOutput {
             mediaCap.arm()
         }
         // Outside the lock: DacVolume calls back into this object while holding its own.
-        DacVolume.level.value?.takeIf { it > DacMemory.START_CAP }?.let { DacVolume.set(DacMemory.START_CAP) }
+        val open = volumeTarget
+        if (DacVolume.level.value != null) DacVolume.set(DacMemory.START_CAP)
+        // The starting level is not the listener's choice. Queued behind the
+        // hardware request above, which saves once the DAC confirms it.
+        open?.let { target -> volumeExecutor.execute { dacMemory(context).forgetVolume(target.dac) } }
         refreshReady(context)
         UsbDirectDevices.onChanged?.invoke()
     }

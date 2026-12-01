@@ -25,11 +25,17 @@ class DacMemoryTest {
     private val candidate = RouteCandidate(BitPerfectDriver.DIRECT_PCM, "android:7", 96_000, 2, 24, false)
 
     @Test
-    fun aNewDacStartsAtTheCapOrItsOwnQuieterLevel() {
-        assertEquals(0.4f, DacMemory.startLevel(null, current = 1f))
-        assertEquals(0.2f, DacMemory.startLevel(null, current = 0.2f))
-        assertEquals(0.4f, DacMemory.startLevel(null, current = null))
-        assertEquals(0.9f, DacMemory.startLevel(0.9f, current = 0.1f))
+    fun theListenersLevelComesFirstAndTheStartingLevelOtherwise() {
+        assertEquals(0.4f, DacMemory.startLevel(null))
+        assertEquals(0.25f, DacMemory.startLevel(0.25f))
+        assertEquals(1f, DacMemory.startLevel(1f))
+    }
+
+    @Test
+    fun aForgottenLevelGivesTheStartingLevelAgain() {
+        memory.saveVolume(dac, 0.9f)
+        memory.forgetVolume(dac)
+        assertNull(memory.volume(dac))
     }
 
     @Test
