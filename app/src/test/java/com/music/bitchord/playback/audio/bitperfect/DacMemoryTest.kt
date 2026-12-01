@@ -58,6 +58,20 @@ class DacMemoryTest {
     }
 
     @Test
+    fun aNewerChoiceWinsWhileTheSerialIsUnreadable() {
+        val unread = DacId.usb("1:2:maker:dac", "")
+        memory.saveDriver(unread, BitPerfectMode.USB_DIRECT)
+        memory.saveLeadInMs(unread, 2_000)
+        memory.saveReconnectOnRateChange(unread, true)
+        memory.saveDriver(dac, BitPerfectMode.USB_ANDROID)
+        memory.saveLeadInMs(dac, 0)
+        memory.saveReconnectOnRateChange(dac, false)
+        assertEquals(BitPerfectMode.USB_ANDROID, memory.driver(unread))
+        assertEquals(0, memory.leadInMs(unread))
+        assertEquals(false, memory.reconnectsOnRateChange(unread))
+    }
+
+    @Test
     fun failuresAreForgottenAfterAnUpdateAndOnReset() {
         memory.saveFailure(dac, candidate, SkipReason.STALLED)
         // The attachment name changes on every replug and is not part of the memory.

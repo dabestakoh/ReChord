@@ -80,7 +80,8 @@ ReChord's volume applies to Direct USB and to the Android bit-perfect mixer, whi
 - Not covered: an app killed during Direct USB cannot lower the media volume, and an output that ignores it without saying so plays at the DAC's full level.
 - A USB output opening for a new DAC, driver, rate or depth, or after the DAC was released while idle or given to normal output, first plays silence (**Lead-in silence**, saved per DAC: off, 0.5 s by default, 1 s or 2 s). Position and verification start with the music. Same-format track changes and seeks add none.
 - **Sample rate switching** (Direct USB, saved per DAC). **Keep DAC**, the default, parks a stopped stream at a seek, skip or format change: the interfaces stay claimed for up to 1.5 s and the next open only retunes them, confirming the volume first. Normal output, a policy change, detach, idle release, faults and the timeout close it fully. A failed retune claims the DAC afresh and is not saved as a failure. **Reconnect** always releases the DAC.
-- A DAC without a saved driver uses the default driver. A choice made while it is connected belongs to it.
+- A DAC without a saved driver uses the default driver.
+- Until the DAC's serial number is readable, its settings are read under the model's name, where the latest choice is. A choice made while it is connected belongs to it.
 - A declined USB permission is not saved.
 - Changing the USB driver with a DAC connected saves 40% for its Direct USB volume.
 - **Reset saved DAC settings** forgets everything and lowers a connected DAC to 40% at once. It is listed only while a USB DAC or wired output is attached.

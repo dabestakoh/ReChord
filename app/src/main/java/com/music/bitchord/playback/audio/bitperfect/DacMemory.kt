@@ -12,10 +12,12 @@ import com.music.bitchord.playback.audio.bitperfect.route.SkipReason
  */
 internal data class DacId(val read: List<String>, val write: List<String>) {
     companion object {
+        const val ANON_PREFIX = "anon:"
+
         fun usb(model: String, serial: String): DacId {
             val shared = "usb:$model"
             // "anon" holds only what was saved while no serial was readable.
-            val hidden = "anon:$model"
+            val hidden = "$ANON_PREFIX$model"
             val own = if (serial.isEmpty()) hidden else "$shared:$serial"
             val other = if (serial.isEmpty()) shared else hidden
             return DacId(read = listOf(own, other), write = listOf(own, shared))
@@ -153,7 +155,15 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
 
     private fun driverNamed(name: String) = BitPerfectMode.entries.firstOrNull { it.name == name }
 
-    private fun first(id: DacId, field: String): String? = id.read.firstNotNullOfOrNull { store.get("$field$it") }
+    /**
+     * A setting as last chosen. Without a serial number the model's name comes
+     * first: every save writes it, while "anon" keeps what was saved before the
+     * serial was readable and would otherwise override a newer choice.
+     */
+    private fun first(id: DacId, field: String): String? {
+        val names = if (id.read.first().startsWith(DacId.ANON_PREFIX)) id.read.reversed() else id.read
+        return names.firstNotNullOfOrNull { store.get("$field$it") }
+    }
 
     private fun save(id: DacId, field: String, value: String) = id.write.forEach { store.put("$field$it", value) }
 
