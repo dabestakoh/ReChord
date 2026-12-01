@@ -45,6 +45,8 @@ internal object UsbDirectNative {
 
     /** [candidates] holds [CANDIDATE_INTS] values per candidate, in preference order. */
     external fun open(fd: Int, candidates: IntArray): Long
+    /** Moves a stopped stream to another format with the DAC still claimed. */
+    external fun retune(handle: Long, candidates: IntArray)
     external fun chosen(handle: Long): Int
     external fun capacity(handle: Long): Int
     external fun write(handle: Long, data: ByteBuffer, offset: Int, count: Int): Int
@@ -97,7 +99,9 @@ internal class UsbDirectTransport private constructor(
     private val volumeControl: UsbVolume.Volume?,
     val softwareVolume: Boolean,
     initialLevel: Float,
-    keepAliveSpeaker: AudioDeviceInfo?,
+    private val keepAliveSpeaker: AudioDeviceInfo?,
+    /** The DAC's volume unit on the open format, whether or not it could be used. */
+    private val volumeFeature: UsbVolume.Feature?,
 ) : BitPerfectTransport {
 
     override val driver = BitPerfectDriver.USB_DIRECT
@@ -206,8 +210,6 @@ internal class UsbDirectTransport private constructor(
         return WriteResult.Accepted(frames)
     }
 
-    private val keepAliveSpeaker = keepAliveSpeaker
-
     override fun play() {
         if (runNative { UsbDirectNative.setPlaying(handle, true) }) {
             SilentKeepAlive.start(keepAliveSpeaker)
@@ -287,6 +289,64 @@ internal class UsbDirectTransport private constructor(
             drainDeadlineNs = now + (end - lastFrames) * 1_000_000_000L / sampleRate + PROGRESS_TIMEOUT_NS
         }
         if (now >= drainDeadlineNs) latch(FailureKind.TIMEOUT, "USB output drain timed out")
+    }
+
+    /**
+     * Stops the stream but keeps the DAC claimed, ready for [retune]. False when
+     * it cannot be stopped cleanly, in which case [close] it.
+     */
+    fun park(): Boolean {
+        SilentKeepAlive.pause()
+        val parking = handle
+        if (parking == 0L || readFailure() != null) return false
+        return runCatching {
+            UsbDirectNative.requestFence(parking)
+            check(UsbDirectNative.fence(parking))
+            updateConfirmed(UsbDirectNative.frames(parking))
+        }.isSuccess
+    }
+
+    /**
+     * A transport for another format on the same claimed DAC. This one gives up
+     * its handle, so closing it does nothing. Throws when the DAC cannot move
+     * without its volume changing hands; the caller then closes this one.
+     */
+    fun retune(rate: Int, channels: Int, sourceBits: Int, convert: Boolean): UsbDirectTransport {
+        val moving = handle
+        check(moving != 0L && !detached) { "USB output is closed" }
+        val raw = checkNotNull(connection.rawDescriptors) { "No USB descriptors" }
+        val usable = plans(raw, rate, channels, sourceBits, convert).filter { plan ->
+            featureOf(raw, plan) == volumeFeature
+        }
+        check(usable.isNotEmpty()) { "No format keeps the DAC's volume control" }
+        fun move() = UsbDirectNative.retune(moving, UsbDirectNative.encode(usable))
+        val volume = volumeControl
+        if (volume == null) {
+            move()
+        } else {
+            // A DAC may reset its volume with its clock: every channel is put back
+            // and confirmed before any audio, with no change slipping in between.
+            synchronized(volume) {
+                val levels = volume.levels(nativeControl(moving))
+                move()
+                volume.restore(nativeControl(moving), levels)
+            }
+        }
+        val plan = usable[UsbDirectNative.chosen(moving)]
+        val next = UsbDirectTransport(
+            connection = connection,
+            handle = moving,
+            usbDeviceId = usbDeviceId,
+            deviceName = deviceName,
+            format = plan.format,
+            volumeControl = volumeControl,
+            softwareVolume = softwareVolume,
+            initialLevel = softwareLevel,
+            keepAliveSpeaker = keepAliveSpeaker,
+            volumeFeature = volumeFeature,
+        )
+        handle = 0
+        return next
     }
 
     override fun close() {
@@ -456,6 +516,7 @@ internal class UsbDirectTransport private constructor(
                     softwareVolume = volume == null,
                     initialLevel = startLevel,
                     keepAliveSpeaker = keepAliveSpeaker,
+                    volumeFeature = feature,
                 )
             } catch (error: Throwable) {
                 try {
@@ -476,6 +537,9 @@ internal class UsbDirectTransport private constructor(
                 throw error
             }
         }
+
+        private fun featureOf(raw: ByteArray, plan: UsbDescriptors.Plan): UsbVolume.Feature? =
+            UsbVolume.feature(raw, plan.alternate.control, plan.alternate.terminal, plan.format.channels)
 
         /** Every way the attached DAC could carry this stream, best first; only unchanged without [convert]. */
         fun plans(raw: ByteArray, rate: Int, channels: Int, sourceBits: Int, convert: Boolean): List<UsbDescriptors.Plan> {

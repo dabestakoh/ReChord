@@ -88,6 +88,12 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
 
     fun saveLeadInMs(id: DacId, millis: Int) = save(id, LEAD_IN, millis.toString())
 
+    /** Whether this DAC is released between formats instead of being retuned. */
+    fun reconnectsOnRateChange(id: DacId): Boolean = first(id, RATE) == RECONNECT
+
+    fun saveReconnectOnRateChange(id: DacId, reconnect: Boolean) =
+        save(id, RATE, if (reconnect) RECONNECT else KEEP)
+
     fun clear() = store.clear()
 
     private fun failures(id: DacId): List<String> {
@@ -125,6 +131,9 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
         const val DEFAULT_LEAD_IN_MS = 500
 
         private const val LEAD_IN = "lead:"
+        private const val RATE = "rate:"
+        private const val RECONNECT = "reconnect"
+        private const val KEEP = "keep"
         private const val VOLUME = "vol:"
         private const val DRIVER = "drv:"
         private const val MEDIA = "media:"

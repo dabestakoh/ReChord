@@ -1730,5 +1730,9 @@
     <string name="reset_dac_settings_confirm">रीसेट करें</string>
     <string name="lead_in_silence">शुरुआती मौन</string>
     <string name="lead_in_silence_subtitle">इस DAC के लिए सहेजा जाता है। गाने की शुरुआत कट जाए तो इसे बढ़ाएँ।</string>
+    <string name="sample_rate_switching">सैंपल रेट बदलना</string>
+    <string name="sample_rate_switching_subtitle">इस DAC के लिए सहेजा जाता है। खटखट सुनाई दे या बजना रुक जाए तो फिर से कनेक्ट चुनें।</string>
+    <string name="sample_rate_keep_dac">DAC बनाए रखें</string>
+    <string name="sample_rate_reconnect">फिर से कनेक्ट</string>
     <string name="dac_volume_software">सॉफ़्टवेयर वॉल्यूम</string>
 </resources>

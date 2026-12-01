@@ -389,6 +389,7 @@ fun SettingsScreen(
     var confirmResetDacSettings by remember { mutableStateOf(false) }
     val dacAttached by BitPerfectOutput.dacAttached.collectAsStateWithLifecycle()
     val leadInChoice by BitPerfectOutput.leadInChoice.collectAsStateWithLifecycle()
+    val reconnectOnRateChange by BitPerfectOutput.reconnectOnRateChange.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { BitPerfectOutput.refreshDacAttached(context) }
     // An unplug closes the question for good: it must not come back with the next DAC.
     LaunchedEffect(dacAttached) { if (!dacAttached) confirmResetDacSettings = false }
@@ -843,6 +844,8 @@ fun SettingsScreen(
                     "resample",
                     "bitperfect",
                     "lead-in",
+                    "rate",
+                    "pop",
                     "silence",
                     "delay",
                     "start",
@@ -886,6 +889,23 @@ fun SettingsScreen(
                                     modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
                                 )
                             }
+                            val reconnect = reconnectOnRateChange
+                            if (bitPerfectEnabled && bitPerfectMode == BitPerfectMode.USB_DIRECT && reconnect != null) {
+                                SettingsRow(
+                                    icon = SfIcons.Usb,
+                                    title = stringResource(R.string.sample_rate_switching),
+                                    subtitle = stringResource(R.string.sample_rate_switching_subtitle),
+                                )
+                                SegmentedControl(
+                                    options = listOf(
+                                        stringResource(R.string.sample_rate_keep_dac),
+                                        stringResource(R.string.sample_rate_reconnect),
+                                    ),
+                                    selectedIndex = if (reconnect) 1 else 0,
+                                    onSelect = { BitPerfectOutput.chooseRateSwitching(context, it == 1) },
+                                    modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+                                )
+                            }
                             val leadIn = leadInChoice
                             if (bitPerfectEnabled && leadIn != null) {
                                 SettingsRow(
@@ -899,7 +919,7 @@ fun SettingsScreen(
                                         when {
                                             millis == 0 -> offLabel
                                             millis % 1_000 == 0 -> "${millis / 1_000} s"
-                                            else -> "${millis / 1_000f} s"
+                                            else -> "%.1f s".format(millis / 1_000f)
                                         }
                                     },
                                     selectedIndex = DacMemory.LEAD_IN_CHOICES_MS.indexOf(leadIn).coerceAtLeast(0),

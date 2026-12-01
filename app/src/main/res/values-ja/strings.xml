@@ -1702,5 +1702,9 @@
     <string name="reset_dac_settings_confirm">リセット</string>
     <string name="lead_in_silence">開始前の無音</string>
     <string name="lead_in_silence_subtitle">この DAC 用に保存されます。曲の冒頭が切れる場合は長くしてください。</string>
+    <string name="sample_rate_switching">サンプルレートの切り替え</string>
+    <string name="sample_rate_switching_subtitle">この DAC 用に保存されます。ノイズが鳴る、または再生が止まる場合は再接続を選んでください。</string>
+    <string name="sample_rate_keep_dac">DAC を保持</string>
+    <string name="sample_rate_reconnect">再接続</string>
     <string name="dac_volume_software">ソフトウェア音量</string>
 </resources>

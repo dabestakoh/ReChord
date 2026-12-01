@@ -95,6 +95,12 @@ struct ControlRequest {
     std::promise<std::vector<uint8_t>> reply;
 };
 
+/** A request to move an open session to another format without giving the DAC up. */
+struct RetuneRequest {
+    std::vector<Candidate> candidates;
+    std::promise<std::pair<int, Format>> reply;
+};
+
 struct State {
     const int wakeFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     State() { require(wakeFd >= 0, "USB wake descriptor failed"); }
@@ -119,6 +125,7 @@ struct State {
     uint64_t flushed = 0;
     std::string error;
     std::deque<std::unique_ptr<ControlRequest>> controls;
+    std::unique_ptr<RetuneRequest> retune;
 };
 
 struct Slot {
@@ -206,32 +213,53 @@ public:
             deviceSpeed = libusb_get_device_speed(libusb_get_device(handle));
             highSpeed = deviceSpeed >= LIBUSB_SPEED_HIGH;
             check(libusb_set_auto_detach_kernel_driver(handle, 1));
-            std::string failure = "No supported USB endpoint";
-            for (size_t i = 0; i < candidates.size(); ++i) {
-                checkConfigurationDeadline();
-                try {
-                    configure(candidates[i]);
-                } catch (const std::exception &e) {
-                    failure = e.what();
-                    release();
-                    checkConfigurationDeadline();
-                    continue;
-                }
-                chosenIndex = static_cast<int>(i);
-                const int packets = packetsPerTransfer();
-                constexpr int kTargetSlots = 16;
-                for (int s = 0; s < kTargetSlots; ++s) slots.push_back(std::make_unique<Slot>(packets, chosen.data.maxPacket));
-                if (chosen.hasFeedback) feedbackSlot = std::make_unique<Slot>(1, chosen.feedback.maxPacket);
-                controlBuffer.reserve(LIBUSB_CONTROL_SETUP_SIZE + 1024);
-                checkConfigurationDeadline();
-                configurationDeadline = Clock::time_point::max();
-                return;
-            }
-            throw std::runtime_error(failure);
+            start(candidates, false);
         } catch (...) {
             closeDevice();
             throw;
         }
+    }
+
+    // Configures the first candidate that will and allocates its transfers. With
+    // keepClaims a refused candidate only has its stream stopped: the interfaces
+    // stay claimed, so the DAC never goes back to Android between formats.
+    void start(const std::vector<Candidate> &candidates, bool keepClaims) {
+        std::string failure = "No supported USB endpoint";
+        for (size_t i = 0; i < candidates.size(); ++i) {
+            checkConfigurationDeadline();
+            try {
+                configure(candidates[i]);
+            } catch (const std::exception &e) {
+                failure = e.what();
+                if (!keepClaims) {
+                    release();
+                } else if (chosen.alternate > 0) {
+                    libusb_set_interface_alt_setting(handle, chosen.interface, 0);
+                }
+                checkConfigurationDeadline();
+                continue;
+            }
+            chosenIndex = static_cast<int>(i);
+            const int packets = packetsPerTransfer();
+            constexpr int kTargetSlots = 16;
+            for (int s = 0; s < kTargetSlots; ++s) slots.push_back(std::make_unique<Slot>(packets, chosen.data.maxPacket));
+            if (chosen.hasFeedback) feedbackSlot = std::make_unique<Slot>(1, chosen.feedback.maxPacket);
+            controlBuffer.reserve(LIBUSB_CONTROL_SETUP_SIZE + 1024);
+            checkConfigurationDeadline();
+            configurationDeadline = Clock::time_point::max();
+            return;
+        }
+        throw std::runtime_error(failure);
+    }
+
+    // Only after run() has returned, with every transfer drained.
+    void retune(const std::vector<Candidate> &candidates) {
+        if (chosen.alternate > 0) check(libusb_set_interface_alt_setting(handle, chosen.interface, 0));
+        slots.clear();
+        feedbackSlot.reset();
+        chosenIndex = -1;
+        configurationDeadline = Clock::now() + std::chrono::seconds(2);
+        start(candidates, true);
     }
 
     ~Session() {
@@ -556,7 +584,7 @@ public:
                 events();
                 std::unique_lock<std::mutex> lock(state.mutex);
                 if (state.stopRequested.load(std::memory_order_acquire)) state.playing = false;
-                if (state.closed) {
+                if (state.closed || state.retune) {
                     lock.unlock();
                     const bool drained = settle();
                     lock.lock();
@@ -770,6 +798,28 @@ class Output {
         if (!state.error.empty()) throw std::runtime_error(state.error);
     }
 
+    // About one second of audio, and never less than 768 KiB, in whole frames.
+    static size_t ringCapacity(const Format &fmt) {
+        const size_t fBytes = static_cast<size_t>(fmt.subslot) * fmt.channels;
+        const size_t rawCap = std::max<size_t>(static_cast<size_t>(fmt.sampleRate) * fBytes, 768 * 1024);
+        return (rawCap / fBytes) * fBytes;
+    }
+
+    // Sizes the queue for the format now configured and starts it from nothing.
+    // The caller holds state.mutex.
+    void resetStream(const Format &fmt) {
+        frameBytes = static_cast<size_t>(fmt.subslot) * fmt.channels;
+        capacity = ringCapacity(fmt);
+        state.bytes.reset(capacity);
+        state.playing = false;
+        state.fenced = true;
+        state.frames = 0;
+        state.confirmed.store(0, std::memory_order_release);
+        state.draining.store(false, std::memory_order_release);
+        state.stopRequested.store(false, std::memory_order_release);
+        state.flushed = state.flush;
+    }
+
 public:
     Format format;
     int chosen = -1;
@@ -789,22 +839,39 @@ public:
                 // worker has joined.
                 session = std::make_unique<Session>(fd, candidates);
                 const auto &fmt = session->chosen.format;
-                const size_t fBytes = static_cast<size_t>(fmt.subslot) * fmt.channels;
-                const size_t rawCap = std::max<size_t>(static_cast<size_t>(fmt.sampleRate) * fBytes, 768 * 1024);
-                const size_t cap = (rawCap / fBytes) * fBytes;
                 {
                     std::lock_guard<std::mutex> lock(state.mutex);
-                    state.bytes.reset(cap);
+                    resetStream(fmt);
                 }
-                frameBytes = fBytes;
-                capacity = cap;
                 opened.set_value({session->chosenIndex, fmt});
             } catch (...) {
                 opened.set_exception(std::current_exception());
                 return;
             }
             try {
-                session->run(state);
+                for (;;) {
+                    session->run(state);
+                    std::unique_ptr<RetuneRequest> request;
+                    {
+                        std::lock_guard<std::mutex> lock(state.mutex);
+                        if (state.closed || !state.retune) break;
+                        request = std::move(state.retune);
+                    }
+                    try {
+                        session->retune(request->candidates);
+                        const auto &fmt = session->chosen.format;
+                        {
+                            std::lock_guard<std::mutex> lock(state.mutex);
+                            resetStream(fmt);
+                            format = fmt;
+                            chosen = session->chosenIndex;
+                        }
+                        request->reply.set_value({session->chosenIndex, fmt});
+                    } catch (...) {
+                        request->reply.set_exception(std::current_exception());
+                        throw;
+                    }
+                }
             } catch (const std::exception &e) {
                 std::lock_guard<std::mutex> lock(state.mutex);
                 state.error = e.what();
@@ -817,6 +884,10 @@ public:
                 request->reply.set_exception(std::make_exception_ptr(std::runtime_error("USB output closed")));
             }
             state.controls.clear();
+            if (state.retune) {
+                state.retune->reply.set_exception(std::make_exception_ptr(std::runtime_error("USB output closed")));
+                state.retune.reset();
+            }
             state.changed.notify_all();
         });
         try {
@@ -845,6 +916,25 @@ public:
     }
 
     size_t capacityFrames() const { return capacity / frameBytes; }
+
+    // Moves a stopped stream to another format while the DAC stays claimed. Any
+    // failure ends the session, and the caller closes it.
+    void retune(std::vector<Candidate> candidates) {
+        require(!candidates.empty() && candidates.size() <= 32, "Invalid USB configuration");
+        auto request = std::make_unique<RetuneRequest>();
+        request->candidates = std::move(candidates);
+        auto reply = request->reply.get_future();
+        {
+            std::lock_guard<std::mutex> lock(state.mutex);
+            throwIfFailed();
+            require(!state.playing && state.fenced && !state.retune, "USB output is not stopped");
+            state.retune = std::move(request);
+            state.wake();
+            state.changed.notify_all();
+        }
+        require(reply.wait_for(std::chrono::milliseconds(2500)) == std::future_status::ready, "USB retune timed out");
+        reply.get();
+    }
 
     void setPlaying(bool playing) {
         std::lock_guard<std::mutex> lock(state.mutex);
@@ -991,6 +1081,16 @@ JNIEXPORT jlong JNICALL JNI_USB(open)(JNIEnv *env, jobject, jint fd, jintArray c
     } catch (const std::exception &e) {
         report(env, e);
         return 0;
+    }
+}
+JNIEXPORT void JNICALL JNI_USB(retune)(JNIEnv *env, jobject, jlong handle, jintArray candidates) {
+    try {
+        const jsize length = env->GetArrayLength(candidates);
+        std::vector<jint> values(static_cast<size_t>(length));
+        env->GetIntArrayRegion(candidates, 0, length, values.data());
+        get(handle)->retune(decode(values.data(), length));
+    } catch (const std::exception &e) {
+        report(env, e);
     }
 }
 JNIEXPORT jint JNICALL JNI_USB(chosen)(JNIEnv *env, jobject, jlong handle) {

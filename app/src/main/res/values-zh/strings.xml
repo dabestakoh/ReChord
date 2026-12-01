@@ -1701,5 +1701,9 @@
     <string name="reset_dac_settings_confirm">重置</string>
     <string name="lead_in_silence">前导静音</string>
     <string name="lead_in_silence_subtitle">按此 DAC 保存。如果歌曲开头被截断，请调高。</string>
+    <string name="sample_rate_switching">采样率切换</string>
+    <string name="sample_rate_switching_subtitle">按此 DAC 保存。如果听到爆音或停止播放，请选择重新连接。</string>
+    <string name="sample_rate_keep_dac">保持 DAC</string>
+    <string name="sample_rate_reconnect">重新连接</string>
     <string name="dac_volume_software">软件音量</string>
 </resources>

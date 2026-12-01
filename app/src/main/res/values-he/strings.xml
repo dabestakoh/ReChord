@@ -1735,5 +1735,9 @@
     <string name="reset_dac_settings_confirm">איפוס</string>
     <string name="lead_in_silence">שקט מקדים</string>
     <string name="lead_in_silence_subtitle">נשמר עבור DAC זה. כדאי להגדיל אם תחילת השיר נחתכת.</string>
+    <string name="sample_rate_switching">החלפת קצב דגימה</string>
+    <string name="sample_rate_switching_subtitle">נשמר עבור DAC זה. אם נשמעים פצפוצים או שהניגון נעצר, כדאי לבחור בחיבור מחדש.</string>
+    <string name="sample_rate_keep_dac">להשאיר את ה‑DAC</string>
+    <string name="sample_rate_reconnect">חיבור מחדש</string>
     <string name="dac_volume_software">עוצמת קול בתוכנה</string>
 </resources>

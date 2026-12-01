@@ -1702,5 +1702,9 @@
     <string name="reset_dac_settings_confirm">Restablecer</string>
     <string name="lead_in_silence">Silencio inicial</string>
     <string name="lead_in_silence_subtitle">Se guarda para este DAC. Auméntalo si se corta el principio de una canción.</string>
+    <string name="sample_rate_switching">Cambio de frecuencia de muestreo</string>
+    <string name="sample_rate_switching_subtitle">Se guarda para este DAC. Elige Reconectar si oyes chasquidos o deja de sonar.</string>
+    <string name="sample_rate_keep_dac">Mantener DAC</string>
+    <string name="sample_rate_reconnect">Reconectar</string>
     <string name="dac_volume_software">Volumen por software</string>
 </resources>

@@ -54,6 +54,7 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
                         note = passedOver.firstOrNull { !it.isAnsweredBy(candidate) }
                         return opened
                     } catch (error: BitPerfectTransportException) {
+                        if (error.retrySame) throw error
                         failed += candidate
                         memory.record(candidate, error.kind)
                         passedOver += skipOf(candidate, RouteMemory.reasonFor(error.kind))

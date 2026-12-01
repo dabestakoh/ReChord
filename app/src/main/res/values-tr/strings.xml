@@ -1687,5 +1687,9 @@
     <string name="reset_dac_settings_confirm">Sıfırla</string>
     <string name="lead_in_silence">Başlangıç sessizliği</string>
     <string name="lead_in_silence_subtitle">Bu DAC için kaydedilir. Şarkının başı kesiliyorsa artırın.</string>
+    <string name="sample_rate_switching">Örnekleme hızı geçişi</string>
+    <string name="sample_rate_switching_subtitle">Bu DAC için kaydedilir. Patlama sesi duyarsanız veya çalma durursa Yeniden bağlan’ı seçin.</string>
+    <string name="sample_rate_keep_dac">DAC’ı tut</string>
+    <string name="sample_rate_reconnect">Yeniden bağlan</string>
     <string name="dac_volume_software">Yazılımsal ses düzeyi</string>
 </resources>

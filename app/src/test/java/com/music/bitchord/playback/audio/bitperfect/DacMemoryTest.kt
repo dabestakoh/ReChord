@@ -82,6 +82,18 @@ class DacMemoryTest {
     }
 
     @Test
+    fun aDacIsKeptBetweenRatesUnlessReconnectWasChosen() {
+        assertEquals(false, memory.reconnectsOnRateChange(dac))
+        memory.saveReconnectOnRateChange(dac, true)
+        assertEquals(true, memory.reconnectsOnRateChange(dac))
+        memory.saveReconnectOnRateChange(dac, false)
+        assertEquals(false, memory.reconnectsOnRateChange(dac))
+        memory.saveReconnectOnRateChange(dac, true)
+        memory.clear()
+        assertEquals(false, memory.reconnectsOnRateChange(dac))
+    }
+
+    @Test
     fun theMediaVolumeIsOnlyEverLowered() {
         assertEquals(90, DacMemory.mediaIndexCap(current = 150, max = 150))
         assertEquals(10, DacMemory.mediaIndexCap(current = 10, max = 150))

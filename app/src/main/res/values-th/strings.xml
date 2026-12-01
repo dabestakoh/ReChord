@@ -1707,5 +1707,9 @@
     <string name="reset_dac_settings_confirm">รีเซ็ต</string>
     <string name="lead_in_silence">ช่วงเงียบนำหน้า</string>
     <string name="lead_in_silence_subtitle">บันทึกสำหรับ DAC นี้ เพิ่มค่าหากต้นเพลงถูกตัด</string>
+    <string name="sample_rate_switching">การสลับอัตราสุ่มตัวอย่าง</string>
+    <string name="sample_rate_switching_subtitle">บันทึกสำหรับ DAC นี้ เลือกเชื่อมต่อใหม่หากได้ยินเสียงป๊อปหรือการเล่นหยุด</string>
+    <string name="sample_rate_keep_dac">คง DAC ไว้</string>
+    <string name="sample_rate_reconnect">เชื่อมต่อใหม่</string>
     <string name="dac_volume_software">ระดับเสียงด้วยซอฟต์แวร์</string>
 </resources>

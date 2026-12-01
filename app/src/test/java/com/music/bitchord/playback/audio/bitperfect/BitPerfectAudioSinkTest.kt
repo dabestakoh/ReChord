@@ -259,6 +259,52 @@ class BitPerfectAudioSinkTest {
         assertTrue(sink.isEnded())
     }
 
+    /** Keeps a claim when asked, as Direct USB does, and records what became of it. */
+    private class ParkingOutputs(val fake: FakeOutputs = FakeOutputs()) : BitPerfectOutputs by fake {
+        var parks = 0
+        var discards = 0
+        override fun park(requester: Any): Boolean {
+            parks++
+            fake.release(requester)
+            return true
+        }
+        override fun discardParked(requester: Any) { discards++ }
+    }
+
+    @Test
+    fun aRateChangeAndASeekParkTheOutputInsteadOfClosingIt() {
+        val outputs = ParkingOutputs()
+        val sink = BitPerfectAudioSink(outputs)
+        sink.play()
+        sink.configure(config(format(rate = 44100)))
+        assertTrue(sink.handleBuffer(pcm16(441), 0, 1))
+        val first = outputs.fake.opened.single()
+        sink.configure(config(format(rate = 96000)))
+        val next = pcm16(960)
+        assertFalse(sink.handleBuffer(next, 10_000, 1))
+        first.advance(441)
+        assertTrue(sink.handleBuffer(next, 10_000, 1))
+        assertEquals(1, outputs.parks)
+        assertFalse(first.released)
+
+        sink.flush()
+        assertEquals(2, outputs.parks)
+        assertEquals(0, outputs.discards)
+    }
+
+    @Test
+    fun resetClosesTheOutputAndDiscardsAnyClaim() {
+        val outputs = ParkingOutputs()
+        val sink = BitPerfectAudioSink(outputs)
+        sink.play()
+        sink.configure(config(format()))
+        assertTrue(sink.handleBuffer(pcm16(441), 0, 1))
+        sink.reset()
+        assertEquals(0, outputs.parks)
+        assertEquals(1, outputs.discards)
+        assertTrue(outputs.fake.opened.single().released)
+    }
+
     @Test
     fun trimmedRateChangeStillReopens() {
         val outputs = FakeOutputs()

@@ -34,6 +34,15 @@ class OutputSupervisorTest {
         it.bits
     }
 
+    @Test fun aRetrySameFailureLeavesTheCandidateForTheNextOpen() {
+        runCatching {
+            supervisor.open(plan()) {
+                throw BitPerfectTransportException("retune", awaitsHandback = true, retrySame = true)
+            }
+        }
+        assertEquals(24, open())
+    }
+
     @Test fun stallAdvancesToTheNextDepthAndExplainsWhy() {
         assertEquals(24, open())
         assertNull(supervisor.note)

@@ -162,6 +162,19 @@ internal object UsbVolume {
             return setTargets(control, original.map { minOf(it, ceiling) })
         }
 
+        /** Each controlled channel's level as the DAC reports it now. */
+        fun levels(control: UsbControl): List<Int> {
+            val index = (feature.unit shl 8) or feature.interface_
+            return feature.channels.map { channel ->
+                val data = ByteArray(2)
+                control.transfer(true, if (feature.uac2) UAC2_CUR else UAC1_GET_CUR, 0x200 or channel, index, data)
+                s16(data, 0)
+            }
+        }
+
+        /** Puts back what [levels] read, channel by channel, verified by read-back. */
+        fun restore(control: UsbControl, levels: List<Int>): Snapshot = setTargets(control, levels)
+
         internal fun setTargets(control: UsbControl, targets: List<Int>): Snapshot {
             val index = (feature.unit shl 8) or feature.interface_
             var loudest = Short.MIN_VALUE.toInt()

@@ -126,12 +126,16 @@ internal class BitPerfectRoutingSink(
     private fun advanceConfiguration(): Boolean {
         val pending = nextConfig ?: return true
         if (!drainActive()) return false
-        active.reset()
+        // Between two exclusive streams a flush lets the DAC stay claimed.
+        if (staysExclusive(pending)) active.flush() else active.reset()
         replay = null
         nextConfig = null
         activate(pending)
         return true
     }
+
+    private fun staysExclusive(next: AudioSink.AudioSinkConfig) =
+        active === bitPerfect && bitPerfect.canAccept(next)
 
     private fun prepareNormal(): Boolean {
         // Android must reclaim the USB interface before normal output starts,
@@ -238,7 +242,7 @@ internal class BitPerfectRoutingSink(
         awaitingNormalPosition = AudioSink.CURRENT_POSITION_NOT_SET
         nextConfig?.let {
             nextConfig = null
-            active.reset()
+            if (!staysExclusive(it)) active.reset()
             activate(it)
         }
     }

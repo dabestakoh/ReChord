@@ -534,12 +534,15 @@ internal class BitPerfectAudioSink(
         return staging.also { staging = null }
     }
 
-    override fun flush() {
+    /** A seek, skip or format change: the DAC may stay claimed for the next open. */
+    override fun flush() = flushStream(keepClaim = failure == null && !handingOff)
+
+    private fun flushStream(keepClaim: Boolean) {
         val preserveIdleRelease = suspended && !playing
         if (current === configured) {
             remainingPrimingAfterSeek = staging?.remainingPriming ?: remainingPrimingAfterSeek
         }
-        fenceTransport()
+        fenceTransport(keepClaim)
         staging = null
         current = null
         suspended = preserveIdleRelease
@@ -551,7 +554,8 @@ internal class BitPerfectAudioSink(
     }
 
     override fun reset() {
-        flush()
+        flushStream(keepClaim = false)
+        outputs.discardParked(this)
         configured = null
         remainingPrimingAfterSeek = null
         suspended = false
@@ -662,19 +666,24 @@ internal class BitPerfectAudioSink(
         publishStatus()
     }
 
-    private fun fenceTransport() {
+    /** Stops the open output at its last confirmed frame; [keepClaim] asks to leave the device claimed. */
+    private fun fenceTransport(keepClaim: Boolean = false) {
         val active = transport ?: return
         val pcm = staging
         if (pcm != null) runCatching { refresh(active, pcm, fencing = true) }
+        var parked = false
         try {
-            runCatching { active.close() }.onFailure { Log.w(TAG, "Could not close exclusive output", it) }
+            parked = keepClaim && outputs.park(this)
+            if (!parked) {
+                runCatching { active.close() }.onFailure { Log.w(TAG, "Could not close exclusive output", it) }
+            }
             if (pcm != null) runCatching { refresh(active, pcm, fencing = true) }
         } finally {
             transport = null
             converter = null
             started = false
             wire.clear().limit(0)
-            outputs.release(this)
+            if (!parked) outputs.release(this)
         }
     }
 
