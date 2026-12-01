@@ -65,6 +65,17 @@ class DacMemoryTest {
     }
 
     @Test
+    fun aNewerChoiceMadeWithoutTheSerialWinsOnceItIsReadable() {
+        memory.saveDriver(dac, BitPerfectMode.USB_ANDROID)
+        memory.saveMediaVolume(dac, 0.8f)
+        val unread = DacId.usb("1:2:maker:dac", "")
+        memory.saveDriver(unread, BitPerfectMode.USB_DIRECT)
+        memory.saveMediaVolume(unread, 0.3f)
+        assertEquals(BitPerfectMode.USB_DIRECT, memory.driver(dac))
+        assertEquals(0.3f, memory.mediaVolume(dac))
+    }
+
+    @Test
     fun aNewerChoiceWinsWhileTheSerialIsUnreadable() {
         val unread = DacId.usb("1:2:maker:dac", "")
         memory.saveDriver(unread, BitPerfectMode.USB_DIRECT)

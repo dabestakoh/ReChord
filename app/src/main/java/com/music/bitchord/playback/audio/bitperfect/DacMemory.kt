@@ -195,14 +195,12 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
     private fun driverNamed(name: String) = BitPerfectMode.entries.firstOrNull { it.name == name }
 
     /**
-     * A setting as last chosen. Without a serial number the model's name comes
-     * first: every save writes it, while "anon" keeps what was saved before the
-     * serial was readable and would otherwise override a newer choice.
+     * A setting as last chosen. The model's name comes first: every save writes
+     * it, with or without a readable serial number, while a DAC's own name can
+     * keep an older choice. Identical DACs therefore share their settings.
      */
-    private fun first(id: DacId, field: String): String? {
-        val names = if (id.read.first().startsWith(DacId.ANON_PREFIX)) id.read.reversed() else id.read
-        return names.firstNotNullOfOrNull { store.get("$field$it") }
-    }
+    private fun first(id: DacId, field: String): String? =
+        (listOf(id.write.last()) + id.read).firstNotNullOfOrNull { store.get("$field$it") }
 
     private fun save(id: DacId, field: String, value: String) = id.write.forEach { store.put("$field$it", value) }
 

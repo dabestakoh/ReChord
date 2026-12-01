@@ -83,7 +83,7 @@ ReChord's volume applies to Direct USB and to the Android bit-perfect mixer, whi
 - Direct USB and AAudio exclusive release the device after 5 s of the listener's pause. When another app takes the audio they release after 0.5 s, and claim again only once the audio has been ReChord's for 1 s (at once if the listener presses play). A sound that only asks ReChord to duck does not release it.
 - **Sample rate switching** (Direct USB, saved per DAC). **Keep DAC**, the default, parks a stopped stream at a seek, skip or format change: the interfaces stay claimed for up to 1.5 s and the next open only retunes them, confirming the volume first. Normal output, a policy change, detach, idle release, faults and the timeout close it fully. A failed retune claims the DAC afresh and is not saved as a failure. **Reconnect** always releases the DAC.
 - A DAC without a saved driver uses the default driver.
-- Until the DAC's serial number is readable, its settings are read under the model's name, where the latest choice is. A choice made while it is connected belongs to it.
+- The driver, lead-in, rate switching, media volume and failures are read under the model's name, where the latest choice is, whether or not the serial number is readable. Identical DACs share them. Direct USB and mixer levels are read under the DAC's own name first.
 - A declined USB permission is not saved.
 - **Reset saved DAC settings** forgets everything and puts a connected DAC at 40% at once, without saving it. It is listed only while a USB DAC or wired output is attached.
 
