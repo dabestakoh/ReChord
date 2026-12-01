@@ -117,7 +117,6 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.isUnresolvedSpotify
 import com.music.bitchord.data.remote.RemoteArtworkStore
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.data.settings.permits
 import com.music.bitchord.data.sources.SourceKind
@@ -177,6 +176,7 @@ import com.music.bitchord.playback.audio.SessionDsp
 import com.music.bitchord.playback.session.AudioEffectSessionAdvertiser
 import com.music.bitchord.playback.resolve.PlaybackStreamResolver
 import com.music.bitchord.playback.diagnostics.NerdStatsPublisher
+import com.music.bitchord.playback.cache.ReadAheadController
 
 
 /** Backoff before each retry of a failed bounded continuation page. */
@@ -492,6 +492,35 @@ class PlaybackService : MediaLibraryService() {
         NerdStatsPublisher(this, scope, { player }, { currentAudioInputFormat })
     }
 
+    private val readAhead: ReadAheadController by lazy { ReadAheadController(scope, nerdStats, readAheadHost) }
+
+    private val readAheadHost: ReadAheadController.Host = object : ReadAheadController.Host {
+        override val player: ExoPlayer?
+            get() = this@PlaybackService.player
+        override val spare: ExoPlayer?
+            get() = this@PlaybackService.spare
+        override val upgradeLengthSlackMs: Long
+            get() = this@PlaybackService.upgradeLengthSlackMs
+
+        override fun isBlending() = crossfade?.isTransitioning() == true
+
+        override fun isSwappingVersion() = versionSwapJob?.isActive == true
+
+        override fun swapVersion(replacement: MediaItem) = smoothSwapCurrentTrackVersion(replacement)
+
+        override fun cancelStaleUpgrade() = cancelStaleUpgradeJob()
+
+        override fun lookForBetterCopy(player: ExoPlayer) = this@PlaybackService.lookForBetterCopy(player)
+
+        override fun replaceWithYouTube(
+            item: MediaItem,
+            playbackUri: Uri,
+            position: Long,
+            keepComplete: Boolean,
+            why: String,
+        ) = this@PlaybackService.replaceWithYouTube(item, playbackUri, position, keepComplete, why)
+    }
+
     private val lyrics: SessionLyrics by lazy {
         SessionLyrics(this, scope, { player }, { crossfade?.loopPositionMs() })
     }
@@ -645,8 +674,6 @@ class PlaybackService : MediaLibraryService() {
     private var autoplayRadio = AutoplayRadio()
     /** Rate limit for listener-requested retries; automatic upgrades do not touch it. */
     private val manualUpgradeThrottle = ManualUpgradeThrottle(MANUAL_UPGRADE_COOLDOWN_MS)
-    /** The upcoming ids read-ahead was last asked to warm, so an unchanged queue isn't asked again. */
-    private var preferredPrefetchRequest: List<String>? = null
     private var autoplaySeed: String? = null
     private val autoplayModeStash = mutableMapOf<com.music.bitchord.data.model.AutoplayMode, List<Song>>()
     private var autoplayModeStashSeed: String? = null
@@ -742,7 +769,7 @@ class PlaybackService : MediaLibraryService() {
             if (isPlaying) registerCurrentPlay()
             // Nothing to read ahead for while paused, and a pause is often
             // the last thing that happens before the process goes idle.
-            if (isPlaying) prefetchAround(exoPlayer) else cancelPrefetch()
+            if (isPlaying) readAhead.prefetchAround(exoPlayer) else readAhead.cancelPrefetch()
             if (isPlaying) lookForBetterCopy(exoPlayer)
             savePlaybackState(exoPlayer)
             // Not strictly needed for the glyph — onPlayWhenReadyChanged has
@@ -972,8 +999,8 @@ class PlaybackService : MediaLibraryService() {
             val exoPlayer = player ?: return
             checkQueueUndoValidity()
             // Whether or not it is playing: a held video buffers until this answers.
-            convertVideosAround(exoPlayer)
-            if (exoPlayer.isPlaying) prefetchAround(exoPlayer)
+            readAhead.convertVideosAround(exoPlayer)
+            if (exoPlayer.isPlaying) readAhead.prefetchAround(exoPlayer)
             // A queue edit can change what follows gaplessly, and the loudness
             // stage switches to that track on its own at the boundary.
             dsp.followQueue(exoPlayer)
@@ -1175,7 +1202,7 @@ class PlaybackService : MediaLibraryService() {
                 .collect { ceiling ->
                     val lost = SourceKind.entries.filter { previous.permits(it) && !ceiling.permits(it) }
                     previous = ceiling
-                    if (lost.isNotEmpty()) onCeilingLowered(ceiling, lost)
+                    if (lost.isNotEmpty()) readAhead.onCeilingLowered(ceiling, lost)
                 }
         }
 
@@ -1268,7 +1295,7 @@ class PlaybackService : MediaLibraryService() {
             restoreBoundedQueueOrLast(exoPlayer)
         }
         if (restored) {
-            prepareDirectCurrent(exoPlayer)
+            readAhead.prepareDirectCurrent(exoPlayer)
             publishWidgetState()
         } else {
             MediaWidgetSnapshot.save(this, MediaWidgetSnapshot.EMPTY)
@@ -1317,7 +1344,7 @@ class PlaybackService : MediaLibraryService() {
         exoPlayer.addAnalyticsListener(formatListener)
 
         reportProgress()
-        watchDirectWindow()
+        readAhead.watchDirectWindow()
 
         val controller = createCrossfadeController()
         crossfade = controller
@@ -3710,7 +3737,7 @@ class PlaybackService : MediaLibraryService() {
         // The entry this track is read from now counts as played — the only
         // kind the Cached songs folder lists. See [AudioCache.Origin].
         mediaItem?.let { AudioCache.notePlayed(it.toSong(), it.localConfiguration?.uri) }
-        scheduleForeignCachePurge()
+        readAhead.scheduleForeignCachePurge()
         mediaItem?.mediaId?.let { id ->
             nerdStats.resolveLocalBitrate(id, mediaItem)
         }
@@ -3889,8 +3916,8 @@ class PlaybackService : MediaLibraryService() {
         }
         if (exoPlayer.isPlaying) registerCurrentPlay()
         savePlaybackState(exoPlayer)
-        convertVideosAround(exoPlayer)
-        prefetchAround(exoPlayer)
+        readAhead.convertVideosAround(exoPlayer)
+        readAhead.prefetchAround(exoPlayer)
         // The second look belongs to the track it was started for; the
         // queue moving on ends it — unless it is already proving what it
         // found, see [cancelStaleUpgradeJob] — and starts the new
@@ -5976,344 +6003,6 @@ class PlaybackService : MediaLibraryService() {
         WearBridge.publish(this, snapshot, reported, playing)
     }
 
-    private var foreignCachePurgeJob: Job? = null
-
-    /**
-     * Lets go of what an addon or module served that cannot be kept — a partial
-     * file, an upgrade's rendition, a manifest — and whatever Automix
-     * downloaded only to analyse, for tracks the queue has moved past. A whole
-     * addon file stays; see [AudioCache.dropForeignEntries].
-     *
-     * Delayed so a crossfade has finished with the outgoing track, and a
-     * run of skips collapses into one pass. The tracks around the playhead
-     * are kept: they may still be read, seeked through or analysed.
-     */
-    private fun scheduleForeignCachePurge() {
-        foreignCachePurgeJob?.cancel()
-        foreignCachePurgeJob = scope.launch {
-            delay(FOREIGN_CACHE_PURGE_DELAY_MS)
-            val exoPlayer = player ?: return@launch
-            val keep = buildSet {
-                exoPlayer.currentMediaItem?.mediaId?.let(::add)
-                val current = exoPlayer.currentMediaItemIndex
-                if (current != C.INDEX_UNSET) {
-                    val window = (current - 1)..(current + FOREIGN_CACHE_KEEP_AHEAD)
-                    for (index in window) {
-                        if (index in 0 until exoPlayer.mediaItemCount) add(exoPlayer.getMediaItemAt(index).mediaId)
-                    }
-                }
-                spare?.currentMediaItem?.mediaId?.let(::add)
-            }
-            AudioCache.dropForeignEntries(keep)
-        }
-    }
-
-    /**
-     * The quality ceiling just stopped paying for [lost] — the setting was
-     * lowered, the phone moved onto mobile data, or the watch took the music.
-     *
-     * [SourceRegistry.activeForPlayback] already keeps those sources out of
-     * every resolve from here on, but a lot of playback is never resolved
-     * again: read-ahead pins the next track's source ahead of time
-     * ([StreamChoice]), an upgrade search started under the old ceiling can
-     * still land ([QualityUpgrade]), and a partial addon file sits in the
-     * cache waiting to be finished over the connection the new ceiling is
-     * guarding. Each of those would keep an addon streaming after the listener
-     * asked for it not to, so each is let go here. A whole addon file is not:
-     * playing it off disk costs the connection nothing, which is all the
-     * ceiling is about.
-     *
-     * Except for what is playing. Its cache entry is half filled and only its
-     * own stream may finish it, so it plays out where it is and the new
-     * ceiling starts with the next track. The next track is spared too once
-     * the player has started loading it, for the same reason.
-     */
-    private fun onCeilingLowered(ceiling: AudioQuality, lost: List<SourceKind>) {
-        val exoPlayer = player ?: return
-        val keep = buildSet {
-            exoPlayer.currentMediaItem?.mediaId?.let(::add)
-            spare?.currentMediaItem?.mediaId?.let(::add)
-            val duration = exoPlayer.duration
-            val next = exoPlayer.nextMediaItemIndex
-            if (duration != C.TIME_UNSET && next != C.INDEX_UNSET &&
-                exoPlayer.totalBufferedDuration >= duration - exoPlayer.currentPosition
-            ) {
-                add(exoPlayer.getMediaItemAt(next).mediaId)
-            }
-        }
-        TrackLog.d(
-            "BitChord",
-            "quality ceiling now ${ceiling.name}; letting go of ${lost.joinToString { it.label }} " +
-                "except for ${keep.joinToString()}",
-        )
-        val permitted = { stream: SourceStream -> SourceRegistry.permitsForPlayback(stream.sourceConfigId) }
-        cancelStaleUpgradeJob()
-        cancelPrefetch()
-        StreamChoice.forgetWhere(keep) { !permitted(it) }
-        QualityUpgrade.onCeilingLowered(keep, permitted)
-        AudioCache.dropForeignEntries(keep, keepAnalysis = true)
-        prefetchAround(exoPlayer)
-        lookForBetterCopy(exoPlayer)
-    }
-
-    /**
-     * Hands the cache the queue ahead of the one playing: [AudioCache.QUEUE_DEPTH]
-     * tracks is more than it does anything with, but it decides that, not this.
-     */
-    private fun prefetchAround(player: ExoPlayer) {
-        // Direct Source Stream reads ahead from its own window instead — see
-        // [driveDirectWindow]. Anything the ordinary read-ahead had running
-        // for the old queue is dropped with it.
-        if (DirectSourceGate.isActive()) {
-            driveDirectWindow()
-            if (preferredPrefetchRequest != null) cancelPrefetch()
-            return
-        }
-        val nextIndex = player.nextMediaItemIndex
-        val upcomingSongs = if (nextIndex != C.INDEX_UNSET) {
-            val end = (nextIndex + AudioCache.QUEUE_DEPTH - 1).coerceAtMost(player.mediaItemCount - 1)
-            // A video about to be converted plays under another id, so every
-            // byte warmed for it now would be wasted.
-            (nextIndex..end).map(player::getMediaItemAt)
-                .filterNot { nerdStats.isLocalPlayback(it.mediaId, it) }
-                .filterNot(MusicOnlyPlayback::wants)
-                .map { it.toSong() }
-        } else {
-            emptyList()
-        }
-        // So whatever read-ahead writes for these can be named in the Cached
-        // songs folder; its own requests carry nothing but an id.
-        AudioCache.noteSongs(upcomingSongs)
-        val request = upcomingSongs.map { it.videoId }
-        if (request == preferredPrefetchRequest) return
-        preferredPrefetchRequest = request
-
-        fun warm(songs: List<Song>) {
-            AudioCache.prefetchQueue(
-                songs.map { song ->
-                    // The title, artist and runtime the item was built with —
-                    // see [Song.toMediaItem]. Read from the queued item because
-                    // read-ahead has no other way to reach this metadata.
-                    AudioCache.Upcoming(
-                        mediaId = song.videoId,
-                        target = TrackMatcher.targetOf(song),
-                    )
-                },
-            )
-        }
-
-        warm(upcomingSongs)
-    }
-
-    /** Audio-version lookups running for the music-only setting, by video id. */
-    private val musicOnlyLookups = HashMap<String, Job>()
-
-    /**
-     * Turns the playing row and the next one into their audio versions, for
-     * "Prefer music-only version" — see [MusicOnlyPlayback]. Run whenever either
-     * could have changed; a row already answered costs a map lookup.
-     *
-     * Not mid-blend or mid-swap, which both copy this queue onto the standby
-     * player. Both end in [onTrackBecameCurrent], which comes back here.
-     */
-    private fun convertVideosAround(exoPlayer: ExoPlayer) {
-        if (!MusicOnlyPlayback.isActive()) return
-        if (crossfade?.isTransitioning() == true || versionSwapJob?.isActive == true) return
-        val rows = listOf(exoPlayer.currentMediaItemIndex, exoPlayer.nextMediaItemIndex)
-            .filter { it in 0 until exoPlayer.mediaItemCount }
-            .distinct()
-        MusicOnlyPlayback.forgetExcept(rows.map { exoPlayer.getMediaItemAt(it).mediaId }.toSet())
-        for (index in rows) {
-            val item = exoPlayer.getMediaItemAt(index)
-            if (nerdStats.isLocalPlayback(item.mediaId, item)) continue
-            if (!MusicOnlyPlayback.wants(item)) continue
-            val video = item.toSong()
-            val audio = YtMusicRepository.cachedAudioVersion(video.videoId)
-            when {
-                audio == null -> lookUpMusicOnly(video)
-                audio.videoId == video.videoId || audio.isVideo -> MusicOnlyPlayback.settle(video.videoId)
-                else -> {
-                    applyMusicOnly(exoPlayer, index, item, video, audio)
-                    // Replacing a row can run the whole transition, which trims
-                    // history, so the indexes above may no longer hold.
-                    convertVideosAround(exoPlayer)
-                    return
-                }
-            }
-        }
-    }
-
-    private fun lookUpMusicOnly(video: Song) {
-        if (musicOnlyLookups[video.videoId]?.isActive == true) return
-        musicOnlyLookups[video.videoId] = scope.launch {
-            val audio = withTimeoutOrNull(MusicOnlyPlayback.ANSWER_TIMEOUT_MS) {
-                runCatching { YtMusicRepository.resolveAudio(video) }.getOrNull()
-            }
-            musicOnlyLookups.remove(video.videoId)
-            if (audio == null || audio.videoId == video.videoId) {
-                TrackLog.d("BitChord", "music-only: no audio version, playing the video's own audio", about = video.videoId)
-                MusicOnlyPlayback.settle(video.videoId)
-            }
-            val live = player ?: return@launch
-            convertVideosAround(live)
-            if (live.isPlaying) prefetchAround(live)
-        }
-    }
-
-    private fun applyMusicOnly(exoPlayer: ExoPlayer, index: Int, item: MediaItem, video: Song, audio: Song) {
-        TrackLog.d("BitChord", "music-only: playing '${audio.title}' (${audio.videoId})", about = video.videoId)
-        YtMusicRepository.rememberVideoVersion(audio.videoId, video)
-        val replacement = QueueShuffle.withQueueMetadata(
-            audio.asMusicOnlyOf(video).toMediaItem(),
-            newCanonicalIndex = item.canonicalIndex,
-            newContextCycleId = item.contextCycleId,
-        )
-        val isCurrent = index == exoPlayer.currentMediaItemIndex
-        // Only already audible when the setting was turned on with a video
-        // playing: that one is switched over like the player menu's switch.
-        if (isCurrent && exoPlayer.isPlaying) {
-            TrackLog.d("BitChord", "automatic music-only audio swap to ${audio.videoId}", video.videoId)
-            smoothSwapCurrentTrackVersion(replacement)
-            return
-        }
-        val position = if (isCurrent) exoPlayer.currentPosition else 0L
-        exoPlayer.replaceMediaItem(index, replacement)
-        // A queue restored paused part-way through a video resumes where it was.
-        if (position > 0L) {
-            val mapped = YtMusicRepository.versionTimeMap(video.videoId, audio.videoId)?.map(position) ?: position
-            exoPlayer.seekTo(exoPlayer.currentMediaItemIndex, mapped.coerceAtLeast(0L))
-        }
-    }
-
-    /** The playback URI [checkSubstituteLength] last measured, so each opened item is measured once. */
-    private var lengthCheckedUri: String? = null
-
-    /**
-     * Puts a YouTube-queued track back on YouTube when the addon copy it
-     * started on decodes to the wrong length — the check the upgrade path's
-     * audition makes before any swap, made here for a copy that played from
-     * the first note with no audition behind it.
-     *
-     * What it catches is what the catalogue cannot see: an addon's 30-second
-     * preview, or a different cut, behind a row that claimed the right
-     * runtime. [SourceResolver.directStream] already refuses what it can
-     * measure up front — rows of the wrong length, files too small to hold the
-     * track — and this is the guarantee behind it, since a server that will
-     * not say how big its file is gets past that.
-     *
-     * The bar is the listener's "Track length tolerance", the same one the
-     * audition and [SourceResolver.upgradeFor] use, measured against the
-     * runtime the queue row carried (or the one [DirectSourceGate] looked up
-     * for a row that carried none). A second is added for rounding, because
-     * that runtime is whole seconds and the decoder's is not.
-     *
-     * Only a copy known to be an addon's is held to the tolerance. Bytes
-     * already on disk from an earlier session have no record of who served
-     * them, and may be YouTube's own, whose length can sit a few seconds off
-     * its listing; those are refused only when they hold under half the
-     * track, which is a preview played back from the cache and nothing else.
-     *
-     * Ticked from [driveDirectWindow], so it runs whether or not Direct Source
-     * Stream is on: an addon that wins the ordinary race plays without an
-     * audition too.
-     */
-    private fun checkSubstituteLength(exoPlayer: ExoPlayer) {
-        val item = exoPlayer.currentMediaItem ?: return
-        val uri = item.localConfiguration?.uri ?: return
-        // A track picked from an addon is that addon's or nothing, an upgrade
-        // was auditioned before it was swapped in, and a revert is YouTube's
-        // own audio — none of them is a substitute to measure.
-        if (uri.scheme != "bitchord" || uri.authority == "source") return
-        if (QualityUpgrade.cacheTag(uri) != null) return
-        val key = uri.toString()
-        if (key == lengthCheckedUri) return
-        if (exoPlayer.playbackState != Player.STATE_READY) return
-        val decodedMs = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
-        lengthCheckedUri = key
-        val videoId = uri.getQueryParameter("v") ?: return
-        val expectedSec = SourceResolver.targetIn(uri).durationSec
-            ?: DirectSourceGate.knownLength(videoId)
-            ?: return
-        val expectedMs = expectedSec * 1_000L
-        val substituted = StreamChoice.isSubstitute(videoId)
-        val unattributed = StreamChoice.of(videoId) == null && SourceResolver.canSubstituteForYouTube()
-        val wrong = when {
-            substituted -> abs(decodedMs - expectedMs) > upgradeLengthSlackMs + 1_000L
-            unattributed -> decodedMs < expectedMs / 2
-            else -> false
-        }
-        if (!wrong) return
-        TrackLog.w(
-            "BitChord",
-            "'${item.mediaMetadata.title}' decodes to ${decodedMs}ms against ${expectedSec}s listed " +
-                "(tolerance ±${AppSettings.upgradeLengthSlackSeconds.value}s) on " +
-                if (substituted) "an addon copy" else "a cached copy of unknown origin",
-            about = item.mediaId,
-        )
-        // From the top: what played was not this recording, so where it had
-        // got to says nothing about where this one should start.
-        replaceWithYouTube(
-            item = item,
-            playbackUri = uri,
-            position = 0L,
-            keepComplete = false,
-            why = "is the wrong length on the copy it started on",
-        )
-    }
-
-    /** Ticks [driveDirectWindow] for as long as the service runs. */
-    private fun watchDirectWindow() {
-        scope.launch {
-            while (isActive) {
-                driveDirectWindow()
-                delay(DIRECT_WINDOW_STEP_MS)
-            }
-        }
-    }
-
-    /** Prepare only the restored/current recording, without opening an audio output. */
-    private fun prepareDirectCurrent(exoPlayer: ExoPlayer) {
-        if (!DirectSourceGate.isActive() || AudioCache.isOffline()) return
-        val item = exoPlayer.currentMediaItem ?: return
-        val uri = item.localConfiguration?.uri ?: return
-        if (uri.scheme != "bitchord" || uri.authority != "watch" ||
-            QualityUpgrade.cacheTag(uri) != null || item.mediaId in Downloads.saved.value ||
-            OriginalVersion.isPinned(item.mediaId) || StreamChoice.substitutesRefused(item.mediaId) ||
-            AudioCache.hasReusableFlac(uri)
-        ) return
-        if (StreamChoice.of(item.mediaId)?.format?.isLossless == true) return
-        DirectSourceGate.prepare(item.mediaId, SourceResolver.targetIn(uri))
-    }
-
-    private fun driveDirectWindow() {
-        val exoPlayer = player ?: return
-        checkSubstituteLength(exoPlayer)
-        val audible = buildSet {
-            exoPlayer.currentMediaItem?.mediaId?.let(::add)
-            if (crossfade?.isTransitioning() == true) spare?.currentMediaItem?.mediaId?.let(::add)
-        }
-        val nextIndex = exoPlayer.nextMediaItemIndex
-        val next = nextIndex.takeIf { it != C.INDEX_UNSET }?.let(exoPlayer::getMediaItemAt)
-        DirectSourceGate.retain(audible + listOfNotNull(next?.mediaId))
-        if (DirectSourceGate.onPlaying(audible)) AudioCache.cancelDirect()
-        prepareDirectCurrent(exoPlayer)
-        if (!DirectSourceGate.isActive() || !exoPlayer.isPlaying || AudioCache.isOffline() || next == null) return
-        if (nerdStats.isLocalPlayback(next.mediaId, next)) return
-        if (MusicOnlyPlayback.wants(next)) return
-        if (!DirectSourceGate.openNext(next.mediaId)) return
-        val song = next.toSong()
-        AudioCache.noteSongs(listOf(song))
-        AudioCache.prefetchDirect(AudioCache.Upcoming(
-            song.videoId, next.localConfiguration?.uri?.let(SourceResolver::targetIn) ?: TrackMatcher.targetOf(song),
-        ))
-    }
-
-    /** Stops both rendition selection and byte read-ahead, and makes resume retry. */
-    private fun cancelPrefetch() {
-        preferredPrefetchRequest = null
-        AudioCache.cancel()
-    }
-
     /**
      * Feeds played-seconds to [PlaybackTracker]. The tracker can't read the
      * player itself — ExoPlayer is confined to this thread — and a history
@@ -6812,10 +6501,10 @@ class PlaybackService : MediaLibraryService() {
             ) { direct, sources, ceiling -> Triple(direct, sources, ceiling) }
                 .drop(1)
                 .collect {
-                    cancelPrefetch()
+                    readAhead.cancelPrefetch()
                     AudioCache.cancelDirect()
                     DirectSourceGate.reset()
-                    driveDirectWindow()
+                    readAhead.driveDirectWindow()
                 }
         }
         scope.launch {
@@ -6842,10 +6531,10 @@ class PlaybackService : MediaLibraryService() {
             // next track, and read-ahead may have been warming a video.
             AppSettings.preferMusicOnly.drop(1).collect {
                 MusicOnlyPlayback.reset()
-                cancelPrefetch()
+                readAhead.cancelPrefetch()
                 player?.let { live ->
-                    convertVideosAround(live)
-                    if (live.isPlaying) prefetchAround(live)
+                    readAhead.convertVideosAround(live)
+                    if (live.isPlaying) readAhead.prefetchAround(live)
                 }
             }
         }
@@ -6969,7 +6658,7 @@ class PlaybackService : MediaLibraryService() {
         // pause glyph on a service that no longer exists.
         publishWidgetState(playing = false)
         lyrics.close()
-        cancelPrefetch()
+        readAhead.cancelPrefetch()
         trackAnalyzer.release()
         dsp.close()
         // The YouTube Music history entry for whatever was playing, closed out
@@ -7865,10 +7554,6 @@ class PlaybackService : MediaLibraryService() {
         const val MEDIA_PLAYLISTS_ID = "playlists"
         const val MEDIA_MORE_ID = "more"
         const val MEDIA_LIKED_ID = "liked"
-        /** See [scheduleForeignCachePurge]: comfortably past the longest crossfade. */
-        const val FOREIGN_CACHE_PURGE_DELAY_MS = 30_000L
-        /** How many upcoming tracks [scheduleForeignCachePurge] leaves alone for read-ahead and Automix. */
-        const val FOREIGN_CACHE_KEEP_AHEAD = 3
         const val MEDIA_DOWNLOADS_ID = "downloads"
         const val MEDIA_LOCAL_MUSIC_ID = "local_music"
 
@@ -7897,8 +7582,6 @@ class PlaybackService : MediaLibraryService() {
         /** How often played-seconds are sampled off the player. */
         const val PROGRESS_SAMPLE_MS = 5_000L
 
-        /** How often [driveDirectWindow] checks whether the next track's window has opened. */
-        const val DIRECT_WINDOW_STEP_MS = 500L
 
 
 
