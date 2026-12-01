@@ -72,9 +72,9 @@ class DacMemoryTest {
 
     @Test
     fun theMediaVolumeIsOnlyEverLowered() {
-        assertEquals(60, DacMemory.mediaIndexCap(current = 150, max = 150))
+        assertEquals(90, DacMemory.mediaIndexCap(current = 150, max = 150))
         assertEquals(10, DacMemory.mediaIndexCap(current = 10, max = 150))
-        assertEquals(6, DacMemory.mediaIndexCap(current = 15, max = 15))
+        assertEquals(9, DacMemory.mediaIndexCap(current = 15, max = 15))
     }
 
     @Test

@@ -103,14 +103,17 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
         /** The loudest a DAC may start at before the listener has set a level for it. */
         const val START_CAP = 0.4f
 
+        /** The loudest Android's media volume is left when a USB DAC comes to it. */
+        const val MEDIA_CAP = 0.6f
+
         /**
          * Where a DAC starts: the level saved for it, else [START_CAP], and never
          * louder than a quieter [current] level of its own.
          */
         fun startLevel(saved: Float?, current: Float?): Float = saved ?: minOf(START_CAP, current ?: START_CAP)
 
-        /** Android's media volume step for the starting cap: [current], or lower. */
-        fun mediaIndexCap(current: Int, max: Int): Int = minOf(current, (max * START_CAP).toInt())
+        /** Android's media volume step for [MEDIA_CAP]: [current], or lower. */
+        fun mediaIndexCap(current: Int, max: Int): Int = minOf(current, (max * MEDIA_CAP).toInt())
 
         private const val VOLUME = "vol:"
         private const val DRIVER = "drv:"
