@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.AudioRouting
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -55,7 +56,7 @@ import kotlinx.coroutines.flow.map
  * `PlaybackService.resolveActiveOutputDevice` just handed the player — because
  * this function's own [AudioRouting.activeOf] and that resolution can name two
  * different devices: `activeOf` falls back through Bluetooth-then-wired-then-USB
- * on its own, while the player also weighs [com.music.bitchord.data.settings.AppSettings.preferUsbDac].
+ * on its own, while the player also weighs which output connected last.
  * Two independent guesses is exactly what let the picker mark one output active
  * while the caption under the transport kept naming another. The picker still
  * decides *which devices exist to choose between*; only which one is lit comes
@@ -78,7 +79,13 @@ internal fun rememberAndroidAudioOutputs(): List<AudioOutputDevice> {
     }.collectAsStateWithLifecycle(initialValue = AudioOutputStatus.current.value.activeDeviceId)
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(manager, selectedId, lifecycle) {
+    val newest by AudioRouting.newest.collectAsStateWithLifecycle()
+    // Direct USB taking or leaving the DAC changes which rows exist.
+    val directUsb by remember {
+        BitPerfectOutput.status.map { it.dacOutputVerified || it.openingUsb }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = BitPerfectOutput.status.value.dacOutputVerified)
+
+    DisposableEffect(manager, selectedId, newest, directUsb, lifecycle) {
         fun refresh() {
             outputs = AudioRouting.outputs(manager)
         }
@@ -136,7 +143,8 @@ internal fun rememberAndroidAudioOutputs(): List<AudioOutputDevice> {
     // resolved once, [pipelineActiveId] is null and the list keeps the answer
     // [AudioRouting.outputs] already marked.
     return remember(outputs, pipelineActiveId) {
-        if (pipelineActiveId != null && outputs.any { it.id == pipelineActiveId }) {
+        val holdsDac = outputs.any { it.id == AudioRouting.HELD_USB_ID }
+        if (!holdsDac && pipelineActiveId != null && outputs.any { it.id == pipelineActiveId }) {
             outputs.map { it.copy(isActive = it.id == pipelineActiveId) }
         } else {
             outputs

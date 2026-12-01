@@ -875,7 +875,6 @@
 
     <string name="output_precision">Çıkış hassasiyeti</string>
 
-    <string name="prefer_usb_dac">USB DAC tercih et</string>
     <string name="loudness_normalization">Ses yüksekliği normalleştirme</string>
     <string name="loudness_normalization_subtitle">Her parçayı aynı ses yüksekliğine getirir</string>
     <string name="loudness_off_on_speaker">Telefon hoparlöründe kapat</string>
@@ -1679,7 +1678,6 @@
     <string name="wired_hires_output_subtitle">Auto uses Direct Hi-Res or Exclusive on DAPs; Standard AudioTrack keeps full 32-bit float precision.</string>
     <string name="wired_hires_auto">Auto (Bit-Perfect)</string>
     <string name="wired_hires_standard">Standard AudioTrack</string>
-    <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
     <string name="reset_dac_settings">Kayıtlı DAC ayarlarını sıfırla</string>

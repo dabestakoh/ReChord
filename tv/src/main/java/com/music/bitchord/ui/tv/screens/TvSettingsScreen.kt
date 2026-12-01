@@ -78,7 +78,6 @@ fun TvSettingsScreen(
     val eqEnabled by AppSettings.equalizerEnabled.collectAsState()
     val spatial by TvSettings.spatialAudioEnabled.collectAsState()
     val loudness by AppSettings.loudnessNormalization.collectAsState()
-    val usbDac by AppSettings.preferUsbDac.collectAsState()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsState()
     val lyricsSources by AppSettings.lyricsSources.collectAsState()
     val canvas by AppSettings.animatedCanvas.collectAsState()
@@ -211,14 +210,6 @@ fun TvSettingsScreen(
                     value = onOff(loudness),
                     onFocused = { blurb = "Plays every song at the same perceived loudness." },
                     onClick = { AppSettings.setLoudnessNormalization(!loudness) },
-                )
-            }
-            item {
-                TvListRow(
-                    title = "USB DAC",
-                    value = onOff(usbDac),
-                    onFocused = { blurb = "Sends audio straight to a connected USB DAC, unchanged, when one is attached." },
-                    onClick = { AppSettings.setPreferUsbDac(!usbDac) },
                 )
             }
 

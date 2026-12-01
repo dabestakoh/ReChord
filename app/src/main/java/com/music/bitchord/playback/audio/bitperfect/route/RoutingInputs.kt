@@ -17,7 +17,6 @@ internal data class StreamFormat(val sampleRate: Int, val channels: Int, val sou
 internal data class SettingsSnapshot(
     val mode: BitPerfectMode,
     val wiredDriver: WiredHiResDriver,
-    val preferUsbDac: Boolean,
     val convert: Boolean,
 )
 
@@ -28,6 +27,7 @@ internal data class DeviceSnapshot(
     val usbDirect: UsbDirectSnapshot? = null,
     val androidUsb: AndroidUsbSnapshot? = null,
     val wired: WiredSnapshot? = null,
+    val newestKind: AudioRouting.Kind? = null,
 )
 
 /** A USB audio device as ReChord's own driver sees it. */

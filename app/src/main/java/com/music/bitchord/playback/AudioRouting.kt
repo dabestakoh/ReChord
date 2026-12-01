@@ -5,6 +5,8 @@ import android.bluetooth.BluetoothClass
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import com.music.bitchord.playback.audio.OutputArrivals
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,9 +51,11 @@ import kotlinx.coroutines.flow.asStateFlow
  * An [AudioDeviceInfo.getId] is valid for as long as that device stays connected
  * and no longer — the same headphones come back with a different id after a
  * reconnect, and a stored id would either match nothing or, eventually, match
- * something else entirely. So a choice lasts as long as the device does, and
- * unplugging falls back to [systemDefault] on its own rather than stranding
- * playback on a sink that is gone.
+ * something else entirely. So a choice lasts as long as the device does, and a
+ * newly connected output takes over from it — see [sync].
+ *
+ * Direct USB removes the DAC from Android's outputs while it plays, so a choice
+ * is also remembered by kind and name, and the held DAC stays in [outputs].
  */
 object AudioRouting {
 
@@ -83,28 +87,91 @@ object AudioRouting {
     /** What shape of thing a Bluetooth sink is, as far as can be told. */
     enum class Form { UNKNOWN, BUDS, HEADPHONES, SPEAKER, CAR }
 
+    /** The picker's row for a DAC that Direct USB holds, which Android does not list. */
+    const val HELD_USB_ID = -2
+
     private val _selectedId = MutableStateFlow<Int?>(null)
+    @Volatile private var selectedKey: OutputArrivals.Key? = null
+    /** What each id offered by [outputs] stands for. */
+    private val listed = java.util.concurrent.ConcurrentHashMap<Int, OutputArrivals.Key>()
+    private val arrivalOrder = OutputArrivals()
+    private val _newest = MutableStateFlow<OutputArrivals.Key?>(null)
+
+    /** The latest connected output, which plays unless another is picked. */
+    internal val newest: StateFlow<OutputArrivals.Key?> = _newest.asStateFlow()
+
+    internal val newestKind: Kind? get() = _newest.value?.kind
+    internal val selectedKind: Kind? get() = selectedKey?.kind
 
     /** The device the listener chose, or null for "wherever Android would send it". */
     val selectedId: StateFlow<Int?> = _selectedId.asStateFlow()
 
     /** Send the music to this device. [PlaybackService] does the rest. */
     fun select(id: Int?) {
+        selectedKey = id?.let(listed::get)
         _selectedId.value = id
     }
 
-    /** Drops the remembered choice: the device it names has gone. */
+    /** Drops the remembered choice. */
     fun forget() {
+        selectedKey = null
         _selectedId.value = null
+    }
+
+    /**
+     * Records the outputs connected now. A newly connected one takes over from any
+     * earlier choice, and a choice whose device has gone is dropped. [usbHeld]
+     * keeps an attached DAC present while Direct USB hides it from Android, so
+     * its return is not a new connection. True when something was connected.
+     */
+    @Synchronized
+    fun sync(manager: AudioManager, usbHeld: Boolean): Boolean {
+        val infos = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
+            ?: return false
+        val current = infos.mapNotNullTo(LinkedHashSet()) { info ->
+            keyOf(info)?.takeIf { it.kind != Kind.PHONE }
+        }
+        if (usbHeld) current += USB_KEY
+        val arrived = arrivalOrder.update(current)
+        _newest.value = arrivalOrder.newest
+        val pick = selectedKey
+        if (arrived || (pick != null && pick.kind != Kind.PHONE && pick !in current)) forget()
+        return arrived
     }
 
     /** The device matching a chosen id, for handing to the player. */
     fun infoFor(manager: AudioManager, id: Int?): AudioDeviceInfo? {
         if (id == null) return null
-        return runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
-            .getOrNull()
-            ?.firstOrNull { it.id == id }
+        val infos = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
+            .getOrNull() ?: return null
+        return infos.firstOrNull { it.id == id }
+            ?: selectedKey?.takeIf { id == _selectedId.value }?.let { deviceFor(infos, it) }
     }
+
+    /**
+     * The device to force the player onto when nothing is picked. Null while
+     * there is nothing to choose between: Android already routes to a lone
+     * output, and some players stall when a lone USB DAC is forced.
+     */
+    fun takeover(infos: Array<AudioDeviceInfo>): AudioDeviceInfo? {
+        val external = infos.filter { kindOf(it.type).let { kind -> kind != null && kind != Kind.PHONE } }
+        if (external.map { kindOf(it.type) }.distinct().size < 2) return null
+        _newest.value?.let { return deviceFor(infos, it) }
+        // Order unknown: a USB DAC keeps priority over Bluetooth.
+        if (external.none { kindOf(it.type) == Kind.BLUETOOTH }) return null
+        return external.firstOrNull { kindOf(it.type) == Kind.USB }
+    }
+
+    private fun deviceFor(infos: Array<AudioDeviceInfo>, key: OutputArrivals.Key): AudioDeviceInfo? =
+        infos.filter { keyOf(it) == key }.minByOrNull { preferenceWithin(it.type) }
+
+    /** A DAC is known by kind alone: Direct USB and Android name it differently. */
+    private fun keyOf(info: AudioDeviceInfo): OutputArrivals.Key? {
+        val kind = kindOf(info.type) ?: return null
+        return if (kind == Kind.USB) USB_KEY else OutputArrivals.Key(kind, nameOf(info, kind))
+    }
+
+    private val USB_KEY = OutputArrivals.Key(Kind.USB, "")
 
     /** Every sink this device can play music through, in a stable order. */
     fun outputs(manager: AudioManager): List<Device> {
@@ -112,10 +179,11 @@ object AudioRouting {
             .getOrNull()
             ?: return emptyList()
         val active = activeOf(infos, _selectedId.value)
-        return infos
+        val devices = infos
             .mapNotNull { info -> kindOf(info.type)?.let { info to it } }
             .map { (info, kind) ->
                 val name = nameOf(info, kind)
+                keyOf(info)?.let { listed[info.id] = it }
                 Device(
                     id = info.id,
                     type = info.type,
@@ -131,21 +199,31 @@ object AudioRouting {
             .groupBy { it.name to it.kind }
             .map { (_, sameDevice) -> sameDevice.minByOrNull { preferenceWithin(it.type) }!! }
             .sortedBy { it.kind.ordinal }
+        val held = BitPerfectOutput.heldUsbName
+        if (held == null || devices.any { it.kind == Kind.USB }) return devices
+        listed[HELD_USB_ID] = USB_KEY
+        // The DAC is playing, so no other row is lit.
+        val row = Device(HELD_USB_ID, AudioDeviceInfo.TYPE_USB_DEVICE, held, Kind.USB, isActive = true)
+        return (devices.map { it.copy(isActive = false) } + row).sortedBy { it.kind.ordinal }
     }
 
     /**
      * Which device the audio is actually reaching.
      *
-     * The chosen one when it is still connected. Otherwise Android's own order
-     * of preference, reproduced here rather than asked for, because there is no
+     * The chosen one when it is still connected, else the newest connection.
+     * Otherwise Android's own order of preference, reproduced here rather than asked for, because there is no
      * API that answers it for a sink this app has not opened yet — and because a
      * pure function of the connected-device list is steady, where reading the
      * system's current route is a value that flickers while a Bluetooth profile
      * is negotiating.
      */
     fun activeOf(infos: Array<AudioDeviceInfo>, chosenId: Int?): AudioDeviceInfo? {
-        chosenId?.let { id -> infos.firstOrNull { it.id == id } }?.let { return it }
-        return systemDefault(infos)
+        if (chosenId != null) {
+            infos.firstOrNull { it.id == chosenId }?.let { return it }
+            selectedKey?.takeIf { chosenId == _selectedId.value }
+                ?.let { deviceFor(infos, it) }?.let { return it }
+        }
+        return _newest.value?.let { deviceFor(infos, it) } ?: systemDefault(infos)
     }
 
     /**

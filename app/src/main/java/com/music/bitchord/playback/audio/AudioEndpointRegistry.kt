@@ -41,12 +41,12 @@ internal object AudioPathPlanner {
         configuredMode: BitPerfectMode,
         wiredHiResDriver: WiredHiResDriver,
         selectedOutputKind: AudioRouting.Kind?,
-        preferUsbDac: Boolean,
         hasUsbDirectDevice: Boolean,
         hasAndroidUsbDevice: Boolean,
         hasWiredHiResDevice: Boolean,
         hasBluetoothOutput: Boolean,
         sdkInt: Int = Build.VERSION.SDK_INT,
+        newestOutputKind: AudioRouting.Kind? = null,
     ): BitPerfectMode {
         if (configuredMode == BitPerfectMode.OFF) return BitPerfectMode.OFF
         val usbDriver = if (configuredMode == BitPerfectMode.USB_ANDROID && sdkInt >= 34) {
@@ -62,15 +62,18 @@ internal object AudioPathPlanner {
         val wiredBitPerfectAllowed =
             wiredHiResDriver == WiredHiResDriver.AUTO && hasWiredHiResDevice && sdkInt >= 27
 
-        if (selectedOutputKind != null) {
-            return when (selectedOutputKind) {
+        // A picked output wins, then the newest connection.
+        val targetKind = selectedOutputKind ?: newestOutputKind
+        if (targetKind != null) {
+            return when (targetKind) {
                 AudioRouting.Kind.USB -> if (usbAttached) usbDriver else BitPerfectMode.OFF
                 AudioRouting.Kind.WIRED ->
                     if (wiredBitPerfectAllowed) BitPerfectMode.DAP_EXCLUSIVE else BitPerfectMode.OFF
                 else -> BitPerfectMode.OFF
             }
         }
-        if (usbAttached && (preferUsbDac || !hasBluetoothOutput)) {
+        // Connection order unknown: a USB DAC keeps priority.
+        if (usbAttached) {
             return usbDriver
         }
         if (wiredBitPerfectAllowed && !hasBluetoothOutput) {

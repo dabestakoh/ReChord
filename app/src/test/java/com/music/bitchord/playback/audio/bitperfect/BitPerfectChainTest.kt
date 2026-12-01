@@ -43,7 +43,7 @@ class BitPerfectChainTest {
 
         private fun plan(rate: Int, channels: Int, bits: Int) = OutputRoutePlanner.plan(
             RoutingInputs(
-                SettingsSnapshot(mode, WiredHiResDriver.AUTO, preferUsbDac = true, convert = false),
+                SettingsSnapshot(mode, WiredHiResDriver.AUTO, convert = false),
                 DeviceSnapshot(
                     sdkInt = 34,
                     usbDirect = UsbDirectSnapshot("/dev/usb", true, true, UsbVolumeMode.HARDWARE),

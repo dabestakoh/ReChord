@@ -1069,7 +1069,6 @@
 
     <string name="output_precision">Output precision</string>
 
-    <string name="prefer_usb_dac">Prefer USB DAC</string>
 
     <string name="bit_perfect_output">Bit-perfect output</string>
     <string name="bit_perfect_bypassed_footer">Bit-perfect output is ready, so the faded settings are bypassed and Dolby Atmos versions aren\'t requested. They work again when the DAC is disconnected or the mode is off.</string>
@@ -1109,7 +1108,6 @@
     <string name="wired_hires_output_subtitle">Auto uses direct hi-res output on supported music players and wired jacks; AudioTrack keeps full 32-bit float precision.</string>
     <string name="wired_hires_auto">Direct (Auto)</string>
     <string name="wired_hires_standard">AudioTrack</string>
-    <string name="prefer_usb_dac_subtitle">Keep playback on your USB DAC even when Bluetooth is connected.</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
     <string name="bit_perfect_off_summary">Off · Equalizer and effects enabled</string>
     <string name="bit_perfect_confirm_title">Turn on bit-perfect output?</string>

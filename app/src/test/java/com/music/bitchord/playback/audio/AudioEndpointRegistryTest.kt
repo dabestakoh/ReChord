@@ -27,7 +27,6 @@ class AudioEndpointRegistryTest {
             configuredMode = BitPerfectMode.USB_ANDROID,
             wiredHiResDriver = WiredHiResDriver.AUTO,
             selectedOutputKind = null,
-            preferUsbDac = true,
             hasUsbDirectDevice = true,
             hasAndroidUsbDevice = false,
             hasWiredHiResDevice = false,
@@ -43,7 +42,6 @@ class AudioEndpointRegistryTest {
             configuredMode = BitPerfectMode.USB_ANDROID,
             wiredHiResDriver = WiredHiResDriver.AUTO,
             selectedOutputKind = null,
-            preferUsbDac = true,
             hasUsbDirectDevice = true,
             hasAndroidUsbDevice = true,
             hasWiredHiResDevice = false,
@@ -59,7 +57,6 @@ class AudioEndpointRegistryTest {
             configuredMode = BitPerfectMode.USB_DIRECT,
             wiredHiResDriver = WiredHiResDriver.AUTO,
             selectedOutputKind = null,
-            preferUsbDac = true,
             hasUsbDirectDevice = true,
             hasAndroidUsbDevice = true,
             hasWiredHiResDevice = false,
@@ -75,7 +72,6 @@ class AudioEndpointRegistryTest {
             configuredMode = BitPerfectMode.USB_DIRECT,
             wiredHiResDriver = WiredHiResDriver.AUTO,
             selectedOutputKind = null,
-            preferUsbDac = true,
             hasUsbDirectDevice = false,
             hasAndroidUsbDevice = false,
             hasWiredHiResDevice = true,
@@ -88,7 +84,6 @@ class AudioEndpointRegistryTest {
             configuredMode = BitPerfectMode.USB_DIRECT,
             wiredHiResDriver = WiredHiResDriver.STANDARD_AUDIO_TRACK,
             selectedOutputKind = null,
-            preferUsbDac = true,
             hasUsbDirectDevice = false,
             hasAndroidUsbDevice = false,
             hasWiredHiResDevice = true,
@@ -99,32 +94,25 @@ class AudioEndpointRegistryTest {
     }
 
     @Test
-    fun usbAndBluetoothRespectPreferUsbDac() {
-        val preferUsb = AudioPathPlanner.resolveEffectiveBitPerfectMode(
-            configuredMode = BitPerfectMode.USB_DIRECT,
-            wiredHiResDriver = WiredHiResDriver.AUTO,
-            selectedOutputKind = null,
-            preferUsbDac = true,
-            hasUsbDirectDevice = true,
-            hasAndroidUsbDevice = false,
-            hasWiredHiResDevice = false,
-            hasBluetoothOutput = true,
-            sdkInt = 31,
-        )
-        assertEquals(BitPerfectMode.USB_DIRECT, preferUsb)
-
-        val preferBt = AudioPathPlanner.resolveEffectiveBitPerfectMode(
-            configuredMode = BitPerfectMode.USB_DIRECT,
-            wiredHiResDriver = WiredHiResDriver.AUTO,
-            selectedOutputKind = null,
-            preferUsbDac = false,
-            hasUsbDirectDevice = true,
-            hasAndroidUsbDevice = false,
-            hasWiredHiResDevice = false,
-            hasBluetoothOutput = true,
-            sdkInt = 31,
-        )
-        assertEquals(BitPerfectMode.OFF, preferBt)
+    fun theNewestConnectionTakesOverUnlessAnOutputIsPicked() {
+        fun mode(newest: AudioRouting.Kind?, picked: AudioRouting.Kind? = null) =
+            AudioPathPlanner.resolveEffectiveBitPerfectMode(
+                configuredMode = BitPerfectMode.USB_DIRECT,
+                wiredHiResDriver = WiredHiResDriver.AUTO,
+                selectedOutputKind = picked,
+                hasUsbDirectDevice = true,
+                hasAndroidUsbDevice = false,
+                hasWiredHiResDevice = true,
+                hasBluetoothOutput = true,
+                sdkInt = 31,
+                newestOutputKind = newest,
+            )
+        // Order unknown: the USB DAC leads.
+        assertEquals(BitPerfectMode.USB_DIRECT, mode(newest = null))
+        assertEquals(BitPerfectMode.USB_DIRECT, mode(newest = AudioRouting.Kind.USB))
+        assertEquals(BitPerfectMode.OFF, mode(newest = AudioRouting.Kind.BLUETOOTH))
+        assertEquals(BitPerfectMode.DAP_EXCLUSIVE, mode(newest = AudioRouting.Kind.WIRED))
+        assertEquals(BitPerfectMode.USB_DIRECT, mode(AudioRouting.Kind.BLUETOOTH, picked = AudioRouting.Kind.USB))
     }
 
     @Test

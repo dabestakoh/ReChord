@@ -662,31 +662,21 @@ class PlaybackService : MediaLibraryService() {
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
             queueUndoRouteRevision++
             invalidateQueueUndo()
-            if (foldUsbHandoffCallback(addedDevices)) return
-            // Plugging something in moves the music to it. Always — a choice
-            // made an hour ago about the speaker is not a standing instruction
-            // to ignore the headphones now going in, and there is no row in the
-            // picker for "go back to following the system", so a stuck choice
-            // would be a picker that had quietly broken the obvious behaviour.
-            AudioRouting.forget()
+            // A new connection takes over; [AudioRouting.sync] drops any earlier pick.
+            if (!syncOutputArrivals() && foldUsbHandoffCallback(addedDevices)) return
             BitPerfectOutput.refreshReady(this@PlaybackService)
             requestOutputReconfiguration(rebuild = shouldRebuildBitPerfectOutput(addedDevices))
         }
         override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
             queueUndoRouteRevision++
             invalidateQueueUndo()
+            // Also drops a pick whose device has gone.
+            syncOutputArrivals()
             // Only fold USB removal if the physical USB device is still attached (kernel driver handoff),
             // never when the user physically unplugged the USB DAC.
             val usbStillAttached = com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices.manager(this@PlaybackService)
                 ?.let(com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices::audioDevice) != null
             if (usbStillAttached && foldUsbHandoffCallback(removedDevices)) return
-            // A chosen output that has been unplugged is no longer a choice.
-            // Left set, its id matches nothing — and ids are reused, so it
-            // would eventually match whatever device the framework hands that
-            // number to next. See [AudioRouting].
-            if (removedDevices.any { it.id == AudioRouting.selectedId.value }) {
-                AudioRouting.forget()
-            }
             BitPerfectOutput.refreshReady(this@PlaybackService)
             if (BitPerfectOutput.hasActiveDirectUsb && removedDevices.all { AudioRouting.kindOf(it.type) == AudioRouting.Kind.USB }) {
                 return
@@ -1984,6 +1974,8 @@ class PlaybackService : MediaLibraryService() {
         // to be audible. Without it a crossfade would audibly change EQ halfway
         // through, and again at every handoff.
         sparePlayer.audioSessionId = exoPlayer.audioSessionId
+        // Seeds the connection order before the first callback lists what is already here.
+        syncOutputArrivals()
         audioManager?.registerAudioDeviceCallback(outputDeviceCallback, null)
         applyOutputRoute()
 
@@ -8222,17 +8214,14 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * Applies the user's USB-DAC preference through the public Android routing
+     * Applies the picked or newest output through the public Android routing
      * API. This does not bypass the system USB driver: it intentionally lets
      * Android negotiate only formats the connected DAC actually advertises.
      */
     private fun applyOutputRoute() {
         val manager = audioManager ?: return
-        val usb = preferredUsbDevice()
         val chosen = AudioRouting.infoFor(manager, AudioRouting.selectedId.value)
-        // Android already routes to a lone USB DAC, and some players stall when
-        // it is forced.
-        val preferred = chosen ?: usb.takeIf { prefersUsbOverBluetooth() }
+        val preferred = chosen ?: AudioRouting.takeover(manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS))
         eachPlayer { it.setPreferredAudioDevice(preferred) }
 
         val activeDevice = resolveActiveOutputDevice()
@@ -8418,7 +8407,8 @@ class PlaybackService : MediaLibraryService() {
 
         val nextMode = AppSettings.bitPerfectMode.value
         val fromDirect = (configuredBitPerfectMode == BitPerfectMode.USB_DIRECT ||
-            BitPerfectOutput.status.value.dacOutputVerified) && nextMode != BitPerfectMode.USB_DIRECT
+            BitPerfectOutput.status.value.dacOutputVerified) &&
+            (nextMode != BitPerfectMode.USB_DIRECT || !BitPerfectOutput.targetsDirectUsb)
         var oldReleased = false
         var resolvedFloat = enableFloat
         if (fromDirect) {
@@ -8494,27 +8484,19 @@ class PlaybackService : MediaLibraryService() {
         )
     }
 
-    private fun preferredUsbDevice(): AudioDeviceInfo? = audioManager
-        ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        ?.firstOrNull { device ->
-            device.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                device.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                device.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
-        }
-
-    /** Prefer USB DAC only ever decides between a USB DAC and connected Bluetooth. */
-    private fun prefersUsbOverBluetooth(): Boolean = AppSettings.preferUsbDac.value && hasBluetoothOutput()
-
-    private fun hasBluetoothOutput(): Boolean = audioManager
-        ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        ?.any { AudioRouting.kindOf(it.type) == AudioRouting.Kind.BLUETOOTH } == true
-
     private fun resolveActiveOutputDevice(): AudioDeviceInfo? {
         val manager = audioManager ?: return null
         val infos = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull() ?: return null
         val chosen = AudioRouting.infoFor(manager, AudioRouting.selectedId.value)
-        val preferred = chosen ?: preferredUsbDevice().takeIf { prefersUsbOverBluetooth() }
-        return preferred ?: AudioRouting.activeOf(infos, null)
+        return chosen ?: AudioRouting.takeover(infos) ?: AudioRouting.activeOf(infos, null)
+    }
+
+    /** True when an output has been connected since the last look. */
+    private fun syncOutputArrivals(): Boolean {
+        val manager = audioManager ?: return false
+        val usbAttached = com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices.manager(this)
+            ?.let(com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices::audioDevice) != null
+        return AudioRouting.sync(manager, usbHeld = usbAttached)
     }
 
     private fun resolveActiveRouteKind(device: AudioDeviceInfo?): AudioRouting.Kind {
@@ -8604,17 +8586,10 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         scope.launch {
-            AppSettings.preferUsbDac.drop(1).collect {
-                BitPerfectOutput.refreshReady(this@PlaybackService)
-                // Without Bluetooth there is nothing to choose: leave playback alone.
-                if (BitPerfectOutput.hasActiveDirectUsb || !hasBluetoothOutput()) return@collect
-                requestOutputReconfiguration(rebuild = AppSettings.bitPerfectMode.value != BitPerfectMode.OFF)
-            }
-        }
-        scope.launch {
             AudioRouting.selectedId.drop(1).collect {
                 BitPerfectOutput.refreshReady(this@PlaybackService)
-                if (BitPerfectOutput.hasActiveDirectUsb) return@collect
+                // A pick that leaves the held DAC has to be applied; one that keeps it does not.
+                if (BitPerfectOutput.hasActiveDirectUsb && BitPerfectOutput.targetsDirectUsb) return@collect
                 requestOutputReconfiguration(rebuild = AppSettings.bitPerfectMode.value != BitPerfectMode.OFF)
             }
         }
@@ -8637,7 +8612,12 @@ class PlaybackService : MediaLibraryService() {
         BitPerfectOutput.onVolumeUnsafe = { scope.launch { mediaSession?.player?.pause() } }
         var usbAccess = BitPerfectOutput.usbAccessSignature(this)
         UsbDirectDevices.onChanged = {
+            // A DAC plugged in or out while its interface is claimed shows only here.
+            val arrived = syncOutputArrivals()
             BitPerfectOutput.refreshReady(this)
+            if (arrived) {
+                requestOutputReconfiguration(rebuild = AppSettings.bitPerfectMode.value != BitPerfectMode.OFF)
+            }
             scope.launch {
                 val access = BitPerfectOutput.usbAccessSignature(this@PlaybackService)
                 val changed = access != usbAccess

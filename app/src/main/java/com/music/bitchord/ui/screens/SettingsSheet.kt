@@ -297,7 +297,6 @@ fun SettingsScreen(
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
     val sessionId by AppSettings.audioSessionId.collectAsStateWithLifecycle()
     val outputPcmMode by AppSettings.outputPcmMode.collectAsStateWithLifecycle()
-    val preferUsbDac by AppSettings.preferUsbDac.collectAsStateWithLifecycle()
     val bitPerfectMode by AppSettings.bitPerfectMode.collectAsStateWithLifecycle()
     val usbBitPerfectDriver by AppSettings.usbBitPerfectDriver.collectAsStateWithLifecycle()
     val wiredHiResDriver by AppSettings.wiredHiResDriver.collectAsStateWithLifecycle()
@@ -833,7 +832,6 @@ fun SettingsScreen(
                     "dac",
                     "convert",
                     "resample",
-                    "prefer",
                     "bitperfect",
                 ) {
                     SettingsRow(
@@ -918,15 +916,6 @@ fun SettingsScreen(
                                 selectedIndex = OutputPcmMode.entries.indexOf(outputPcmMode),
                                 onSelect = { AppSettings.setOutputPcmMode(OutputPcmMode.entries[it]) },
                                 modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
-                            )
-                            val preferUsbDacTitle = stringResource(R.string.prefer_usb_dac)
-                            SettingsSubRow(
-                                icon = SfIcons.Usb,
-                                title = preferUsbDacTitle,
-                                subtitle = stringResource(R.string.prefer_usb_dac_subtitle),
-                                checked = preferUsbDac,
-                                onCheckedChange = AppSettings::setPreferUsbDac,
-                                badge = stringResource(R.string.connected).takeIf { outputStatus.isUsb },
                             )
                             if (bitPerfectEnabled && bitPerfectMode.isSupported) {
                                 val convertTitle = stringResource(R.string.convert_for_limited_dac)

@@ -30,7 +30,7 @@ Normal output is always the last resort. **Exact** outputs keep the track's samp
 | Bluetooth, speaker, HDMI, other | any | none | none |
 | any | Off | none | none |
 
-- The output picker and **Prefer USB DAC** choose the active device (`AudioPathPlanner.resolveEffectiveBitPerfectMode`). Android USB below Android 14 behaves as Direct USB.
+- The output picker chooses the active device, else the newest connection (`OutputArrivals`, `AudioPathPlanner.resolveEffectiveBitPerfectMode`). With the order unknown at start, a USB DAC leads. A new connection drops an earlier pick. A DAC held by Direct USB counts as connected and stays in the picker. Android USB below Android 14 behaves as Direct USB.
 - A converting step is offered only where that driver has no exact format to offer (AAudio, which cannot be asked, skips the exact format instead).
 - A USB fallback from Direct USB, and Direct PCM on USB, never convert.
 - Direct PCM needs Android to report direct support for the format; it needs no bit-perfect profile from the DAC.

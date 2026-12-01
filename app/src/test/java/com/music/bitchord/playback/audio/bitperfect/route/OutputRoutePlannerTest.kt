@@ -34,13 +34,13 @@ class OutputRoutePlannerTest {
         jack: WiredSnapshot? = null,
         driver: WiredHiResDriver = WiredHiResDriver.AUTO,
         convert: Boolean = false,
-        preferUsb: Boolean = true,
         bluetooth: Boolean = false,
         selected: AudioRouting.Kind? = null,
+        newest: AudioRouting.Kind? = null,
         bits: Int = 24,
     ) = RoutingInputs(
-        SettingsSnapshot(mode, driver, preferUsb, convert),
-        DeviceSnapshot(sdk, selected, bluetooth, usb, android, jack),
+        SettingsSnapshot(mode, driver, convert),
+        DeviceSnapshot(sdk, selected, bluetooth, usb, android, jack, newest),
         StreamFormat(96_000, 2, bits),
     )
 
@@ -175,7 +175,7 @@ class OutputRoutePlannerTest {
             inputs(jack = wired, driver = WiredHiResDriver.STANDARD_AUDIO_TRACK),
             inputs(BitPerfectMode.OFF, usb = usbDirect, android = androidUsb, jack = wired),
             inputs(jack = wired, bluetooth = true),
-            inputs(usb = usbDirect, bluetooth = true, preferUsb = false),
+            inputs(usb = usbDirect, bluetooth = true, newest = AudioRouting.Kind.BLUETOOTH),
             inputs(usb = usbDirect, jack = wired, selected = AudioRouting.Kind.BLUETOOTH),
             inputs(usb = usbDirect, jack = wired, selected = AudioRouting.Kind.PHONE),
             inputs(),
@@ -183,7 +183,7 @@ class OutputRoutePlannerTest {
         for (case in cases) assertTrue("$case", OutputRoutePlanner.plan(case).steps.isEmpty())
     }
 
-    @Test fun selectedOutputAndUsbPreferencePickTheDevice() {
+    @Test fun selectedOutputElseUsbPicksTheDevice() {
         assertEquals(
             AAUDIO_EXCLUSIVE,
             route(inputs(usb = usbDirect, jack = wired, selected = AudioRouting.Kind.WIRED)).first().first,

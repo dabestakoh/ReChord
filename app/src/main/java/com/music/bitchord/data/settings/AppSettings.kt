@@ -355,9 +355,6 @@ object AppSettings {
     /** Requested PCM representation at the Android AudioTrack boundary. */
     val outputPcmMode = MutableStateFlow(OutputPcmMode.AUTO)
 
-    /** Prefer an attached USB audio output over the system's normal route. */
-    val preferUsbDac = MutableStateFlow(true)
-
     /**
      * Android 14+ defaults to Android USB bit-perfect; Android 13 and below
      * (most DAPs) default to Direct USB. Both active modes also automatically
@@ -1150,7 +1147,6 @@ object AppSettings {
                     ?: OutputPcmMode.AUTO.name,
             )
         }.getOrDefault(OutputPcmMode.AUTO)
-        preferUsbDac.value = prefs.getBoolean(KEY_PREFER_USB_DAC, true)
         bitPerfectMode.value = compatibleBitPerfectMode(runCatching {
             BitPerfectMode.valueOf(prefs.getString(KEY_BIT_PERFECT_MODE, null) ?: defaultBitPerfectMode().name)
         }.getOrDefault(defaultBitPerfectMode()))
@@ -2232,11 +2228,6 @@ object AppSettings {
         prefs.edit().putString(KEY_OUTPUT_PCM_MODE, value.name).apply()
     }
 
-    fun setPreferUsbDac(value: Boolean) {
-        preferUsbDac.value = value
-        prefs.edit().putBoolean(KEY_PREFER_USB_DAC, value).apply()
-    }
-
     fun setBitPerfectMode(value: BitPerfectMode) {
         val compatible = compatibleBitPerfectMode(value)
         if (compatible != BitPerfectMode.OFF) {
@@ -2921,7 +2912,6 @@ object AppSettings {
     private const val KEY_AUTOMIX_PERFORMANCE_MODE = "automix_performance_mode"
     private const val KEY_SKIP_SILENCE = "skip_silence"
     private const val KEY_OUTPUT_PCM_MODE = "output_pcm_mode"
-    private const val KEY_PREFER_USB_DAC = "prefer_usb_dac"
     private const val KEY_BIT_PERFECT_MODE = "bit_perfect_mode"
     private const val KEY_LAST_USB_DRIVER = "last_usb_bit_perfect_driver"
     private const val KEY_WIRED_HIRES_DRIVER = "wired_hires_driver"

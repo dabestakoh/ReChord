@@ -49,7 +49,7 @@ internal object OutputRoutePlanner {
             configuredMode = settings.mode,
             wiredHiResDriver = settings.wiredDriver,
             selectedOutputKind = device.selectedOutputKind,
-            preferUsbDac = settings.preferUsbDac,
+            newestOutputKind = device.newestKind,
             hasUsbDirectDevice = device.usbDirect != null,
             hasAndroidUsbDevice = device.androidUsb != null && device.sdkInt >= ANDROID_MIXER_SDK,
             hasWiredHiResDevice = device.wired != null,

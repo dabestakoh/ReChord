@@ -270,6 +270,8 @@ internal object BitPerfectOutput {
     }
 
     private fun selectedOutputKind(audio: AudioManager?): AudioRouting.Kind? {
+        // Remembered with the pick: Direct USB hides the picked DAC from Android.
+        AudioRouting.selectedKind?.let { return it }
         val selectedId = AudioRouting.selectedId.value ?: return null
         val device = audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.firstOrNull { it.id == selectedId }
             ?: return null
@@ -284,24 +286,24 @@ internal object BitPerfectOutput {
     /**
      * Resolves the active bit-perfect driver for the user's configured mode,
      * automatically engaging built-in Hi-Res (AAudio Exclusive) on wired/DAP
-     * outputs when no USB DAC is routed, and respecting Prefer USB DAC,
-     * the Audio Output Picker, and Bluetooth priority.
+     * outputs when no USB DAC is routed, following the Audio Output
+     * Picker and then the newest connection.
      */
     internal fun resolveEffectiveMode(
         configuredMode: BitPerfectMode,
         selectedOutputKind: AudioRouting.Kind?,
-        preferUsbDac: Boolean,
         hasUsbDirectDevice: Boolean,
         hasAndroidUsbDevice: Boolean,
         hasWiredHiResDevice: Boolean,
         hasBluetoothOutput: Boolean,
         sdkInt: Int = Build.VERSION.SDK_INT,
         wiredHiResDriver: com.music.bitchord.data.settings.WiredHiResDriver = AppSettings.wiredHiResDriver.value,
+        newestOutputKind: AudioRouting.Kind? = null,
     ): BitPerfectMode = com.music.bitchord.playback.audio.AudioPathPlanner.resolveEffectiveBitPerfectMode(
         configuredMode = configuredMode,
         wiredHiResDriver = wiredHiResDriver,
         selectedOutputKind = selectedOutputKind,
-        preferUsbDac = preferUsbDac,
+        newestOutputKind = newestOutputKind,
         hasUsbDirectDevice = hasUsbDirectDevice,
         hasAndroidUsbDevice = hasAndroidUsbDevice,
         hasWiredHiResDevice = hasWiredHiResDevice,
@@ -318,7 +320,7 @@ internal object BitPerfectOutput {
         return resolveEffectiveMode(
             configuredMode = configuredMode,
             selectedOutputKind = selectedOutputKind(audio),
-            preferUsbDac = AppSettings.preferUsbDac.value,
+            newestOutputKind = AudioRouting.newestKind,
             hasUsbDirectDevice = hasDirect,
             hasAndroidUsbDevice = hasAndroidUsb,
             hasWiredHiResDevice = hasWired,
@@ -563,6 +565,12 @@ internal object BitPerfectOutput {
 
     val hasActiveDirectUsb: Boolean get() = active is UsbDirectTransport
 
+    /** Whether the current devices and picks still call for Direct USB. */
+    val targetsDirectUsb: Boolean get() = effectiveMode == BitPerfectMode.USB_DIRECT
+
+    /** The DAC Direct USB holds, which Android does not list meanwhile. */
+    val heldUsbName: String? get() = (active as? UsbDirectTransport)?.deviceName
+
     val directHandbackRecent: Boolean get() = handback.recent
 
     /**
@@ -592,15 +600,13 @@ internal object BitPerfectOutput {
     private fun settingsSnapshot() = SettingsSnapshot(
         mode = AppSettings.bitPerfectMode.value,
         wiredDriver = AppSettings.wiredHiResDriver.value,
-        preferUsbDac = AppSettings.preferUsbDac.value,
         convert = AppSettings.convertForLimitedDac.value,
     )
 
     /** Forgets whatever a changed setting or re-attached device has made stale. */
     @Synchronized
     private fun syncRouteMemory(context: Context, audio: AudioManager?): RouteMemory.UsbSettings {
-        // Prefer USB DAC picks a device; it says nothing about what failed on one.
-        val settings = settingsSnapshot().copy(preferUsbDac = false)
+        val settings = settingsSnapshot()
         if (routedSettings != settings) {
             if (routedSettings != null) routeMemory.clear()
             routedSettings = settings
@@ -654,6 +660,7 @@ internal object BitPerfectOutput {
             device = DeviceSnapshot(
                 sdkInt = Build.VERSION.SDK_INT,
                 selectedOutputKind = selectedOutputKind(audio),
+                newestKind = AudioRouting.newestKind,
                 hasBluetooth = hasBluetoothOutput(audio),
                 usbDirect = usbDirect,
                 androidUsb = MixerTransport.usbDevice(audio)?.let { androidUsbSnapshot(audio, it, format, usbMode) },
@@ -1022,8 +1029,8 @@ internal object BitPerfectOutput {
         val audio = context.getSystemService(AudioManager::class.java) ?: return true
         val usb = MixerTransport.usbDevice(audio) ?: return true
         val targetsUsb = mediaTargetsUsb(audio)
-        val chosen = AudioRouting.selectedId.value
-        val asked = if (chosen == null) AppSettings.preferUsbDac.value else selectedOutputKind(audio) == AudioRouting.Kind.USB
+        val wanted = selectedOutputKind(audio) ?: AudioRouting.newestKind ?: AudioRouting.Kind.USB
+        val asked = wanted == AudioRouting.Kind.USB
         // Playback is going elsewhere: nothing to protect yet.
         if (!targetsUsb && !asked) return true
         val capped = targetsUsb && runCatching {
