@@ -30,6 +30,8 @@ Features adopted from BitChord with explicit ReChord scope boundaries that must 
   - Must remain gated off on **Vinyl**, **Poster**, **Video Mode**, and layout previews across [`NowPlayingScreen.kt`](../sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/NowPlayingScreen.kt) (`artworkGate`), [`PlaybackService.kt`](../app/src/main/java/com/music/bitchord/playback/PlaybackService.kt) (`allowsAutoMixArtwork`), and [`MainActivity.kt`](../app/src/main/java/com/music/bitchord/MainActivity.kt) (`nowPlayingLayout == NowPlayingLayout.DEFAULT`).
   - Mini-player AutoMix artwork (`rememberMiniAutoMixArtwork` in [`AutoMixCover.kt`](../sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/AutoMixCover.kt)) must preserve `PlayerDock.reportMiniImage` so ReChord's synchronized dock-flight transitions remain intact.
 
+- **Split playback service:** `PlaybackService.kt` is divided into units (see [PLAYBACK-ARCHITECTURE.md](PLAYBACK-ARCHITECTURE.md)). Port upstream changes to that file into the unit that now owns the code.
+
 ---
 
 ## 3. ReChord Implementations That Always Take Precedence
