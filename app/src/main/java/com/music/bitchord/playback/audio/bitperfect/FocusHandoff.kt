@@ -8,9 +8,14 @@ import androidx.media3.common.Player
  * second to tell a listener's play from audio simply coming back.
  */
 internal class FocusHandoff {
+    /** Lost until the listener acts, and lost until the other app finishes. */
     @Volatile
-    var taken = false
-        private set
+    private var lasting = false
+
+    @Volatile
+    private var passing = false
+
+    val taken: Boolean get() = lasting || passing
 
     @Volatile
     var listenerActions = 0
@@ -18,17 +23,18 @@ internal class FocusHandoff {
 
     fun onPlayWhenReady(playWhenReady: Boolean, reason: Int) {
         when (reason) {
-            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> if (!playWhenReady) taken = true
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> if (!playWhenReady) lasting = true
             Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST,
             Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE,
             -> {
-                taken = false
+                lasting = false
+                passing = false
                 listenerActions++
             }
         }
     }
 
     fun onSuppression(reason: Int) {
-        taken = reason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+        passing = reason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
     }
 }

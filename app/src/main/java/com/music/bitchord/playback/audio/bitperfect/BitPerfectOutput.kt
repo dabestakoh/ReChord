@@ -1188,17 +1188,14 @@ internal object BitPerfectOutput {
         val certain = mediaDacCertain(context, audio)
         val saved = if (certain) dacMemory(context).mediaVolume(id) else null
         val target = saved?.let { DacMemory.mediaIndex(it, max) } ?: fallback
-        var asked = false
+        val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         val outcome = mediaVolume.attempt(
             attachment = attached.deviceId,
             targetsDac = true,
             target = target,
             fallback = fallback,
             read = { audio.getStreamVolume(AudioManager.STREAM_MUSIC) },
-            set = {
-                asked = true
-                audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0)
-            },
+            set = { audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) },
             mayRaise = certain,
         )
         if (outcome != MediaVolumeRequest.Outcome.Applied && outcome !is MediaVolumeRequest.Outcome.Refused) return
@@ -1207,8 +1204,8 @@ internal object BitPerfectOutput {
         useVolumeMemory(id, VolumeKind.ANDROID_MEDIA)
         val refused = outcome is MediaVolumeRequest.Outcome.Refused
         if (refused) Log.w(TAG, "Android did not set the media volume")
-        // A volume already in place proves nothing about whether Android would move it.
-        if (certain && (refused || asked)) dacMemory(context).saveVolumeRefused(id, refused)
+        // Only a volume that moved clears a refusal: one already in place proves nothing.
+        if (certain && (refused || seenMediaIndex != before)) dacMemory(context).saveVolumeRefused(id, refused)
         // This request supersedes any earlier reduction, another DAC's included.
         if (outcome is MediaVolumeRequest.Outcome.Refused && outcome.current > fallback) {
             volumeSteps = { current, goal -> reductionGain(audio, usb.type, current, goal, max) }

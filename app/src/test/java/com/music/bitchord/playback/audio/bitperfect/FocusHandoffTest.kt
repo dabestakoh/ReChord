@@ -28,6 +28,14 @@ class FocusHandoffTest {
     }
 
     @Test
+    fun aShortLossThatTurnsLastingStaysTaken() {
+        focus.onSuppression(Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS)
+        focus.onPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+        focus.onSuppression(Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+        assertTrue(focus.taken)
+    }
+
+    @Test
     fun theListenersOwnPauseIsNotALoss() {
         focus.onPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
         assertFalse(focus.taken)
