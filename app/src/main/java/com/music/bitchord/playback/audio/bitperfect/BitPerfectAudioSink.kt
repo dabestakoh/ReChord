@@ -49,10 +49,10 @@ internal class BitPerfectAudioSink(
         val channelCount = format.channelCount
         val sourceBits = BitPerfectPcm.sourceBits(encoding) ?: 0
         val frameBytes = BitPerfectPcm.bytesPerSample(encoding) * channelCount
-        val trims = format.encoderDelay > 0 || format.encoderPadding > 0
 
-        fun continues(other: Input) = this === other || (!trims && !other.trims &&
-            encoding == other.encoding && sampleRate == other.sampleRate && channelCount == other.channelCount)
+        /** Whether [other] can follow on the same open output; each stream keeps its own trim. */
+        fun continues(other: Input) = encoding == other.encoding &&
+            sampleRate == other.sampleRate && channelCount == other.channelCount
     }
 
     private var configured: Input? = null
@@ -157,10 +157,15 @@ internal class BitPerfectAudioSink(
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         val input = configured ?: return true
         throwIfFailed()
-        if (current?.continues(input) == false) {
-            playToEndOfStream()
-            if (!isEnded()) return false
-            flush()
+        val previous = current
+        if (previous != null && previous !== input) {
+            if (!previous.continues(input) || endOfStream) {
+                playToEndOfStream()
+                if (!isEnded()) return false
+                flush()
+            } else {
+                continueStream(input)
+            }
         }
         if (suspended && !playing) return false
         if (recovering != null) {
@@ -187,6 +192,14 @@ internal class BitPerfectAudioSink(
             if (!buffer.hasRemaining()) return true
         } while (buffer.position() != before && !suspended)
         return false
+    }
+
+    /** The next track joins the open output: the old padding is dropped and the new priming skipped. */
+    private fun continueStream(input: Input) {
+        staging?.startStream(input.format)
+        current = input
+        exact = true
+        publishStatus()
     }
 
     /** Renderer ticks after the last decoded buffer also run health and advance staging. */
@@ -467,6 +480,12 @@ internal class BitPerfectAudioSink(
             if (transport is MixerTransport) BitPerfectOutput.ANDROID_MIXER_REJECTED else reason.message
         }
         fenceTransport()
+        // A track configured but not yet fed owns what the router offers next.
+        val previous = current
+        val next = configured
+        if (previous != null && next != null && next !== previous && !endOfStream && previous.continues(next)) {
+            continueStream(next)
+        }
         if (fallback == null) {
             outputs.publishIdle(this)
         } else {
@@ -709,7 +728,7 @@ internal class BitPerfectAudioSink(
  */
 @OptIn(UnstableApi::class)
 internal class DecodedPcmStaging(
-    private val format: Format,
+    private var format: Format,
     private val frameBytes: Int,
     /** Unconfirmed frames this queue may hold; set again when the stream changes output. */
     var capacityFrames: Long,
@@ -720,6 +739,8 @@ internal class DecodedPcmStaging(
 
     private val chunks = ArrayDeque<Chunk>()
     private var end = 0L
+    /** Where the current stream begins; its padding never reaches into the one before. */
+    private var streamStart = 0L
     private var rawFrames = 0L
     var remainingPriming = encoderDelay
         private set
@@ -733,11 +754,29 @@ internal class DecodedPcmStaging(
 
     var confirmedFrame = 0L
         private set
-    val playableEnd: Long get() = maxOf(0, end - format.encoderPadding)
+    val playableEnd: Long get() = maxOf(streamStart, end - format.encoderPadding)
     val hasPlayableFrames: Boolean get() = confirmedFrame < playableEnd
     val positionUs: Long get() = lastConfirmedUs
 
     fun handleDiscontinuity() {
+        resync = true
+    }
+
+    /**
+     * Joins the next stream of the same shape: the outgoing stream's padding is
+     * dropped, and [next] brings its own priming and padding.
+     */
+    fun startStream(next: Format) {
+        val cut = playableEnd
+        while (chunks.lastOrNull()?.let { it.start >= cut } == true) chunks.removeLast()
+        chunks.lastOrNull()?.takeIf { frameAfter(it) > cut }?.let {
+            it.data.limit(((cut - it.start) * frameBytes).toInt())
+        }
+        end = maxOf(cut, confirmedFrame)
+        streamStart = end
+        format = next
+        remainingPriming = next.encoderDelay
+        pendingInput = null
         resync = true
     }
 

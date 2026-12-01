@@ -158,7 +158,67 @@ class BitPerfectAudioSinkTest {
     }
 
     @Test
-    fun endsPreviousGenerationBeforeNewTrackTrim() {
+    fun trimmedTracksShareOneTransportAndKeepTheirOwnTrim() {
+        val outputs = FakeOutputs().apply { dacBits = 16 }
+        val sink = BitPerfectAudioSink(outputs)
+        sink.play()
+        sink.configure(config(trimmed(delay = 1, padding = 2)))
+        assertTrue(sink.handleBuffer(pcm16(5), 0, 1))
+        sink.configure(config(trimmed(delay = 2, padding = 1)))
+        assertTrue(sink.handleBuffer(pcm16(6, start = 100), 1_000, 1))
+        sink.playToEndOfStream()
+
+        val transport = outputs.opened.single()
+        // Frames 1..2 of the first track, then 2..4 of the second.
+        assertEquals(
+            listOf(2, 3, 4, 5, 104, 105, 106, 107, 108, 109),
+            samples(transport),
+        )
+    }
+
+    @Test
+    fun trackShorterThanItsPaddingLeavesThePreviousTailAlone() {
+        val outputs = FakeOutputs().apply { dacBits = 16 }
+        val sink = BitPerfectAudioSink(outputs)
+        sink.play()
+        sink.configure(config(trimmed(delay = 0, padding = 1)))
+        assertTrue(sink.handleBuffer(pcm16(3), 0, 1))
+        sink.configure(config(trimmed(delay = 0, padding = 8)))
+        assertTrue(sink.handleBuffer(pcm16(2, start = 100), 1_000, 1))
+        sink.configure(config(trimmed(delay = 0, padding = 0)))
+        assertTrue(sink.handleBuffer(pcm16(1, start = 200), 2_000, 1))
+        sink.playToEndOfStream()
+
+        assertEquals(listOf(0, 1, 2, 3, 200, 201), samples(outputs.opened.single()))
+    }
+
+    @Test
+    fun trimmedRateChangeStillReopens() {
+        val outputs = FakeOutputs()
+        val sink = BitPerfectAudioSink(outputs)
+        sink.play()
+        sink.configure(config(trimmed(delay = 1, padding = 1)))
+        assertTrue(sink.handleBuffer(pcm16(4), 0, 1))
+        val first = outputs.opened.single()
+        sink.configure(config(format(rate = 96000, delay = 1)))
+        val next = pcm16(4)
+        assertFalse(sink.handleBuffer(next, 10_000, 1))
+        first.advance(2)
+        assertTrue(sink.handleBuffer(next, 10_000, 1))
+        assertTrue(first.released)
+        assertEquals(3L, outputs.opened.last().written)
+    }
+
+    private fun trimmed(delay: Int, padding: Int): Format =
+        format(delay = delay).buildUpon().setEncoderPadding(padding).build()
+
+    private fun samples(transport: FakeTransport): List<Int> {
+        val pcm = ByteBuffer.wrap(transport.bytes.toByteArray()).order(ByteOrder.LITTLE_ENDIAN)
+        return List(pcm.remaining() / 2) { pcm.short.toInt() }
+    }
+
+    @Test
+    fun nextTrimmedTrackStaysOnTheOpenTransport() {
         val outputs = FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
         val sink = BitPerfectAudioSink(outputs)
         sink.configure(config(format(delay = 1)))
@@ -172,10 +232,11 @@ class BitPerfectAudioSinkTest {
 
         sink.configure(config(format(delay = 2)))
         assertTrue(sink.handleBuffer(pcm16(4, start = 10), 0, 1))
-        assertEquals(2, outputs.opened.size)
-        assertTrue(transport.released)
-        assertEquals(2L, outputs.opened.last().written)
-        assertTrue(outputs.statuses.last().openingUsb)
+        assertEquals(1, outputs.opened.size)
+        assertFalse(transport.released)
+        // Four frames, less one of priming, then four less two.
+        assertEquals(5L, transport.written)
+        assertTrue(outputs.statuses.last().dacOutputVerified)
     }
 
     @Test
