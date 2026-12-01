@@ -41,6 +41,8 @@ import kotlin.math.abs
 @OptIn(UnstableApi::class)
 internal class BitPerfectAudioSink(
     private val outputs: BitPerfectOutputs,
+    /** Runs a check later on the calling thread; a paused player ticks the sink too rarely to rely on. */
+    private val wakeAfter: (Long, () -> Unit) -> Unit = { _, _ -> },
     private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) : AudioSink {
     private data class Input(val format: Format) {
@@ -79,6 +81,10 @@ internal class BitPerfectAudioSink(
     private var playing = false
     private var started = false
     private var pausedAtMs: Long? = null
+    /** Set while the DAC is released to another app: the listener's action count at that moment. */
+    private var yieldedAt: Int? = null
+    /** The earliest the DAC may be claimed again once the audio is back. */
+    private var reclaimAtMs = 0L
     private var firstWriteBlockedAtMs: Long? = null
     private var failure: TransportFailure? = null
     /** Set when [failure] revokes the exclusive output rather than faulting one candidate. */
@@ -179,7 +185,7 @@ internal class BitPerfectAudioSink(
                 continueStream(input)
             }
         }
-        if (suspended && !playing) return false
+        if (suspended && (!playing || yielding())) return false
         if (recovering != null) {
             if (outputs.normalOutputPending()) return false
             if (current == null) {
@@ -235,7 +241,7 @@ internal class BitPerfectAudioSink(
             reopen(fault)
             if (failure != null) return
         }
-        if (suspended && playing && current != null && !isEnded()) {
+        if (suspended && playing && !yielding() && current != null && !isEnded()) {
             try {
                 if (!openOrAwait(requireNotNull(current), newStream = false)) return
             } catch (error: AudioSink.InitializationException) {
@@ -252,7 +258,9 @@ internal class BitPerfectAudioSink(
         }
         if (!playing && active.driver.releasesWhenIdle && acceptedWireFrames > 0) {
             val pausedAt = pausedAtMs ?: clock().also { pausedAtMs = it }
-            if (clock() - pausedAt >= IDLE_RELEASE_MS) {
+            val taken = outputs.audioTakenByAnotherApp()
+            if (clock() - pausedAt >= if (taken) FOCUS_RELEASE_MS else IDLE_RELEASE_MS) {
+                yieldedAt = if (taken) outputs.listenerActions() else null
                 fenceTransport()
                 suspended = true
                 outputs.forgetLeadIn()
@@ -455,9 +463,22 @@ internal class BitPerfectAudioSink(
         }
     }
 
+    /**
+     * Whether a DAC released to another app must still be left alone. Apps drop
+     * and retake the audio between sounds, so claiming waits a moment after it
+     * returns; a listener's own press claims at once.
+     */
+    private fun yielding(): Boolean {
+        val released = yieldedAt ?: return false
+        if (released == outputs.listenerActions() && clock() < reclaimAtMs) return true
+        yieldedAt = null
+        return false
+    }
+
     override fun play() {
         playing = true
         pausedAtMs = null
+        if (yieldedAt != null) reclaimAtMs = clock() + RECLAIM_DELAY_MS
         try {
             startIfReady()
         } catch (error: BitPerfectTransportException) {
@@ -474,6 +495,10 @@ internal class BitPerfectAudioSink(
             transport?.pause()
         } catch (error: BitPerfectTransportException) {
             latch(TransportFailure(FailureKind.IO, error.message.orEmpty()))
+        }
+        if (transport?.driver?.releasesWhenIdle == true) {
+            wakeAfter(FOCUS_RELEASE_MS + WAKE_MARGIN_MS) { tick() }
+            wakeAfter(IDLE_RELEASE_MS + WAKE_MARGIN_MS) { tick() }
         }
     }
 
@@ -539,7 +564,7 @@ internal class BitPerfectAudioSink(
     override fun flush() = flushStream(keepClaim = failure == null && !handingOff)
 
     private fun flushStream(keepClaim: Boolean) {
-        val preserveIdleRelease = suspended && !playing
+        val preserveIdleRelease = suspended && (!playing || yielding())
         if (current === configured) {
             remainingPrimingAfterSeek = staging?.remainingPriming ?: remainingPrimingAfterSeek
         }
@@ -645,6 +670,7 @@ internal class BitPerfectAudioSink(
         drainRequested = false
         converterDrained = false
         suspended = false
+        yieldedAt = null
         exact = true
         joinedExact = null
         advancingReported = false
@@ -775,6 +801,13 @@ internal class BitPerfectAudioSink(
 
         /** A pause this long releases a direct USB or AAudio exclusive device. */
         const val IDLE_RELEASE_MS = 5_000L
+
+        /** The same when another app took the audio: it cannot play properly until the DAC is back. */
+        const val FOCUS_RELEASE_MS = 500L
+
+        /** How long the audio must stay ours before a DAC released to another app is claimed again. */
+        const val RECLAIM_DELAY_MS = 1_000L
+        private const val WAKE_MARGIN_MS = 20L
     }
 }
 

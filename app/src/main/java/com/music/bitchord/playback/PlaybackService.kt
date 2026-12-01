@@ -1053,6 +1053,11 @@ class PlaybackService : MediaLibraryService() {
             // pause the listener asked for from one another app imposed, and
             // [Player] does not keep the answer around to be asked later.
             partySync?.onPlayWhenReadyChanged(playWhenReady, reason)
+            BitPerfectOutput.focus.onPlayWhenReady(playWhenReady, reason)
+        }
+
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            BitPerfectOutput.focus.onSuppression(playbackSuppressionReason)
         }
 
         /**

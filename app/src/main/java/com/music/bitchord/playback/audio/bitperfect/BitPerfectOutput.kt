@@ -98,6 +98,12 @@ internal interface BitPerfectOutputs {
 
     /** Gives back whatever [requester] left parked. */
     fun discardParked(requester: Any) = Unit
+
+    /** Another app holds the audio, so an idle DAC is given up quickly. */
+    fun audioTakenByAnotherApp(): Boolean = false
+
+    /** Counts the listener's play and pause presses; see [FocusHandoff]. */
+    fun listenerActions(): Int = 0
 }
 
 /**
@@ -182,6 +188,9 @@ internal object BitPerfectOutput {
             audio?.let(MixerTransport::usbDevice) != null ||
             audio?.let(ExclusiveTransport::wiredHiResDevice) != null
     }
+
+    /** Fed by the session player; read by the sinks. */
+    val focus = FocusHandoff()
 
     private var watching = false
 
@@ -504,6 +513,10 @@ internal object BitPerfectOutput {
             override fun park(requester: Any) = this@BitPerfectOutput.park(requester)
 
             override fun discardParked(requester: Any) = this@BitPerfectOutput.discardParked(requester)
+
+            override fun audioTakenByAnotherApp() = focus.taken
+
+            override fun listenerActions() = focus.listenerActions
         }
     }
 

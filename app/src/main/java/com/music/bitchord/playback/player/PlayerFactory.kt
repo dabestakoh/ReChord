@@ -1,6 +1,8 @@
 package com.music.bitchord.playback.player
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -226,7 +228,15 @@ internal class PlayerFactory(host: PlayerFactoryHost) : PlayerFactoryHost by hos
             )
             // In front of everything above: a track the bit-perfect output can
             // carry skips the DSP chain and Media3's sink altogether.
-            return BitPerfectRoutingSink(precision, BitPerfectAudioSink(BitPerfectOutput.forContext(context, playerToken)))
+            return BitPerfectRoutingSink(
+                precision,
+                BitPerfectAudioSink(
+                    BitPerfectOutput.forContext(context, playerToken),
+                    wakeAfter = { delayMs, check ->
+                        Looper.myLooper()?.let { Handler(it).postDelayed(check, delayMs) }
+                    },
+                ),
+            )
         }
     }
 

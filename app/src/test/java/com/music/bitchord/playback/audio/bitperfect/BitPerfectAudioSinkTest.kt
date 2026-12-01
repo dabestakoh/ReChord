@@ -660,6 +660,91 @@ class BitPerfectAudioSinkTest {
     }
 
     @Test
+    fun anotherAppTakingTheAudioReleasesTheDacQuickly() {
+        var now = 0L
+        val wakes = mutableListOf<Pair<Long, () -> Unit>>()
+        val fake = FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
+        var taken = false
+        val outputs = object : BitPerfectOutputs by fake {
+            override fun audioTakenByAnotherApp() = taken
+        }
+        val sink = BitPerfectAudioSink(outputs, { delay, check -> wakes += delay to check }) { now }
+        sink.configure(config(format()))
+        sink.play()
+        sink.handleBuffer(pcm16(441), 0, 1)
+        sink.pause()
+        taken = true
+        now = BitPerfectAudioSink.FOCUS_RELEASE_MS - 1
+        sink.tick()
+        assertFalse(fake.opened.single().released)
+
+        now = wakes.first().first
+        wakes.first().second()
+        assertTrue(fake.opened.single().released)
+    }
+
+    @Test
+    fun aReleasedDacIsClaimedOnlyOnceTheAudioStaysOurs() {
+        var now = 0L
+        val fake = FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
+        var taken = false
+        val outputs = object : BitPerfectOutputs by fake {
+            override fun audioTakenByAnotherApp() = taken
+        }
+        val sink = BitPerfectAudioSink(outputs) { now }
+        sink.configure(config(format()))
+        sink.play()
+        sink.handleBuffer(pcm16(441), 0, 1)
+        sink.pause()
+        taken = true
+        now = BitPerfectAudioSink.FOCUS_RELEASE_MS
+        sink.tick()
+
+        // The audio returns, and is taken again inside the wait.
+        taken = false
+        sink.play()
+        now += BitPerfectAudioSink.RECLAIM_DELAY_MS - 1
+        assertFalse(sink.handleBuffer(pcm16(441), 10_000, 1))
+        sink.pause()
+        now += 10
+        sink.tick()
+        assertEquals(1, fake.opened.size)
+
+        sink.play()
+        sink.flush()
+        assertFalse(sink.handleBuffer(pcm16(441), 10_000, 1))
+        now += BitPerfectAudioSink.RECLAIM_DELAY_MS
+        sink.handleBuffer(pcm16(441), 10_000, 1)
+        assertEquals(2, fake.opened.size)
+    }
+
+    @Test
+    fun aListenersPlayClaimsAReleasedDacAtOnce() {
+        var now = 0L
+        val fake = FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
+        var taken = false
+        var presses = 0
+        val outputs = object : BitPerfectOutputs by fake {
+            override fun audioTakenByAnotherApp() = taken
+            override fun listenerActions() = presses
+        }
+        val sink = BitPerfectAudioSink(outputs) { now }
+        sink.configure(config(format()))
+        sink.play()
+        sink.handleBuffer(pcm16(441), 0, 1)
+        sink.pause()
+        taken = true
+        now = BitPerfectAudioSink.FOCUS_RELEASE_MS
+        sink.tick()
+
+        taken = false
+        presses++
+        sink.play()
+        sink.handleBuffer(pcm16(441), 10_000, 1)
+        assertEquals(2, fake.opened.size)
+    }
+
+    @Test
     fun mixerOutputIsNeverReleasedIdle() {
         var now = 0L
         val outputs = FakeOutputs()
