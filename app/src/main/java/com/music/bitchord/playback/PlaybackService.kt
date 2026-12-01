@@ -177,6 +177,7 @@ import com.music.bitchord.playback.session.AudioEffectSessionAdvertiser
 import com.music.bitchord.playback.resolve.PlaybackStreamResolver
 import com.music.bitchord.playback.diagnostics.NerdStatsPublisher
 import com.music.bitchord.playback.cache.ReadAheadController
+import com.music.bitchord.playback.progress.ProgressReporter
 
 
 /** Backoff before each retry of a failed bounded continuation page. */
@@ -266,7 +267,6 @@ class PlaybackService : MediaLibraryService() {
     private val bufferControls = mutableMapOf<ExoPlayer, PlaybackBufferControl>()
     private val qualityCheckMutex = Mutex()
     private var qualityCheckPlayer: ExoPlayer? = null
-    private var lastPressureReportAt: Long? = null
 
     private fun usedHeapBytes(): Long = runtime.totalMemory() - runtime.freeMemory()
 
@@ -519,6 +519,26 @@ class PlaybackService : MediaLibraryService() {
             keepComplete: Boolean,
             why: String,
         ) = this@PlaybackService.replaceWithYouTube(item, playbackUri, position, keepComplete, why)
+    }
+
+    private val progress: ProgressReporter by lazy { ProgressReporter(scope, speakers, nerdStats, progressHost) }
+
+    private val progressHost: ProgressReporter.Host = object : ProgressReporter.Host {
+        override val player: ExoPlayer?
+            get() = this@PlaybackService.player
+        override var lastPositionSeconds: Long
+            get() = this@PlaybackService.lastPositionSeconds
+            set(value) {
+                this@PlaybackService.lastPositionSeconds = value
+            }
+
+        override fun memoryUnderPressure() = this@PlaybackService.memoryUnderPressure()
+
+        override fun recordMemoryPressure() = recordPlaybackMemory("pressure")
+
+        override fun savePlaybackState(player: ExoPlayer) = this@PlaybackService.savePlaybackState(player)
+
+        override fun lookForBetterCopy(player: ExoPlayer) = this@PlaybackService.lookForBetterCopy(player)
     }
 
     private val lyrics: SessionLyrics by lazy {
@@ -1280,7 +1300,7 @@ class PlaybackService : MediaLibraryService() {
         applySettings(sparePlayer)
         observeSettings()
         presence.observe()
-        watchSleepTimer()
+        progress.watchSleepTimer()
         val restored = if (PartyPersonalQueueStash.hasStash()) {
             val stashed = PartyPersonalQueueStash.load()
             PartyPersonalQueueStash.clear()
@@ -1343,7 +1363,7 @@ class PlaybackService : MediaLibraryService() {
         // against the track the bitrate is looked up for.
         exoPlayer.addAnalyticsListener(formatListener)
 
-        reportProgress()
+        progress.reportProgress()
         readAhead.watchDirectWindow()
 
         val controller = createCrossfadeController()
@@ -6004,129 +6024,6 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * Feeds played-seconds to [PlaybackTracker]. The tracker can't read the
-     * player itself — ExoPlayer is confined to this thread — and a history
-     * entry with no watchtime behind it barely registers as a listen, so the
-     * sampling has to come from here.
-     */
-    private fun reportProgress() {
-        scope.launch {
-            // Whether the last tick counted listening on a remote speaker: see below.
-            var remoteSampling = false
-            while (isActive) {
-                // Re-read every tick rather than captured once: the session
-                // moves between two players, and a sampler pinned to the one
-                // that happened to be first would go on reporting a player that
-                // has been silent since the last crossfade.
-                val player = this@PlaybackService.player
-                if (player != null && (player.isPlaying || player.isLoading) && memoryUnderPressure()) {
-                    val now = SystemClock.elapsedRealtime()
-                    if (lastPressureReportAt?.let { now - it >= 30_000 } != false) {
-                        lastPressureReportAt = now
-                        recordPlaybackMemory("pressure")
-                    }
-                }
-                if (player != null && player.isPlaying) {
-                    lastPositionSeconds = player.currentPosition / 1000
-                    player.currentMediaItem?.mediaId?.let {
-                        PlaybackTracker.onProgress(it, lastPositionSeconds)
-                    }
-                    // The device's own listening record — see [ListeningRecorder],
-                    // which counts wall-clock time between ticks rather than
-                    // reading the position. This loop is the only place in the app
-                    // that ticks exactly while audio is coming out, which is what
-                    // makes it the right place to count from.
-                    player.currentMediaItem?.toSong()?.let {
-                        ListeningRecorder.onSample(it, player.duration)
-                    }
-                    // Only two primitive preference values. Queue JSON is
-                    // written from onTimelineChanged, never from this loop.
-                    savePlaybackState(player)
-                    // The renderer can settle on its format a moment after the
-                    // track change, which no callback of ours follows up on.
-                    nerdStats.publishNerdStats()
-                    // The backstop for the second look. The callbacks that
-                    // start it fire at moments a track may not be resolved
-                    // yet — the resolve happens on the loader thread when the
-                    // source is opened, which for a track skipped to directly
-                    // is after its own transition has been and gone. Cheap to
-                    // repeat: it returns immediately unless the track is
-                    // pending and nothing is already looking.
-                    lookForBetterCopy(player)
-                } else if (speakers.active) {
-                    // On a speaker (Cast, the watch) the phone's player is held paused on
-                    // purpose and the receiver owns the clock, so the branch above never runs and
-                    // none of that listening reached the listening record. The receiver's own
-                    // isPlaying is the tick here; the phone's current item is the receiver's track
-                    // (it follows the receiver), and the receiver knows the real length.
-                    val playingRemotely = speakers.isPlaying
-                    if (playingRemotely) {
-                        player?.currentMediaItem?.toSong()?.let {
-                            val length = speakers.durationMs.takeIf { d -> d != C.TIME_UNSET && d > 0 }
-                                ?: (player?.duration ?: 0L)
-                            ListeningRecorder.onSample(it, length)
-                        }
-                    } else if (remoteSampling) {
-                        // Paused on the speaker: close the gap like a local pause does.
-                        ListeningRecorder.onStopped()
-                    }
-                    remoteSampling = playingRemotely
-                } else if (remoteSampling) {
-                    remoteSampling = false
-                    ListeningRecorder.onStopped()
-                }
-                delay(PROGRESS_SAMPLE_MS)
-            }
-        }
-    }
-
-    /**
-     * Pause when the sleep timer runs out.
-     *
-     * `collectLatest` is what makes re-setting the timer work: the pending wait
-     * is cancelled and restarted on the new deadline instead of both firing.
-     */
-    private fun watchSleepTimer() {
-        scope.launch {
-            SleepTimer.deadline.collectLatest { deadline ->
-                if (deadline == null) return@collectLatest
-                // The player this timer turned down, if it did. Only that one
-                // is turned back up: the crossfade owns both players' volume
-                // the rest of the time, and resetting it whenever a timer is
-                // cancelled or reset would cut into a fade it is running.
-                var faded: ExoPlayer? = null
-                try {
-                    val fadeDurationMs = if (AppSettings.sleepTimerFadeOut.value) SleepTimer.FADE_OUT_DURATION_MS else 0L
-                    val totalRemaining = deadline - SystemClock.elapsedRealtime()
-                    val waitBeforeFade = (totalRemaining - fadeDurationMs).coerceAtLeast(0L)
-                    if (waitBeforeFade > 0) delay(waitBeforeFade)
-
-                    val remainingBeforeFade = deadline - SystemClock.elapsedRealtime()
-                    if (fadeDurationMs > 0 && remainingBeforeFade > 0) {
-                        val fadeStart = SystemClock.elapsedRealtime()
-                        val actualDuration = remainingBeforeFade.coerceAtMost(fadeDurationMs)
-                        while (true) {
-                            val elapsed = SystemClock.elapsedRealtime() - fadeStart
-                            val remaining = (actualDuration - elapsed).coerceAtLeast(0L)
-                            player?.let {
-                                it.volume = SleepTimer.calculateFadeVolume(remaining, actualDuration, true)
-                                faded = it
-                            }
-                            if (elapsed >= actualDuration) break
-                            delay(100L)
-                        }
-                    }
-
-                    player?.pause()
-                    SleepTimer.cancel()
-                } finally {
-                    faded?.volume = 1f
-                }
-            }
-        }
-    }
-
-    /**
      * Buffers as far ahead as a whole track rather than a rolling window.
      *
      * Media3's audio default stops loading at 13 buffer segments — around 830kB,
@@ -7579,8 +7476,6 @@ class PlaybackService : MediaLibraryService() {
         const val CHANNEL_ID = "bitchord_playback"
         const val SESSION_ID = "BitChordPlayback"
 
-        /** How often played-seconds are sampled off the player. */
-        const val PROGRESS_SAMPLE_MS = 5_000L
 
 
 
