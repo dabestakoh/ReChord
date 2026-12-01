@@ -31,7 +31,6 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.DataSpec
-import androidx.media3.session.CommandButton
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaConstants
@@ -59,7 +58,6 @@ import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.R
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.canvas.CanvasRepository
-import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.lyrics.EmbeddedLyrics
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
@@ -123,7 +121,6 @@ import com.music.bitchord.playback.progress.ProgressReporter
 import com.music.bitchord.playback.queue.SessionQueue
 import com.music.bitchord.playback.queue.saveQueueSnapshot
 import com.music.bitchord.playback.queue.saveQueueSnapshotImmediately
-import com.music.bitchord.playback.queue.beginRadioQueue
 import com.music.bitchord.playback.queue.savePlaybackState
 import com.music.bitchord.playback.queue.restoreLastQueue
 import com.music.bitchord.playback.queue.restoreBoundedQueueOrLast
@@ -142,7 +139,6 @@ import com.music.bitchord.playback.queue.stashAutoplayTracks
 import com.music.bitchord.playback.queue.restoreAutoplayTracks
 import com.music.bitchord.playback.cast.RemoteSpeaker
 import com.music.bitchord.playback.library.LibraryCallback
-import com.music.bitchord.playback.session.SessionCommands
 import com.music.bitchord.playback.library.MEDIA_RECENTS_ID
 import com.music.bitchord.playback.library.MEDIA_PLAYLISTS_ID
 import com.music.bitchord.playback.library.MEDIA_QUICK_PICKS_ID
@@ -158,6 +154,8 @@ import com.music.bitchord.playback.player.PlayerFactory
 import com.music.bitchord.playback.player.PlayerFactoryHost
 import com.music.bitchord.playback.player.TrackChangeDispatcher
 import com.music.bitchord.playback.player.TrackChangeDispatcherHost
+import com.music.bitchord.playback.session.SessionButtons
+import com.music.bitchord.playback.session.SessionButtonsHost
 
 
 /** Session command used by the media notification's and the 4×1 widget's Favorite button. */
@@ -186,14 +184,6 @@ internal class ManualUpgradeThrottle(private val cooldownMs: Long) {
     }
 }
 
-
-/** A full first page for an explicitly requested station. */
-private const val INITIAL_STATION_TRACKS = 24
-
-private fun Song.canStartStation(): Boolean =
-    videoId.isNotBlank() &&
-        !videoId.startsWith("content://") &&
-        !videoId.startsWith("file://")
 
 /**
  * Background playback via Media3. A [MediaLibraryService] gives us the media
@@ -516,7 +506,7 @@ class PlaybackService : MediaLibraryService() {
         override val speakers: Speakers
             get() = this@PlaybackService.speakers
 
-        override fun refreshCustomLayouts() = this@PlaybackService.refreshCustomLayouts()
+        override fun refreshCustomLayouts() = buttons.refreshCustomLayouts()
     }
 
     private val libraryHost: LibraryCallback.Host = object : LibraryCallback.Host {
@@ -529,13 +519,13 @@ class PlaybackService : MediaLibraryService() {
         override val castPlayback: CastPlayback
             get() = this@PlaybackService.castPlayback
         override val carControllers: MutableSet<MediaSession.ControllerInfo>
-            get() = this@PlaybackService.carControllers
+            get() = buttons.carControllers
 
-        override fun canLike(item: MediaItem?) = this@PlaybackService.canLike(item)
+        override fun canLike(item: MediaItem?) = buttons.canLike(item)
 
-        override fun refreshCustomLayouts() = this@PlaybackService.refreshCustomLayouts()
+        override fun refreshCustomLayouts() = buttons.refreshCustomLayouts()
 
-        override fun startStationFromSession() = this@PlaybackService.startStationFromSession()
+        override fun startStationFromSession() = buttons.startStationFromSession()
 
         override fun swapVersion(replacement: MediaItem, onSwapCommitted: (() -> Unit)?) =
             versions.smoothSwapCurrentTrackVersion(replacement, onSwapCommitted)
@@ -544,7 +534,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun swapCurrentToVersion(args: Bundle) = versions.swapCurrentToVersion(args)
 
-        override fun toggleFavorite(videoId: String) = toggleFavoriteFromNotification(videoId)
+        override fun toggleFavorite(videoId: String) = buttons.toggleFavoriteFromNotification(videoId)
 
         override fun upgradeQualityNow() = upgrade.upgradeQualityNow()
     }
@@ -649,7 +639,7 @@ class PlaybackService : MediaLibraryService() {
             this@PlaybackService.newSessionPlayer(player, crossfade)
 
         override fun refreshCustomLayouts(): Unit =
-            this@PlaybackService.refreshCustomLayouts()
+            buttons.refreshCustomLayouts()
 
         override fun adoptFormatOf(incoming: ExoPlayer): Unit =
             this@PlaybackService.adoptFormatOf(incoming)
@@ -728,7 +718,7 @@ class PlaybackService : MediaLibraryService() {
             this@PlaybackService.newSessionPlayer(player, crossfade)
 
         override fun refreshCustomLayouts(): Unit =
-            this@PlaybackService.refreshCustomLayouts()
+            buttons.refreshCustomLayouts()
 
         override fun adoptFormatOf(incoming: ExoPlayer): Unit =
             this@PlaybackService.adoptFormatOf(incoming)
@@ -901,6 +891,25 @@ class PlaybackService : MediaLibraryService() {
             this@PlaybackService.publishWidgetState(playing)
     }
 
+    private val buttons: SessionButtons by lazy { SessionButtons(buttonsHost) }
+
+    private val buttonsHost: SessionButtonsHost = object : SessionButtonsHost {
+        override val context: Context
+            get() = this@PlaybackService
+
+        override val scope: CoroutineScope
+            get() = this@PlaybackService.scope
+
+        override val player: ExoPlayer?
+            get() = this@PlaybackService.player
+
+        override val mediaSession: MediaLibrarySession?
+            get() = this@PlaybackService.mediaSession
+
+        override val queue: SessionQueue
+            get() = this@PlaybackService.queue
+    }
+
     private val lyrics: SessionLyrics by lazy {
         SessionLyrics(this, scope, { player }, { crossfade?.loopPositionMs() })
     }
@@ -950,9 +959,6 @@ class PlaybackService : MediaLibraryService() {
      */
     private var partySync: PartySync? = null
 
-
-    private var favoriteActionJob: Job? = null
-    private var stationActionJob: Job? = null
 
     /**
      * Everything the service books against the player it is currently on.
@@ -1130,7 +1136,7 @@ class PlaybackService : MediaLibraryService() {
             queue.loadAutoplayForCurrentTrack()
             lyrics.load()
             if (exoPlayer.isPlaying) lyrics.start()
-            refreshCustomLayouts()
+            buttons.refreshCustomLayouts()
         }
 
         /**
@@ -1242,7 +1248,7 @@ class PlaybackService : MediaLibraryService() {
                 crossfade?.checkAutoMixVisualTimeline(exoPlayer)
                 speakers.onLocalQueueChanged()
                 queue.saveQueueSnapshot(exoPlayer)
-                refreshCustomLayouts()
+                buttons.refreshCustomLayouts()
                 // Queue edits can remove AutoPlay's whole tail while leaving
                 // its old seed memoized. Detect that state at its source and
                 // make the current track eligible for a fresh load.
@@ -1375,7 +1381,7 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             QueueShuffle.enabled
                 .collectLatest { enabled ->
-                    refreshCustomLayouts()
+                    buttons.refreshCustomLayouts()
                     publishWidgetState()
                     (mediaSession?.player as? SessionPlayer)?.onShuffleChanged(enabled)
                 }
@@ -1396,7 +1402,7 @@ class PlaybackService : MediaLibraryService() {
             SignedIn.state(this@PlaybackService)
                 .drop(1)
                 .collectLatest {
-                    refreshCustomLayouts()
+                    buttons.refreshCustomLayouts()
                     publishWidgetState()
                 }
         }
@@ -1405,7 +1411,7 @@ class PlaybackService : MediaLibraryService() {
                 .map { it[player?.currentMediaItem?.mediaId] }
                 .distinctUntilChanged()
                 .collectLatest {
-                    refreshCustomLayouts()
+                    buttons.refreshCustomLayouts()
                     publishWidgetState()
                 }
         }
@@ -1415,7 +1421,7 @@ class PlaybackService : MediaLibraryService() {
                 .map { liked -> player?.currentMediaItem?.toSong()?.localUri?.let { it in liked } }
                 .distinctUntilChanged()
                 .collectLatest {
-                    refreshCustomLayouts()
+                    buttons.refreshCustomLayouts()
                     publishWidgetState()
                 }
         }
@@ -1595,7 +1601,7 @@ class PlaybackService : MediaLibraryService() {
             .setSessionActivity(sessionActivity())
             .setSessionExtras(transportSlotReservations())
             .build()
-        refreshCustomLayouts()
+        buttons.refreshCustomLayouts()
 
         // Last, so a receiver that outlived the app is adopted by a service
         // whose queue is already restored.
@@ -1853,164 +1859,6 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * Whether Like is offered for [item] — the player's own rule, so no surface
-     * shows a heart the player doesn't: there has to be an account to record it
-     * against, unless it is a local file or a download, which is liked into the
-     * device's own Liked playlist instead (see [OfflinePlaylists]).
-     */
-    private fun canLike(item: MediaItem?): Boolean =
-        item != null && (item.toSong().localUri != null || SignedIn.state(this).value)
-
-    /** Whether [item] is liked, by whichever of the two records owns it. */
-    private fun isLiked(item: MediaItem?): Boolean {
-        val song = item?.toSong() ?: return false
-        return if (song.localUri != null) {
-            OfflinePlaylists.isLiked(song)
-        } else {
-            LikeState.overrides.value[song.videoId] == LikeStatus.LIKE
-        }
-    }
-
-    /** Favorite and Shuffle: the only actions shown on the phone notification. */
-    private fun notificationButtons(): List<CommandButton> {
-        val liked = isLiked(player?.currentMediaItem)
-        // The icon constant tells controllers like Android Auto what the button
-        // means; the custom drawable swaps Material's sharp star for the
-        // player's rounded one on the notification itself.
-        val favorite = if (!canLike(player?.currentMediaItem)) null else CommandButton.Builder(
-            if (liked) CommandButton.ICON_STAR_FILLED else CommandButton.ICON_STAR_UNFILLED,
-        )
-            .setCustomIconResId(if (liked) R.drawable.ic_notification_star_filled else R.drawable.ic_notification_star)
-            .setSessionCommand(SessionCommands.favoriteCommand)
-            .setDisplayName("Favorite")
-            .build()
-        val shuffleEnabled = QueueShuffle.enabled.value
-        val shuffle = CommandButton.Builder(
-            if (shuffleEnabled) {
-                CommandButton.ICON_SHUFFLE_ON
-            } else {
-                CommandButton.ICON_SHUFFLE_OFF
-            },
-        )
-            // The player's own crossed strands, as with the star above; Previous
-            // and Next follow it through res/drawable-anydpi-v4/media3_icon_*.
-            .setCustomIconResId(
-                if (shuffleEnabled) R.drawable.ic_notification_shuffle else R.drawable.ic_notification_shuffle_off,
-            )
-            .setSessionCommand(SessionCommands.shuffleCommand)
-            .setDisplayName(if (shuffleEnabled) "Shuffle off" else "Shuffle on")
-            .build()
-        return listOfNotNull(favorite, shuffle)
-    }
-
-    /** Adds Radio/Revert for controllers with room for them, e.g. Android Auto. */
-    private fun carButtons(): List<CommandButton> {
-        val current = player?.currentMediaItem?.toSong()
-        val station = current
-            ?.takeIf { it.canStartStation() }
-            ?.let {
-                CommandButton.Builder(CommandButton.ICON_RADIO)
-                    .setSessionCommand(SessionCommands.startStationCommand)
-                    .setDisplayName(getString(R.string.start_radio))
-                    .build()
-            }
-        val revert = current
-            ?.takeIf {
-                it.hasYouTubeOriginal() &&
-                    it.localUri == null &&
-                    !OriginalVersion.isPinned(it.videoId)
-            }
-            ?.let {
-                CommandButton.Builder(CommandButton.ICON_SYNC)
-                    .setSessionCommand(SessionCommands.revertToOriginalCommand)
-                    .setDisplayName(getString(R.string.revert_to_original))
-                    .build()
-            }
-        return notificationButtons() + listOfNotNull(station, revert)
-    }
-
-    /** Android Auto / Automotive controllers currently connected to the session. */
-    private val carControllers = mutableSetOf<MediaSession.ControllerInfo>()
-
-    /**
-     * Pushes the current button state to every surface: Favorite/Shuffle on
-     * the phone, plus Radio/Revert while a car is connected.
-     *
-     * The phone's media panel, Android Auto and a car's own media centre all
-     * read the platform session's custom actions, and Media3 has one slot for
-     * those that both the broadcast layout and the notification controller's
-     * override write into: whichever lands last wins. So both get the same
-     * list. A broadcast that always carried the car buttons put Start radio
-     * and Revert on the phone's panel and made its buttons flicker between
-     * two and four, depending on which write a playback update caught.
-     */
-    private fun refreshCustomLayouts() {
-        val session = mediaSession ?: return
-        val buttons = if (carControllers.isEmpty()) notificationButtons() else carButtons()
-        session.setCustomLayout(buttons)
-        // The broadcast reaches the notification controller and the platform
-        // session too, but only this per-controller call republishes the
-        // platform playback state straight away.
-        session.getMediaNotificationControllerInfo()?.let { session.setCustomLayout(it, buttons) }
-    }
-
-    /**
-     * Replaces everything around the current track with its YouTube Music
-     * radio. The playing item itself is retained, so asking from Android Auto
-     * does not restart the song or lose the current position.
-     */
-    private fun startStationFromSession() {
-        val originalPlayer = player ?: return
-        val currentItem = originalPlayer.currentMediaItem ?: return
-        val seed = currentItem.toSong().takeIf { it.canStartStation() } ?: return
-        val originalManualQueue = (0 until originalPlayer.mediaItemCount)
-            .map { originalPlayer.getMediaItemAt(it) }
-            .filterNot { it.fromAutoplay }
-            .map { it.mediaId }
-
-        stationActionJob?.cancel()
-        stationActionJob = scope.launch {
-            val radioSeed = seed.copy(radioName = seed.title)
-            val related = loadAutoplayTracks(
-                existing = listOf(radioSeed),
-                seedSong = radioSeed,
-                limit = INITIAL_STATION_TRACKS,
-            ).getOrElse {
-                TrackLog.w(
-                    "BitChord",
-                    "Android Auto station failed: ${it.message}",
-                    about = seed.videoId,
-                )
-                return@launch
-            }
-            if (related.isEmpty()) return@launch
-
-            val activePlayer = player ?: return@launch
-            val activeManualQueue = (0 until activePlayer.mediaItemCount)
-                .map { activePlayer.getMediaItemAt(it) }
-                .filterNot { it.fromAutoplay }
-                .map { it.mediaId }
-            if (activePlayer.currentMediaItem?.mediaId != currentItem.mediaId ||
-                activeManualQueue != originalManualQueue
-            ) {
-                return@launch
-            }
-
-            queue.beginRadioQueue()
-            val currentIndex = activePlayer.currentMediaItemIndex
-            // Station first, old tail after, so the current track is never
-            // briefly last and AutoPlay does not append this radio again.
-            activePlayer.addMediaItems(currentIndex + 1, related.map { it.toMediaItem() })
-            val oldTail = currentIndex + 1 + related.size
-            if (oldTail < activePlayer.mediaItemCount) {
-                activePlayer.removeMediaItems(oldTail, activePlayer.mediaItemCount)
-            }
-            if (currentIndex > 0) activePlayer.removeMediaItems(0, currentIndex)
-            queue.saveQueueSnapshotImmediately(activePlayer)
-        }
-    }
-
-    /**
      * Credits [incoming]'s configured audio format to its own current track,
      * for a player taken over mid-play.
      *
@@ -2028,43 +1876,6 @@ class PlaybackService : MediaLibraryService() {
     private fun adoptFormatOf(incoming: ExoPlayer) {
         if (incoming.audioFormat == null) return
         nerdStats.audioFormatFor = incoming.currentMediaItem?.mediaId
-    }
-
-    private fun toggleFavoriteFromNotification(videoId: String) {
-        favoriteActionJob?.cancel()
-        val previous = LikeState.overrides.value[videoId] ?: LikeStatus.INDIFFERENT
-        val target = if (previous == LikeStatus.LIKE) {
-            LikeStatus.INDIFFERENT
-        } else {
-            LikeStatus.LIKE
-        }
-
-        // Match the player UI: update both surfaces immediately, then reconcile
-        // the optimistic state with YouTube in the background.
-        LikeState.set(videoId, target)
-        refreshCustomLayouts()
-        val currentSong = player?.currentMediaItem?.toSong()?.takeIf { it.videoId == videoId }
-        favoriteActionJob = scope.launch {
-            YtMusicRepository.rate(videoId, target)
-                .onSuccess {
-                    com.music.bitchord.data.PlaylistSnapshotCache.mutateActive(
-                        this@PlaybackService,
-                        YtMusicRepository.LIKED_MUSIC,
-                    ) { rows ->
-                        if (target == LikeStatus.LIKE) {
-                            if (currentSong == null || rows.any { it.videoId == videoId }) rows
-                            else listOf(currentSong) + rows
-                        } else {
-                            rows.filterNot { it.videoId == videoId }
-                        }
-                    }
-                }
-                .onFailure {
-                    LikeState.set(videoId, previous)
-                    refreshCustomLayouts()
-                    TrackLog.w("BitChord", "notification favorite failed: ${it.message}", about = videoId)
-                }
-        }
     }
 
     /**
@@ -2219,7 +2030,7 @@ class PlaybackService : MediaLibraryService() {
             hasPrevious = exoPlayer.hasPreviousMediaItem(),
             hasNext = exoPlayer.hasNextMediaItem(),
             isLiked = liked,
-            canLike = canLike(exoPlayer.currentMediaItem),
+            canLike = buttons.canLike(exoPlayer.currentMediaItem),
             shuffleEnabled = QueueShuffle.enabled.value,
         )
         MediaWidgetSnapshot.save(this, snapshot)
