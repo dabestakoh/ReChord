@@ -213,6 +213,11 @@ class UsbAudioLogicTest {
         volume.release(io)
         assertEquals(0, io.levels[0])
         assertEquals(Short.MIN_VALUE.toInt(), io.levels[1])
+        // Where Android cannot set the volume, the DAC stops short of full.
+        volume.release(io, 0.6f)
+        assertTrue(io.levels[0] < 0)
+        assertEquals(Short.MIN_VALUE.toInt(), io.levels[1])
+        volume.release(io)
 
         // Starting raises a quiet channel too, and leaves a silent one silent.
         volume.set(io, -90.0)

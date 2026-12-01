@@ -1079,6 +1079,8 @@ internal object BitPerfectOutput {
             ).also { direct ->
                 prefs.edit().putBoolean("usb_hw_vol_$devKey", direct.volume != null).apply()
                 val kind = directKind(direct)
+                // Android could not set this DAC's volume, so it is not left fully open.
+                direct.releaseLevel = DacMemory.MEDIA_DEFAULT.takeIf { memory.volumeRefused(id) }
                 // An old level moves only to a control that actually took it.
                 if (kind == asked) {
                     memory.adoptOldVolume(id, kind, legacy)
@@ -1186,22 +1188,27 @@ internal object BitPerfectOutput {
         val certain = mediaDacCertain(context, audio)
         val saved = if (certain) dacMemory(context).mediaVolume(id) else null
         val target = saved?.let { DacMemory.mediaIndex(it, max) } ?: fallback
+        var asked = false
         val outcome = mediaVolume.attempt(
             attachment = attached.deviceId,
             targetsDac = true,
             target = target,
             fallback = fallback,
             read = { audio.getStreamVolume(AudioManager.STREAM_MUSIC) },
-            set = { audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) },
+            set = {
+                asked = true
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0)
+            },
             mayRaise = certain,
         )
         if (outcome != MediaVolumeRequest.Outcome.Applied && outcome !is MediaVolumeRequest.Outcome.Refused) return
         seenMediaIndex = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         // The level is in place: changes from here are saved as Android's.
         useVolumeMemory(id, VolumeKind.ANDROID_MEDIA)
-        if (outcome is MediaVolumeRequest.Outcome.Refused) {
-            Log.w(TAG, "Android did not set the media volume")
-        }
+        val refused = outcome is MediaVolumeRequest.Outcome.Refused
+        if (refused) Log.w(TAG, "Android did not set the media volume")
+        // A volume already in place proves nothing about whether Android would move it.
+        if (certain && (refused || asked)) dacMemory(context).saveVolumeRefused(id, refused)
         // This request supersedes any earlier reduction, another DAC's included.
         if (outcome is MediaVolumeRequest.Outcome.Refused && outcome.current > fallback) {
             volumeSteps = { current, goal -> reductionGain(audio, usb.type, current, goal, max) }

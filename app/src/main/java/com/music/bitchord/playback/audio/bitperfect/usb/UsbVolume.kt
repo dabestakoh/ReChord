@@ -150,11 +150,13 @@ internal object UsbVolume {
 
         /**
          * Opens every channel fully on close, except one found silent, so that
-         * Android's media volume alone sets the loudness on its own driver.
+         * Android's media volume alone sets the loudness on its own driver. With
+         * a [level], because that volume cannot be set, each stops there instead.
          */
-        fun release(control: UsbControl): Snapshot {
-            val full = floor(snapshot.maxDb * 256.0).toInt()
-            return setTargets(control, original.map { if (it == Short.MIN_VALUE.toInt()) it else full })
+        fun release(control: UsbControl, level: Float? = null): Snapshot {
+            val db = if (level == null) snapshot.maxDb else minOf(DacVolume.dbOf(snapshot, level), snapshot.maxDb)
+            val target = floor(db * 256.0).toInt()
+            return setTargets(control, original.map { if (it == Short.MIN_VALUE.toInt()) it else target })
         }
 
         /**

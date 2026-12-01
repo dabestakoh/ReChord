@@ -76,6 +76,15 @@ class DacMemoryTest {
     }
 
     @Test
+    fun aRefusedVolumeIsRememberedUntilItTakes() {
+        assertEquals(false, memory.volumeRefused(dac))
+        memory.saveVolumeRefused(DacId.usb("1:2:maker:dac", ""), true)
+        assertEquals(true, memory.volumeRefused(dac))
+        memory.saveVolumeRefused(dac, false)
+        assertEquals(false, memory.volumeRefused(dac))
+    }
+
+    @Test
     fun aNewerChoiceWinsWhileTheSerialIsUnreadable() {
         val unread = DacId.usb("1:2:maker:dac", "")
         memory.saveDriver(unread, BitPerfectMode.USB_DIRECT)

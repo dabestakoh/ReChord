@@ -308,6 +308,12 @@ internal class UsbDirectTransport private constructor(
     }
 
     /**
+     * The share of its travel the DAC's own volume is left at on close; null opens
+     * it fully.
+     */
+    @Volatile var releaseLevel: Float? = null
+
+    /**
      * A transport for another format on the same claimed DAC. This one gives up
      * its handle, so closing it does nothing. Throws when the DAC cannot move
      * without its volume changing hands; the caller then closes this one.
@@ -346,6 +352,7 @@ internal class UsbDirectTransport private constructor(
             keepAliveSpeaker = keepAliveSpeaker,
             volumeFeature = volumeFeature,
         )
+        next.releaseLevel = releaseLevel
         handle = 0
         return next
     }
@@ -380,18 +387,19 @@ internal class UsbDirectTransport private constructor(
                 val restored = !detached && runCatching {
                     val fenced = UsbDirectNative.fence(closing)
                     updateConfirmed(UsbDirectNative.frames(closing))
-                    fenced && volume.release(control).let { true }
+                    fenced && volume.release(control, releaseLevel).let { true }
                 }.getOrDefault(false)
                 confirmClose(closing)
                 if (!restored && !detached) {
                     // The Java descriptor is still open after libusb releases its interfaces.
                     runCatching {
-                        volume.release { input, request, value, index, data ->
+                        val direct = UsbControl { input, request, value, index, data ->
                             val transferred = connection.controlTransfer(
                                 if (input) 0xA1 else 0x21, request, value, index, data, data.size, 250,
                             )
                             check(transferred == data.size) { "USB volume control transfer failed" }
                         }
+                        volume.release(direct, releaseLevel)
                     }.onFailure {
                         com.music.bitchord.data.AppDiagnostics.record("USB volume handoff failed", it)
                     }
