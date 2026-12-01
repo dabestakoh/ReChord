@@ -52,6 +52,11 @@ class PlayerRebuilderTest {
             step("restore")
             player.queue = snapshot.items
         }
+        var duringRoute: () -> Unit = {}
+        override fun applyRoute() {
+            step("route")
+            duringRoute()
+        }
         override fun start(player: Player, playWhenReady: Boolean) {
             step("start")
             player.playWhenReady = playWhenReady
@@ -64,7 +69,7 @@ class PlayerRebuilderTest {
     @Test
     fun theOldPlayerIsReleasedAfterTheNewOneIsInPlace() = runTest {
         rebuilder.rebuild()
-        assertEquals(listOf("detach", "build", "restore", "release", "start"), host.steps)
+        assertEquals(listOf("detach", "build", "restore", "release", "route", "start"), host.steps)
         assertEquals(listOf("a", "b"), host.active.queue)
         assertTrue(host.active.playWhenReady)
         assertFalse(rebuilder.isBusy)
@@ -74,7 +79,7 @@ class PlayerRebuilderTest {
     fun leavingDirectUsbReleasesAndWaitsBeforeBuilding() = runTest {
         host.direct = true
         rebuilder.rebuild()
-        assertEquals(listOf("detach", "release", "wait", "build", "restore", "start"), host.steps)
+        assertEquals(listOf("detach", "release", "wait", "build", "restore", "route", "start"), host.steps)
     }
 
     @Test
@@ -92,6 +97,13 @@ class PlayerRebuilderTest {
         host.duringWait = {}
         rebuilder.rebuild()
         assertTrue(host.active.playWhenReady)
+    }
+
+    @Test
+    fun aPauseBroughtOnByTheNewRouteWins() = runTest {
+        host.duringRoute = { rebuilder.onPlayIntent(false) }
+        rebuilder.rebuild()
+        assertFalse(host.active.playWhenReady)
     }
 
     @Test

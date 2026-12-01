@@ -41,6 +41,9 @@ internal class PlayerRebuilder<P : Any, I>(private val host: Host<P, I>) {
         /** Settings, queue, listeners and session for the new player. */
         fun restore(player: P, snapshot: Snapshot<I>)
 
+        /** Points the new players at the output. A pause it brings on still counts. */
+        fun applyRoute()
+
         fun start(player: P, playWhenReady: Boolean)
     }
 
@@ -93,6 +96,7 @@ internal class PlayerRebuilder<P : Any, I>(private val host: Host<P, I>) {
             halfBuilt = player
             host.restore(player, snapshot)
             if (!direct) host.releaseOld()
+            host.applyRoute()
             host.start(player, intent ?: snapshot.playWhenReady)
             unfinished = null
             intent = null

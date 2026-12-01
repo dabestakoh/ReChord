@@ -8319,6 +8319,9 @@ class PlaybackService : MediaLibraryService() {
             retiringActive?.let(::releaseBufferedPlayer)
             retiringSpare?.let(::releaseBufferedPlayer)
             qualityCheckPlayer?.let(::releaseBufferedPlayer)
+            // Released players are not held on to until the next rebuild.
+            retiringActive = null
+            retiringSpare = null
         }
 
         override suspend fun awaitNormalOutput() {
@@ -8386,8 +8389,9 @@ class PlaybackService : MediaLibraryService() {
             mediaSession?.player = newSessionPlayer(player, newCrossfade)
         }
 
+        override fun applyRoute() = outputRouter.apply()
+
         override fun start(player: ExoPlayer, playWhenReady: Boolean) {
-            outputRouter.apply()
             player.playWhenReady = playWhenReady
             if (player.mediaItemCount > 0) player.prepare()
             TrackLog.i(
