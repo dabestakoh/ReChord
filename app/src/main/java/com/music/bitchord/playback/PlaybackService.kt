@@ -2,20 +2,14 @@ package com.music.bitchord.playback
 
 import android.app.ActivityManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.media.AudioDeviceCallback
-import android.media.AudioDeviceInfo
-import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.audiofx.AudioEffect
 import android.net.Uri
 import android.widget.Toast
 import android.os.Bundle
-import android.os.Handler
 import android.os.SystemClock
 import com.music.bitchord.data.AppDiagnostics
 import com.music.bitchord.data.TelemetryProvenance
@@ -34,31 +28,23 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
-import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DecoderReuseEvaluation
-import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.audio.AudioRendererEventListener
-import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
-import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -76,7 +62,6 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
@@ -93,10 +78,6 @@ import com.music.bitchord.playback.cast.Speakers
 import com.music.bitchord.playback.cast.CastStream
 import com.music.bitchord.playback.audio.PrecisionAudioSink
 import com.music.bitchord.playback.dsd.DsdExtractorsFactory
-import com.music.bitchord.playback.audio.DirectAudioProbe
-import com.music.bitchord.playback.audio.OutputNegotiator
-import com.music.bitchord.playback.audio.PcmEncoding
-import com.music.bitchord.playback.audio.SourceDescriptor
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectAudioSink
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
@@ -110,9 +91,7 @@ import com.music.bitchord.playback.output.OutputTriggers
 import com.music.bitchord.playback.output.PlayerRebuilder
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectRoutingSink
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
-import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices
 import com.music.bitchord.playback.audio.bluetooth.BluetoothAudioTracker
-import com.music.bitchord.playback.audio.bluetooth.BluetoothTelemetry
 import com.music.bitchord.MainActivity
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.listentogether.partyQueueIndexOf
@@ -166,7 +145,6 @@ import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.data.settings.permits
 import com.music.bitchord.data.settings.EqualizerMode
-import com.music.bitchord.data.settings.OutputPcmMode
 import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.data.sources.SourceResolver
 import com.music.bitchord.data.sources.SourceStream
@@ -216,52 +194,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import java.util.Locale
 import java.util.UUID
+import com.music.bitchord.playback.render.FfmpegFallbackRenderersFactory
 
-
-/** Session command used by both the player UI and the media notification. */
-const val ACTION_TOGGLE_AUTOPLAY = "com.music.bitchord.action.TOGGLE_AUTOPLAY"
-const val ACTION_PRUNE_ARTIST_AUTOPLAY = "com.music.bitchord.action.PRUNE_ARTIST_AUTOPLAY"
-const val EXTRA_PRUNE_ARTIST_KEY = "com.music.bitchord.extra.PRUNE_ARTIST_KEY"
-const val ACTION_REFRESH_AUTOPLAY_MODE = "com.music.bitchord.action.REFRESH_AUTOPLAY_MODE"
-const val ACTION_TUNE_RADIO = "com.music.bitchord.action.TUNE_RADIO"
 
 /** Backoff before each retry of a failed bounded continuation page. */
 private val BOUNDED_CONTINUATION_RETRIES_MS = longArrayOf(2_000L, 5_000L, 15_000L)
 
-/** Session command used by album/playlist playback to install a bounded context. */
-const val ACTION_START_BOUNDED_CONTEXT = "com.music.bitchord.action.START_BOUNDED_CONTEXT"
-const val ACTION_CLEAR_BOUNDED_CONTEXT = "com.music.bitchord.action.CLEAR_BOUNDED_CONTEXT"
-const val EXTRA_BOUNDED_CONTEXT_SONGS = "bitchord.boundedContext.songs"
-const val EXTRA_BOUNDED_CONTEXT_START_INDEX = "bitchord.boundedContext.startIndex"
-const val EXTRA_BOUNDED_CONTEXT_SOURCE_TITLE = "bitchord.boundedContext.sourceTitle"
-const val EXTRA_BOUNDED_CONTEXT_SOURCE_TYPE = "bitchord.boundedContext.sourceType"
-const val EXTRA_BOUNDED_CONTEXT_SOURCE_ID = "bitchord.boundedContext.sourceId"
-const val EXTRA_BOUNDED_CONTEXT_CONTINUATION = "bitchord.boundedContext.continuation"
-
-/** Session command used to smoothly swap the current track's version (film vs release). */
-const val ACTION_SWAP_VERSION = "com.music.bitchord.action.SWAP_VERSION"
-const val EXTRA_SWAP_MEDIA_ITEM = "bitchord.swap.media_item"
-
 /** Session command used by the media notification's and the 4×1 widget's Favorite button. */
 /** How long the service may stay in the foreground, paused, while the watch plays. */
 private const val WATCH_SESSION_FOREGROUND_MS = 6 * 60 * 60 * 1000L
-
-const val ACTION_TOGGLE_FAVORITE = "com.music.bitchord.action.TOGGLE_FAVORITE"
-
-/** Session command used by the media notification's and the 4×1 widget's Shuffle button. */
-const val ACTION_TOGGLE_SHUFFLE = "com.music.bitchord.action.TOGGLE_SHUFFLE"
-
-/** Session actions exposed to Android Auto for the track that is playing. */
-const val ACTION_START_STATION = "com.music.bitchord.action.START_STATION"
-const val ACTION_REVERT_TO_ORIGINAL = "com.music.bitchord.action.REVERT_TO_ORIGINAL"
-const val ACTION_SWAP_TO_VERSION = "com.music.bitchord.action.SWAP_TO_VERSION"
-
-/** Session commands bracketing an explicit radio queue replacement. */
-const val ACTION_BEGIN_RADIO_QUEUE = "com.music.bitchord.action.BEGIN_RADIO_QUEUE"
-const val ACTION_COMMIT_RADIO_QUEUE = "com.music.bitchord.action.COMMIT_RADIO_QUEUE"
-
-/** Session command behind the player menu's "Upgrade quality". */
-const val ACTION_UPGRADE_QUALITY = "com.music.bitchord.action.UPGRADE_QUALITY"
 
 /**
  * App-side gate for explicit quality retries.
@@ -285,28 +226,6 @@ internal class ManualUpgradeThrottle(private val cooldownMs: Long) {
     }
 }
 
-
-/**
- * Session command marking the span of a queue drag in the UI — see
- * [PartySync.beginQueueDrag]. Dragging a queue row sends a [Player.moveMediaItem]
- * per neighbour it crosses, same as before; what this brackets is only the
- * party publish those moves would otherwise trigger one at a time, so a jam
- * hears about the reorder once, when the row is dropped, not mid-drag.
- */
-const val ACTION_QUEUE_DRAG = "com.music.bitchord.action.QUEUE_DRAG"
-const val EXTRA_QUEUE_DRAG_ACTIVE = "bitchord.queueDrag.active"
-
-/** Move an existing queue occurrence without resolving or copying its media source. */
-const val ACTION_QUEUE_MOVE_TO_USER = "com.music.bitchord.action.QUEUE_MOVE_TO_USER"
-const val EXTRA_QUEUE_MOVE_INDEX = "bitchord.queueMove.index"
-const val EXTRA_QUEUE_MOVE_ENTRY = "bitchord.queueMove.entry"
-const val EXTRA_QUEUE_MOVE_MEDIA = "bitchord.queueMove.media"
-
-/**
- * Play a history row again from the queue screen, keeping later history as
- * history. Takes the same index/entry/media extras as [ACTION_QUEUE_MOVE_TO_USER].
- */
-const val ACTION_QUEUE_REPLAY_HISTORY = "com.music.bitchord.action.QUEUE_REPLAY_HISTORY"
 
 /** A full first page for an explicitly requested station. */
 private const val INITIAL_STATION_TRACKS = 24
@@ -11262,106 +11181,6 @@ class PlaybackService : MediaLibraryService() {
         const val PARTY_QUEUE_ECHO_TIMEOUT_MS = 5_000L
     }
 }
-
-/**
- * The stock renderers, plus FFmpeg after the MediaCodec one.
- *
- * FFmpeg comes last so it only gets a track no platform decoder takes: Dolby
- * Digital (Plus, Atmos) on phones without Dolby's own decoder. Atmos
- * then plays as its 5.1 bed, folded down to stereo — the object layer needs
- * Dolby's decoder, which is the only thing that can read it. Same sink as the
- * MediaCodec renderer, so the DSP chain and the precision path see no
- * difference between the two.
- *
- * ALAC and AC-4 go to FFmpeg on every device, because MediaCodec is never
- * offered them ([withoutUnreliablePlatformDecoders]); the platform AC-4 decoders proved
- * unreliable, much as the ALAC ones below did. Samsung ships no ALAC codec, which is where FFmpeg
- * was proved; Qualcomm vendor images ship `c2.qti.alac.sw.decoder`, which
- * released itself on its first input buffer (realme RMX3842, Android 16) and
- * misreports position on the tracks it does play. A codec that fails mid-
- * playback is never retried on the next renderer — the track just falls to
- * YouTube — so the only fix is not to start there. Nothing is given up: the
- * vendor codec is software as well, and lossless decoders agree to the bit.
- *
- * Shared by the real players and the upgrade audition, which must be able to
- * decode whatever it is auditioning or it can never prove it — and with the
- * same decoder, or the proof is of something else.
- */
-private open class FfmpegFallbackRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
-    protected open fun onSourceFormat(format: Format) = Unit
-
-
-    override fun buildAudioRenderers(
-        context: Context,
-        extensionRendererMode: Int,
-        mediaCodecSelector: MediaCodecSelector,
-        enableDecoderFallback: Boolean,
-        audioSink: AudioSink,
-        eventHandler: Handler,
-        eventListener: AudioRendererEventListener,
-        out: ArrayList<Renderer>,
-    ) {
-        val first = out.size
-        super.buildAudioRenderers(
-            context,
-            extensionRendererMode,
-            withoutUnreliablePlatformDecoders(mediaCodecSelector),
-            enableDecoderFallback,
-            audioSink,
-            eventHandler,
-            eventListener,
-            out,
-        )
-        val platform = (first until out.size).firstOrNull { out[it] is MediaCodecAudioRenderer }
-        if (platform != null) {
-            out[platform] = object : MediaCodecAudioRenderer(
-                context, withoutUnreliablePlatformDecoders(mediaCodecSelector), enableDecoderFallback,
-                eventHandler, eventListener, audioSink,
-            ) {
-                override fun onOutputFormatChanged(format: Format, mediaFormat: android.media.MediaFormat?) {
-                    // This executes on the playback thread before the decoded sink
-                    // is configured, including when the decoder is reused.
-                    onSourceFormat(format)
-                    super.onOutputFormatChanged(format, mediaFormat)
-                }
-            }
-        }
-        out.add(FfmpegAudioRenderer(eventHandler, eventListener, audioSink))
-    }
-}
-
-/**
- * [selector] with no decoders for ALAC or AC-4, so `MediaCodecAudioRenderer`
- * reports them unsupported and the track selector hands them to FFmpeg —
- * unless this build's FFmpeg cannot decode one (an ABI it was not built for),
- * where a vendor codec is still better than none. Wraps rather than replaces,
- * so a subclass's own selector (the FLAC one) keeps working underneath.
- *
- * AC-4 joins ALAC for the same reason: the platform decoders that claim it
- * misbehave mid-track, and a codec that fails mid-playback is never retried
- * on the next renderer.
- */
-private fun withoutUnreliablePlatformDecoders(selector: MediaCodecSelector) =
-    MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
-        val ffmpegFirst = when (mimeType) {
-            MimeTypes.AUDIO_ALAC -> ffmpegDecodesAlac
-            MimeTypes.AUDIO_AC4 -> ffmpegDecodesAc4
-            else -> false
-        }
-        if (ffmpegFirst) {
-            emptyList()
-        } else {
-            selector.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
-        }
-    }
-
-/**
- * Asked once per process, and only when such a track is first looked at: the
- * native library then loads on the playback thread, as it did before, rather
- * than on the main thread while a player is built.
- */
-private val ffmpegDecodesAlac by lazy { FfmpegLibrary.supportsFormat(MimeTypes.AUDIO_ALAC) }
-private val ffmpegDecodesAc4 by lazy { FfmpegLibrary.supportsFormat(MimeTypes.AUDIO_AC4) }
 
 /**
  * Every lyric setting the service's lyrics depend on, emitting once per real
