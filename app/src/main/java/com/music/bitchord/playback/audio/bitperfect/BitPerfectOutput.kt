@@ -661,6 +661,9 @@ internal object BitPerfectOutput {
 
     val hasActiveDirectUsb: Boolean get() = active is UsbDirectTransport || parked != null
 
+    /** The mode the current devices and picks resolve to. */
+    val currentMode: BitPerfectMode get() = effectiveMode
+
     /** Whether the current devices and picks still call for Direct USB. */
     val targetsDirectUsb: Boolean get() = effectiveMode == BitPerfectMode.USB_DIRECT
 

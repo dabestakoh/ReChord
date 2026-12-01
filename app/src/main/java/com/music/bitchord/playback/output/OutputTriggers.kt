@@ -65,13 +65,23 @@ internal class OutputTriggers(
             // Also drops a pick whose device has gone.
             router.syncArrivals()
             bluetoothLoss.onRoute(router.routeKind(router.activeDevice()) == AudioRouting.Kind.BLUETOOTH)
+            val modeBefore = BitPerfectOutput.currentMode
             // Only fold USB removal if the physical USB device is still attached (kernel driver handoff),
             // never when the user physically unplugged the USB DAC.
             val usbStillAttached = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null
             if (usbStillAttached && foldUsbHandoff(removedDevices)) return
             BitPerfectOutput.refreshReady(context)
             if (OutputTriggerPolicy.ignoresRemoval(BitPerfectOutput.hasActiveDirectUsb, onlyUsb(removedDevices))) return
-            listener.request(rebuild = rebuildsFor(removedDevices))
+            val unused = OutputTriggerPolicy.removalLeavesOutput(
+                removed = removedDevices.map { it.id },
+                removedUsb = removedDevices.any { AudioRouting.kindOf(it.type) == AudioRouting.Kind.USB },
+                applied = router.appliedDeviceId,
+                active = router.activeDevice()?.id,
+                directHeld = BitPerfectOutput.hasActiveDirectUsb,
+                targetsDirect = BitPerfectOutput.targetsDirectUsb,
+                modeChanged = BitPerfectOutput.currentMode != modeBefore,
+            )
+            listener.request(rebuild = !unused && rebuildsFor(removedDevices))
         }
     }
 

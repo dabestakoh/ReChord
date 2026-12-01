@@ -41,6 +41,26 @@ class OutputTriggerPolicyTest {
         assertTrue(OutputTriggerPolicy.appliesPick(directHeld = false, targetsDirect = true))
     }
 
+    @Test
+    fun removingAnOutputThatPlayedNoPartKeepsThePlayers() {
+        fun leaves(
+            removed: Int = 9, removedUsb: Boolean = false, applied: Int? = 4, active: Int? = 4,
+            held: Boolean = false, targets: Boolean = false, modeChanged: Boolean = false,
+        ) = OutputTriggerPolicy.removalLeavesOutput(
+            listOf(removed), removedUsb, applied, active, held, targets, modeChanged,
+        )
+
+        assertTrue(leaves())
+        assertFalse(leaves(removed = 4))
+        assertFalse(leaves(active = 2))
+        assertFalse(leaves(applied = null, active = null))
+        assertFalse(leaves(modeChanged = true))
+        // A held DAC is not listed by Android, so only its own choice matters.
+        assertTrue(leaves(applied = 9, active = 2, held = true, targets = true))
+        assertFalse(leaves(held = true, targets = false))
+        assertFalse(leaves(removedUsb = true, held = true, targets = true))
+    }
+
     private var listed = true
     private var pauses = 0
     private val guard = BluetoothLossGuard({ listed }) { pauses++ }

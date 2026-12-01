@@ -43,6 +43,10 @@ internal class OutputRouter(
             BitPerfectOutput.systemOutputOnly = value
         }
 
+    /** The output the route was last applied to. */
+    var appliedDeviceId: Int? = null
+        private set
+
     /**
      * What the pipeline last reported, for when the live [Format] carries no
      * usable rate or channel count of its own. Guessing 48 kHz here is what made
@@ -74,6 +78,7 @@ internal class OutputRouter(
         players().forEach { it.setPreferredAudioDevice(preferred.takeUnless { useSystemOutput }) }
 
         val activeDevice = activeDevice()
+        appliedDeviceId = activeDevice?.id
         val routeKind = routeKind(activeDevice)
         onRouteKind(routeKind)
 
