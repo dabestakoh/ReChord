@@ -105,6 +105,8 @@ import com.music.bitchord.playback.output.AudioErrorRecovery
 import com.music.bitchord.playback.output.OutputCoordinator
 import com.music.bitchord.playback.output.MeasuredStream
 import com.music.bitchord.playback.output.OutputRouter
+import com.music.bitchord.playback.output.BluetoothLossGuard
+import com.music.bitchord.playback.output.OutputTriggers
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectRoutingSink
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices
@@ -677,58 +679,10 @@ class PlaybackService : MediaLibraryService() {
                 val measured = format.measure()
                 MeasuredStream(measured.sampleRateHz, measured.channels, measured.bitDepth)
             },
-            onRouteKind = ::noteOutputRoute,
+            onRouteKind = { bluetoothLoss.onRoute(it == AudioRouting.Kind.BLUETOOTH) },
         )
     }
     @Volatile private var measuredOutputSource: Pair<String, Format>? = null
-    private val outputDeviceCallback = object : AudioDeviceCallback() {
-        override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
-            queueUndoRouteRevision++
-            invalidateQueueUndo()
-            forgetOutputFailures()
-            // A new connection takes over; [AudioRouting.sync] drops any earlier pick.
-            if (!outputRouter.syncArrivals() && foldUsbHandoffCallback(addedDevices)) return
-            BitPerfectOutput.refreshReady(this@PlaybackService)
-            requestOutputReconfiguration(rebuild = shouldRebuildBitPerfectOutput(addedDevices))
-        }
-        override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
-            queueUndoRouteRevision++
-            invalidateQueueUndo()
-            forgetOutputFailures()
-            // Also drops a pick whose device has gone.
-            outputRouter.syncArrivals()
-            noteOutputRoute(outputRouter.routeKind(outputRouter.activeDevice()))
-            // Only fold USB removal if the physical USB device is still attached (kernel driver handoff),
-            // never when the user physically unplugged the USB DAC.
-            val usbStillAttached = com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices.manager(this@PlaybackService)
-                ?.let(com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices::audioDevice) != null
-            if (usbStillAttached && foldUsbHandoffCallback(removedDevices)) return
-            BitPerfectOutput.refreshReady(this@PlaybackService)
-            if (BitPerfectOutput.hasActiveDirectUsb && removedDevices.all { AudioRouting.kindOf(it.type) == AudioRouting.Kind.USB }) {
-                return
-            }
-            requestOutputReconfiguration(rebuild = shouldRebuildBitPerfectOutput(removedDevices))
-        }
-
-        private fun foldUsbHandoffCallback(devices: Array<AudioDeviceInfo>): Boolean {
-            if (devices.isEmpty() || devices.any { AudioRouting.kindOf(it.type) != AudioRouting.Kind.USB }) return false
-            val mode = AppSettings.bitPerfectMode.value
-            // Direct claims/releases the kernel interface itself. Physical USB
-            // attach/detach and permissions are handled by UsbDirectDevices.
-            if (mode != BitPerfectMode.USB_DIRECT && !BitPerfectOutput.directHandbackRecent) return false
-            outputRouter.apply()
-            return true
-        }
-
-        private fun shouldRebuildBitPerfectOutput(devices: Array<AudioDeviceInfo>): Boolean =
-            AppSettings.bitPerfectMode.value != BitPerfectMode.OFF && devices.any {
-                it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                    com.music.bitchord.playback.audio.bitperfect.ExclusiveTransport.isWiredHiResDevice(it) ||
-                    AudioRouting.kindOf(it.type) == AudioRouting.Kind.BLUETOOTH
-            }
-    }
-
     /**
      * The player the session is on. Swaps with [spare] at every crossfade — see
      * [adoptPlayer] — so anything reading it must read it *now* rather than
@@ -809,34 +763,38 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    /** Losing Bluetooth pauses, as players do; other outputs hand playback on. */
-    private val noisyReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
-            if (heardOnBluetooth ||
-                outputRouter.routeKind(outputRouter.activeDevice()) == AudioRouting.Kind.BLUETOOTH
-            ) {
-                pauseForBluetoothLoss()
-            }
-        }
-    }
-
-    /** Whether the route last applied was Bluetooth, which a removal replaces before it is noticed. */
-    private var heardOnBluetooth = false
-
-    private fun pauseForBluetoothLoss() {
-        if (unfinishedRebuild != null) rebuildIntent = false
-        player?.pause()
-    }
-
-    /** Pauses when the Bluetooth output being heard is lost, whoever sees it first. */
-    private fun noteOutputRoute(kind: AudioRouting.Kind) {
-        if (heardOnBluetooth && kind != AudioRouting.Kind.BLUETOOTH) {
-            val listed = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+    private val bluetoothLoss = BluetoothLossGuard(
+        bluetoothListed = {
+            audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
                 ?.any { AudioRouting.kindOf(it.type) == AudioRouting.Kind.BLUETOOTH } == true
-            if (!listed) pauseForBluetoothLoss()
-        }
-        heardOnBluetooth = kind == AudioRouting.Kind.BLUETOOTH
+        },
+        pause = {
+            if (unfinishedRebuild != null) rebuildIntent = false
+            player?.pause()
+        },
+    )
+
+    private val outputTriggers by lazy {
+        OutputTriggers(
+            context = this,
+            scope = scope,
+            audioManager = audioManager,
+            router = outputRouter,
+            bluetooth = bluetoothTracker,
+            bluetoothLoss = bluetoothLoss,
+            listener = object : OutputTriggers.Listener {
+                override fun onDevicesChanging() {
+                    queueUndoRouteRevision++
+                    invalidateQueueUndo()
+                }
+
+                override fun forgetOutputFailures() = this@PlaybackService.forgetOutputFailures()
+
+                override fun request(rebuild: Boolean) = requestOutputReconfiguration(rebuild)
+
+                override fun reroute() = outputRouter.apply()
+            },
+        )
     }
 
     private fun stoppedByOutput(target: Player): Boolean {
@@ -1689,16 +1647,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         bluetoothTracker.start()
-        scope.launch {
-            // A codec change (LDAC 24-bit ↔ SBC) can flip float output on or off,
-            // which needs a sink rebuild, not just a route refresh. Any other real
-            // change — codec name, sample rate — still refreshes the route, so the
-            // readout follows it; only the update timestamp is ignored.
-            bluetoothTracker.telemetry
-                .map { it.copy(lastUpdatedMs = 0L) }
-                .distinctUntilChanged()
-                .collect { requestOutputReconfiguration() }
-        }
+        outputTriggers.observeBluetooth()
         scope.launch {
             // Every resolve reads the ceiling afresh, but not everything that
             // plays is resolved afresh — see [onCeilingLowered].
@@ -2104,15 +2053,7 @@ class PlaybackService : MediaLibraryService() {
         // to be audible. Without it a crossfade would audibly change EQ halfway
         // through, and again at every handoff.
         sparePlayer.audioSessionId = exoPlayer.audioSessionId
-        // Seeds the connection order before the first callback lists what is already here.
-        outputRouter.syncArrivals()
-        audioManager?.registerAudioDeviceCallback(outputDeviceCallback, null)
-        ContextCompat.registerReceiver(
-            this,
-            noisyReceiver,
-            IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
+        outputTriggers.registerDevices()
         outputRouter.apply()
 
         AppSettings.audioSessionId.value = exoPlayer.audioSessionId
@@ -4516,7 +4457,7 @@ class PlaybackService : MediaLibraryService() {
      * Two focus-handling players in one process fight each other: the standby
      * taking focus as it starts would have Media3 pause the player that lost it,
      * cutting the outgoing track dead instead of fading it. Focus follows the
-     * session. "Becoming noisy" is [noisyReceiver]'s: only Bluetooth loss pauses.
+     * session. "Becoming noisy" is [outputTriggers]' to hear: only Bluetooth loss pauses.
      */
     private fun setSessionOwner(target: ExoPlayer, owns: Boolean) {
         target.setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ owns)
@@ -8518,87 +8459,13 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         }
-        scope.launch {
-            AudioRouting.selectedId.drop(1).collect {
-                forgetOutputFailures()
-                BitPerfectOutput.refreshReady(this@PlaybackService)
-                // A pick that leaves the held DAC has to be applied; one that keeps it does not.
-                if (BitPerfectOutput.hasActiveDirectUsb && BitPerfectOutput.targetsDirectUsb) return@collect
-                requestOutputReconfiguration(rebuild = AppSettings.bitPerfectMode.value != BitPerfectMode.OFF)
-            }
-        }
-        scope.launch {
-            AppSettings.outputPcmMode.drop(1).collect { requestOutputReconfiguration() }
-        }
-        // Direct USB needs Android's permission to the DAC, asked for when the
-        // mode is chosen and again whenever a DAC is attached. An attachment
-        // or permission change invalidates the active USB session.
-        UsbDirectDevices.init(this)
-        BitPerfectOutput.watch(this)
+        outputTriggers.observe()
         scope.launch {
             var available = false
             DacVolume.level.collect { level ->
                 val now = level != null
                 (mediaSession?.player as? SessionPlayer)?.onDacVolumeChanged(routeChanged = now != available)
                 available = now
-            }
-        }
-        var usbAccess = BitPerfectOutput.usbAccessSignature(this)
-        UsbDirectDevices.onChanged = {
-            // A DAC plugged in or out while its interface is claimed shows only here.
-            val arrived = outputRouter.syncArrivals()
-            BitPerfectOutput.refreshReady(this)
-            if (arrived) {
-                forgetOutputFailures()
-                requestOutputReconfiguration(rebuild = AppSettings.bitPerfectMode.value != BitPerfectMode.OFF)
-            }
-            scope.launch {
-                val access = BitPerfectOutput.usbAccessSignature(this@PlaybackService)
-                val changed = access != usbAccess
-                usbAccess = access
-                if (AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT) {
-                    UsbDirectDevices.requestPermission(this@PlaybackService)
-                    // A grant moves the playing track onto Direct USB at once.
-                    if (changed) requestOutputReconfiguration(rebuild = true)
-                }
-            }
-        }
-        scope.launch {
-            // The sinks decide per format, so the playing track only moves on
-            // or off the exclusive output when its sink is configured again.
-            AppSettings.bitPerfectMode.collect { mode ->
-                BitPerfectOutput.refreshReady(this@PlaybackService)
-                UsbDirectDevices.setAttachPromptEnabled(this@PlaybackService, mode == BitPerfectMode.USB_DIRECT)
-                if (mode == BitPerfectMode.USB_DIRECT) UsbDirectDevices.requestPermission(this@PlaybackService)
-            }
-        }
-        scope.launch {
-            AppSettings.bitPerfectMode.drop(1).collect { mode ->
-                if (mode == BitPerfectMode.USB_DIRECT) {
-                    UsbDirectDevices.requestPermission(this@PlaybackService, force = true)
-                }
-                requestOutputReconfiguration(rebuild = true)
-            }
-        }
-        scope.launch {
-            AppSettings.wiredHiResDriver.drop(1).collect {
-                BitPerfectOutput.refreshReady(this@PlaybackService)
-                requestOutputReconfiguration(rebuild = true)
-            }
-        }
-        scope.launch {
-            AppSettings.usbSoftwareVolume.drop(1).collect {
-                BitPerfectOutput.refreshReady(this@PlaybackService)
-                if (AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT) {
-                    requestOutputReconfiguration(rebuild = true)
-                }
-            }
-        }
-        scope.launch {
-            AppSettings.convertForLimitedDac.drop(1).collect {
-                if (AppSettings.bitPerfectMode.value != BitPerfectMode.OFF) {
-                    requestOutputReconfiguration(rebuild = true)
-                }
             }
         }
         scope.launch {
@@ -9135,8 +9002,7 @@ class PlaybackService : MediaLibraryService() {
         castPlayback.release()
         closeAudioEffectSession()
         bluetoothTracker.stop()
-        audioManager?.unregisterAudioDeviceCallback(outputDeviceCallback)
-        runCatching { unregisterReceiver(noisyReceiver) }
+        outputTriggers.close()
         outputRouter.useSystemOutput = false
         partySync?.stop()
         partySync = null

@@ -1,0 +1,74 @@
+package com.music.bitchord.playback.output
+
+import com.music.bitchord.data.settings.BitPerfectMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OutputTriggerPolicyTest {
+    private val modes = BitPerfectMode.entries
+
+    @Test
+    fun onlyADirectUsbHandoffOfUsbOutputsIsFolded() {
+        for (mode in modes) {
+            assertFalse(OutputTriggerPolicy.foldsUsbHandoff(onlyUsb = false, mode, handbackRecent = true))
+            assertTrue(OutputTriggerPolicy.foldsUsbHandoff(onlyUsb = true, mode, handbackRecent = true))
+            assertEquals(
+                mode == BitPerfectMode.USB_DIRECT,
+                OutputTriggerPolicy.foldsUsbHandoff(onlyUsb = true, mode, handbackRecent = false),
+            )
+        }
+    }
+
+    @Test
+    fun playersAreRebuiltOnlyWithBitPerfectOn() {
+        for (mode in modes) {
+            val on = mode != BitPerfectMode.OFF
+            assertEquals(on, OutputTriggerPolicy.rebuildsForDevices(mode, anyExclusiveCapable = true))
+            assertFalse(OutputTriggerPolicy.rebuildsForDevices(mode, anyExclusiveCapable = false))
+            assertEquals(on, OutputTriggerPolicy.rebuildsForSelection(mode))
+        }
+    }
+
+    @Test
+    fun aHeldDacIgnoresItsOwnRemovalAndAPickThatKeepsIt() {
+        assertTrue(OutputTriggerPolicy.ignoresRemoval(directHeld = true, onlyUsb = true))
+        assertFalse(OutputTriggerPolicy.ignoresRemoval(directHeld = true, onlyUsb = false))
+        assertFalse(OutputTriggerPolicy.ignoresRemoval(directHeld = false, onlyUsb = true))
+        assertFalse(OutputTriggerPolicy.appliesPick(directHeld = true, targetsDirect = true))
+        assertTrue(OutputTriggerPolicy.appliesPick(directHeld = true, targetsDirect = false))
+        assertTrue(OutputTriggerPolicy.appliesPick(directHeld = false, targetsDirect = true))
+    }
+
+    private var listed = true
+    private var pauses = 0
+    private val guard = BluetoothLossGuard({ listed }) { pauses++ }
+
+    @Test
+    fun losingTheHeardBluetoothOutputPausesOnce() {
+        guard.onRoute(isBluetooth = true)
+        listed = false
+        guard.onRoute(isBluetooth = false)
+        guard.onRoute(isBluetooth = false)
+        assertEquals(1, pauses)
+    }
+
+    @Test
+    fun movingOffBluetoothThatIsStillThereDoesNotPause() {
+        guard.onRoute(isBluetooth = true)
+        guard.onRoute(isBluetooth = false)
+        guard.onBecomingNoisy { false }
+        assertEquals(0, pauses)
+    }
+
+    @Test
+    fun theNoisyNoticePausesOnlyOnBluetooth() {
+        guard.onBecomingNoisy { false }
+        assertEquals(0, pauses)
+        guard.onBecomingNoisy { true }
+        guard.onRoute(isBluetooth = true)
+        guard.onBecomingNoisy { false }
+        assertEquals(2, pauses)
+    }
+}
