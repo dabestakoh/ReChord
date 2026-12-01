@@ -1282,7 +1282,7 @@ class PlaybackService : MediaLibraryService() {
             val channels = measured.channels?.let { "${it}ch" } ?: "?ch"
             TrackLog.i(
                 "DECODE",
-                "$nerdStats.audioFormatFor <- ${format.sampleMimeType} $khz $kbps $depth $channels",
+                "${nerdStats.audioFormatFor} <- ${format.sampleMimeType} $khz $kbps $depth $channels",
                 about = nerdStats.audioFormatFor,
             )
             dsp.activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(format.sampleMimeType)
