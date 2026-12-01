@@ -114,68 +114,22 @@ class DacMemoryTest {
     }
 
     @Test
-    fun aRefusedVolumeRequestIsMadeOnceAndOwesNothingMore() {
-        val request = MediaCapRequest()
-        var asked = 0
-        request.arm()
-        assertEquals(MediaCapRequest.Outcome.REFUSED, request.attempt(targetsDac = true) { asked++; false })
-        repeat(100) {
-            assertEquals(MediaCapRequest.Outcome.NOT_DUE, request.attempt(targetsDac = true) { asked++; false })
-        }
-        assertEquals(1, asked)
-        assertEquals(false, request.pending)
-    }
-
-    @Test
-    fun theVolumeRequestWaitsUntilMediaTargetsTheDac() {
-        val request = MediaCapRequest()
-        var asked = 0
-        request.arm()
-        assertEquals(MediaCapRequest.Outcome.NOT_TARGETED, request.attempt(targetsDac = false) { asked++; true })
-        assertEquals(0, asked)
-        assertEquals(MediaCapRequest.Outcome.LOWERED, request.attempt(targetsDac = true) { asked++; true })
-        assertEquals(1, asked)
-    }
-
-    @Test
-    fun aFailingOrClearedVolumeRequestNeverRepeats() {
-        val request = MediaCapRequest()
-        request.arm()
-        assertEquals(MediaCapRequest.Outcome.REFUSED, request.attempt(targetsDac = true) { throw SecurityException() })
-        request.arm()
-        request.clear()
-        assertEquals(MediaCapRequest.Outcome.NOT_DUE, request.attempt(targetsDac = true) { true })
-    }
-
-    @Test
-    fun aDacThatRefusedIsNotAskedAgainUntilItLeaves() {
-        val request = MediaCapRequest()
-        request.armForNew("dac")
-        request.attempt(targetsDac = true) { false }
-        request.refusedBy("dac")
-        request.armForNew("dac")
-        assertEquals(false, request.pending)
-        request.armForNew("other")
-        assertEquals(true, request.pending)
-        request.clear()
-        request.armForNew("dac")
-        assertEquals(true, request.pending)
-    }
-
-    @Test
-    fun theMediaVolumeIsOnlyEverLowered() {
-        assertEquals(90, DacMemory.mediaIndexCap(current = 150, max = 150))
-        assertEquals(10, DacMemory.mediaIndexCap(current = 10, max = 150))
-        assertEquals(9, DacMemory.mediaIndexCap(current = 15, max = 15))
-    }
-
-    @Test
-    fun theMediaCapIsRememberedApartFromTheVolume() {
-        memory.markMediaCapped(dac)
-        assertEquals(true, memory.mediaCapped(dac))
+    fun theMediaVolumeIsRememberedPerDacApartFromTheVolume() {
+        assertNull(memory.mediaVolume(dac))
+        memory.saveMediaVolume(dac, 1f)
+        memory.saveMediaVolume(dac, 0f)
+        assertEquals(1f, memory.mediaVolume(dac))
         assertNull(memory.volume(dac))
+        assertNull(memory.mediaVolume(DacId.usb("3:4:maker:other", "A")))
+        // Without the serial number the latest choice for the model stands.
+        memory.saveMediaVolume(DacId.usb("1:2:maker:dac", ""), 0.25f)
+        memory.saveMediaVolume(dac, 0.8f)
+        assertEquals(0.8f, memory.mediaVolume(DacId.usb("1:2:maker:dac", "")))
         memory.clear()
-        assertEquals(false, memory.mediaCapped(dac))
+        assertNull(memory.mediaVolume(dac))
+        assertEquals(90, DacMemory.mediaIndex(DacMemory.MEDIA_DEFAULT, 150))
+        assertEquals(9, DacMemory.mediaIndex(DacMemory.MEDIA_DEFAULT, 15))
+        assertEquals(113, DacMemory.mediaIndex(113f / 150f, 150))
     }
 
     @Test

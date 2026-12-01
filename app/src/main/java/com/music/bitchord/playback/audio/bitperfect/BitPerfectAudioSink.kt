@@ -124,6 +124,9 @@ internal class BitPerfectAudioSink(
         }
     }
 
+    /** What normal output must be scaled by while Android's volume cannot be lowered. */
+    fun normalReductionGain(): Float = outputs.normalReductionGain()
+
     /** Normal output is taking over, so the DAC may switch before it is heard here again. */
     fun noteNormalOutput() = outputs.forgetLeadIn()
 
@@ -385,19 +388,17 @@ internal class BitPerfectAudioSink(
             converterDrained = convert?.drain(wire) ?: true
         }
         wire.flip()
-        outputs.softwareLevel(active)?.let { level ->
-            val gain = BitPerfectPcm.softwareGain(level)
-            if (gain != 1.0) {
-                BitPerfectPcm.applyGain(
-                    wire, 0, wire, 0, wire.limit(), active.outputBits, active.validBits, gain,
-                )
-            }
+        val level = outputs.softwareLevel(active)?.let(BitPerfectPcm::softwareGain) ?: 1.0
+        val gain = level * outputs.reductionGain(active)
+        if (gain != 1.0) {
+            BitPerfectPcm.applyGain(wire, 0, wire, 0, wire.limit(), active.outputBits, active.validBits, gain)
         }
     }
 
     /** The gain in effect on [active]: the sink's own where it scales, else the transport's. */
     private fun gainOn(active: BitPerfectTransport): Float =
-        outputs.softwareLevel(active)?.let { BitPerfectPcm.softwareGain(it).toFloat() } ?: active.appliedGain
+        (outputs.softwareLevel(active)?.let { BitPerfectPcm.softwareGain(it).toFloat() } ?: active.appliedGain) *
+            outputs.reductionGain(active)
 
     private fun refresh(active: BitPerfectTransport, pcm: DecodedPcmStaging, fencing: Boolean = false) {
         val health = active.healthCheck()
@@ -728,7 +729,7 @@ internal class BitPerfectAudioSink(
                 openingUsb = active.driver == BitPerfectDriver.USB_DIRECT && !advancingReported,
                 sourceBits = current?.sourceBits ?: 0,
                 sourceRateHz = current?.sampleRate ?: 0,
-                exact = exact && converter == null,
+                exact = exact && converter == null && outputs.reductionGain(active) == 1f,
                 dacLimited = converter != null,
                 selectedVolumeMode = if (outputs.softwareLevel(active) != null) {
                     UsbVolumeMode.SOFTWARE

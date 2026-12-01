@@ -75,6 +75,12 @@ internal interface BitPerfectOutputs {
     /** The volume the sink must apply to [transport]'s samples; null when it applies none. */
     fun softwareLevel(transport: BitPerfectTransport): Float? = null
 
+    /** The share of the signal let through on [transport] while Android's volume cannot be lowered. */
+    fun reductionGain(transport: BitPerfectTransport): Float = 1f
+
+    /** The same for normal output. */
+    fun normalReductionGain(): Float = 1f
+
     /** Silence to play on [transport] before the music; 0 when none is due. */
     fun leadInMs(transport: BitPerfectTransport, sourceBits: Int): Int = 0
 
@@ -185,6 +191,13 @@ internal object BitPerfectOutput {
         if (watching) return
         watching = true
         val app = context.applicationContext
+        app.contentResolver.registerContentObserver(
+            android.provider.Settings.System.CONTENT_URI,
+            true,
+            object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) = onMediaVolumeChanged(app)
+            },
+        )
         app.getSystemService(AudioManager::class.java)?.registerAudioDeviceCallback(
             object : android.media.AudioDeviceCallback() {
                 override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) = refreshReady(app)
@@ -199,6 +212,7 @@ internal object BitPerfectOutput {
     private var lastAndroidUsbId: Int? = null
     @Volatile private var effectiveMode: BitPerfectMode = BitPerfectMode.OFF
 
+    private const val ROUTE_CHECK_INTERVAL_MS = 1_000L
     private const val CAPABILITY_PREFS = "rechord_dac_capabilities"
     private const val MEMORY_PREFS = "rechord_dac_memory"
     private const val LEGACY_VOLUME_PREFIX = "usb_sw_vol_"
@@ -400,10 +414,12 @@ internal object BitPerfectOutput {
         refreshRateSwitching(context)
         // A parked claim lasts only while Direct USB would still open it the same way.
         parkedStream?.let { if (!isParkedPolicyCurrent(it)) closeParked() }
-        // A DAC that has left owes nothing.
-        if (!usbDacPresent(context)) mediaCap.clear()
-        armMediaCapForNewDac(context, audio)
-        applyMediaCap(context)
+        // A DAC that has left owes nothing; a change of path asks it again.
+        if (!usbDacPresent(context) || effectiveMode != volumeMode) forgetMediaVolume()
+        volumeMode = effectiveMode
+        leaveMediaIfOffDac(context)
+        armMediaVolume(context)
+        applyMediaVolume(context)
         refreshFixedVolumeDevice(context, directDevice)
         val direct = active as? UsbDirectTransport
         val attachment = usbSettings.attachment
@@ -468,12 +484,19 @@ internal object BitPerfectOutput {
                 // Normal output cannot start while the DAC is still claimed.
                 closeParked()
                 val pending = normalOutputPending(app)
-                // Android has the DAC back: lower its volume before sound arrives.
-                if (!pending) applyMediaCap(app)
+                // Android has the DAC back: set its volume before sound arrives.
+                if (!pending) {
+                    followMediaRoute(app)
+                    applyMediaVolume(app)
+                }
                 return pending
             }
 
             override fun softwareLevel(transport: BitPerfectTransport) = sinkLevel(transport)
+
+            override fun reductionGain(transport: BitPerfectTransport) = reductionOn(transport)
+
+            override fun normalReductionGain() = mediaGuard.gain
 
             override fun leadInMs(transport: BitPerfectTransport, sourceBits: Int) =
                 this@BitPerfectOutput.leadInMs(transport, sourceBits)
@@ -915,10 +938,9 @@ internal object BitPerfectOutput {
             transport.driver != BitPerfectDriver.ANDROID_MIXER &&
             chosen?.attachment?.startsWith(WIRED_ATTACHMENT) == false
         if (androidUsb) {
-            // A DAC first met on an Android output has its media volume lowered.
-            val id = chosen?.takeIf { usbDacPresent(context) }?.let { dacId(context, audio, it.attachment) }
-            if (id != null && !dacMemory(context).mediaCapped(id)) mediaCap.armForNew(id)
-            applyMediaCap(context)
+            // The DAC's media volume is in place before any audio.
+            armMediaVolume(context, androidDrives = true)
+            applyMediaVolume(context)
         }
         // Why a preferred output was passed over is for the logs, not the screen.
         supervisor.note?.let { Log.i(TAG, "Using ${transport.driver.label} for $format; passed over $it") }
@@ -1043,7 +1065,11 @@ internal object BitPerfectOutput {
                 volumeTarget = VolumeTarget(direct, id)
             }
         } catch (error: BitPerfectTransportException) {
-            if (error.awaitsHandback) handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
+            if (error.awaitsHandback) {
+                handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
+                // The claim may have reset what Android had set.
+                forgetMediaVolume()
+            }
             if (error.message == "volume_unavailable") {
                 prefs.edit().putBoolean("usb_hw_vol_$devKey", false).apply()
                 _usbHasHardwareVolume.value = false
@@ -1065,8 +1091,16 @@ internal object BitPerfectOutput {
         return sinkVolume?.takeIf { it.transport === transport }?.level ?: DacMemory.START_CAP
     }
 
-    /** Due when the USB DAC's media volume must be lowered once Android drives it. */
-    private val mediaCap = MediaCapRequest()
+    private val mediaVolume = MediaVolumeRequest()
+
+    /** What the bound [MediaVolumeGuard] needs to know about Android's volume steps. */
+    @Volatile private var volumeSteps: ((Int, Int) -> Float)? = null
+    private val mediaGuard = MediaVolumeGuard { current, target -> volumeSteps?.invoke(current, target) ?: 1f }
+
+    /** The last media volume step seen on the DAC, so only a change counts as the listener's. */
+    private var seenMediaIndex: Int? = null
+    private var volumeMode: BitPerfectMode? = null
+    private var routeCheckedAtMs = 0L
 
     /**
      * Whether USB still lists the DAC. Android drops its output a moment after
@@ -1075,49 +1109,166 @@ internal object BitPerfectOutput {
     private fun usbDacPresent(context: Context): Boolean =
         UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null
 
-    /** A USB DAC new to Android's outputs is due the cap, bit-perfect on or off. */
-    private fun armMediaCapForNewDac(context: Context, audio: AudioManager?) {
-        val usb = audio?.let(MixerTransport::usbDevice) ?: return
+    /** A USB DAC that Android drives is due its media volume, bit-perfect on or off. */
+    private fun armMediaVolume(context: Context, androidDrives: Boolean = false) {
+        val manager = UsbDirectDevices.manager(context) ?: return
+        val device = UsbDirectDevices.audioDevice(manager) ?: return
         // Direct USB is about to take this one over and set its own volume.
-        val manager = UsbDirectDevices.manager(context)
-        val direct = effectiveMode == BitPerfectMode.USB_DIRECT &&
-            manager?.let(UsbDirectDevices::audioDevice)?.let(manager::hasPermission) == true
-        if (direct) return
-        if (!usbDacPresent(context)) return
-        val id = dacId(context, audio, ANDROID_USB_ATTACHMENT + usb.id) ?: return
-        if (!dacMemory(context).mediaCapped(id)) mediaCap.armForNew(id)
+        if (!androidDrives && effectiveMode == BitPerfectMode.USB_DIRECT && manager.hasPermission(device)) return
+        mediaVolume.arm(device.deviceId)
+    }
+
+    private fun forgetMediaVolume() {
+        mediaVolume.clear()
+        mediaGuard.release()
+        seenMediaIndex = null
     }
 
     /**
-     * Lowers, never raises, the media volume to [DacMemory.MEDIA_CAP] before sound
-     * reaches a USB DAC through Android. One request, best effort: Android keeps
-     * that volume per output, only sets the active one and may ignore the
-     * request, and playback carries on either way. A bit-perfect mixer ignores
-     * the volume and Direct USB bypasses it.
+     * Puts the listener's media volume, else [DacMemory.MEDIA_DEFAULT], in place
+     * before sound reaches a USB DAC through Android. Android keeps that volume
+     * per output, only sets the active one and may ignore the request: playback
+     * carries on, and where it shows more than the default ReChord plays quieter.
+     * A bit-perfect mixer ignores the volume and Direct USB bypasses it.
      */
     @Synchronized
-    private fun applyMediaCap(context: Context) {
-        if (!mediaCap.pending) return
+    private fun applyMediaVolume(context: Context) {
         val open = active
-        if (open is UsbDirectTransport || open?.driver == BitPerfectDriver.ANDROID_MIXER) return
+        if (open is UsbDirectTransport || open?.driver == BitPerfectDriver.ANDROID_MIXER) {
+            // ReChord's volume applies here; the next Android path asks afresh.
+            forgetMediaVolume()
+            return
+        }
+        if (!mediaVolume.pending) return
         val audio = context.getSystemService(AudioManager::class.java) ?: return
         val usb = MixerTransport.usbDevice(audio) ?: return
-        if (!usbDacPresent(context)) return
-        val outcome = mediaCap.attempt(mediaTargetsUsb(audio)) {
-            val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-            val cap = DacMemory.mediaIndexCap(current, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
-            if (cap < current) audio.setStreamVolume(AudioManager.STREAM_MUSIC, cap, 0)
-            // Refused or ignored by the phone, Do Not Disturb or a fixed volume.
-            audio.getStreamVolume(AudioManager.STREAM_MUSIC) <= cap
-        }
-        if (outcome != MediaCapRequest.Outcome.LOWERED && outcome != MediaCapRequest.Outcome.REFUSED) return
+        // Playback is going elsewhere: the request waits.
+        if (!mediaOnDac(audio)) return
+        val attached = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) ?: return
         val id = dacId(context, audio, ANDROID_USB_ATTACHMENT + usb.id) ?: return
-        if (outcome == MediaCapRequest.Outcome.LOWERED) {
-            dacMemory(context).markMediaCapped(id)
-        } else {
-            mediaCap.refusedBy(id)
-            Log.w(TAG, "Android did not lower the media volume")
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val fallback = DacMemory.mediaIndex(DacMemory.MEDIA_DEFAULT, max)
+        val certain = mediaDacCertain(context, audio)
+        val saved = if (certain) dacMemory(context).mediaVolume(id) else null
+        val target = saved?.let { DacMemory.mediaIndex(it, max) } ?: fallback
+        val outcome = mediaVolume.attempt(
+            attachment = attached.deviceId,
+            targetsDac = true,
+            target = target,
+            fallback = fallback,
+            read = { audio.getStreamVolume(AudioManager.STREAM_MUSIC) },
+            set = { audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) },
+            mayRaise = certain,
+        )
+        if (outcome != MediaVolumeRequest.Outcome.Applied && outcome !is MediaVolumeRequest.Outcome.Refused) return
+        seenMediaIndex = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (outcome is MediaVolumeRequest.Outcome.Refused) {
+            Log.w(TAG, "Android did not set the media volume")
         }
+        // This request supersedes any earlier reduction, another DAC's included.
+        if (outcome is MediaVolumeRequest.Outcome.Refused && outcome.current > fallback) {
+            volumeSteps = { current, goal -> reductionGain(audio, usb.type, current, goal, max) }
+            mediaGuard.engage(outcome.current, fallback)
+        } else {
+            mediaGuard.release()
+        }
+    }
+
+    private fun reductionGain(audio: AudioManager, type: Int, current: Int, target: Int, max: Int): Float {
+        fun decibels(index: Int) = if (Build.VERSION.SDK_INT >= 28) {
+            runCatching { audio.getStreamVolumeDb(AudioManager.STREAM_MUSIC, index, type) }.getOrNull()
+        } else {
+            null
+        }
+        return MediaVolumeGuard.gainFor(current, target, max, decibels(current), decibels(target))
+    }
+
+    /** A system setting changed: save the DAC's media volume if the listener moved it. */
+    @Synchronized
+    private fun onMediaVolumeChanged(context: Context) {
+        applyMediaVolume(context)
+        val audio = context.getSystemService(AudioManager::class.java) ?: return
+        val attached = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) ?: return
+        val open = active
+        if (open is UsbDirectTransport || open?.driver == BitPerfectDriver.ANDROID_MIXER) return
+        if (!mediaVolume.isSettled(attached.deviceId)) return
+        val usb = MixerTransport.usbDevice(audio) ?: return
+        if (!mediaOnDac(audio)) {
+            forgetMediaVolume()
+            return
+        }
+        if (!mediaDacCertain(context, audio)) {
+            mediaGuard.onVolume(audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+            return
+        }
+        val index = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (index == seenMediaIndex) return
+        seenMediaIndex = index
+        // A level above the default reached while still reducing is not a choice of one.
+        if (mediaGuard.engaged && !mediaGuard.onVolume(index)) return
+        val id = dacId(context, audio, ANDROID_USB_ATTACHMENT + usb.id) ?: return
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        dacMemory(context).saveMediaVolume(id, index.toFloat() / max)
+    }
+
+    /**
+     * Follows media on and off the DAC, which no device callback reports: a
+     * reduction ends once media has left, never before, and the DAC is asked
+     * again when media returns. Looked up at most once a second.
+     */
+    @Synchronized
+    private fun followMediaRoute(context: Context) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - routeCheckedAtMs < ROUTE_CHECK_INTERVAL_MS) return
+        routeCheckedAtMs = now
+        leaveMediaIfOffDac(context)
+        armMediaVolume(context, androidDrives = true)
+    }
+
+    @Synchronized
+    private fun leaveMediaIfOffDac(context: Context) {
+        val attached = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)
+        if (!mediaGuard.engaged && (attached == null || !mediaVolume.isSettled(attached.deviceId))) return
+        val audio = context.getSystemService(AudioManager::class.java) ?: return
+        if (!mediaOnDac(audio)) forgetMediaVolume()
+    }
+
+    /**
+     * Whether ReChord's media is on the USB DAC: Android routes media there and
+     * the listener's pick, or the newest connection, does not send it elsewhere.
+     */
+    private fun mediaOnDac(audio: AudioManager): Boolean {
+        val wanted = selectedOutputKind(audio) ?: AudioRouting.newestKind
+        return (wanted == null || wanted == AudioRouting.Kind.USB) && mediaTargetsUsb(audio)
+    }
+
+    /** The reduction for [transport]: only an exclusive output on a USB DAC that follows media volume. */
+    private fun reductionOn(transport: BitPerfectTransport): Float {
+        if (transport.driver == BitPerfectDriver.USB_DIRECT || transport.driver == BitPerfectDriver.ANDROID_MIXER) {
+            return 1f
+        }
+        return if (leadTarget?.first === transport) mediaGuard.gain else 1f
+    }
+
+    /**
+     * Whether the DAC whose volume would be read or set is known: Android must
+     * say where media plays, which it only does from Android 13, and one USB DAC
+     * must be attached.
+     */
+    private fun mediaDacCertain(context: Context, audio: AudioManager): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return false
+        val usbOutputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .filter { AudioRouting.kindOf(it.type) == AudioRouting.Kind.USB }
+            .map { it.address }
+            .distinct()
+        val attached = UsbDirectDevices.manager(context)?.deviceList?.values.orEmpty().count { device ->
+            (0 until device.interfaceCount).any {
+                val iface = device.getInterface(it)
+                iface.interfaceClass == android.hardware.usb.UsbConstants.USB_CLASS_AUDIO &&
+                    iface.interfaceSubclass == 2
+            }
+        }
+        return usbOutputs.size == 1 && attached == 1
     }
 
     private fun mediaTargetsUsb(audio: AudioManager): Boolean {
@@ -1190,7 +1341,7 @@ internal object BitPerfectOutput {
     )
 
     /** The DAC behind the open transport; null on an output that gets no lead-in. */
-    private var leadTarget: Pair<BitPerfectTransport, DacId>? = null
+    @Volatile private var leadTarget: Pair<BitPerfectTransport, DacId>? = null
     private var leadDue: Pair<BitPerfectTransport, LeadFormat>? = null
     private var leadHeard: LeadFormat? = null
 
@@ -1333,7 +1484,11 @@ internal object BitPerfectOutput {
             ?.let(UsbDirectDevices::manager)
             ?.let(UsbDirectDevices::audioDevice) != null
         if (usbStillAttached) handback.start() else handback.clear()
-        if (usbStillAttached) mediaCap.arm() else mediaCap.clear()
+        // Direct USB drove the DAC: Android's volume is due again.
+        forgetMediaVolume()
+        // Android drives the released DAC at full hardware volume, whichever
+        // driver stays selected.
+        if (usbStillAttached) appContextForApprovals?.let { armMediaVolume(it, androidDrives = true) }
         publishVolume(null)
         DacVolume.onSoftwareLevel(null)
     }
@@ -1403,7 +1558,7 @@ internal object BitPerfectOutput {
             routeMemory.clear()
             routeExhausted = false
             leadHeard = null
-            mediaCap.arm()
+            forgetMediaVolume()
         }
         // Outside the lock: DacVolume calls back into this object while holding its own.
         val open = volumeTarget
@@ -1440,12 +1595,18 @@ internal object BitPerfectOutput {
     fun release(requester: Any) {
         if (owner !== requester) return
         if (active is UsbDirectTransport) letGoOfUsb()
+        val leftMixer = active?.driver == BitPerfectDriver.ANDROID_MIXER
         leasedStatus = null
         owner = null
         active = null
         volumeTarget = null
         sinkVolume = null
         activeUsbPolicy = null
+        if (leftMixer) {
+            // Media volume counts again: it is due before the next audio.
+            forgetMediaVolume()
+            appContextForApprovals?.let { armMediaVolume(it, androidDrives = true) }
+        }
         publishVolume(null)
         DacVolume.onSoftwareLevel(null)
     }

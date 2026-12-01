@@ -31,54 +31,8 @@ internal data class DacId(val read: List<String>, val write: List<String>) {
 }
 
 /**
- * A due lowering of the media volume. It is attempted once, as soon as media
- * targets the DAC, and never holds playback back: Android may ignore the request.
- */
-internal class MediaCapRequest {
-    enum class Outcome { NOT_DUE, NOT_TARGETED, LOWERED, REFUSED }
-
-    @Volatile var pending = false
-        private set
-
-    private var refused: Any? = null
-
-    /** A handback or a reset owes a request whatever happened before. */
-    @Synchronized
-    fun arm() {
-        pending = true
-    }
-
-    /** Owed for a DAC never lowered, unless it already refused while attached. */
-    @Synchronized
-    fun armForNew(dac: Any) {
-        if (dac != refused) pending = true
-    }
-
-    @Synchronized
-    fun refusedBy(dac: Any) {
-        refused = dac
-    }
-
-    /** The DAC has left. */
-    @Synchronized
-    fun clear() {
-        pending = false
-        refused = null
-    }
-
-    /** [lower] makes the one request and says whether the volume is now within the limit. */
-    @Synchronized
-    fun attempt(targetsDac: Boolean, lower: () -> Boolean): Outcome {
-        if (!pending) return Outcome.NOT_DUE
-        if (!targetsDac) return Outcome.NOT_TARGETED
-        pending = false
-        return if (runCatching(lower).getOrDefault(false)) Outcome.LOWERED else Outcome.REFUSED
-    }
-}
-
-/**
  * What ReChord remembers about each DAC across connections and restarts: its
- * volume, the USB driver chosen for it, and the outputs known to fail on it.
+ * volumes, the USB driver chosen for it, and the outputs known to fail on it.
  *
  * [stamp] names the app and Android build; failures learned under another one
  * are forgotten, since an update may have fixed them.
@@ -108,10 +62,13 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
     /** Drops the level saved for [id], so that it starts at [START_CAP] again. */
     fun forgetVolume(id: DacId) = save(id, VOLUME, "")
 
-    /** Whether this DAC's Android media volume has been lowered once. */
-    fun mediaCapped(id: DacId): Boolean = store.get("$MEDIA${id.read.first()}") != null
+    /** The listener's Android media volume for this DAC, as a share of Android's range. */
+    fun mediaVolume(id: DacId): Float? = first(id, MEDIA_LEVEL)?.toFloatOrNull()?.takeIf { it > 0f && it <= 1f }
 
-    fun markMediaCapped(id: DacId) = id.write.forEach { store.put("$MEDIA$it", "1") }
+    /** Saves the media volume the listener set; silence is never saved. */
+    fun saveMediaVolume(id: DacId, level: Float) {
+        if (level > 0f && level <= 1f) save(id, MEDIA_LEVEL, level.toString())
+    }
 
     fun driver(id: DacId): BitPerfectMode? = first(id, DRIVER)?.let(::driverNamed)
 
@@ -177,14 +134,14 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
         /** Where a DAC starts when the listener has set no level for it, or setting theirs fails. */
         const val START_CAP = 0.4f
 
-        /** The loudest Android's media volume is left when a USB DAC comes to it. */
-        const val MEDIA_CAP = 0.6f
+        /** Android's media volume for a USB DAC with no level of the listener's, or one it refuses. */
+        const val MEDIA_DEFAULT = 0.6f
 
         /** Where a DAC starts: the listener's level, however loud or quiet, else [START_CAP]. */
         fun startLevel(saved: Float?): Float = saved ?: START_CAP
 
-        /** Android's media volume step for [MEDIA_CAP]: [current], or lower. */
-        fun mediaIndexCap(current: Int, max: Int): Int = minOf(current, (max * MEDIA_CAP).toInt())
+        /** Android's media volume step for [level] of a range of [max] steps. */
+        fun mediaIndex(level: Float, max: Int): Int = (level * max + 0.001f).toInt().coerceIn(0, max)
 
         val LEAD_IN_CHOICES_MS = listOf(0, 500, 1_000, 2_000)
         const val DEFAULT_LEAD_IN_MS = 500
@@ -195,7 +152,7 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
         private const val KEEP = "keep"
         private const val VOLUME = "vol:"
         private const val DRIVER = "drv:"
-        private const val MEDIA = "media:"
+        private const val MEDIA_LEVEL = "media_level:"
         private const val FAILURES = "fail:"
         private const val DEFAULT_DRIVER = "default_driver"
         private const val MAX_FAILURES = 64

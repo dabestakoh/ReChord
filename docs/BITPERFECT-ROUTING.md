@@ -69,15 +69,16 @@ A failure blocked "as for a rejected format" is also saved for that DAC (`DacMem
 
 ## DAC volume and saved settings
 
-ReChord's volume applies to Direct USB and to the Android bit-perfect mixer, which ignores media volume. Every other Android output (USB Direct PCM, built-in jacks, AAudio, normal output) follows Android's media volume, and the app scales no samples there.
+ReChord's volume applies to Direct USB and to the Android bit-perfect mixer, which ignores media volume. Every other Android output (USB Direct PCM, built-in jacks, AAudio, normal output) follows Android's media volume; the app scales samples there only for the USB reduction below.
 
-`DacMemory` keeps, per DAC (USB: vendor, product, serial; Android outputs: type, product name, address): ReChord volume, USB driver choice and lasting failures.
+`DacMemory` keeps, per DAC (USB: vendor, product, serial; Android outputs: type, product name, address): ReChord volume, Android media volume, USB driver choice and lasting failures.
 
 - The listener's saved level comes first, however loud or quiet. With none saved, Direct USB and the bit-perfect mixer start at 40%, raising a quieter DAC. Only levels the listener sets are saved; silence is not.
 - Hardware volume is set before audio. A saved level the DAC refuses is replaced once by 40%. If that fails too, or the volume cannot be read, the app's volume applies at 40%.
 - On close Direct USB opens the DAC's own volume fully, so the media volume alone sets the loudness afterwards.
-- After Direct USB closes, and for a USB DAC new to Android's outputs (bit-perfect on or off), the media volume is lowered to at most 60% once Android drives the DAC. It is never raised. It is one request: if Android ignores it, playback carries on at the current volume. A DAC being unplugged is left alone. Built-in jacks are left alone.
-- Not covered: an app killed during Direct USB cannot lower the media volume, and an output that ignores it without saying so plays at the DAC's full level.
+- **Android media volume on a USB DAC** (bit-perfect on or off) is set once per attachment, after Direct USB closes, on a change of path and on reset, once Android drives the DAC: the listener's saved level for that DAC, raising or lowering, else 60%. If the saved level does not take, 60% is tried once. Changes the listener makes while media is on the DAC are saved. Playback never waits, a DAC being unplugged is left alone, and speaker, Bluetooth and built-in jacks are left alone. Before Android 13, or with more than one USB DAC attached, which DAC is set is uncertain: the volume is only lowered to 60% and nothing is saved.
+- If Android still shows more than 60%, ReChord plays quieter, at about 60% loudness, until the volume is brought down to that step or media leaves the DAC. It is not reported as Bit-Perfect meanwhile. Other apps are not affected.
+- Not covered: an app killed during Direct USB cannot set the media volume afterwards, and a change another app makes while media is on the DAC is saved as the listener's.
 - A USB output opening for a new DAC, driver, rate or depth, or after the DAC was released while idle or given to normal output, first plays silence (**Lead-in silence**, saved per DAC: off, 0.5 s by default, 1 s or 2 s). Position and verification start with the music. Same-format track changes and seeks add none.
 - **Sample rate switching** (Direct USB, saved per DAC). **Keep DAC**, the default, parks a stopped stream at a seek, skip or format change: the interfaces stay claimed for up to 1.5 s and the next open only retunes them, confirming the volume first. Normal output, a policy change, detach, idle release, faults and the timeout close it fully. A failed retune claims the DAC afresh and is not saved as a failure. **Reconnect** always releases the DAC.
 - A DAC without a saved driver uses the default driver.

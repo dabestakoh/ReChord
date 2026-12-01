@@ -41,6 +41,8 @@ internal class BitPerfectRoutingSink(
     private val bitPerfect: BitPerfectAudioSink,
 ) : AudioSink {
     private var active: AudioSink = normal
+    private var requestedVolume = 1f
+    private var appliedReduction = 1f
     private var activeConfig: AudioSink.AudioSinkConfig? = null
     private var nextConfig: AudioSink.AudioSinkConfig? = null
     private var replay: DecodedPcmStaging? = null
@@ -141,6 +143,7 @@ internal class BitPerfectRoutingSink(
         // Android must reclaim the USB interface before normal output starts,
         // including the first buffer after an exclusive transport fails.
         if (bitPerfect.holdsNormalOutput()) return false
+        syncReduction()
         if (reportNormalConfig) {
             reportNormalConfig = false
             activeConfig?.format?.let(bitPerfect::reportAndroidMixerFallback)
@@ -316,7 +319,20 @@ internal class BitPerfectRoutingSink(
     override fun setVirtualDeviceId(virtualDeviceId: Int) = both { it.setVirtualDeviceId(virtualDeviceId) }
     override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) =
         both { it.setOutputStreamOffsetUs(outputStreamOffsetUs) }
-    override fun setVolume(volume: Float) = both { it.setVolume(volume) }
+    override fun setVolume(volume: Float) {
+        requestedVolume = volume
+        appliedReduction = bitPerfect.normalReductionGain()
+        normal.setVolume(volume * appliedReduction)
+        bitPerfect.setVolume(volume)
+    }
+
+    /** Keeps normal output at the reduction in force, before more audio reaches it. */
+    private fun syncReduction() {
+        val reduction = bitPerfect.normalReductionGain()
+        if (reduction == appliedReduction) return
+        appliedReduction = reduction
+        normal.setVolume(requestedVolume * reduction)
+    }
     override fun setOffloadMode(offloadMode: Int) = normal.setOffloadMode(offloadMode)
     override fun setOffloadDelayPadding(delayInFrames: Int, paddingInFrames: Int) =
         normal.setOffloadDelayPadding(delayInFrames, paddingInFrames)
