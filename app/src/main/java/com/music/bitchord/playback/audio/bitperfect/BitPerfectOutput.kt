@@ -72,6 +72,15 @@ internal interface BitPerfectOutputs {
 
     /** The volume the sink must apply to [transport]'s samples; null when it applies none. */
     fun softwareLevel(transport: BitPerfectTransport): Float? = null
+
+    /** Silence to play on [transport] before the music; 0 when none is due. */
+    fun leadInMs(transport: BitPerfectTransport, sourceBits: Int): Int = 0
+
+    /** The silence asked for on [transport] has been played through. */
+    fun leadInPlayed(transport: BitPerfectTransport) = Unit
+
+    /** The DAC may have switched away, so the next open is due its silence again. */
+    fun forgetLeadIn() = Unit
 }
 
 /**
@@ -374,6 +383,7 @@ internal object BitPerfectOutput {
             UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)
         } else null
         applySavedDriver(context)
+        refreshLeadIn(context, audio)
         armMediaCapForNewDac(context, audio)
         applyMediaCap(context)
         refreshFixedVolumeDevice(context, directDevice)
@@ -440,6 +450,14 @@ internal object BitPerfectOutput {
             override fun normalOutputPending() = normalOutputPending(app) || !applyMediaCap(app)
 
             override fun softwareLevel(transport: BitPerfectTransport) = sinkLevel(transport)
+
+            override fun leadInMs(transport: BitPerfectTransport, sourceBits: Int) =
+                this@BitPerfectOutput.leadInMs(transport, sourceBits)
+
+            override fun leadInPlayed(transport: BitPerfectTransport) =
+                this@BitPerfectOutput.leadInPlayed(transport)
+
+            override fun forgetLeadIn() = this@BitPerfectOutput.forgetLeadIn()
         }
     }
 
@@ -568,6 +586,7 @@ internal object BitPerfectOutput {
                     DacVolume.onSoftwareLevel(null)
                 }
                 routeMemory.invalidateUsb()
+                leadHeard = null
             }
         }
     }
@@ -873,6 +892,10 @@ internal object BitPerfectOutput {
         // Why a preferred output was passed over is for the logs, not the screen.
         supervisor.note?.let { Log.i(TAG, "Using ${transport.driver.label} for $format; passed over $it") }
         owner = requester
+        leadTarget = chosen?.attachment
+            ?.takeIf { !it.startsWith(WIRED_ATTACHMENT) }
+            ?.let { dacId(context, audio, it) }
+            ?.let { transport to it }
         val direct = transport as? UsbDirectTransport
         if (direct != null) _usbHasHardwareVolume.value = direct.volume != null
         activeUsbPolicy = direct?.let { ActiveUsbPolicy(usbRevision, softwareVolume, inputs.settings.convert) }
@@ -1029,7 +1052,7 @@ internal object BitPerfectOutput {
     }
 
     /**
-     * Lowers, never raises, the media volume to the starting cap before sound
+     * Lowers, never raises, the media volume to [DacMemory.MEDIA_CAP] before sound
      * reaches a USB DAC through Android. Android keeps that volume per output
      * and only sets the active one; if it cannot be confirmed, playback pauses
      * and the cap stays due. A bit-perfect mixer ignores it and Direct USB
@@ -1125,6 +1148,67 @@ internal object BitPerfectOutput {
         dacMemory(context).saveFailure(id, candidate, reason)
     }
 
+    /** What a USB DAC was last given its lead-in silence for. */
+    private data class LeadFormat(
+        val dac: String,
+        val driver: BitPerfectDriver,
+        val sampleRate: Int,
+        val sourceBits: Int,
+    )
+
+    /** The DAC behind the open transport; null on an output that gets no lead-in. */
+    private var leadTarget: Pair<BitPerfectTransport, DacId>? = null
+    private var leadDue: Pair<BitPerfectTransport, LeadFormat>? = null
+    private var leadHeard: LeadFormat? = null
+
+    private val _leadInChoice = MutableStateFlow<Int?>(null)
+
+    /** The attached USB DAC's lead-in silence in milliseconds; null without one. */
+    val leadInChoice: StateFlow<Int?> = _leadInChoice.asStateFlow()
+
+    @Synchronized
+    private fun leadInMs(transport: BitPerfectTransport, sourceBits: Int): Int {
+        val (_, id) = leadTarget?.takeIf { it.first === transport } ?: return 0
+        val format = LeadFormat(id.read.first(), transport.driver, transport.sampleRate, sourceBits)
+        if (format == leadHeard) return 0
+        // Not heard until played through: a reopen during the silence gets it again.
+        leadHeard = null
+        leadDue = transport to format
+        val context = appContextForApprovals ?: return 0
+        return dacMemory(context).leadInMs(id)
+    }
+
+    @Synchronized
+    private fun leadInPlayed(transport: BitPerfectTransport) {
+        leadDue?.takeIf { it.first === transport }?.let { leadHeard = it.second }
+    }
+
+    @Synchronized
+    private fun forgetLeadIn() {
+        leadHeard = null
+    }
+
+    /** The USB DAC whose settings apply: the attached one, held or listed. */
+    private fun attachedUsbDac(context: Context, audio: AudioManager?): DacId? {
+        val listed = audio?.let(MixerTransport::usbDevice)
+        return dacId(context, audio, ANDROID_USB_ATTACHMENT + listed?.id)
+    }
+
+    private fun refreshLeadIn(context: Context, audio: AudioManager?) {
+        val id = attachedUsbDac(context, audio)
+        if (id == null) leadHeard = null
+        _leadInChoice.value = id?.let(dacMemory(context)::leadInMs)
+    }
+
+    /** Takes effect the next time an output opens; playback is left alone. */
+    @Synchronized
+    fun chooseLeadIn(context: Context, millis: Int) {
+        val id = attachedUsbDac(context, context.getSystemService(AudioManager::class.java)) ?: return
+        dacMemory(context).saveLeadInMs(id, millis)
+        leadHeard = null
+        _leadInChoice.value = millis
+    }
+
     private var driverDac: String? = null
 
     /** Applies the USB driver saved for a newly connected DAC, or the default without one. */
@@ -1167,6 +1251,7 @@ internal object BitPerfectOutput {
             prefs.edit().apply { legacy.forEach(::remove) }.apply()
             routeMemory.clear()
             routeExhausted = false
+            leadHeard = null
             pendingMediaCap = true
         }
         // Outside the lock: DacVolume calls back into this object while holding its own.

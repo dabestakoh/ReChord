@@ -67,6 +67,9 @@ internal class BitPerfectAudioSink(
     private var convertedSourceFrame = 0L
     private var acceptedWireFrames = 0L
     private var confirmedWireFrames = 0L
+    /** Silent wire frames ahead of the music on the open output, so a DAC still switching misses none of it. */
+    private var leadFrames = 0L
+    private var leadWritten = 0L
     private var transportState = TransportState.READY
     private var drainRequested = false
     private var converterDrained = false
@@ -120,6 +123,9 @@ internal class BitPerfectAudioSink(
             )
         }
     }
+
+    /** Normal output is taking over, so the DAC may switch before it is heard here again. */
+    fun noteNormalOutput() = outputs.forgetLeadIn()
 
     /** Whether normal output must wait for the DAC to come back to Android. */
     fun holdsNormalOutput(): Boolean = outputs.normalOutputPending()
@@ -246,6 +252,7 @@ internal class BitPerfectAudioSink(
             if (clock() - pausedAt >= IDLE_RELEASE_MS) {
                 fenceTransport()
                 suspended = true
+                outputs.forgetLeadIn()
                 outputs.publishIdle(this)
                 return
             }
@@ -352,6 +359,15 @@ internal class BitPerfectAudioSink(
     private fun fillWire(active: BitPerfectTransport, pcm: DecodedPcmStaging) {
         val input = requireNotNull(current)
         wire.clear()
+        if (leadWritten < leadFrames) {
+            // Silence only, so it never shares a write with the music. Exclusive
+            // streams are PCM here (DSD arrives converted), where zero is silent.
+            val frames = minOf((wire.remaining() / wireFrameBytes).toLong(), leadFrames - leadWritten).toInt()
+            repeat(frames * wireFrameBytes) { wire.put(0) }
+            leadWritten += frames
+            wire.flip()
+            return
+        }
         val convert = converter
         while (wire.remaining() >= wireFrameBytes) {
             val source = pcm.viewAt(convertedSourceFrame) ?: break
@@ -398,7 +414,11 @@ internal class BitPerfectAudioSink(
             val input = requireNotNull(current)
             val sourceFrame = if (drainRequested && health.state == TransportState.DRAINED &&
                 confirmed == acceptedWireFrames
-            ) pcm.playableEnd else sessionBaseFrame + confirmed * input.sampleRate / active.sampleRate
+            ) {
+                pcm.playableEnd
+            } else {
+                sessionBaseFrame + (confirmed - leadFrames).coerceAtLeast(0) * input.sampleRate / active.sampleRate
+            }
             pcm.confirm(sourceFrame.coerceAtMost(convertedSourceFrame))
             val joined = joinedExact
             if (joined != null && pcm.confirmedFrame > joinedFrame) {
@@ -413,7 +433,8 @@ internal class BitPerfectAudioSink(
             latch(TransportFailure(FailureKind.IO, "Output stopped"))
         }
         presentedGain = gainOn(active)
-        if (playing && confirmedWireFrames > 0 && failure == null) {
+        // Nothing counts as heard until the lead-in silence is behind.
+        if (playing && confirmedWireFrames > leadFrames && failure == null) {
             val mixerVerified = active.driver == BitPerfectDriver.ANDROID_MIXER &&
                 (active !is MixerTransport || active.routeVerified)
             val statusChanged = mixerVerified && !androidStatusPublished
@@ -421,7 +442,8 @@ internal class BitPerfectAudioSink(
             val routeVerified = active !is DirectAudioTrackTransport || active.routeVerified
             if (!advancingReported && routeVerified) {
                 advancingReported = true
-                val playedUs = Util.sampleCountToDurationUs(confirmedWireFrames, active.sampleRate)
+                if (leadFrames > 0) outputs.leadInPlayed(active)
+                val playedUs = Util.sampleCountToDurationUs(confirmedWireFrames - leadFrames, active.sampleRate)
                 listener?.onPositionAdvancing(System.currentTimeMillis() - playedUs / 1000)
                 publishStatus()
             } else if (statusChanged || presentedGain != previousGain) {
@@ -497,6 +519,7 @@ internal class BitPerfectAudioSink(
             if (transport is MixerTransport) BitPerfectOutput.ANDROID_MIXER_REJECTED else reason.message
         }
         fenceTransport()
+        outputs.forgetLeadIn()
         // A track configured but not yet fed owns what the router offers next.
         val previous = current
         val next = configured
@@ -611,6 +634,8 @@ internal class BitPerfectAudioSink(
         convertedSourceFrame = sessionBaseFrame
         acceptedWireFrames = 0
         confirmedWireFrames = 0
+        leadFrames = outputs.leadInMs(active, input.sourceBits).toLong() * active.sampleRate / 1000
+        leadWritten = 0
         transportState = TransportState.READY
         drainRequested = false
         converterDrained = false

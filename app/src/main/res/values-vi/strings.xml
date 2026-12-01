@@ -1639,5 +1639,7 @@
     <string name="reset_dac_settings_subtitle">Quên âm lượng, trình điều khiển và đầu ra đã lưu của từng DAC</string>
     <string name="reset_dac_settings_warning" formatted="false">Mọi DAC sẽ bắt đầu như mới, với âm lượng 40% hoặc thấp hơn. DAC đang kết nối thay đổi ngay.</string>
     <string name="reset_dac_settings_confirm">Đặt lại</string>
+    <string name="lead_in_silence">Khoảng lặng mở đầu</string>
+    <string name="lead_in_silence_subtitle">Được lưu cho DAC này. Tăng lên nếu phần đầu bài hát bị cắt.</string>
     <string name="dac_volume_software">Âm lượng phần mềm</string>
 </resources>

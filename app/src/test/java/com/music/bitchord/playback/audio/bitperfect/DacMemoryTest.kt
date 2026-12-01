@@ -71,6 +71,17 @@ class DacMemoryTest {
     }
 
     @Test
+    fun leadInDefaultsToHalfASecondAndIsForgottenOnReset() {
+        assertEquals(500, memory.leadInMs(dac))
+        memory.saveLeadInMs(dac, 0)
+        assertEquals(0, memory.leadInMs(dac))
+        memory.saveLeadInMs(dac, 2_000)
+        assertEquals(2_000, memory.leadInMs(dac))
+        memory.clear()
+        assertEquals(500, memory.leadInMs(dac))
+    }
+
+    @Test
     fun theMediaVolumeIsOnlyEverLowered() {
         assertEquals(90, DacMemory.mediaIndexCap(current = 150, max = 150))
         assertEquals(10, DacMemory.mediaIndexCap(current = 10, max = 150))

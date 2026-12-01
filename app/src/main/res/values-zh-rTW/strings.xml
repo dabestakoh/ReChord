@@ -1699,5 +1699,7 @@
     <string name="reset_dac_settings_subtitle">清除每個 DAC 儲存的音量、驅動程式與輸出</string>
     <string name="reset_dac_settings_warning" formatted="false">所有 DAC 都會視為新裝置，音量從 40% 或更低開始。目前連接的 DAC 會立即變更。</string>
     <string name="reset_dac_settings_confirm">重設</string>
+    <string name="lead_in_silence">前導靜音</string>
+    <string name="lead_in_silence_subtitle">依此 DAC 儲存。如果歌曲開頭被截斷，請調高。</string>
     <string name="dac_volume_software">軟體音量</string>
 </resources>

@@ -1667,5 +1667,7 @@
     <string name="reset_dac_settings_subtitle">Dimentica volume, driver e uscite salvati per ogni DAC</string>
     <string name="reset_dac_settings_warning" formatted="false">Ogni DAC ripartirà come nuovo, con volume al 40% o inferiore. Il DAC collegato cambia subito.</string>
     <string name="reset_dac_settings_confirm">Reimposta</string>
+    <string name="lead_in_silence">Silenzio iniziale</string>
+    <string name="lead_in_silence_subtitle">Salvato per questo DAC. Aumentalo se l’inizio di un brano viene tagliato.</string>
     <string name="dac_volume_software">Volume software</string>
 </resources>

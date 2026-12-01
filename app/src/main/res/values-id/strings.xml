@@ -1699,5 +1699,7 @@
     <string name="reset_dac_settings_subtitle">Lupakan volume, driver, dan output tersimpan untuk setiap DAC</string>
     <string name="reset_dac_settings_warning" formatted="false">Setiap DAC akan mulai seperti baru, dengan volume 40% atau lebih rendah. DAC yang tersambung berubah sekarang.</string>
     <string name="reset_dac_settings_confirm">Reset</string>
+    <string name="lead_in_silence">Jeda senyap awal</string>
+    <string name="lead_in_silence_subtitle">Disimpan untuk DAC ini. Naikkan jika awal lagu terpotong.</string>
     <string name="dac_volume_software">Volume perangkat lunak</string>
 </resources>

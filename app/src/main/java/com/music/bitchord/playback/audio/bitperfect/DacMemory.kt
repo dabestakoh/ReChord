@@ -82,6 +82,12 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
         save(id, FAILURES, (listOf(stamp) + kept + "$signature=${reason.name}").joinToString("\n"))
     }
 
+    /** Silence played before music when this DAC opens in a new format. */
+    fun leadInMs(id: DacId): Int =
+        first(id, LEAD_IN)?.toIntOrNull()?.takeIf { it in LEAD_IN_CHOICES_MS } ?: DEFAULT_LEAD_IN_MS
+
+    fun saveLeadInMs(id: DacId, millis: Int) = save(id, LEAD_IN, millis.toString())
+
     fun clear() = store.clear()
 
     private fun failures(id: DacId): List<String> {
@@ -115,6 +121,10 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
         /** Android's media volume step for [MEDIA_CAP]: [current], or lower. */
         fun mediaIndexCap(current: Int, max: Int): Int = minOf(current, (max * MEDIA_CAP).toInt())
 
+        val LEAD_IN_CHOICES_MS = listOf(0, 500, 1_000, 2_000)
+        const val DEFAULT_LEAD_IN_MS = 500
+
+        private const val LEAD_IN = "lead:"
         private const val VOLUME = "vol:"
         private const val DRIVER = "drv:"
         private const val MEDIA = "media:"

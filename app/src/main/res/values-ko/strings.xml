@@ -1572,5 +1572,7 @@
     <string name="reset_dac_settings_subtitle">각 DAC에 저장된 볼륨, 드라이버, 출력을 삭제합니다</string>
     <string name="reset_dac_settings_warning" formatted="false">모든 DAC가 새 장치처럼 40% 이하의 볼륨으로 시작합니다. 연결된 DAC에는 바로 적용됩니다.</string>
     <string name="reset_dac_settings_confirm">초기화</string>
+    <string name="lead_in_silence">시작 전 무음</string>
+    <string name="lead_in_silence_subtitle">이 DAC에 저장됩니다. 노래의 시작 부분이 잘리면 늘리세요.</string>
     <string name="dac_volume_software">소프트웨어 볼륨</string>
 </resources>

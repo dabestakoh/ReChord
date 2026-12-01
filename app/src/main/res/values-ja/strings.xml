@@ -1700,5 +1700,7 @@
     <string name="reset_dac_settings_subtitle">各 DAC の音量、ドライバー、出力の保存内容を消去します</string>
     <string name="reset_dac_settings_warning" formatted="false">すべての DAC は新規扱いになり、音量は 40% 以下で始まります。接続中の DAC にはすぐ反映されます。</string>
     <string name="reset_dac_settings_confirm">リセット</string>
+    <string name="lead_in_silence">開始前の無音</string>
+    <string name="lead_in_silence_subtitle">この DAC 用に保存されます。曲の冒頭が切れる場合は長くしてください。</string>
     <string name="dac_volume_software">ソフトウェア音量</string>
 </resources>

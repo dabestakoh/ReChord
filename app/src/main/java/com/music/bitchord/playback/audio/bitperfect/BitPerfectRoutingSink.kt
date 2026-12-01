@@ -91,6 +91,7 @@ internal class BitPerfectRoutingSink(
             active = normal
         }
         if (active === normal) {
+            bitPerfect.noteNormalOutput()
             normal.configure(config)
             reportNormalConfig = true
         }

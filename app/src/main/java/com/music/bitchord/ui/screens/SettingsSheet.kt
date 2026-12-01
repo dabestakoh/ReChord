@@ -182,6 +182,7 @@ import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
+import com.music.bitchord.playback.audio.bitperfect.DacMemory
 import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.R
 import com.music.bitchord.data.sources.DeviceCodecs
@@ -387,6 +388,7 @@ fun SettingsScreen(
     var confirmClearSongCache by remember { mutableStateOf(false) }
     var confirmResetDacSettings by remember { mutableStateOf(false) }
     val dacAttached by BitPerfectOutput.dacAttached.collectAsStateWithLifecycle()
+    val leadInChoice by BitPerfectOutput.leadInChoice.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { BitPerfectOutput.refreshDacAttached(context) }
     // An unplug closes the question for good: it must not come back with the next DAC.
     LaunchedEffect(dacAttached) { if (!dacAttached) confirmResetDacSettings = false }
@@ -840,6 +842,10 @@ fun SettingsScreen(
                     "convert",
                     "resample",
                     "bitperfect",
+                    "lead-in",
+                    "silence",
+                    "delay",
+                    "start",
                 ) {
                     SettingsRow(
                         icon = SfIcons.Tune,
@@ -877,6 +883,29 @@ fun SettingsScreen(
                                     options = usbDriverLabels,
                                     selectedIndex = usbDrivers.indexOf(usbBitPerfectDriver).coerceAtLeast(0),
                                     onSelect = { BitPerfectOutput.chooseUsbDriver(context, usbDrivers[it]) },
+                                    modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+                                )
+                            }
+                            val leadIn = leadInChoice
+                            if (bitPerfectEnabled && leadIn != null) {
+                                SettingsRow(
+                                    icon = SfIcons.Usb,
+                                    title = stringResource(R.string.lead_in_silence),
+                                    subtitle = stringResource(R.string.lead_in_silence_subtitle),
+                                )
+                                val offLabel = stringResource(R.string.off)
+                                SegmentedControl(
+                                    options = DacMemory.LEAD_IN_CHOICES_MS.map { millis ->
+                                        when {
+                                            millis == 0 -> offLabel
+                                            millis % 1_000 == 0 -> "${millis / 1_000} s"
+                                            else -> "${millis / 1_000f} s"
+                                        }
+                                    },
+                                    selectedIndex = DacMemory.LEAD_IN_CHOICES_MS.indexOf(leadIn).coerceAtLeast(0),
+                                    onSelect = {
+                                        BitPerfectOutput.chooseLeadIn(context, DacMemory.LEAD_IN_CHOICES_MS[it])
+                                    },
                                     modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
                                 )
                             }

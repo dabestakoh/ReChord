@@ -214,6 +214,52 @@ class BitPerfectAudioSinkTest {
     }
 
     @Test
+    fun leadInSilencePrecedesTheMusicAndHoldsThePosition() {
+        val fake = FakeOutputs().apply { dacBits = 16 }
+        var heard = 0
+        val outputs = object : BitPerfectOutputs by fake {
+            override fun leadInMs(transport: BitPerfectTransport, sourceBits: Int) = 100
+            override fun leadInPlayed(transport: BitPerfectTransport) { heard++ }
+        }
+        val sink = BitPerfectAudioSink(outputs)
+        sink.play()
+        sink.configure(config(format(rate = 48000)))
+        assertTrue(sink.handleBuffer(pcm16(10, start = 1), 2_000_000, 1))
+        repeat(4) { sink.tick() }
+        val transport = fake.opened.single()
+        assertEquals(4_810L, transport.written)
+        val written = samples(transport)
+        assertTrue(written.take(9_600).all { it == 0 })
+        assertEquals((1..20).toList(), written.drop(9_600))
+
+        transport.advance(4_800)
+        assertEquals(2_000_000, sink.getCurrentPositionUs(false))
+        assertEquals(0, heard)
+        assertFalse(fake.statuses.last().androidMixerOutputVerified && heard > 0)
+        transport.advance(5)
+        assertEquals(2_000_104, sink.getCurrentPositionUs(false))
+        assertEquals(1, heard)
+    }
+
+    @Test
+    fun aTrackShorterThanTheLeadInStillDrains() {
+        val fake = FakeOutputs().apply { dacBits = 16 }
+        val outputs = object : BitPerfectOutputs by fake {
+            override fun leadInMs(transport: BitPerfectTransport, sourceBits: Int) = 100
+        }
+        val sink = BitPerfectAudioSink(outputs)
+        sink.play()
+        sink.configure(config(format(rate = 48000)))
+        assertTrue(sink.handleBuffer(pcm16(10), 0, 1))
+        repeat(4) { sink.tick() }
+        sink.playToEndOfStream()
+        val transport = fake.opened.single()
+        transport.advance(4_810)
+        sink.tick()
+        assertTrue(sink.isEnded())
+    }
+
+    @Test
     fun trimmedRateChangeStillReopens() {
         val outputs = FakeOutputs()
         val sink = BitPerfectAudioSink(outputs)
