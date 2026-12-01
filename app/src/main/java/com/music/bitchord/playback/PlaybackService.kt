@@ -103,6 +103,8 @@ import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.UsbHandback
 import com.music.bitchord.playback.output.AudioErrorRecovery
 import com.music.bitchord.playback.output.OutputCoordinator
+import com.music.bitchord.playback.output.MeasuredStream
+import com.music.bitchord.playback.output.OutputRouter
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectRoutingSink
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices
@@ -663,6 +665,21 @@ class PlaybackService : MediaLibraryService() {
     private val audioManager by lazy { getSystemService(AudioManager::class.java) }
     private val bluetoothTracker by lazy { BluetoothAudioTracker(this) }
     private var currentAudioInputFormat: Format? = null
+
+    private val outputRouter by lazy {
+        OutputRouter(
+            context = this,
+            audioManager = audioManager,
+            bluetooth = bluetoothTracker,
+            players = { listOfNotNull(player, spare) },
+            inputFormat = { currentAudioInputFormat },
+            measure = { format ->
+                val measured = format.measure()
+                MeasuredStream(measured.sampleRateHz, measured.channels, measured.bitDepth)
+            },
+            onRouteKind = ::noteOutputRoute,
+        )
+    }
     @Volatile private var measuredOutputSource: Pair<String, Format>? = null
     private val outputDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
@@ -670,7 +687,7 @@ class PlaybackService : MediaLibraryService() {
             invalidateQueueUndo()
             forgetOutputFailures()
             // A new connection takes over; [AudioRouting.sync] drops any earlier pick.
-            if (!syncOutputArrivals() && foldUsbHandoffCallback(addedDevices)) return
+            if (!outputRouter.syncArrivals() && foldUsbHandoffCallback(addedDevices)) return
             BitPerfectOutput.refreshReady(this@PlaybackService)
             requestOutputReconfiguration(rebuild = shouldRebuildBitPerfectOutput(addedDevices))
         }
@@ -679,8 +696,8 @@ class PlaybackService : MediaLibraryService() {
             invalidateQueueUndo()
             forgetOutputFailures()
             // Also drops a pick whose device has gone.
-            syncOutputArrivals()
-            noteOutputRoute(resolveActiveRouteKind(resolveActiveOutputDevice()))
+            outputRouter.syncArrivals()
+            noteOutputRoute(outputRouter.routeKind(outputRouter.activeDevice()))
             // Only fold USB removal if the physical USB device is still attached (kernel driver handoff),
             // never when the user physically unplugged the USB DAC.
             val usbStillAttached = com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices.manager(this@PlaybackService)
@@ -699,7 +716,7 @@ class PlaybackService : MediaLibraryService() {
             // Direct claims/releases the kernel interface itself. Physical USB
             // attach/detach and permissions are handled by UsbDirectDevices.
             if (mode != BitPerfectMode.USB_DIRECT && !BitPerfectOutput.directHandbackRecent) return false
-            applyOutputRoute()
+            outputRouter.apply()
             return true
         }
 
@@ -743,16 +760,9 @@ class PlaybackService : MediaLibraryService() {
     /** Counts output changes asked for. */
     private var outputRevision = 0
 
-    /** Set while a failing output is passed over for Android's own choice and normal output. */
-    private var useSystemOutput = false
-        set(value) {
-            field = value
-            BitPerfectOutput.systemOutputOnly = value
-        }
-
     /** A device or pick has changed, so earlier output failures no longer count. */
     private fun forgetOutputFailures() {
-        useSystemOutput = false
+        outputRouter.useSystemOutput = false
         audioErrorRecovery.reset()
     }
 
@@ -784,15 +794,15 @@ class PlaybackService : MediaLibraryService() {
             while (qualityUpgradeFadeActive) delay(16L)
         }
 
-        override fun needsRebuild() = shouldEnableFloatOutput() != configuredFloatOutput
+        override fun needsRebuild() = outputRouter.floatOutput() != configuredFloatOutput
 
         override fun reroute() {
-            applyOutputRoute()
+            outputRouter.apply()
             // A player an earlier output failure stopped gets another go here.
             player?.takeIf(::stoppedByOutput)?.prepare()
         }
 
-        override suspend fun rebuild() = rebuildPlayersForOutput(shouldEnableFloatOutput())
+        override suspend fun rebuild() = rebuildPlayersForOutput(outputRouter.floatOutput())
 
         override fun onFailure(error: Exception) {
             AppDiagnostics.record("Output change failed", error)
@@ -804,7 +814,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
             if (heardOnBluetooth ||
-                resolveActiveRouteKind(resolveActiveOutputDevice()) == AudioRouting.Kind.BLUETOOTH
+                outputRouter.routeKind(outputRouter.activeDevice()) == AudioRouting.Kind.BLUETOOTH
             ) {
                 pauseForBluetoothLoss()
             }
@@ -844,8 +854,8 @@ class PlaybackService : MediaLibraryService() {
             // A newer output change reroutes and prepares the player itself.
             if (failedOn != outputRevision || failed !== player || !stoppedByOutput(failed)) return@launch
             // A new round of failures begins with the wanted output again.
-            useSystemOutput = step == AudioErrorRecovery.Step.SYSTEM_DEFAULT
-            applyOutputRoute()
+            outputRouter.useSystemOutput = step == AudioErrorRecovery.Step.SYSTEM_DEFAULT
+            outputRouter.apply()
             failed.prepare()
         }
     }
@@ -1542,7 +1552,7 @@ class PlaybackService : MediaLibraryService() {
             publishNerdStats()
             currentAudioInputFormat = format
             measuredOutputSource = audioFormatFor?.let { it to format }
-            applyOutputRoute()
+            outputRouter.apply()
         }
 
         override fun onAudioDecoderInitialized(
@@ -2070,7 +2080,7 @@ class PlaybackService : MediaLibraryService() {
         // The watch, when it is the speaker, reads tracks through this same chain.
         WearBridge.attachStreams(AudioCache.playbackFactory(defaultDataSourceFactory))
 
-        configuredFloatOutput = shouldEnableFloatOutput()
+        configuredFloatOutput = outputRouter.floatOutput()
         configuredBitPerfectMode = AppSettings.bitPerfectMode.value
         val exoPlayer = buildPlayer(
             spatialAudioProcessorA,
@@ -2095,7 +2105,7 @@ class PlaybackService : MediaLibraryService() {
         // through, and again at every handoff.
         sparePlayer.audioSessionId = exoPlayer.audioSessionId
         // Seeds the connection order before the first callback lists what is already here.
-        syncOutputArrivals()
+        outputRouter.syncArrivals()
         audioManager?.registerAudioDeviceCallback(outputDeviceCallback, null)
         ContextCompat.registerReceiver(
             this,
@@ -2103,7 +2113,7 @@ class PlaybackService : MediaLibraryService() {
             IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        applyOutputRoute()
+        outputRouter.apply()
 
         AppSettings.audioSessionId.value = exoPlayer.audioSessionId
         applySettings(exoPlayer)
@@ -3161,7 +3171,7 @@ class PlaybackService : MediaLibraryService() {
             routeRevision = queueUndoRouteRevision,
             castActive = castPlayback.active,
             watchActive = watchSpeaker.active,
-            outputId = resolveActiveOutputDevice()?.id,
+            outputId = outputRouter.activeDevice()?.id,
             selectedOutputId = AudioRouting.selectedId.value,
             partyCode = party.code,
             partyQueueSeq = party.queue.seq,
@@ -5847,7 +5857,7 @@ class PlaybackService : MediaLibraryService() {
         currentAudioInputFormat = incoming.audioFormat
         activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(currentAudioInputFormat?.sampleMimeType)
         applySpatialAudioEnabled()
-        applyOutputRoute()
+        outputRouter.apply()
         outputConfig?.let {
             AudioOutputStatus.publishAudioTrack(
                 it.encoding, it.sampleRate, it.bufferSize, Integer.bitCount(it.channelConfig),
@@ -8283,7 +8293,7 @@ class PlaybackService : MediaLibraryService() {
                         ).mediaItem.mediaId
                     }
                     val source = rendererSourceFormat ?: measuredOutputSource?.takeIf { it.first == mediaId }?.second
-                    resolvePreferredOutputEncoding(config.format, source, publishTelemetry = transition === activeFilter)
+                    outputRouter.preferredEncoding(config.format, source, publishTelemetry = transition === activeFilter)
                 },
                 // Which of the two sinks the listener can hear, told by the
                 // role its transition filter currently holds — [activeFilter]
@@ -8321,180 +8331,6 @@ class PlaybackService : MediaLibraryService() {
         // the queue itself, which is what the app's shuffle plays.
         player.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(player.mediaItemCount))
         player.repeatMode = AppSettings.repeatMode.value
-    }
-
-    /**
-     * What the pipeline last reported, for when the live [Format] carries no
-     * usable rate or channel count of its own. Guessing 48 kHz here is what made
-     * a 176.4 kHz stream negotiate itself down, so the real last-known value is
-     * worth reaching for before giving up.
-     */
-    private fun lastReportedSampleRateHz(): Int? {
-        val status = AudioOutputStatus.current.value
-        return NerdStats.current.value?.sampleRateHz?.takeIf { it > 0 }
-            ?: status.actualSampleRateHz?.takeIf { it > 0 }
-            ?: status.negotiationResult?.output?.sampleRateHz?.takeIf { it > 0 }
-    }
-
-    private fun lastReportedChannelCount(): Int? {
-        val status = AudioOutputStatus.current.value
-        return NerdStats.current.value?.channels?.takeIf { it > 0 }
-            ?: status.negotiationResult?.output?.channelCount?.takeIf { it > 0 }
-    }
-
-    /**
-     * Applies the picked or newest output through the public Android routing
-     * API. This does not bypass the system USB driver: it intentionally lets
-     * Android negotiate only formats the connected DAC actually advertises.
-     */
-    private fun applyOutputRoute() {
-        val manager = audioManager ?: return
-        val chosen = AudioRouting.infoFor(manager, AudioRouting.selectedId.value)
-        val preferred = chosen ?: AudioRouting.takeover(manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS))
-        eachPlayer { it.setPreferredAudioDevice(preferred.takeUnless { useSystemOutput }) }
-
-        val activeDevice = resolveActiveOutputDevice()
-        val routeKind = resolveActiveRouteKind(activeDevice)
-        noteOutputRoute(routeKind)
-
-        val format = currentAudioInputFormat
-        val measured by lazy(LazyThreadSafetyMode.NONE) { format?.measure() }
-        val sampleRate = format?.sampleRate?.takeIf { it > 0 }
-            ?: measured?.sampleRateHz?.takeIf { it > 0 }
-            ?: lastReportedSampleRateHz()
-        val channels = format?.channelCount?.takeIf { it > 0 }
-            ?: measured?.channels?.takeIf { it > 0 }
-            ?: lastReportedChannelCount()
-            ?: 2
-        val directSupport = if (sampleRate != null) {
-            DirectAudioProbe.probeDirectSupport(
-                audioManager = manager,
-                sampleRateHz = sampleRate,
-                channelCount = channels,
-                activeDevice = activeDevice,
-            )
-        } else {
-            DirectAudioProbe.DirectSupport.NONE
-        }
-        val btTelemetry = if (routeKind == AudioRouting.Kind.BLUETOOTH) bluetoothTracker.telemetry.value else null
-
-        AudioOutputStatus.publish(
-            manager = manager,
-            requestedPcmMode = AppSettings.outputPcmMode.value,
-            preferred = activeDevice,
-            floatEnabled = shouldEnableFloatOutput(),
-            routeKind = routeKind,
-            directSupport = directSupport,
-            bluetoothTelemetry = btTelemetry,
-        )
-
-        if (format != null) {
-            resolvePreferredOutputEncoding(format)
-        }
-    }
-
-    private fun resolvePreferredOutputEncoding(
-        format: Format,
-        sourceFormat: Format? = currentAudioInputFormat,
-        publishTelemetry: Boolean = true,
-    ): PcmEncoding? {
-        val manager = audioManager ?: return null
-        val activeDevice = resolveActiveOutputDevice()
-        val routeKind = resolveActiveRouteKind(activeDevice)
-
-        if (routeKind == AudioRouting.Kind.PHONE) {
-            return PcmEncoding.PCM_16BIT
-        }
-
-        val inputFormat = sourceFormat ?: format
-        val measuredFormat = format.measure()
-        val measuredInput by lazy(LazyThreadSafetyMode.NONE) {
-            if (inputFormat === format) measuredFormat else inputFormat.measure()
-        }
-
-        // No rate from the stream and none ever reported means nothing is known
-        // yet: negotiating against a guessed rate would publish that guess as
-        // fact. Leave the encoding to the sink's own fallback instead.
-        val sampleRate = format.sampleRate.takeIf { it > 0 }
-            ?: inputFormat.sampleRate.takeIf { it > 0 }
-            ?: measuredFormat.sampleRateHz?.takeIf { it > 0 }
-            ?: measuredInput.sampleRateHz?.takeIf { it > 0 }
-            ?: lastReportedSampleRateHz()
-            ?: return null
-
-        val channels = format.channelCount.takeIf { it > 0 }
-            ?: inputFormat.channelCount.takeIf { it > 0 }
-            ?: measuredFormat.channels?.takeIf { it > 0 }
-            ?: measuredInput.channels?.takeIf { it > 0 }
-            ?: lastReportedChannelCount()
-            ?: 2
-        val bitDepth = measuredInput.bitDepth
-            ?: measuredFormat.bitDepth
-            ?: when (inputFormat.pcmEncoding) {
-            C.ENCODING_PCM_32BIT -> 32
-            C.ENCODING_PCM_24BIT -> 24
-            C.ENCODING_PCM_FLOAT -> 32
-            else -> when (format.pcmEncoding) {
-                C.ENCODING_PCM_32BIT -> 32
-                C.ENCODING_PCM_24BIT -> 24
-                C.ENCODING_PCM_FLOAT -> 32
-                else -> 16
-            }
-        }
-
-        val sourceEncoding = if (inputFormat.sampleMimeType != null && inputFormat.sampleMimeType != "audio/raw") {
-            inputFormat.sampleMimeType!!
-        } else {
-            format.sampleMimeType ?: "audio/raw"
-        }
-
-        val source = SourceDescriptor(
-            encoding = sourceEncoding,
-            sampleRateHz = sampleRate,
-            channelCount = channels,
-            bitDepth = bitDepth,
-        )
-
-        val directSupport = DirectAudioProbe.probeDirectSupport(
-            audioManager = manager,
-            sampleRateHz = sampleRate,
-            channelCount = channels,
-            activeDevice = activeDevice,
-        )
-        val btTelemetry = if (routeKind == AudioRouting.Kind.BLUETOOTH) bluetoothTracker.telemetry.value else null
-
-        val advertisedEncodings = activeDevice?.encodings?.toList() ?: emptyList()
-        val advertisedSampleRates = activeDevice?.sampleRates?.toList() ?: emptyList()
-
-        val negotiation = OutputNegotiator.negotiate(
-            source = source,
-            decoderName = AudioOutputStatus.current.value.decoderName,
-            sampleRateHz = sampleRate,
-            channelCount = channels,
-            routeKind = routeKind,
-            deviceName = activeDevice?.productName?.toString()?.ifBlank { null } ?: "System default",
-            advertisedEncodings = advertisedEncodings,
-            advertisedSampleRates = advertisedSampleRates,
-            requestedMode = AppSettings.outputPcmMode.value,
-            directSupport = directSupport,
-            bluetoothTelemetry = btTelemetry,
-            delegateSupportsFloat = shouldEnableFloatOutput(),
-            // Never, on any route. `DefaultAudioSink.configure` inserts either
-            // `ToFloatPcmAudioProcessor` or `ToInt16PcmAudioProcessor` for every
-            // linear-PCM input encoding, so there is no packed-24-bit AudioTrack
-            // to be had through it however loudly the device advertises one.
-            // Claiming otherwise here selected a 24-bit path that Media3 then
-            // silently re-converted, costing an extra quantization and leaving
-            // this readout naming a bit depth that was never written.
-            delegateSupportsPcm24 = false,
-            processingEnabled = AppSettings.equalizerEnabled.value ||
-                AppSettings.loudnessNormalization.value ||
-                AppSettings.spatialAudio.value,
-        )
-
-        if (publishTelemetry) AudioOutputStatus.publishNegotiation(negotiation)
-
-        return negotiation.output.encoding
     }
 
     private fun requestOutputReconfiguration(rebuild: Boolean = false) {
@@ -8554,7 +8390,7 @@ class PlaybackService : MediaLibraryService() {
                 while (BitPerfectOutput.normalOutputPending(this@PlaybackService)) delay(50)
             }
             BitPerfectOutput.refreshReady(this)
-            resolvedFloat = shouldEnableFloatOutput()
+            resolvedFloat = outputRouter.floatOutput()
         }
         configuredBitPerfectMode = nextMode
         configuredFloatOutput = resolvedFloat
@@ -8610,7 +8446,7 @@ class PlaybackService : MediaLibraryService() {
             releaseBufferedPlayer(oldSpare)
             qualityCheckPlayer?.let(::releaseBufferedPlayer)
         }
-        applyOutputRoute()
+        outputRouter.apply()
         newActive.playWhenReady = rebuildIntent ?: snapshot.playWhenReady
         if (items.isNotEmpty()) {
             newActive.prepare()
@@ -8623,50 +8459,6 @@ class PlaybackService : MediaLibraryService() {
             "live output switch: ${if (resolvedFloat) "PCM_FLOAT" else "PCM_16BIT"}",
             about = newActive.currentMediaItem?.mediaId,
         )
-    }
-
-    private fun resolveActiveOutputDevice(): AudioDeviceInfo? {
-        val manager = audioManager ?: return null
-        val infos = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull() ?: return null
-        val chosen = AudioRouting.infoFor(manager, AudioRouting.selectedId.value)
-        return chosen ?: AudioRouting.takeover(infos) ?: AudioRouting.activeOf(infos, null)
-    }
-
-    /** True when an output has been connected since the last look. */
-    private fun syncOutputArrivals(): Boolean {
-        val manager = audioManager ?: return false
-        val usbAttached = com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices.manager(this)
-            ?.let(com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices::audioDevice) != null
-        return AudioRouting.sync(manager, usbHeld = usbAttached)
-    }
-
-    private fun resolveActiveRouteKind(device: AudioDeviceInfo?): AudioRouting.Kind {
-        if (device == null) return AudioRouting.Kind.PHONE
-        return AudioRouting.kindOf(device.type) ?: AudioRouting.Kind.PHONE
-    }
-
-    private fun shouldEnableFloatOutput(): Boolean {
-        val activeDevice = resolveActiveOutputDevice()
-        val routeKind = resolveActiveRouteKind(activeDevice)
-        val encodings = activeDevice?.encodings ?: intArrayOf()
-        val directSupport = audioManager?.let { mgr ->
-            DirectAudioProbe.probeDirectSupport(mgr, 48000, 2, activeDevice)
-        }
-        return com.music.bitchord.playback.audio.AudioPathPlanner.shouldEnableFloatOutput(
-            requestedMode = AppSettings.outputPcmMode.value,
-            routeKind = routeKind,
-            advertisedEncodings = encodings,
-            directFloatSupported = directSupport?.supportsFloat == true,
-            directPcm24Or32Supported = directSupport?.supportsPcm24 == true,
-            bluetoothCodecBitDepth = bluetoothCodecBitDepth(routeKind),
-        )
-    }
-
-    /** The negotiated A2DP bit depth, only when Android actually reported it. */
-    private fun bluetoothCodecBitDepth(routeKind: AudioRouting.Kind): Int? {
-        if (routeKind != AudioRouting.Kind.BLUETOOTH) return null
-        val telemetry = bluetoothTracker.telemetry.value
-        return telemetry.bitDepth.takeIf { telemetry.isConnected && telemetry.isAuthoritative }
     }
 
     /** Runs [body] against both players, in whichever roles they currently hold. */
@@ -8754,7 +8546,7 @@ class PlaybackService : MediaLibraryService() {
         var usbAccess = BitPerfectOutput.usbAccessSignature(this)
         UsbDirectDevices.onChanged = {
             // A DAC plugged in or out while its interface is claimed shows only here.
-            val arrived = syncOutputArrivals()
+            val arrived = outputRouter.syncArrivals()
             BitPerfectOutput.refreshReady(this)
             if (arrived) {
                 forgetOutputFailures()
@@ -9345,7 +9137,7 @@ class PlaybackService : MediaLibraryService() {
         bluetoothTracker.stop()
         audioManager?.unregisterAudioDeviceCallback(outputDeviceCallback)
         runCatching { unregisterReceiver(noisyReceiver) }
-        useSystemOutput = false
+        outputRouter.useSystemOutput = false
         partySync?.stop()
         partySync = null
         player?.let { saveQueueSnapshotImmediately(it) }
