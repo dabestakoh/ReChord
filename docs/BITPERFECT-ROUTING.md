@@ -81,7 +81,7 @@ ReChord's volume applies to Direct USB and to the Android bit-perfect mixer, whi
 - A DAC without a saved driver uses the default driver. A choice made while it is connected belongs to it.
 - A declined USB permission is not saved.
 - Changing the USB driver with a DAC connected saves 40% for its Direct USB volume.
-- **Reset saved DAC settings** forgets everything and lowers a connected DAC to 40% at once.
+- **Reset saved DAC settings** forgets everything and lowers a connected DAC to 40% at once. It is listed only while a USB DAC or wired output is attached.
 
 ## Ready indicator
 

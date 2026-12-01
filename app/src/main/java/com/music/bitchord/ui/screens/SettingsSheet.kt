@@ -386,6 +386,10 @@ fun SettingsScreen(
     var confirmImport by remember { mutableStateOf(false) }
     var confirmClearSongCache by remember { mutableStateOf(false) }
     var confirmResetDacSettings by remember { mutableStateOf(false) }
+    val dacAttached by BitPerfectOutput.dacAttached.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { BitPerfectOutput.refreshDacAttached(context) }
+    // An unplug closes the question for good: it must not come back with the next DAC.
+    LaunchedEffect(dacAttached) { if (!dacAttached) confirmResetDacSettings = false }
     var showPerformanceWarning by remember { mutableStateOf(false) }
     var showPerformanceConfirmation by remember { mutableStateOf(false) }
     val backupScope = rememberCoroutineScope()
@@ -799,14 +803,17 @@ fun SettingsScreen(
                         )
                     }
                 }
-                val resetDacTitle = stringResource(R.string.reset_dac_settings)
-                row(resetDacTitle, "usb", "dac", "volume", "reset", divided = false) {
-                    SettingsRow(
-                        icon = SfIcons.Usb,
-                        title = resetDacTitle,
-                        subtitle = stringResource(R.string.reset_dac_settings_subtitle),
-                        onClick = { confirmResetDacSettings = true },
-                    )
+                if (dacAttached) {
+                    val resetDacTitle = stringResource(R.string.reset_dac_settings)
+                    row(resetDacTitle, "usb", "dac", "volume", "reset", divided = false) {
+                        SettingsRow(
+                            icon = SfIcons.Usb,
+                            title = resetDacTitle,
+                            subtitle = stringResource(R.string.reset_dac_settings_subtitle),
+                            onClick = { confirmResetDacSettings = true },
+                            titleMaxLines = 2,
+                        )
+                    }
                 }
                 val advancedAudioTitle = stringResource(R.string.advanced_audio)
                 val advancedChevronRotation by animateFloatAsState(
@@ -947,15 +954,20 @@ fun SettingsScreen(
                     )
                 }
             }
-            val loudnessSpeakerTitle = stringResource(R.string.loudness_off_on_speaker)
-            row(loudnessSpeakerTitle, "loudness", "speaker", "normalize") {
-                BypassedByBitPerfect(bitPerfectReady) {
-                    SettingsSubRow(
-                        icon = SfIcons.VolumeOff,
-                        title = loudnessSpeakerTitle,
-                        checked = loudnessOffOnSpeaker,
-                        onCheckedChange = AppSettings::setLoudnessOffOnSpeaker,
-                    )
+            // It only qualifies loudness normalization, so it follows that switch.
+            if (loudnessNormalization) {
+                val loudnessSpeakerTitle = stringResource(R.string.loudness_off_on_speaker)
+                row(loudnessSpeakerTitle, "loudness", "speaker", "normalize", divided = false) {
+                    BypassedByBitPerfect(bitPerfectReady) {
+                        SettingsSubRow(
+                            icon = SfIcons.VolumeOff,
+                            title = loudnessSpeakerTitle,
+                            subtitle = stringResource(R.string.loudness_off_on_speaker_subtitle),
+                            checked = loudnessOffOnSpeaker,
+                            onCheckedChange = AppSettings::setLoudnessOffOnSpeaker,
+                            titleMaxLines = 2,
+                        )
+                    }
                 }
             }
             // Automix decides its own length from each pair of tracks —
@@ -2229,7 +2241,7 @@ fun SettingsScreen(
         )
     }
 
-    if (confirmResetDacSettings) {
+    if (confirmResetDacSettings && dacAttached) {
         AlertDialog(
             onDismissRequest = { confirmResetDacSettings = false },
             title = { Text(stringResource(R.string.reset_dac_settings)) },

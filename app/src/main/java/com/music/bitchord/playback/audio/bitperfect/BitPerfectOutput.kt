@@ -142,6 +142,19 @@ internal object BitPerfectOutput {
      */
     val ready: StateFlow<Boolean> = _ready.asStateFlow()
 
+    private val _dacAttached = MutableStateFlow(false)
+
+    /** Whether a USB DAC or a wired output that ReChord keeps settings for is plugged in. */
+    val dacAttached: StateFlow<Boolean> = _dacAttached.asStateFlow()
+
+    /** Only looks: safe to call from a screen, before playback has started anything. */
+    fun refreshDacAttached(context: Context) {
+        val audio = context.getSystemService(AudioManager::class.java)
+        _dacAttached.value = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null ||
+            audio?.let(MixerTransport::usbDevice) != null ||
+            audio?.let(ExclusiveTransport::wiredHiResDevice) != null
+    }
+
     private var watching = false
 
     /** Starts following the attached devices; [refreshReady] covers the mode and USB. */
@@ -356,6 +369,7 @@ internal object BitPerfectOutput {
                 audio?.let(ExclusiveTransport::wiredHiResDevice) != null
         }
         this.attached = attached
+        refreshDacAttached(context)
         val directDevice = if (mode == BitPerfectMode.USB_DIRECT) {
             UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)
         } else null
