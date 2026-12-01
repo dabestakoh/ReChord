@@ -107,6 +107,7 @@ import com.music.bitchord.playback.output.MeasuredStream
 import com.music.bitchord.playback.output.OutputRouter
 import com.music.bitchord.playback.output.BluetoothLossGuard
 import com.music.bitchord.playback.output.OutputTriggers
+import com.music.bitchord.playback.output.PlayerRebuilder
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectRoutingSink
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices
@@ -668,7 +669,7 @@ class PlaybackService : MediaLibraryService() {
     private val bluetoothTracker by lazy { BluetoothAudioTracker(this) }
     private var currentAudioInputFormat: Format? = null
 
-    private val outputRouter by lazy {
+    private val outputRouter: OutputRouter by lazy {
         OutputRouter(
             context = this,
             audioManager = audioManager,
@@ -708,7 +709,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private var configuredFloatOutput = false
     private var configuredBitPerfectMode = BitPerfectMode.OFF
-    private val outputCoordinator by lazy { OutputCoordinator(scope, outputHost) }
+    private val outputCoordinator: OutputCoordinator by lazy { OutputCoordinator(scope, outputHost) }
     private val audioErrorRecovery = AudioErrorRecovery(SystemClock::elapsedRealtime)
 
     /** Counts output changes asked for. */
@@ -720,22 +721,7 @@ class PlaybackService : MediaLibraryService() {
         audioErrorRecovery.reset()
     }
 
-    /** A player a rebuild failed to finish setting up; its queue is not to be trusted. */
-    private var halfBuiltPlayer: ExoPlayer? = null
-
-    /** What a player rebuild must restore, kept until one succeeds. */
-    private var unfinishedRebuild: RebuildSnapshot? = null
-
-    /** A play or pause asked for while a rebuild was under way. */
-    private var rebuildIntent: Boolean? = null
-
-    private class RebuildSnapshot(
-        val items: List<MediaItem>,
-        val index: Int,
-        val position: Long,
-        val playWhenReady: Boolean,
-        val repeatMode: Int,
-    )
+    private val playerRebuilder: PlayerRebuilder<ExoPlayer, MediaItem> by lazy { PlayerRebuilder(rebuildHost) }
 
     private val outputHost = object : OutputCoordinator.Host {
         override fun isSettled() = crossfade?.isTransitioning() != true && !qualityUpgradeFadeActive &&
@@ -756,7 +742,7 @@ class PlaybackService : MediaLibraryService() {
             player?.takeIf(::stoppedByOutput)?.prepare()
         }
 
-        override suspend fun rebuild() = rebuildPlayersForOutput(outputRouter.floatOutput())
+        override suspend fun rebuild() = playerRebuilder.rebuild()
 
         override fun onFailure(error: Exception) {
             AppDiagnostics.record("Output change failed", error)
@@ -769,12 +755,12 @@ class PlaybackService : MediaLibraryService() {
                 ?.any { AudioRouting.kindOf(it.type) == AudioRouting.Kind.BLUETOOTH } == true
         },
         pause = {
-            if (unfinishedRebuild != null) rebuildIntent = false
+            playerRebuilder.onPlayIntent(false)
             player?.pause()
         },
     )
 
-    private val outputTriggers by lazy {
+    private val outputTriggers: OutputTriggers by lazy {
         OutputTriggers(
             context = this,
             scope = scope,
@@ -2190,7 +2176,7 @@ class PlaybackService : MediaLibraryService() {
         lockedTransport = { playing -> partySync?.onLockedTransport(playing) == true },
         cast = speakers,
         onShuffleRequest = ::toggleShuffleFromSession,
-        onPlayIntent = { playing -> if (unfinishedRebuild != null) rebuildIntent = playing },
+        onPlayIntent = { playing -> playerRebuilder.onPlayIntent(playing) },
         stoppedByOutput = ::stoppedByOutput,
     ) { lastPublishedSubtitle }
 
@@ -8280,126 +8266,128 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * Rebuilds Media3's immutable AudioSink configuration without restarting
-     * the app or service. Queue, item, position and play state are transferred
-     * to the replacement player; the old AudioTrack is released only after the
-     * MediaSession points at the new one. Called only by [outputCoordinator],
-     * which calls it again if it throws.
+     * The service's side of [playerRebuilder], which orders these steps and runs
+     * them again after a failure. The old AudioTrack is released only after the
+     * MediaSession points at the new player, unless Direct USB is being left.
      */
-    private suspend fun rebuildPlayersForOutput(enableFloat: Boolean) {
-        val oldActive = player ?: return
-        val oldSpare = spare ?: return
-        recordPlaybackMemory("rebuild")
-        // After a failed attempt, a player still holding the queue is the truth,
-        // edits included; the earlier snapshot covers one released or half built.
-        val earlier = unfinishedRebuild
-        val readable = oldActive in bufferControls && oldActive !== halfBuiltPlayer
-        val snapshot = if (earlier != null && !readable) {
-            earlier
-        } else {
-            RebuildSnapshot(
-                items = List(oldActive.mediaItemCount) { oldActive.getMediaItemAt(it) },
-                index = oldActive.currentMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: 0,
-                position = oldActive.currentPosition.coerceAtLeast(0L),
-                // The first attempt paused the player itself.
-                playWhenReady = earlier?.playWhenReady ?: oldActive.playWhenReady,
-                repeatMode = oldActive.repeatMode,
-            )
+    private val rebuildHost: PlayerRebuilder.Host<ExoPlayer, MediaItem> = object : PlayerRebuilder.Host<ExoPlayer, MediaItem> {
+        private var retiringActive: ExoPlayer? = null
+        private var retiringSpare: ExoPlayer? = null
+        private var nextMode = BitPerfectMode.OFF
+
+        override fun activePlayer(): ExoPlayer? {
+            val active = player ?: return null
+            retiringActive = active
+            retiringSpare = spare ?: return null
+            recordPlaybackMemory("rebuild")
+            return active
         }
-        if (earlier == null) rebuildIntent = null
-        unfinishedRebuild = snapshot
-        val items = snapshot.items
-        val index = snapshot.index
 
-        oldActive.playWhenReady = false
-        crossfade?.release()
-        oldActive.removeListener(playbackListener)
-        oldActive.removeAnalyticsListener(formatListener)
+        override fun isReadable(player: ExoPlayer) = player in bufferControls
 
-        val nextMode = AppSettings.bitPerfectMode.value
-        val fromDirect = (configuredBitPerfectMode == BitPerfectMode.USB_DIRECT ||
-            BitPerfectOutput.status.value.dacOutputVerified) &&
-            (nextMode != BitPerfectMode.USB_DIRECT || !BitPerfectOutput.targetsDirectUsb)
-        var oldReleased = false
-        var resolvedFloat = enableFloat
-        if (fromDirect) {
-            releaseBufferedPlayer(oldActive)
-            releaseBufferedPlayer(oldSpare)
+        override fun capture(player: ExoPlayer) = PlayerRebuilder.Snapshot(
+            items = List(player.mediaItemCount) { player.getMediaItemAt(it) },
+            index = player.currentMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: 0,
+            position = player.currentPosition.coerceAtLeast(0L),
+            playWhenReady = player.playWhenReady,
+            repeatMode = player.repeatMode,
+        )
+
+        override fun detach(player: ExoPlayer) {
+            player.playWhenReady = false
+            crossfade?.release()
+            player.removeListener(playbackListener)
+            player.removeAnalyticsListener(formatListener)
+        }
+
+        override fun leavingDirect(): Boolean {
+            nextMode = AppSettings.bitPerfectMode.value
+            return (configuredBitPerfectMode == BitPerfectMode.USB_DIRECT ||
+                BitPerfectOutput.status.value.dacOutputVerified) &&
+                (nextMode != BitPerfectMode.USB_DIRECT || !BitPerfectOutput.targetsDirectUsb)
+        }
+
+        override fun releaseOld() {
+            retiringActive?.let(::releaseBufferedPlayer)
+            retiringSpare?.let(::releaseBufferedPlayer)
             qualityCheckPlayer?.let(::releaseBufferedPlayer)
-            oldReleased = true
+        }
+
+        override suspend fun awaitNormalOutput() {
             withTimeoutOrNull(HANDBACK_WAIT_MS) {
                 while (BitPerfectOutput.normalOutputPending(this@PlaybackService)) delay(50)
             }
-            BitPerfectOutput.refreshReady(this)
-            resolvedFloat = outputRouter.floatOutput()
+            BitPerfectOutput.refreshReady(this@PlaybackService)
         }
-        configuredBitPerfectMode = nextMode
-        configuredFloatOutput = resolvedFloat
-        activeFilter = transitionFilterA
-        spareFilter = transitionFilterB
-        val newActive = buildPlayer(
-            spatialAudioProcessorA,
-            equalizerProcessorA,
-            transitionFilterA,
-            loudnessA,
-            ownsSession = true,
-        )
-        val newSpare = try {
-            buildPlayer(
-                spatialAudioProcessorB,
-                equalizerProcessorB,
-                transitionFilterB,
-                loudnessB,
-                ownsSession = false,
-            )
-        } catch (error: Exception) {
-            releaseBufferedPlayer(newActive)
-            throw error
-        }
-        player = newActive
-        halfBuiltPlayer = newActive
-        BitPerfectOutput.setAudiblePlayer(bitPerfectPlayerTokens[newActive])
-        spare = newSpare
-        newSpare.audioSessionId = newActive.audioSessionId
-        AppSettings.audioSessionId.value = newActive.audioSessionId
-        applySettings(newActive)
-        applySettings(newSpare)
-        newActive.repeatMode = snapshot.repeatMode
-        applyEqualizer()
-        applySpatialAudioEnabled()
-        if (items.isNotEmpty()) {
-            newActive.setMediaItems(items, index.coerceIn(items.indices), snapshot.position)
-            // By hand, because the listener is attached below this: the
-            // transition `setMediaItems` fires lands before anything is
-            // listening, so the ordinary setup path in [onTrackBecameCurrent]
-            // never runs for the track the rebuild resumes on.
-            setupLoudness(items.getOrNull(index.coerceIn(items.indices))?.mediaId)
-        }
-        newActive.addListener(playbackListener)
-        newActive.addAnalyticsListener(formatListener)
 
-        val newCrossfade = createCrossfadeController()
-        crossfade = newCrossfade
-        newCrossfade.start()
-        mediaSession?.player = newSessionPlayer(newActive, newCrossfade)
-        if (!oldReleased) {
-            releaseBufferedPlayer(oldActive)
-            releaseBufferedPlayer(oldSpare)
-            qualityCheckPlayer?.let(::releaseBufferedPlayer)
+        override fun build(afterDirect: Boolean): ExoPlayer {
+            configuredBitPerfectMode = nextMode
+            configuredFloatOutput = outputRouter.floatOutput()
+            activeFilter = transitionFilterA
+            spareFilter = transitionFilterB
+            val newActive = buildPlayer(
+                spatialAudioProcessorA,
+                equalizerProcessorA,
+                transitionFilterA,
+                loudnessA,
+                ownsSession = true,
+            )
+            val newSpare = try {
+                buildPlayer(
+                    spatialAudioProcessorB,
+                    equalizerProcessorB,
+                    transitionFilterB,
+                    loudnessB,
+                    ownsSession = false,
+                )
+            } catch (error: Exception) {
+                releaseBufferedPlayer(newActive)
+                throw error
+            }
+            player = newActive
+            BitPerfectOutput.setAudiblePlayer(bitPerfectPlayerTokens[newActive])
+            spare = newSpare
+            return newActive
         }
-        outputRouter.apply()
-        newActive.playWhenReady = rebuildIntent ?: snapshot.playWhenReady
-        if (items.isNotEmpty()) {
-            newActive.prepare()
+
+        override fun restore(player: ExoPlayer, snapshot: PlayerRebuilder.Snapshot<MediaItem>) {
+            val newSpare = requireNotNull(spare)
+            newSpare.audioSessionId = player.audioSessionId
+            AppSettings.audioSessionId.value = player.audioSessionId
+            applySettings(player)
+            applySettings(newSpare)
+            player.repeatMode = snapshot.repeatMode
+            applyEqualizer()
+            applySpatialAudioEnabled()
+            val items = snapshot.items
+            if (items.isNotEmpty()) {
+                val index = snapshot.index.coerceIn(items.indices)
+                player.setMediaItems(items, index, snapshot.position)
+                // By hand, because the listener is attached below this: the
+                // transition `setMediaItems` fires lands before anything is
+                // listening, so the ordinary setup path in [onTrackBecameCurrent]
+                // never runs for the track the rebuild resumes on.
+                setupLoudness(items.getOrNull(index)?.mediaId)
+            }
+            player.addListener(playbackListener)
+            player.addAnalyticsListener(formatListener)
+
+            val newCrossfade = createCrossfadeController()
+            crossfade = newCrossfade
+            newCrossfade.start()
+            mediaSession?.player = newSessionPlayer(player, newCrossfade)
         }
-        unfinishedRebuild = null
-        rebuildIntent = null
-        halfBuiltPlayer = null
-        TrackLog.i(
-            "AUDIO_OUT",
-            "live output switch: ${if (resolvedFloat) "PCM_FLOAT" else "PCM_16BIT"}",
-            about = newActive.currentMediaItem?.mediaId,
-        )
+
+        override fun start(player: ExoPlayer, playWhenReady: Boolean) {
+            outputRouter.apply()
+            player.playWhenReady = playWhenReady
+            if (player.mediaItemCount > 0) player.prepare()
+            TrackLog.i(
+                "AUDIO_OUT",
+                "live output switch: ${if (configuredFloatOutput) "PCM_FLOAT" else "PCM_16BIT"}",
+                about = player.currentMediaItem?.mediaId,
+            )
+        }
     }
 
     /** Runs [body] against both players, in whichever roles they currently hold. */
