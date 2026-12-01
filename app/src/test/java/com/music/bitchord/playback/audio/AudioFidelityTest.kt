@@ -67,7 +67,7 @@ class AudioFidelityTest {
 
     @Test fun androidBitPerfectMixerAlsoGets100WithoutPenalty() {
         val a = AudioFidelity.assess(
-            input(verified = true, bypass = true).copy(transportDescription = "Android 14+ USB (Bit-Perfect)")
+            input(verified = true, bypass = true).copy(transportDescription = "Android 14+ USB")
         )
         assertEquals(100, a.score)
         assertEquals(AudioFidelity.Verification.VERIFIED, a.verification)
@@ -85,18 +85,30 @@ class AudioFidelityTest {
     @Test fun ordinaryMixerCanBe100ButUnverified() {
         val a = AudioFidelity.assess(input(route = AudioRouting.Kind.USB))
         assertEquals(100, a.score)
-        assertEquals("Full-Resolution", a.grade)
-        assertEquals("High-Precision USB", a.outputLabel)
+        assertEquals("Original Quality", a.grade)
+        assertEquals("USB Audio", a.outputLabel)
         assertEquals(AudioFidelity.Verification.UNVERIFIED, a.verification)
         assertFalse(a.bitPerfectVerified)
         assertTrue(a.deductions.isEmpty())
     }
 
-    @Test fun directAudioTrackShowsPreservedPcmAndDirectOutput() {
+    @Test fun openDirectUsbPathWithoutKnownFormatsIsDirectUsb() {
+        val a = AudioFidelity.assess(input(verified = true, bypass = true, rate = null))
+        assertEquals("Direct USB", a.outputLabel)
+        assertEquals(AudioFidelity.Verification.UNVERIFIED, a.verification)
+    }
+
+    @Test fun directAudioTrackOffUsbKeepsDirectOutput() {
+        val a = AudioFidelity.assess(input(route = AudioRouting.Kind.WIRED, direct = true))
+        assertEquals("Original Quality", a.grade)
+        assertEquals("Direct Output", a.outputLabel)
+    }
+
+    @Test fun directAudioTrackOnUsbStaysUsbAudio() {
         val a = AudioFidelity.assess(input(direct = true))
         assertEquals(100, a.score)
-        assertEquals("Full-Resolution", a.grade)
-        assertEquals("Direct Output", a.outputLabel)
+        assertEquals("Original Quality", a.grade)
+        assertEquals("USB Audio", a.outputLabel)
         assertEquals(AudioFidelity.Verification.UNVERIFIED, a.verification)
     }
 
@@ -108,7 +120,7 @@ class AudioFidelityTest {
         assertEquals(AudioFidelity.Verification.UNVERIFIED, a.verification)
         assertTrue(a.deductions.isEmpty())
         assertEquals("Checking Output", a.grade)
-        assertEquals("Direct Output", a.outputLabel)
+        assertEquals("USB Audio", a.outputLabel)
     }
 
     @Test fun confirmedNormalSinkPrecisionLossStillDeductsTwelve() {

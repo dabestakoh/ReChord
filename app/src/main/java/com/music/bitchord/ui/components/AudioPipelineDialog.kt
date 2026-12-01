@@ -584,7 +584,7 @@ fun AudioPipelineDialog(
                         "Transport",
                         bitPerfect.driver ?: when {
                             bitPerfect.dacOutputVerified -> "Direct USB"
-                            bitPerfect.androidMixerOutputVerified -> "Android 14+ USB (Bit-Perfect)"
+                            bitPerfect.androidMixerOutputVerified -> "Android 14+ USB"
                             else -> "Direct Hi-Res PCM"
                         },
                     )
@@ -908,7 +908,9 @@ private fun FidelitySummary(assessment: AudioFidelity.Assessment) {
         assessment.verification == AudioFidelity.Verification.VERIFIED -> Color(0xFF84D9AE)
         assessment.outputLabel == "Bluetooth Wireless" -> Color(0xFF9DB4FF)
         assessment.verification == AudioFidelity.Verification.MODIFIED -> Color(0xFFFFB86B)
-        assessment.outputLabel.startsWith("High-Precision") || assessment.outputLabel == "Direct Output" ->
+        assessment.outputLabel.startsWith("High-Precision") || assessment.outputLabel == "Direct Output" ||
+            assessment.outputLabel == AudioFidelity.LABEL_DIRECT_USB ||
+            assessment.outputLabel == AudioFidelity.LABEL_USB_AUDIO ->
             Color(0xFF74C7FF)
         else -> Color.White.copy(alpha = 0.78f)
     }
@@ -916,7 +918,9 @@ private fun FidelitySummary(assessment: AudioFidelity.Assessment) {
         assessment.verification == AudioFidelity.Verification.VERIFIED -> Color(0xFF84D9AE)
         assessment.outputLabel == "Bluetooth Wireless" -> Color(0xFF9DB4FF)
         assessment.verification == AudioFidelity.Verification.MODIFIED -> Color(0xFFFFB86B)
-        assessment.outputLabel.startsWith("High-Precision") || assessment.outputLabel == "Direct Output" ->
+        assessment.outputLabel.startsWith("High-Precision") || assessment.outputLabel == "Direct Output" ||
+            assessment.outputLabel == AudioFidelity.LABEL_DIRECT_USB ||
+            assessment.outputLabel == AudioFidelity.LABEL_USB_AUDIO ->
             Color(0xFF74C7FF)
         else -> Color.White
     }
@@ -1045,7 +1049,7 @@ private fun FidelitySummary(assessment: AudioFidelity.Assessment) {
                 text = when (assessment.verification) {
                     AudioFidelity.Verification.VERIFIED -> "Exact audio sent to DAC"
                     AudioFidelity.Verification.UNVERIFIED ->
-                        if (assessment.grade == "Full-Resolution") assessment.verificationDetail
+                        if (assessment.grade == AudioFidelity.GRADE_ORIGINAL) assessment.verificationDetail
                         else "Checking output…"
                     AudioFidelity.Verification.MODIFIED -> "Audio adjusted"
                 },

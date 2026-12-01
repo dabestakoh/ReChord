@@ -1402,8 +1402,8 @@
     <string name="font_default_subtitle">SF Pro Display · Pesos de Apple Music</string>
     <string name="font_legacy_subtitle">SF Pro Display · Pesos gruesos originales</string>
     <string name="font_footer">Clásica recupera la tipografía más gruesa y compacta que usaba la app antes de adaptarla a Apple Music.</string>
-    <string name="bit_perfect_output">Salida bit-perfect</string>
-    <string name="bit_perfect_bypassed_footer">La salida bit-perfect está lista, por lo que se omiten los ajustes atenuados y no se solicitan versiones Dolby Atmos. Vuelven a funcionar al desconectar el DAC o desactivar el modo.</string>
+    <string name="bit_perfect_output">Salida Bit-Perfect</string>
+    <string name="bit_perfect_bypassed_footer">La salida Bit-Perfect está lista, por lo que se omiten los ajustes atenuados y no se solicitan versiones Dolby Atmos. Vuelven a funcionar al desconectar el DAC o desactivar el modo.</string>
     <string name="bit_perfect_sheet_warning">Envía la pista al DAC sin cambios. Se omiten el ecualizador, la normalización de volumen, el fundido cruzado, la mezcla automática, la velocidad de reproducción y el volumen de ReChord.</string>
     <string name="bit_perfect_mode_off_subtitle">El audio pasa por el mezclador de Android y los efectos de ReChord.</string>
     <string name="bit_perfect_mode_usb_android">DAC USB</string>
@@ -1429,8 +1429,8 @@
     <string name="usb_allow_fixed_volume_confirm_title">¿Reproducir a escala completa?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord no puede ajustar el volumen de este tipo de DAC, así que reproduce a escala completa y solo su propio mando, si lo tiene, controla el nivel. Puede sonar peligrosamente alto con auriculares sensibles.</string>
     <string name="convert_for_limited_dac">Convertir para DAC más limitados</string>
-    <string name="convert_for_limited_dac_subtitle">Convierte las pistas que superan el límite de tu DAC a su formato más alto. Pueden tardar más en empezar y no serán bit-perfect respecto al original.</string>
-    <string name="bit_perfect_confirm_title">¿Activar la salida bit-perfect?</string>
+    <string name="convert_for_limited_dac_subtitle">Convierte las pistas que superan el límite de tu DAC a su formato más alto. Pueden tardar más en empezar y no serán Bit-Perfect respecto al original.</string>
+    <string name="bit_perfect_confirm_title">¿Activar la salida Bit-Perfect?</string>
     <string name="bit_perfect_confirm_message">El DAC recibe la música a escala completa y es posible que los botones de volumen del teléfono dejen de funcionar. Baja el volumen del DAC o del amplificador antes de reproducir.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d bits</string>
     <string name="bit_perfect_status_dac_limited">%1$s · %2$s kHz · %3$d bits · máximo del DAC, convertido desde el formato de esta pista</string>

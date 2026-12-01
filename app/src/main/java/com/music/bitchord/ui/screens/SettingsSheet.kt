@@ -581,7 +581,7 @@ fun SettingsScreen(
                         title = "Seamless Quality Upgrade",
                         checked = seamlessQualityUpgrade,
                         onCheckedChange = AppSettings::setSeamlessQualityUpgrade,
-                        subtitle = "Keep music playing while a better addon stream is prepared. Exclusive DAC output stays bit-perfect.",
+                        subtitle = "Keep music playing while a better addon stream is prepared. Exclusive DAC output stays Bit-Perfect.",
                     )
                 }
                 val onWifiTitle = stringResource(R.string.on_wifi)

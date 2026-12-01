@@ -77,7 +77,7 @@ internal interface BitPerfectTransport {
  * retain their exclusive device leases for as long as they stay open.
  */
 internal enum class BitPerfectDriver(val label: String, val releasesWhenIdle: Boolean) {
-    ANDROID_MIXER("Android 14+ USB (Bit-Perfect)", releasesWhenIdle = false),
+    ANDROID_MIXER("Android 14+ USB", releasesWhenIdle = false),
     USB_DIRECT("Direct USB", releasesWhenIdle = true),
     AAUDIO_EXCLUSIVE("AAudio exclusive", releasesWhenIdle = true),
     DIRECT_PCM("Direct Hi-Res PCM", releasesWhenIdle = false),

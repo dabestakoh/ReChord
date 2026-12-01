@@ -1435,8 +1435,8 @@
     <string name="font_default_subtitle">SF Pro Display · משקלי Apple Music</string>
     <string name="font_legacy_subtitle">SF Pro Display · המשקלים העבים המקוריים</string>
     <string name="font_footer">האפשרות קלאסי מחזירה את הגופן העבה והצפוף יותר שהאפליקציה השתמשה בו לפני שהותאמה ל-Apple Music.</string>
-    <string name="bit_perfect_output">פלט Bit-perfect</string>
-    <string name="bit_perfect_bypassed_footer">פלט Bit-perfect מוכן, ולכן ההגדרות המעומעמות אינן פעילות ולא מתבקשות גרסאות Dolby Atmos. הן יפעלו שוב כשה-DAC ינותק או כשהמצב ייכבה.</string>
+    <string name="bit_perfect_output">פלט Bit-Perfect</string>
+    <string name="bit_perfect_bypassed_footer">פלט Bit-Perfect מוכן, ולכן ההגדרות המעומעמות אינן פעילות ולא מתבקשות גרסאות Dolby Atmos. הן יפעלו שוב כשה-DAC ינותק או כשהמצב ייכבה.</string>
     <string name="bit_perfect_sheet_warning">שולח את הרצועה ל-DAC ללא שינוי. האקולייזר, נרמול העוצמה, ה-Crossfade, ה-Automix, מהירות ההשמעה ועוצמת הקול של ReChord אינם פעילים.</string>
     <string name="bit_perfect_mode_off_subtitle">השמע עובר דרך המיקסר של Android והאפקטים של ReChord.</string>
     <string name="bit_perfect_mode_usb_android">USB DAC</string>
@@ -1462,8 +1462,8 @@
     <string name="usb_allow_fixed_volume_confirm_title">לנגן בעוצמה מלאה?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord לא יכול לקבוע את עוצמת הקול של DAC מסוג זה, ולכן הוא מנגן בעוצמה מלאה ורק הכפתור שלו עצמו, אם יש כזה, שולט בעוצמה. הצליל עלול להיות חזק באופן מסוכן עם אוזניות רגישות.</string>
     <string name="convert_for_limited_dac">המרה לרכיבי DAC מוגבלים</string>
-    <string name="convert_for_limited_dac_subtitle">ממיר רצועות שמעל למגבלת ה-DAC שלך לפורמט הגבוה ביותר שלו. ייתכן שהרצועות יתחילו לאט יותר, והן לא יהיו Bit-perfect ביחס למקור.</string>
-    <string name="bit_perfect_confirm_title">להפעיל פלט Bit-perfect?</string>
+    <string name="convert_for_limited_dac_subtitle">ממיר רצועות שמעל למגבלת ה-DAC שלך לפורמט הגבוה ביותר שלו. ייתכן שהרצועות יתחילו לאט יותר, והן לא יהיו Bit-Perfect ביחס למקור.</string>
+    <string name="bit_perfect_confirm_title">להפעיל פלט Bit-Perfect?</string>
     <string name="bit_perfect_confirm_message">ה-DAC מקבל את המוזיקה בעוצמה מלאה, וייתכן שכפתורי עוצמת הקול של הטלפון יפסיקו לעבוד. יש להנמיך את ה-DAC או המגבר לפני ההשמעה.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d-bit</string>
     <string name="bit_perfect_status_dac_limited">%1$s · %2$s kHz · %3$d-bit · מקסימום ה-DAC, הומר מהפורמט של הרצועה</string>

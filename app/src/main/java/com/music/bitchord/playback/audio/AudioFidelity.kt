@@ -84,6 +84,11 @@ object AudioFidelity {
     private const val RESAMPLE_POINTS = 8
     private const val DSD_CONVERSION_POINTS = 6
 
+    const val GRADE_ORIGINAL = "Original Quality"
+    private const val ORIGINAL_DETAIL = "Original quality · Handled by Android"
+    const val LABEL_DIRECT_USB = "Direct USB"
+    const val LABEL_USB_AUDIO = "USB Audio"
+
     private const val LOUDNESS_POINTS = 4
     private const val EQUALIZER_POINTS = 8
     private const val SPATIAL_POINTS = 8
@@ -188,9 +193,9 @@ object AudioFidelity {
             Verification.MODIFIED -> "Audio adjusted in playback path"
             Verification.VERIFIED -> "Exact audio sent to DAC"
             Verification.UNVERIFIED -> when {
-                !inputs.verifiedTransportActive -> "Full resolution · Handled by Android"
+                !inputs.verifiedTransportActive -> ORIGINAL_DETAIL
                 !knownPcmFormat -> "Waiting for DAC details"
-                else -> "Full resolution · Handled by Android"
+                else -> ORIGINAL_DETAIL
             }
         }
         val pcmPreserved = deductions.isEmpty() &&
@@ -199,7 +204,6 @@ object AudioFidelity {
                 inputs.sourceRateHz == inputs.outputRateHz)
         val btOnlyModification = deductions.size == 1 && inputs.routeKind == AudioRouting.Kind.BLUETOOTH
         val verifiedPathLabel = when (inputs.transportDescription) {
-            "Android 14+ USB (Bit-Perfect)" -> "Android 14+ USB"
             null -> when (inputs.routeKind) {
                 AudioRouting.Kind.USB -> "Direct USB"
                 else -> "Direct Hi-Res PCM"
@@ -210,15 +214,17 @@ object AudioFidelity {
             btOnlyModification -> "Bluetooth Wireless"
             deductions.isNotEmpty() -> "Modified"
             verified -> verifiedPathLabel
+            // Matches the Now Playing line: direct only on a transport of ReChord's own.
+            inputs.routeKind == AudioRouting.Kind.USB ->
+                if (inputs.verifiedTransportActive) LABEL_DIRECT_USB else LABEL_USB_AUDIO
             inputs.directPlaybackActual -> "Direct Output"
-            pcmPreserved && inputs.routeKind == AudioRouting.Kind.USB -> "High-Precision USB"
             pcmPreserved && inputs.routeKind == AudioRouting.Kind.WIRED -> "High-Precision Wired"
             pcmPreserved && inputs.routeKind == AudioRouting.Kind.HDMI -> "High-Precision HDMI"
             else -> "Standard Output"
         }
         val grade = when {
             verified -> "Bit-Perfect"
-            pcmPreserved -> "Full-Resolution"
+            pcmPreserved -> GRADE_ORIGINAL
             score == 100 -> "Checking Output"
             else -> gradeOf(score)
         }
