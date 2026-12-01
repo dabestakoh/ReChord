@@ -31,6 +31,40 @@ internal data class DacId(val read: List<String>, val write: List<String>) {
 }
 
 /**
+ * The volume controls a USB DAC can be played through, each remembered apart:
+ * their scales differ, so one level does not sound the same on another.
+ */
+internal enum class VolumeKind { DIRECT_HARDWARE, DIRECT_SOFTWARE, MIXER, ANDROID_MEDIA }
+
+/**
+ * Which volume memory is in use, and which was before. Only the one in use
+ * may be saved to by a change that does not name its own.
+ */
+internal class VolumeState {
+    data class Memory(val dac: DacId, val kind: VolumeKind)
+
+    var current: Memory? = null
+        private set
+    var last: Memory? = null
+        private set
+
+    /** Moves to [next]; null while nothing is in use. False when nothing changed. */
+    @Synchronized
+    fun use(next: Memory?): Boolean {
+        if (next == current) return false
+        current?.let { last = it }
+        current = next
+        return true
+    }
+
+    /** Stops using the memory in use if it is one of [kinds]. */
+    @Synchronized
+    fun leave(vararg kinds: VolumeKind) {
+        if (current?.kind in kinds) use(null)
+    }
+}
+
+/**
  * What ReChord remembers about each DAC across connections and restarts: its
  * volumes, the USB driver chosen for it, and the outputs known to fail on it.
  *
@@ -45,8 +79,8 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
     }
 
     /** A level that may belong to another unit of the model counts only up to [START_CAP]. */
-    fun volume(id: DacId): Float? {
-        fun level(name: String) = store.get("$VOLUME$name")?.toFloatOrNull()?.takeIf { it > 0f && it <= 1f }
+    fun volume(id: DacId, kind: VolumeKind): Float? {
+        fun level(name: String) = store.get("${prefix(kind)}$name")?.toFloatOrNull()?.takeIf { it > 0f && it <= 1f }
         return level(id.read.first())
             ?: id.read.drop(1).firstNotNullOfOrNull(::level)?.coerceAtMost(START_CAP)
     }
@@ -55,12 +89,54 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
      * Saves a level the listener set. Silence is never saved: a DAC comes back
      * at the last level that could be heard.
      */
-    fun saveVolume(id: DacId, level: Float) {
-        if (level > 0f && level <= 1f) save(id, VOLUME, level.toString())
+    fun saveVolume(id: DacId, kind: VolumeKind, level: Float) {
+        require(kind != VolumeKind.ANDROID_MEDIA) { "Android's volume has its own rules" }
+        if (level > 0f && level <= 1f) save(id, prefix(kind), level.toString())
     }
 
-    /** Drops the level saved for [id], so that it starts at [START_CAP] again. */
-    fun forgetVolume(id: DacId) = save(id, VOLUME, "")
+    /** Drops the level saved for [id] and [kind], so that it starts at its default again. */
+    fun forgetVolume(id: DacId, kind: VolumeKind) = save(id, prefix(kind), "")
+
+    /**
+     * The level saved before each control had its own, which names none. It
+     * stands for whichever Direct USB control is used first, [other] being one
+     * kept elsewhere; null once either has a level of its own.
+     */
+    fun oldDirectVolume(id: DacId, other: Float? = null): Float? {
+        if (hasDirectVolume(id)) return null
+        fun level(name: String) = store.get("$OLD_VOLUME$name")?.toFloatOrNull()?.takeIf { it > 0f && it <= 1f }
+        return level(id.read.first())
+            ?: id.read.drop(1).firstNotNullOfOrNull(::level)?.coerceAtMost(START_CAP)
+            ?: other
+    }
+
+    /**
+     * Gives that level to [kind], once the DAC has opened with it. Every name it
+     * was saved under moves, so a DAC read by its model alone still finds it.
+     * The mixer never takes it.
+     */
+    fun adoptOldVolume(id: DacId, kind: VolumeKind, other: Float? = null) {
+        if (kind != VolumeKind.DIRECT_HARDWARE && kind != VolumeKind.DIRECT_SOFTWARE) return
+        if (hasDirectVolume(id)) return
+        var moved = false
+        for (name in (id.read + id.write).distinct()) {
+            val old = store.get("$OLD_VOLUME$name")?.takeIf { it.isNotEmpty() } ?: continue
+            store.put("${prefix(kind)}$name", old)
+            store.put("$OLD_VOLUME$name", "")
+            moved = true
+        }
+        if (!moved && other != null) saveVolume(id, kind, other)
+    }
+
+    private fun hasDirectVolume(id: DacId) = volume(id, VolumeKind.DIRECT_HARDWARE) != null ||
+        volume(id, VolumeKind.DIRECT_SOFTWARE) != null
+
+    private fun prefix(kind: VolumeKind) = when (kind) {
+        VolumeKind.DIRECT_HARDWARE -> "vol_hw:"
+        VolumeKind.DIRECT_SOFTWARE -> "vol_sw:"
+        VolumeKind.MIXER -> "vol_mixer:"
+        VolumeKind.ANDROID_MEDIA -> MEDIA_LEVEL
+    }
 
     /** The listener's Android media volume for this DAC, as a share of Android's range. */
     fun mediaVolume(id: DacId): Float? = first(id, MEDIA_LEVEL)?.toFloatOrNull()?.takeIf { it > 0f && it <= 1f }
@@ -150,7 +226,7 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
         private const val RATE = "rate:"
         private const val RECONNECT = "reconnect"
         private const val KEEP = "keep"
-        private const val VOLUME = "vol:"
+        private const val OLD_VOLUME = "vol:"
         private const val DRIVER = "drv:"
         private const val MEDIA_LEVEL = "media_level:"
         private const val FAILURES = "fail:"

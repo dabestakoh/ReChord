@@ -71,7 +71,7 @@ A failure blocked "as for a rejected format" is also saved for that DAC (`DacMem
 
 ReChord's volume applies to Direct USB and to the Android bit-perfect mixer, which ignores media volume. Every other Android output (USB Direct PCM, built-in jacks, AAudio, normal output) follows Android's media volume; the app scales samples there only for the USB reduction below.
 
-`DacMemory` keeps, per DAC (USB: vendor, product, serial; Android outputs: type, product name, address): ReChord volume, Android media volume, USB driver choice and lasting failures.
+`DacMemory` keeps, per DAC (USB: vendor, product, serial; Android outputs: type, product name, address): four volumes (Direct USB hardware, Direct USB software, the bit-perfect mixer and Android media volume), USB driver choice and lasting failures. Each volume control keeps its own level, since their scales differ; a change is saved to the control it was made on. A level saved before this goes to the first Direct USB control used.
 
 - The listener's saved level comes first, however loud or quiet. With none saved, Direct USB and the bit-perfect mixer start at 40%, raising a quieter DAC. Only levels the listener sets are saved; silence is not.
 - Hardware volume is set before audio. A saved level the DAC refuses is replaced once by 40%. If that fails too, or the volume cannot be read, the app's volume applies at 40%.

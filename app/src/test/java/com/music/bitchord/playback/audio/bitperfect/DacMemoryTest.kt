@@ -22,6 +22,7 @@ class DacMemoryTest {
     private val store = MapStore()
     private val memory = DacMemory(store, stamp = "1")
     private val dac = DacId.usb("1:2:maker:dac", "A")
+    private val hardware = VolumeKind.DIRECT_HARDWARE
     private val candidate = RouteCandidate(BitPerfectDriver.DIRECT_PCM, "android:7", 96_000, 2, 24, false)
 
     @Test
@@ -33,28 +34,28 @@ class DacMemoryTest {
 
     @Test
     fun aForgottenLevelGivesTheStartingLevelAgain() {
-        memory.saveVolume(dac, 0.9f)
-        memory.forgetVolume(dac)
-        assertNull(memory.volume(dac))
+        memory.saveVolume(dac, hardware, 0.9f)
+        memory.forgetVolume(dac, hardware)
+        assertNull(memory.volume(dac, hardware))
     }
 
     @Test
     fun savedLevelReturnsAndSilenceIsNeverSaved() {
-        assertNull(memory.volume(dac))
-        memory.saveVolume(dac, 0.7f)
-        memory.saveVolume(dac, 0f)
-        assertEquals(0.7f, memory.volume(dac))
+        assertNull(memory.volume(dac, hardware))
+        memory.saveVolume(dac, hardware, 0.7f)
+        memory.saveVolume(dac, hardware, 0f)
+        assertEquals(0.7f, memory.volume(dac, hardware))
     }
 
     @Test
     fun anotherUnitsLevelNeverStartsAboveTheCap() {
-        memory.saveVolume(dac, 0.9f)
-        assertNull(memory.volume(DacId.usb("1:2:maker:dac", "B")))
+        memory.saveVolume(dac, hardware, 0.9f)
+        assertNull(memory.volume(DacId.usb("1:2:maker:dac", "B"), hardware))
         // Without the serial number this may be any unit of the model.
-        assertEquals(0.4f, memory.volume(DacId.usb("1:2:maker:dac", "")))
-        memory.saveVolume(DacId.usb("1:2:maker:dac", ""), 0.8f)
-        assertEquals(0.4f, memory.volume(DacId.usb("1:2:maker:dac", "B")))
-        assertEquals(0.9f, memory.volume(dac))
+        assertEquals(0.4f, memory.volume(DacId.usb("1:2:maker:dac", ""), hardware))
+        memory.saveVolume(DacId.usb("1:2:maker:dac", ""), hardware, 0.8f)
+        assertEquals(0.4f, memory.volume(DacId.usb("1:2:maker:dac", "B"), hardware))
+        assertEquals(0.9f, memory.volume(dac, hardware))
     }
 
     @Test
@@ -84,10 +85,10 @@ class DacMemoryTest {
         assertEquals(SkipReason.STALLED, memory.failure(dac, candidate.copy(attachment = "android:9")))
         assertNull(memory.failure(dac, candidate.copy(bits = 32)))
         assertNull(DacMemory(store, stamp = "2").failure(dac, candidate))
-        memory.saveVolume(dac, 0.8f)
+        memory.saveVolume(dac, hardware, 0.8f)
         memory.clear()
         assertNull(memory.failure(dac, candidate))
-        assertNull(memory.volume(dac))
+        assertNull(memory.volume(dac, hardware))
     }
 
     @Test
@@ -119,7 +120,7 @@ class DacMemoryTest {
         memory.saveMediaVolume(dac, 1f)
         memory.saveMediaVolume(dac, 0f)
         assertEquals(1f, memory.mediaVolume(dac))
-        assertNull(memory.volume(dac))
+        assertNull(memory.volume(dac, hardware))
         assertNull(memory.mediaVolume(DacId.usb("3:4:maker:other", "A")))
         // Without the serial number the latest choice for the model stands.
         memory.saveMediaVolume(DacId.usb("1:2:maker:dac", ""), 0.25f)
@@ -130,6 +131,67 @@ class DacMemoryTest {
         assertEquals(90, DacMemory.mediaIndex(DacMemory.MEDIA_DEFAULT, 150))
         assertEquals(9, DacMemory.mediaIndex(DacMemory.MEDIA_DEFAULT, 15))
         assertEquals(113, DacMemory.mediaIndex(113f / 150f, 150))
+    }
+
+    @Test
+    fun eachVolumeControlKeepsItsOwnLevel() {
+        val levels = mapOf(
+            VolumeKind.DIRECT_HARDWARE to 0.7f,
+            VolumeKind.DIRECT_SOFTWARE to 0.3f,
+            VolumeKind.MIXER to 1f,
+        )
+        levels.forEach { (kind, level) -> memory.saveVolume(dac, kind, level) }
+        levels.forEach { (kind, level) -> assertEquals(level, memory.volume(dac, kind)) }
+        assertNull(memory.mediaVolume(dac))
+        memory.forgetVolume(dac, VolumeKind.MIXER)
+        assertNull(memory.volume(dac, VolumeKind.MIXER))
+        assertEquals(0.7f, memory.volume(dac, VolumeKind.DIRECT_HARDWARE))
+    }
+
+    @Test
+    fun anOldLevelIsTakenOnceByTheFirstDirectUsbControl() {
+        // As an earlier version saved it: under the DAC's own name and its model's.
+        store.values["vol:" + dac.write[0]] = "0.8"
+        store.values["vol:" + dac.write[1]] = "0.8"
+        memory.adoptOldVolume(dac, VolumeKind.MIXER)
+        assertNull(memory.volume(dac, VolumeKind.MIXER))
+        // Reading it moves nothing.
+        assertEquals(0.8f, memory.oldDirectVolume(dac))
+        assertNull(memory.volume(dac, VolumeKind.DIRECT_SOFTWARE))
+        memory.adoptOldVolume(dac, VolumeKind.DIRECT_SOFTWARE)
+        assertEquals(0.8f, memory.volume(dac, VolumeKind.DIRECT_SOFTWARE))
+        assertEquals(0.4f, memory.volume(DacId.usb("1:2:maker:dac", ""), VolumeKind.DIRECT_SOFTWARE))
+        assertNull(memory.oldDirectVolume(dac, other = 0.3f))
+        memory.adoptOldVolume(dac, VolumeKind.DIRECT_HARDWARE, other = 0.3f)
+        assertNull(memory.volume(dac, VolumeKind.DIRECT_HARDWARE))
+        memory.forgetVolume(dac, VolumeKind.DIRECT_SOFTWARE)
+        assertNull(memory.oldDirectVolume(dac))
+    }
+
+    @Test
+    fun aLevelKeptElsewhereGoesToOneControlOnly() {
+        assertEquals(0.3f, memory.oldDirectVolume(dac, other = 0.3f))
+        memory.adoptOldVolume(dac, VolumeKind.DIRECT_HARDWARE, other = 0.3f)
+        assertEquals(0.3f, memory.volume(dac, VolumeKind.DIRECT_HARDWARE))
+        assertNull(memory.oldDirectVolume(dac, other = 0.3f))
+    }
+
+    @Test
+    fun theCurrentAndLastVolumeMemoriesAreTracked() {
+        val state = VolumeState()
+        val direct = VolumeState.Memory(dac, VolumeKind.DIRECT_HARDWARE)
+        val media = VolumeState.Memory(dac, VolumeKind.ANDROID_MEDIA)
+        assertEquals(true, state.use(direct))
+        assertEquals(false, state.use(direct))
+        state.leave(VolumeKind.ANDROID_MEDIA)
+        assertEquals(direct, state.current)
+        state.use(media)
+        assertEquals(direct, state.last)
+        state.leave(VolumeKind.ANDROID_MEDIA)
+        assertNull(state.current)
+        assertEquals(media, state.last)
+        state.use(direct)
+        assertEquals(media, state.last)
     }
 
     @Test

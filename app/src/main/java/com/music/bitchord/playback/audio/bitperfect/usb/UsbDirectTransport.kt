@@ -21,6 +21,7 @@ import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectPcm
 import com.music.bitchord.playback.audio.bitperfect.DacMemory
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
+import com.music.bitchord.playback.audio.bitperfect.VolumeKind
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectTransport
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectTransportException
 import com.music.bitchord.playback.audio.bitperfect.FailureKind
@@ -448,7 +449,7 @@ internal class UsbDirectTransport private constructor(
             sourceBits: Int,
             convert: Boolean,
             allowFixedVolume: Boolean,
-            savedLevel: Float?,
+            savedLevel: (VolumeKind) -> Float?,
             softwareVolume: Boolean,
             keepAliveSpeaker: AudioDeviceInfo? = null,
         ): UsbDirectTransport {
@@ -487,7 +488,8 @@ internal class UsbDirectTransport private constructor(
                 }
                 // The starting level is in place before any audio. A DAC whose own
                 // volume cannot be read, set or confirmed gets the app's instead.
-                var startLevel = DacMemory.startLevel(savedLevel)
+                val kind = if (feature != null) VolumeKind.DIRECT_HARDWARE else VolumeKind.DIRECT_SOFTWARE
+                var startLevel = DacMemory.startLevel(savedLevel(kind))
                 val volume = feature?.let {
                     runCatching {
                         val opened = UsbVolume.Volume.open(control, it)
