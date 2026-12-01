@@ -193,6 +193,27 @@ class BitPerfectAudioSinkTest {
     }
 
     @Test
+    fun aJoinedTrackIsCalledExactOnlyOnceItIsHeard() {
+        val outputs = FakeOutputs()
+        val sink = BitPerfectAudioSink(outputs)
+        sink.play()
+        val float = format(encoding = C.ENCODING_PCM_FLOAT)
+        sink.configure(config(float))
+        val rounded = ByteBuffer.allocateDirect(8).order(ByteOrder.LITTLE_ENDIAN).putFloat(0.1234567f).putFloat(-0.3f)
+        rounded.flip()
+        assertTrue(sink.handleBuffer(rounded, 0, 1))
+
+        sink.configure(config(float.buildUpon().setId("next").build()))
+        val silence = ByteBuffer.allocateDirect(8).order(ByteOrder.LITTLE_ENDIAN)
+        assertTrue(sink.handleBuffer(silence, 1_000, 1))
+        assertFalse("the rounded track is still playing", outputs.statuses.last().exact)
+
+        outputs.opened.single().advance(2)
+        sink.getCurrentPositionUs(false)
+        assertTrue(outputs.statuses.last().exact)
+    }
+
+    @Test
     fun trimmedRateChangeStillReopens() {
         val outputs = FakeOutputs()
         val sink = BitPerfectAudioSink(outputs)

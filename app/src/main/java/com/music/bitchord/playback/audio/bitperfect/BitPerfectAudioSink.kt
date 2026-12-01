@@ -85,6 +85,9 @@ internal class BitPerfectAudioSink(
     private var listener: AudioSink.Listener? = null
     private var audioAttributes = AudioAttributes.DEFAULT
     private var exact = true
+    /** The exactness of a track joined at [joinedFrame], not yet heard; null when none is waiting. */
+    private var joinedExact: Boolean? = null
+    private var joinedFrame = 0L
     private var advancingReported = false
     private var androidStatusPublished = false
     private var presentedGain = 1f
@@ -196,9 +199,17 @@ internal class BitPerfectAudioSink(
 
     /** The next track joins the open output: the old padding is dropped and the new priming skipped. */
     private fun continueStream(input: Input) {
-        staging?.startStream(input.format)
         current = input
-        exact = true
+        val pcm = staging
+        if (pcm == null) {
+            exact = true
+        } else {
+            // The outgoing track is still playing, and its verdict stands until then.
+            joinedExact?.let { exact = it }
+            pcm.startStream(input.format)
+            joinedFrame = pcm.streamStart
+            joinedExact = true
+        }
         publishStatus()
     }
 
@@ -389,6 +400,12 @@ internal class BitPerfectAudioSink(
                 confirmed == acceptedWireFrames
             ) pcm.playableEnd else sessionBaseFrame + confirmed * input.sampleRate / active.sampleRate
             pcm.confirm(sourceFrame.coerceAtMost(convertedSourceFrame))
+            val joined = joinedExact
+            if (joined != null && pcm.confirmedFrame > joinedFrame) {
+                joinedExact = null
+                exact = joined
+                publishStatus()
+            }
         }
         if (fencing) return
         health.failureReason?.let { latch(it) }
@@ -599,6 +616,7 @@ internal class BitPerfectAudioSink(
         converterDrained = false
         suspended = false
         exact = true
+        joinedExact = null
         advancingReported = false
         androidStatusPublished = false
         presentedGain = gainOn(active)
@@ -644,6 +662,10 @@ internal class BitPerfectAudioSink(
     }
 
     private fun markInexact() {
+        if (joinedExact != null && convertedSourceFrame >= joinedFrame) {
+            joinedExact = false
+            return
+        }
         if (!exact) return
         exact = false
         Log.i(TAG, "Source is not integer PCM; samples are rounded to the DAC's depth")
@@ -740,7 +762,8 @@ internal class DecodedPcmStaging(
     private val chunks = ArrayDeque<Chunk>()
     private var end = 0L
     /** Where the current stream begins; its padding never reaches into the one before. */
-    private var streamStart = 0L
+    var streamStart = 0L
+        private set
     private var rawFrames = 0L
     var remainingPriming = encoderDelay
         private set

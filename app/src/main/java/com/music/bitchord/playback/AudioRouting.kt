@@ -155,7 +155,7 @@ object AudioRouting {
      */
     fun takeover(infos: Array<AudioDeviceInfo>): AudioDeviceInfo? {
         val external = infos.filter { kindOf(it.type).let { kind -> kind != null && kind != Kind.PHONE } }
-        if (external.map { kindOf(it.type) }.distinct().size < 2) return null
+        if (external.map(::keyOf).distinct().size < 2) return null
         _newest.value?.let { return deviceFor(infos, it) }
         // Order unknown: a USB DAC keeps priority over Bluetooth.
         if (external.none { kindOf(it.type) == Kind.BLUETOOTH }) return null
