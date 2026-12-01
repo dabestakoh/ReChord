@@ -29,6 +29,52 @@ internal data class DacId(val read: List<String>, val write: List<String>) {
 }
 
 /**
+ * A due lowering of the media volume. It is attempted once, as soon as media
+ * targets the DAC, and never holds playback back: Android may ignore the request.
+ */
+internal class MediaCapRequest {
+    enum class Outcome { NOT_DUE, NOT_TARGETED, LOWERED, REFUSED }
+
+    @Volatile var pending = false
+        private set
+
+    private var refused: Any? = null
+
+    /** A handback or a reset owes a request whatever happened before. */
+    @Synchronized
+    fun arm() {
+        pending = true
+    }
+
+    /** Owed for a DAC never lowered, unless it already refused while attached. */
+    @Synchronized
+    fun armForNew(dac: Any) {
+        if (dac != refused) pending = true
+    }
+
+    @Synchronized
+    fun refusedBy(dac: Any) {
+        refused = dac
+    }
+
+    /** The DAC has left. */
+    @Synchronized
+    fun clear() {
+        pending = false
+        refused = null
+    }
+
+    /** [lower] makes the one request and says whether the volume is now within the limit. */
+    @Synchronized
+    fun attempt(targetsDac: Boolean, lower: () -> Boolean): Outcome {
+        if (!pending) return Outcome.NOT_DUE
+        if (!targetsDac) return Outcome.NOT_TARGETED
+        pending = false
+        return if (runCatching(lower).getOrDefault(false)) Outcome.LOWERED else Outcome.REFUSED
+    }
+}
+
+/**
  * What ReChord remembers about each DAC across connections and restarts: its
  * volume, the USB driver chosen for it, and the outputs known to fail on it.
  *

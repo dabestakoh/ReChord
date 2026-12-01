@@ -94,6 +94,55 @@ class DacMemoryTest {
     }
 
     @Test
+    fun aRefusedVolumeRequestIsMadeOnceAndOwesNothingMore() {
+        val request = MediaCapRequest()
+        var asked = 0
+        request.arm()
+        assertEquals(MediaCapRequest.Outcome.REFUSED, request.attempt(targetsDac = true) { asked++; false })
+        repeat(100) {
+            assertEquals(MediaCapRequest.Outcome.NOT_DUE, request.attempt(targetsDac = true) { asked++; false })
+        }
+        assertEquals(1, asked)
+        assertEquals(false, request.pending)
+    }
+
+    @Test
+    fun theVolumeRequestWaitsUntilMediaTargetsTheDac() {
+        val request = MediaCapRequest()
+        var asked = 0
+        request.arm()
+        assertEquals(MediaCapRequest.Outcome.NOT_TARGETED, request.attempt(targetsDac = false) { asked++; true })
+        assertEquals(0, asked)
+        assertEquals(MediaCapRequest.Outcome.LOWERED, request.attempt(targetsDac = true) { asked++; true })
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun aFailingOrClearedVolumeRequestNeverRepeats() {
+        val request = MediaCapRequest()
+        request.arm()
+        assertEquals(MediaCapRequest.Outcome.REFUSED, request.attempt(targetsDac = true) { throw SecurityException() })
+        request.arm()
+        request.clear()
+        assertEquals(MediaCapRequest.Outcome.NOT_DUE, request.attempt(targetsDac = true) { true })
+    }
+
+    @Test
+    fun aDacThatRefusedIsNotAskedAgainUntilItLeaves() {
+        val request = MediaCapRequest()
+        request.armForNew("dac")
+        request.attempt(targetsDac = true) { false }
+        request.refusedBy("dac")
+        request.armForNew("dac")
+        assertEquals(false, request.pending)
+        request.armForNew("other")
+        assertEquals(true, request.pending)
+        request.clear()
+        request.armForNew("dac")
+        assertEquals(true, request.pending)
+    }
+
+    @Test
     fun theMediaVolumeIsOnlyEverLowered() {
         assertEquals(90, DacMemory.mediaIndexCap(current = 150, max = 150))
         assertEquals(10, DacMemory.mediaIndexCap(current = 10, max = 150))

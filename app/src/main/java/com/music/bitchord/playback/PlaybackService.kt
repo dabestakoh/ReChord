@@ -2,8 +2,10 @@ package com.music.bitchord.playback
 
 import android.app.ActivityManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -32,6 +34,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.audio.AudioProcessor
@@ -97,6 +100,9 @@ import com.music.bitchord.playback.audio.SourceDescriptor
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectAudioSink
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
+import com.music.bitchord.playback.audio.bitperfect.UsbHandback
+import com.music.bitchord.playback.output.AudioErrorRecovery
+import com.music.bitchord.playback.output.OutputCoordinator
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectRoutingSink
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices
@@ -662,6 +668,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
             queueUndoRouteRevision++
             invalidateQueueUndo()
+            forgetOutputFailures()
             // A new connection takes over; [AudioRouting.sync] drops any earlier pick.
             if (!syncOutputArrivals() && foldUsbHandoffCallback(addedDevices)) return
             BitPerfectOutput.refreshReady(this@PlaybackService)
@@ -670,8 +677,10 @@ class PlaybackService : MediaLibraryService() {
         override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
             queueUndoRouteRevision++
             invalidateQueueUndo()
+            forgetOutputFailures()
             // Also drops a pick whose device has gone.
             syncOutputArrivals()
+            noteOutputRoute(resolveActiveRouteKind(resolveActiveOutputDevice()))
             // Only fold USB removal if the physical USB device is still attached (kernel driver handoff),
             // never when the user physically unplugged the USB DAC.
             val usbStillAttached = com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices.manager(this@PlaybackService)
@@ -728,7 +737,118 @@ class PlaybackService : MediaLibraryService() {
      */
     private var configuredFloatOutput = false
     private var configuredBitPerfectMode = BitPerfectMode.OFF
-    private var outputReconfigureJob: Job? = null
+    private val outputCoordinator by lazy { OutputCoordinator(scope, outputHost) }
+    private val audioErrorRecovery = AudioErrorRecovery(SystemClock::elapsedRealtime)
+
+    /** Counts output changes asked for. */
+    private var outputRevision = 0
+
+    /** Set while a failing output is passed over for Android's own choice and normal output. */
+    private var useSystemOutput = false
+        set(value) {
+            field = value
+            BitPerfectOutput.systemOutputOnly = value
+        }
+
+    /** A device or pick has changed, so earlier output failures no longer count. */
+    private fun forgetOutputFailures() {
+        useSystemOutput = false
+        audioErrorRecovery.reset()
+    }
+
+    /** A player a rebuild failed to finish setting up; its queue is not to be trusted. */
+    private var halfBuiltPlayer: ExoPlayer? = null
+
+    /** What a player rebuild must restore, kept until one succeeds. */
+    private var unfinishedRebuild: RebuildSnapshot? = null
+
+    /** A play or pause asked for while a rebuild was under way. */
+    private var rebuildIntent: Boolean? = null
+
+    private class RebuildSnapshot(
+        val items: List<MediaItem>,
+        val index: Int,
+        val position: Long,
+        val playWhenReady: Boolean,
+        val repeatMode: Int,
+    )
+
+    private val outputHost = object : OutputCoordinator.Host {
+        override fun isSettled() = crossfade?.isTransitioning() != true && !qualityUpgradeFadeActive &&
+            versionSwapJob?.isActive != true
+
+        override suspend fun stopSettling() {
+            versionSwapJob?.cancel()
+            if (qualityUpgradeFadeActive) upgradeJob?.cancel()
+            versionSwapJob?.join()
+            while (qualityUpgradeFadeActive) delay(16L)
+        }
+
+        override fun needsRebuild() = shouldEnableFloatOutput() != configuredFloatOutput
+
+        override fun reroute() {
+            applyOutputRoute()
+            // A player an earlier output failure stopped gets another go here.
+            player?.takeIf(::stoppedByOutput)?.prepare()
+        }
+
+        override suspend fun rebuild() = rebuildPlayersForOutput(shouldEnableFloatOutput())
+
+        override fun onFailure(error: Exception) {
+            AppDiagnostics.record("Output change failed", error)
+        }
+    }
+
+    /** Losing Bluetooth pauses, as players do; other outputs hand playback on. */
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
+            if (heardOnBluetooth ||
+                resolveActiveRouteKind(resolveActiveOutputDevice()) == AudioRouting.Kind.BLUETOOTH
+            ) {
+                pauseForBluetoothLoss()
+            }
+        }
+    }
+
+    /** Whether the route last applied was Bluetooth, which a removal replaces before it is noticed. */
+    private var heardOnBluetooth = false
+
+    private fun pauseForBluetoothLoss() {
+        if (unfinishedRebuild != null) rebuildIntent = false
+        player?.pause()
+    }
+
+    /** Pauses when the Bluetooth output being heard is lost, whoever sees it first. */
+    private fun noteOutputRoute(kind: AudioRouting.Kind) {
+        if (heardOnBluetooth && kind != AudioRouting.Kind.BLUETOOTH) {
+            val listed = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                ?.any { AudioRouting.kindOf(it.type) == AudioRouting.Kind.BLUETOOTH } == true
+            if (!listed) pauseForBluetoothLoss()
+        }
+        heardOnBluetooth = kind == AudioRouting.Kind.BLUETOOTH
+    }
+
+    private fun stoppedByOutput(target: Player): Boolean {
+        val error = target.playerError ?: return false
+        return target.playbackState == Player.STATE_IDLE && AudioErrorRecovery.isOutputError(error.errorCode)
+    }
+
+    /** The output failed, not the track: no cache, retry budget or skip is spent on it. */
+    private fun recoverFromOutputError(failed: ExoPlayer) {
+        val step = audioErrorRecovery.next()
+        if (step == AudioErrorRecovery.Step.STOP) return
+        val failedOn = outputRevision
+        scope.launch {
+            delay(RECOVERY_DELAY_MS)
+            // A newer output change reroutes and prepares the player itself.
+            if (failedOn != outputRevision || failed !== player || !stoppedByOutput(failed)) return@launch
+            // A new round of failures begins with the wanted output again.
+            useSystemOutput = step == AudioErrorRecovery.Step.SYSTEM_DEFAULT
+            applyOutputRoute()
+            failed.prepare()
+        }
+    }
 
     /**
      * One audio-processor set per player, because both carry per-sink state — a
@@ -1977,6 +2097,12 @@ class PlaybackService : MediaLibraryService() {
         // Seeds the connection order before the first callback lists what is already here.
         syncOutputArrivals()
         audioManager?.registerAudioDeviceCallback(outputDeviceCallback, null)
+        ContextCompat.registerReceiver(
+            this,
+            noisyReceiver,
+            IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         applyOutputRoute()
 
         AppSettings.audioSessionId.value = exoPlayer.audioSessionId
@@ -2113,6 +2239,8 @@ class PlaybackService : MediaLibraryService() {
         lockedTransport = { playing -> partySync?.onLockedTransport(playing) == true },
         cast = speakers,
         onShuffleRequest = ::toggleShuffleFromSession,
+        onPlayIntent = { playing -> if (unfinishedRebuild != null) rebuildIntent = playing },
+        stoppedByOutput = ::stoppedByOutput,
     ) { lastPublishedSubtitle }
 
     /**
@@ -4308,7 +4436,6 @@ class PlaybackService : MediaLibraryService() {
             .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
             .setLoadControl(loadControl)
             .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
-            .setHandleAudioBecomingNoisy(ownsSession)
             // Direct USB and AAudio exclusive feed the DAC from this process.
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setMaxSeekToPreviousPositionMs(BACK_RESTARTS_AFTER_MS)
@@ -4379,12 +4506,10 @@ class PlaybackService : MediaLibraryService() {
      * Two focus-handling players in one process fight each other: the standby
      * taking focus as it starts would have Media3 pause the player that lost it,
      * cutting the outgoing track dead instead of fading it. Focus follows the
-     * session, and so does "becoming noisy" — unplugging headphones should pause
-     * the song you are listening to, which is whichever one the session is on.
+     * session. "Becoming noisy" is [noisyReceiver]'s: only Bluetooth loss pauses.
      */
     private fun setSessionOwner(target: ExoPlayer, owns: Boolean) {
         target.setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ owns)
-        target.setHandleAudioBecomingNoisy(owns)
     }
 
     /**
@@ -4842,6 +4967,10 @@ class PlaybackService : MediaLibraryService() {
      * starting over.
      */
     private fun recoverFrom(error: PlaybackException, player: ExoPlayer) {
+        if (AudioErrorRecovery.isOutputError(error.errorCode)) {
+            recoverFromOutputError(player)
+            return
+        }
         val item = player.currentMediaItem ?: return
         val mediaId = item.mediaId
         val uri = item.localConfiguration?.uri
@@ -8222,10 +8351,11 @@ class PlaybackService : MediaLibraryService() {
         val manager = audioManager ?: return
         val chosen = AudioRouting.infoFor(manager, AudioRouting.selectedId.value)
         val preferred = chosen ?: AudioRouting.takeover(manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS))
-        eachPlayer { it.setPreferredAudioDevice(preferred) }
+        eachPlayer { it.setPreferredAudioDevice(preferred.takeUnless { useSystemOutput }) }
 
         val activeDevice = resolveActiveOutputDevice()
         val routeKind = resolveActiveRouteKind(activeDevice)
+        noteOutputRoute(routeKind)
 
         val format = currentAudioInputFormat
         val measured by lazy(LazyThreadSafetyMode.NONE) { format?.measure() }
@@ -8368,37 +8498,41 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun requestOutputReconfiguration(rebuild: Boolean = false) {
-        outputReconfigureJob?.cancel()
-        outputReconfigureJob = scope.launch {
-            // Replacing two renderers during a blend would cut one half of it.
-            // Wait for the short transition to settle, then swap the engine.
-            while (crossfade?.isTransitioning() == true || qualityUpgradeFadeActive ||
-                versionSwapJob?.isActive == true
-            ) delay(50)
-            val requestedFloat = shouldEnableFloatOutput()
-            if (requestedFloat == configuredFloatOutput && !rebuild) {
-                applyOutputRoute()
-            } else {
-                rebuildPlayersForOutput(requestedFloat)
-            }
-        }
+        outputRevision++
+        outputCoordinator.request(rebuild)
     }
 
     /**
      * Rebuilds Media3's immutable AudioSink configuration without restarting
      * the app or service. Queue, item, position and play state are transferred
      * to the replacement player; the old AudioTrack is released only after the
-     * MediaSession points at the new one.
+     * MediaSession points at the new one. Called only by [outputCoordinator],
+     * which calls it again if it throws.
      */
     private suspend fun rebuildPlayersForOutput(enableFloat: Boolean) {
         val oldActive = player ?: return
         val oldSpare = spare ?: return
         recordPlaybackMemory("rebuild")
-        val items = List(oldActive.mediaItemCount) { oldActive.getMediaItemAt(it) }
-        val index = oldActive.currentMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: 0
-        val position = oldActive.currentPosition.coerceAtLeast(0L)
-        val playWhenReady = oldActive.playWhenReady
-        val repeatMode = oldActive.repeatMode
+        // After a failed attempt, a player still holding the queue is the truth,
+        // edits included; the earlier snapshot covers one released or half built.
+        val earlier = unfinishedRebuild
+        val readable = oldActive in bufferControls && oldActive !== halfBuiltPlayer
+        val snapshot = if (earlier != null && !readable) {
+            earlier
+        } else {
+            RebuildSnapshot(
+                items = List(oldActive.mediaItemCount) { oldActive.getMediaItemAt(it) },
+                index = oldActive.currentMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: 0,
+                position = oldActive.currentPosition.coerceAtLeast(0L),
+                // The first attempt paused the player itself.
+                playWhenReady = earlier?.playWhenReady ?: oldActive.playWhenReady,
+                repeatMode = oldActive.repeatMode,
+            )
+        }
+        if (earlier == null) rebuildIntent = null
+        unfinishedRebuild = snapshot
+        val items = snapshot.items
+        val index = snapshot.index
 
         oldActive.playWhenReady = false
         crossfade?.release()
@@ -8416,9 +8550,7 @@ class PlaybackService : MediaLibraryService() {
             releaseBufferedPlayer(oldSpare)
             qualityCheckPlayer?.let(::releaseBufferedPlayer)
             oldReleased = true
-            // The old players are already gone: a newer request must not cancel
-            // this one before their replacements exist.
-            withContext(NonCancellable) {
+            withTimeoutOrNull(HANDBACK_WAIT_MS) {
                 while (BitPerfectOutput.normalOutputPending(this@PlaybackService)) delay(50)
             }
             BitPerfectOutput.refreshReady(this)
@@ -8435,25 +8567,31 @@ class PlaybackService : MediaLibraryService() {
             loudnessA,
             ownsSession = true,
         )
-        val newSpare = buildPlayer(
-            spatialAudioProcessorB,
-            equalizerProcessorB,
-            transitionFilterB,
-            loudnessB,
-            ownsSession = false,
-        )
+        val newSpare = try {
+            buildPlayer(
+                spatialAudioProcessorB,
+                equalizerProcessorB,
+                transitionFilterB,
+                loudnessB,
+                ownsSession = false,
+            )
+        } catch (error: Exception) {
+            releaseBufferedPlayer(newActive)
+            throw error
+        }
         player = newActive
+        halfBuiltPlayer = newActive
         BitPerfectOutput.setAudiblePlayer(bitPerfectPlayerTokens[newActive])
         spare = newSpare
         newSpare.audioSessionId = newActive.audioSessionId
         AppSettings.audioSessionId.value = newActive.audioSessionId
         applySettings(newActive)
         applySettings(newSpare)
-        newActive.repeatMode = repeatMode
+        newActive.repeatMode = snapshot.repeatMode
         applyEqualizer()
         applySpatialAudioEnabled()
         if (items.isNotEmpty()) {
-            newActive.setMediaItems(items, index.coerceIn(items.indices), position)
+            newActive.setMediaItems(items, index.coerceIn(items.indices), snapshot.position)
             // By hand, because the listener is attached below this: the
             // transition `setMediaItems` fires lands before anything is
             // listening, so the ordinary setup path in [onTrackBecameCurrent]
@@ -8473,10 +8611,13 @@ class PlaybackService : MediaLibraryService() {
             qualityCheckPlayer?.let(::releaseBufferedPlayer)
         }
         applyOutputRoute()
-        newActive.playWhenReady = playWhenReady
+        newActive.playWhenReady = rebuildIntent ?: snapshot.playWhenReady
         if (items.isNotEmpty()) {
             newActive.prepare()
         }
+        unfinishedRebuild = null
+        rebuildIntent = null
+        halfBuiltPlayer = null
         TrackLog.i(
             "AUDIO_OUT",
             "live output switch: ${if (resolvedFloat) "PCM_FLOAT" else "PCM_16BIT"}",
@@ -8587,6 +8728,7 @@ class PlaybackService : MediaLibraryService() {
         }
         scope.launch {
             AudioRouting.selectedId.drop(1).collect {
+                forgetOutputFailures()
                 BitPerfectOutput.refreshReady(this@PlaybackService)
                 // A pick that leaves the held DAC has to be applied; one that keeps it does not.
                 if (BitPerfectOutput.hasActiveDirectUsb && BitPerfectOutput.targetsDirectUsb) return@collect
@@ -8609,13 +8751,13 @@ class PlaybackService : MediaLibraryService() {
                 available = now
             }
         }
-        BitPerfectOutput.onVolumeUnsafe = { scope.launch { mediaSession?.player?.pause() } }
         var usbAccess = BitPerfectOutput.usbAccessSignature(this)
         UsbDirectDevices.onChanged = {
             // A DAC plugged in or out while its interface is claimed shows only here.
             val arrived = syncOutputArrivals()
             BitPerfectOutput.refreshReady(this)
             if (arrived) {
+                forgetOutputFailures()
                 requestOutputReconfiguration(rebuild = AppSettings.bitPerfectMode.value != BitPerfectMode.OFF)
             }
             scope.launch {
@@ -9202,6 +9344,8 @@ class PlaybackService : MediaLibraryService() {
         closeAudioEffectSession()
         bluetoothTracker.stop()
         audioManager?.unregisterAudioDeviceCallback(outputDeviceCallback)
+        runCatching { unregisterReceiver(noisyReceiver) }
+        useSystemOutput = false
         partySync?.stop()
         partySync = null
         player?.let { saveQueueSnapshotImmediately(it) }
@@ -9433,6 +9577,10 @@ class PlaybackService : MediaLibraryService() {
         private val onQueueUndoRouteChanged: () -> Unit,
         /** Flips the app's own shuffle — the queue edit in [QueueShuffle]. */
         private val onShuffleRequest: () -> Unit,
+        /** A play or pause meant for this phone's player. */
+        private val onPlayIntent: (Boolean) -> Unit,
+        /** Whether an output failure left the player needing to be prepared again. */
+        private val stoppedByOutput: (Player) -> Boolean,
         private val getSubtitle: () -> String?,
     ) : ForwardingPlayer(player), CastSink {
 
@@ -9755,6 +9903,8 @@ class PlaybackService : MediaLibraryService() {
                 cast.play()
                 return
             }
+            onPlayIntent(true)
+            if (stoppedByOutput(wrappedPlayer)) super.prepare()
             super.play()
         }
 
@@ -9765,6 +9915,7 @@ class PlaybackService : MediaLibraryService() {
                 cast.pause()
                 return
             }
+            onPlayIntent(false)
             super.pause()
         }
 
@@ -9813,6 +9964,8 @@ class PlaybackService : MediaLibraryService() {
                 if (playWhenReady) cast.play() else cast.pause()
                 return
             }
+            onPlayIntent(playWhenReady)
+            if (playWhenReady && stoppedByOutput(wrappedPlayer)) super.prepare()
             super.setPlayWhenReady(playWhenReady)
         }
 
@@ -11422,6 +11575,9 @@ class PlaybackService : MediaLibraryService() {
          * before the same track is asked for again.
          */
         const val RECOVERY_DELAY_MS = 350L
+
+        /** The longest a rebuild waits for Android to list a released DAC again. */
+        const val HANDBACK_WAIT_MS = UsbHandback.LIMIT_MS + 500L
 
         /** Avoid hammering the radio endpoint while an empty AutoPlay queue heals. */
         const val AUTOPLAY_EMPTY_REFRESH_DELAY_MS = 2_000L
