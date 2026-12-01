@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.util.Locale
@@ -242,12 +243,22 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     }
 
     override val outputFormat: StateFlow<OutputFormatUi> by lazy {
-        combine(AudioOutputStatus.current, BitPerfectOutput.status) { status, bitPerfect ->
-            status.toOutputFormat(bitPerfect)
+        combine(
+            AudioOutputStatus.current,
+            BitPerfectOutput.status,
+            NerdStats.current.map { it.isDsd() }.distinctUntilChanged(),
+            CastController.state.map { it.casting }.distinctUntilChanged(),
+            WearBridge.watchOutput.map { it.active }.distinctUntilChanged(),
+        ) { status, bitPerfect, dsd, casting, watch ->
+            status.toOutputFormat(bitPerfect, dsd, playingElsewhere = casting || watch)
         }.stateIn(
             scope,
             SharingStarted.Eagerly,
-            AudioOutputStatus.current.value.toOutputFormat(BitPerfectOutput.status.value),
+            AudioOutputStatus.current.value.toOutputFormat(
+                BitPerfectOutput.status.value,
+                dsd = NerdStats.current.value.isDsd(),
+                playingElsewhere = CastController.state.value.casting || WearBridge.watchOutput.value.active,
+            ),
         )
     }
 
@@ -363,7 +374,11 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
  * bit-perfect. On the exclusive output the format is the one written to
  * the DAC, not the ordinary AudioTrack's, which is idle meanwhile.
  */
-private fun AudioOutputStatus.Snapshot.toOutputFormat(bitPerfect: BitPerfectOutput.Status): OutputFormatUi {
+private fun AudioOutputStatus.Snapshot.toOutputFormat(
+    bitPerfect: BitPerfectOutput.Status,
+    dsd: Boolean,
+    playingElsewhere: Boolean,
+): OutputFormatUi {
     val encoding = if (bitPerfect.active) "${bitPerfect.outputBits}-bit PCM" else AudioOutputStatus.encodingLabel(this)
     val rate = (if (bitPerfect.active) bitPerfect.sampleRateHz else actualSampleRateHz)?.takeIf { it > 0 }
     val format = if (rate == null) {
@@ -372,13 +387,11 @@ private fun AudioOutputStatus.Snapshot.toOutputFormat(bitPerfect: BitPerfectOutp
         "$encoding · ${"%.1f".format(Locale.ROOT, rate / 1000f).removeSuffix(".0")} kHz"
     }
     val dacLimited = bitPerfect.active && bitPerfect.dacLimited
-    return OutputFormatUi(
-        summary = if (dacLimited) "$format · DAC max" else format,
-        bitPerfect = (bitPerfect.dacOutputVerified || bitPerfect.exclusiveOutputVerified ||
-            bitPerfect.androidMixerOutputVerified) && bitPerfect.exact && bitPerfect.appliedGain > 0f,
-        dacLimited = dacLimited,
-    )
+    return outputPathUi(routeKind, deviceName, bitPerfect, dsd, playingElsewhere)
+        .copy(summary = if (dacLimited) "$format · DAC max" else format)
 }
+
+private fun NerdStats.Snapshot?.isDsd(): Boolean = this?.mimeType?.startsWith("audio/dsd") == true
 
 private fun ListenTogether.State.toPartyUi() = PartyUi(
     inParty = inParty,

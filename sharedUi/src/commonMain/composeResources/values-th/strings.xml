@@ -128,6 +128,11 @@
     <string name="widget_previous">ก่อนหน้า</string>
     <string name="wired_headphones">Wired headphones</string>
     <string name="usb_audio">USB audio</string>
+    <string name="usb_bitperfect_output">USB Bit-Perfect - %1$s</string>
+    <string name="usb_direct_output">Direct USB - %1$s</string>
+    <string name="usb_audio_output">USB Audio - %1$s</string>
+    <string name="usb_bitperfect">USB Bit-Perfect</string>
+    <string name="usb_direct">Direct USB</string>
     <string name="hdmi_output">HDMI</string>
     <string name="personal_phone">%1$s’s Phone</string>
     <string name="this_phone">This phone</string>

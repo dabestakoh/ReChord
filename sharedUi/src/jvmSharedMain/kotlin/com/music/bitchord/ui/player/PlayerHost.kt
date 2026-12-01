@@ -428,7 +428,15 @@ data class OutputFormatUi(
      * it can't take the track's own. As good as this DAC gets, but not bit-perfect.
      */
     val dacLimited: Boolean = false,
+    /** Set while a USB output of this phone is the one playing. */
+    val usb: UsbOutputUi? = null,
 )
+
+/** How the music reaches a USB DAC, best first. */
+enum class UsbPath { BITPERFECT, DIRECT, AUDIO }
+
+/** [deviceName] is blank when the DAC gives none. */
+data class UsbOutputUi(val path: UsbPath, val deviceName: String)
 
 data class PartyUi(
     val inParty: Boolean = false,

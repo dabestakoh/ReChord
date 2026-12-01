@@ -1345,6 +1345,29 @@ private fun PillSegment(
     }
 }
 
+/** "USB Bit-Perfect - DAC" and its lesser forms; the path alone for a nameless DAC. */
+@Composable
+private fun usbCaption(usb: UsbOutputUi): String {
+    val named = usb.deviceName.isNotBlank()
+    return when (usb.path) {
+        UsbPath.BITPERFECT -> if (named) {
+            stringResource(Res.string.usb_bitperfect_output, usb.deviceName)
+        } else {
+            stringResource(Res.string.usb_bitperfect)
+        }
+        UsbPath.DIRECT -> if (named) {
+            stringResource(Res.string.usb_direct_output, usb.deviceName)
+        } else {
+            stringResource(Res.string.usb_direct)
+        }
+        UsbPath.AUDIO -> if (named) {
+            stringResource(Res.string.usb_audio_output, usb.deviceName)
+        } else {
+            stringResource(Res.string.usb_audio)
+        }
+    }
+}
+
 /**
  * The line under the transport: normally the output, and the party's name
  * whenever there is one.
@@ -1374,12 +1397,21 @@ internal fun OutputCaption(
     val jamName = badge.hostFirstName
         ?.let { stringResource(Res.string.listen_together_jam, it) }
         ?: stringResource(Res.string.listen_together_jam_unnamed)
+    val usb = outputFormat.usb
+    val caption = if (usb == null) outputName else usbCaption(usb)
+    // A USB line wears the shine only where its wording earns it.
+    val shines = if (usb == null) {
+        outputFormat.bitPerfect || outputFormat.dacLimited
+    } else {
+        usb.path == UsbPath.BITPERFECT || (usb.path == UsbPath.DIRECT && outputFormat.dacLimited)
+    }
     val captionModifier = Modifier
-        .fillMaxWidth(0.65f)
+        // A DAC's name follows the path, so a USB line gets more room.
+        .fillMaxWidth(if (usb != null && !badge.inParty) 0.85f else 0.65f)
         .clickable { if (badge.inParty) onOpenMembers() else onOpenOutput() }
-    if (!badge.inParty && (outputFormat.bitPerfect || outputFormat.dacLimited)) {
+    if (!badge.inParty && shines) {
         ShimmerText(
-            text = outputName,
+            text = caption,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1389,7 +1421,7 @@ internal fun OutputCaption(
         )
     } else {
         Text(
-            text = if (badge.inParty) jamName else outputName,
+            text = if (badge.inParty) jamName else caption,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
             color = LocalPlayerAccent.current.copy(alpha = 0.65f),
             maxLines = 1,
