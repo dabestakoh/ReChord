@@ -5,13 +5,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.widget.Toast
 import android.os.Bundle
 import android.os.SystemClock
 import com.music.bitchord.data.AppDiagnostics
-import com.music.bitchord.data.TelemetryProvenance
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import android.util.Log
@@ -169,7 +167,6 @@ import com.music.bitchord.playback.render.FfmpegFallbackRenderersFactory
 import com.music.bitchord.playback.session.SessionPlayer
 import com.music.bitchord.playback.recovery.PermanentAwareLoadErrorPolicy
 import com.music.bitchord.playback.recovery.CountingBandwidthMeter
-import com.music.bitchord.playback.resolve.Measured
 import com.music.bitchord.playback.resolve.measure
 import com.music.bitchord.playback.presence.ScrobblePresence
 import com.music.bitchord.playback.lyrics.SessionLyrics
@@ -179,6 +176,7 @@ import com.music.bitchord.playback.library.CONTENT_STYLE_LIST_ITEM_HINT_VALUE
 import com.music.bitchord.playback.audio.SessionDsp
 import com.music.bitchord.playback.session.AudioEffectSessionAdvertiser
 import com.music.bitchord.playback.resolve.PlaybackStreamResolver
+import com.music.bitchord.playback.diagnostics.NerdStatsPublisher
 
 
 /** Backoff before each retry of a failed bounded continuation page. */
@@ -490,6 +488,10 @@ class PlaybackService : MediaLibraryService() {
 
     private val dsp: SessionDsp = SessionDsp(scope) { player }
 
+    private val nerdStats: NerdStatsPublisher by lazy {
+        NerdStatsPublisher(this, scope, { player }, { currentAudioInputFormat })
+    }
+
     private val lyrics: SessionLyrics by lazy {
         SessionLyrics(this, scope, { player }, { crossfade?.loopPositionMs() })
     }
@@ -521,12 +523,6 @@ class PlaybackService : MediaLibraryService() {
     private var boundedTopUpJob: Job? = null
     /** Coalesced bounded edits waiting for CrossfadeController settlement. */
     private var boundedEditState = BoundedQueueEditState()
-
-    private val localBitrateCache = ConcurrentHashMap<String, Int>()
-
-    /** [measuredStreamKbps]'s answers, keyed by rendition URI, and the ones still being read. */
-    private val measuredBitrateCache = ConcurrentHashMap<String, Int>()
-    private val measuringBitrate: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /**
      * The stream resolver the player's own data source runs, kept so a Cast
@@ -1004,7 +1000,7 @@ class PlaybackService : MediaLibraryService() {
             // Taken off the event's own window rather than off the player,
             // so it names the track this format arrived for even if the
             // queue has moved on again since. See [audioFormatFor].
-            audioFormatFor = eventTime.mediaId()
+            nerdStats.audioFormatFor = eventTime.mediaId()
             // Ground truth for a real-device listening test: this is the
             // renderer's own Format, straight off the decoder with none of
             // the app's caching/upgrade logic in between, so it's the one
@@ -1019,14 +1015,14 @@ class PlaybackService : MediaLibraryService() {
             val channels = measured.channels?.let { "${it}ch" } ?: "?ch"
             TrackLog.i(
                 "DECODE",
-                "$audioFormatFor <- ${format.sampleMimeType} $khz $kbps $depth $channels",
-                about = audioFormatFor,
+                "$nerdStats.audioFormatFor <- ${format.sampleMimeType} $khz $kbps $depth $channels",
+                about = nerdStats.audioFormatFor,
             )
             dsp.activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(format.sampleMimeType)
             dsp.applySpatialAudioEnabled()
-            publishNerdStats()
+            nerdStats.publishNerdStats()
             currentAudioInputFormat = format
-            measuredOutputSource = audioFormatFor?.let { it to format }
+            measuredOutputSource = nerdStats.audioFormatFor?.let { it to format }
             refreshRoute()
         }
 
@@ -1099,8 +1095,8 @@ class PlaybackService : MediaLibraryService() {
         // its id was still recorded as answered. Both are documented where the
         // state lives.
         NerdStats.forgetLastSession()
-        localBitrateCache.clear()
-        measuredBitrateCache.clear()
+        nerdStats.localBitrateCache.clear()
+        nerdStats.measuredBitrateCache.clear()
         QualityUpgrade.forgetLastSession()
         DirectSourceGate.reset()
 
@@ -2179,7 +2175,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun adoptFormatOf(incoming: ExoPlayer) {
         if (incoming.audioFormat == null) return
-        audioFormatFor = incoming.currentMediaItem?.mediaId
+        nerdStats.audioFormatFor = incoming.currentMediaItem?.mediaId
     }
 
     private fun adoptPlayerForVersionSwap(outgoing: ExoPlayer, incoming: ExoPlayer) {
@@ -3709,14 +3705,14 @@ class PlaybackService : MediaLibraryService() {
         NerdStats.onTrackTransition(mediaItem?.mediaId)
         // A rendition discarded and fetched again comes back under the same
         // URI, so a size measured for the last track isn't kept past it.
-        measuredBitrateCache.clear()
+        nerdStats.measuredBitrateCache.clear()
         AudioOutputStatus.onTrackTransition()
         // The entry this track is read from now counts as played — the only
         // kind the Cached songs folder lists. See [AudioCache.Origin].
         mediaItem?.let { AudioCache.notePlayed(it.toSong(), it.localConfiguration?.uri) }
         scheduleForeignCachePurge()
         mediaItem?.mediaId?.let { id ->
-            resolveLocalBitrate(id, mediaItem)
+            nerdStats.resolveLocalBitrate(id, mediaItem)
         }
 
         // A crossfade handoff never fires [formatListener] for the entering
@@ -3734,7 +3730,7 @@ class PlaybackService : MediaLibraryService() {
         // [Player.Listener.onMediaItemTransition] via [swappingMediaId] — which
         // is precisely what carries the applied gain across the swap.
         dsp.setupLoudness(mediaItem?.mediaId)
-        if (mediaItem == null || !isLocalPlayback(mediaItem.mediaId, mediaItem)) {
+        if (mediaItem == null || !nerdStats.isLocalPlayback(mediaItem.mediaId, mediaItem)) {
             dsp.scheduleLoudnessRetry(mediaItem?.mediaId)
         }
 
@@ -4502,26 +4498,6 @@ class PlaybackService : MediaLibraryService() {
     private var swappingMediaId: String? = null
 
     /**
-     * The track [ExoPlayer.getAudioFormat] is currently describing.
-     *
-     * `audioFormat` is a property of the *renderer*, not of the queue item, and
-     * it keeps naming the outgoing track's codec until the renderer has read a
-     * sample of the incoming one. Anything that asks "what is playing right
-     * now" in the moments after a transition is therefore told about the track
-     * before it, and [adoptCachedTrack] is asked exactly there — a queue
-     * advance is one of the places [lookForBetterCopy] runs from.
-     *
-     * Observed: 'Harleys In Hawaii' came up fifteen milliseconds after the
-     * queue moved onto it, twenty seconds after the previous track had been
-     * upgraded to FLAC. The renderer still said `audio/flac`, so a WebM Opus
-     * stream — verified by the `1A 45 DF A3` on its cache entry — was written
-     * off as "already lossless from cache" and, because that verdict is
-     * recorded once and for good, never offered an upgrade again for the rest
-     * of the session.
-     */
-    private var audioFormatFor: String? = null
-
-    /**
      * Starts the second look for the playing track, if it settled for less
      * than was asked for — see [QualityUpgrade].
      *
@@ -4545,7 +4521,7 @@ class PlaybackService : MediaLibraryService() {
         val mediaId = item.mediaId
         val uri = item.localConfiguration?.uri
         // Local device files play directly from storage — never hunt online for Hi-Res/Lossless/Opus.
-        if (isLocalPlayback(mediaId, item)) return
+        if (nerdStats.isLocalPlayback(mediaId, item)) return
         // The loader selected an entire FLAC from disk. No further
         // catalogue search or "Upgrading Quality" request is necessary.
         if (AudioCache.isReplayingCachedFlac(mediaId)) return
@@ -4732,7 +4708,7 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun adoptCachedTrack(mediaId: String, uri: Uri, durationSec: Int?): Boolean {
         val format = withContext(Dispatchers.Main) {
             player
-                ?.takeIf { it.currentMediaItem?.mediaId == mediaId && audioFormatFor == mediaId }
+                ?.takeIf { it.currentMediaItem?.mediaId == mediaId && nerdStats.audioFormatFor == mediaId }
                 ?.audioFormat
         } ?: return false
         val mime = format.sampleMimeType ?: return false
@@ -5346,7 +5322,7 @@ class PlaybackService : MediaLibraryService() {
                 ?: "Upgrade"
             NerdStats.onSourceStream(mediaId, stream.format, upgradedSourceName)
             NerdStats.recordSource(mediaId, upgradedSourceName)
-            if (seamlessApplied) publishNerdStats()
+            if (seamlessApplied) nerdStats.publishNerdStats()
             if (stream.format.isLossless == true) {
                 AudioCache.markSuccessfulFlacUpgrade(Uri.parse(upgradedUri), stream.sourceConfigId)
             }
@@ -5770,272 +5746,6 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    /**
-     * Publishes what the decoder is really being fed, for "stats for nerds"
-     * and for the quality badge above it.
-     *
-     * Everything the badge is decided on is measured off the stream in hand —
-     * see [Measured] and [NerdStats.Snapshot.isLossless]. What a source said
-     * it was about to send is carried alongside as [NerdStats.Snapshot.claimed]
-     * and used for nothing but the mismatch note, because a claim is the one
-     * thing that stays true after the stream it described has stopped playing.
-     *
-     * Bitrate is the awkward one. A lossless stream gets the rate its samples
-     * decode to, which is a product of three figures already measured and is
-     * the number a listener can compare between tracks. A lossy one gets the
-     * container's, when the container states it — YouTube's WebM and MP4 do
-     * not, so [Format.bitrate] arrives as `NO_VALUE` and the honest figure is
-     * whatever named this stream instead. The source's own figure comes ahead
-     * of YouTube's because a track can have both: one resolved through YouTube
-     * and then upgraded to a module stream mid-song has a stale 160 sitting in
-     * [NerdStats.pickedBitrateKbps] describing audio that stopped playing
-     * several seconds ago. Anything still unknown is left null for the UI to
-     * omit — better a shorter line than a made-up number.
-     */
-    private fun isLocalPlayback(mediaId: String, mediaItem: MediaItem?): Boolean {
-        if (mediaId.startsWith("content://") || mediaId.startsWith("file://") || mediaId.startsWith("/")) {
-            return true
-        }
-        val uri = mediaItem?.localConfiguration?.uri
-        if (uri != null && (uri.scheme == "file" || uri.scheme == "content")) {
-            return true
-        }
-        val requestUri = mediaItem?.requestMetadata?.mediaUri
-        if (requestUri != null && (requestUri.scheme == "file" || requestUri.scheme == "content")) {
-            return true
-        }
-        val extras = mediaItem?.mediaMetadata?.extras
-        val localUri = extras?.getString(EXTRA_LOCAL_URI)
-        if (!localUri.isNullOrBlank() && (localUri.startsWith("content://") || localUri.startsWith("file://"))) {
-            return true
-        }
-        val localPath = extras?.getString(EXTRA_LOCAL_PATH)
-        if (!localPath.isNullOrBlank()) {
-            return true
-        }
-        if (Downloads.verifiedSavedUri(mediaId) != null) {
-            return true
-        }
-        return false
-    }
-
-    private fun currentSourceName(mediaId: String?, mediaItem: MediaItem?): String? {
-        val id = mediaId ?: return null
-        if (isLocalPlayback(id, mediaItem)) {
-            return "Local Storage"
-        }
-
-        // 1. Forced upgrade stream on active playback URI
-        val uri = mediaItem?.localConfiguration?.uri
-        if (uri != null) {
-            QualityUpgrade.forcedStream(uri)?.let { upgraded ->
-                val name = upgraded.sourceConfigId?.let { SourceRegistry.config(it)?.displayName }
-                if (!name.isNullOrBlank()) return name
-            }
-        }
-
-        // 2. Exact recorded source for this media item
-        val exactRecorded = NerdStats.exactSourceFor(id)
-        if (!exactRecorded.isNullOrBlank()) return exactRecorded
-
-        // 3. Source-backed track key (e.g. src:<configId>::<trackId>)
-        val sourceTrack = SourceRegistry.parseTrackKey(id)
-        if (sourceTrack != null) {
-            val config = SourceRegistry.config(sourceTrack.first)
-            if (config != null) return config.displayName
-            return "Unknown"
-        }
-
-        // 4. Stream substitution (e.g. YouTube substituted by addon)
-        StreamChoice.of(id)?.let { serving ->
-            val name = serving.sourceConfigId?.let { SourceRegistry.config(it)?.displayName }
-                ?: if (StreamChoice.isSubstitute(id)) "Module" else null
-            if (!name.isNullOrBlank()) return name
-        }
-
-        // 5. Virtual bitchord://source?s=... playback URI
-        if (uri?.authority == "source") {
-            val configId = uri.getQueryParameter("s")
-            val name = configId?.let { SourceRegistry.config(it)?.displayName }
-            if (!name.isNullOrBlank()) return name
-            return "Unknown"
-        }
-
-        // 6. Non-prefixed mediaId fallback to recorded source if any
-        val recorded = NerdStats.sourceFor(id)
-        if (!recorded.isNullOrBlank()) return recorded
-
-        // 7. YouTube video ID
-        if (id.length == 11 || uri?.getQueryParameter("v") != null) {
-            return "YouTube"
-        }
-
-        return "Unknown"
-    }
-
-    private fun resolveLocalUri(mediaId: String, mediaItem: MediaItem?): Uri? {
-        val directUriStr = when {
-            mediaId.startsWith("content://") || mediaId.startsWith("file://") -> mediaId
-            mediaId.startsWith("/") -> "file://$mediaId"
-            else -> null
-        }
-        if (directUriStr != null) return Uri.parse(directUriStr)
-
-        val localConfigUri = mediaItem?.localConfiguration?.uri
-        if (localConfigUri != null && (localConfigUri.scheme == "file" || localConfigUri.scheme == "content")) {
-            return localConfigUri
-        }
-
-        val requestUri = mediaItem?.requestMetadata?.mediaUri
-        if (requestUri != null && (requestUri.scheme == "file" || requestUri.scheme == "content")) {
-            return requestUri
-        }
-
-        val extras = mediaItem?.mediaMetadata?.extras
-        val localUriStr = extras?.getString(EXTRA_LOCAL_URI)
-        if (!localUriStr.isNullOrBlank()) {
-            return Uri.parse(localUriStr)
-        }
-
-        val localPath = extras?.getString(EXTRA_LOCAL_PATH)
-        if (!localPath.isNullOrBlank()) {
-            return Uri.fromFile(java.io.File(localPath))
-        }
-
-        val downloadedUri = Downloads.verifiedSavedUri(mediaId)
-        if (downloadedUri != null) {
-            return Uri.parse(downloadedUri)
-        }
-
-        return null
-    }
-
-    private fun resolveLocalBitrate(mediaId: String, mediaItem: MediaItem?) {
-        if (!isLocalPlayback(mediaId, mediaItem)) return
-        if (localBitrateCache.containsKey(mediaId)) return
-
-        val uri = resolveLocalUri(mediaId, mediaItem) ?: return
-        scope.launch(Dispatchers.IO) {
-            val kbps = runCatching {
-                val retriever = MediaMetadataRetriever()
-                var bps: Long? = null
-                var durMs: Long? = null
-                try {
-                    retriever.setDataSource(this@PlaybackService, uri)
-                    bps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()
-                    durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                } finally {
-                    retriever.release()
-                }
-
-                if (bps != null && bps > 0) {
-                    ((bps + 500L) / 1000L).toInt()
-                } else if (durMs != null && durMs > 0) {
-                    val sizeBytes = when (uri.scheme) {
-                        "file" -> uri.path?.let { java.io.File(it).length() }
-                        "content" -> contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
-                        else -> null
-                    }
-                    if (sizeBytes != null && sizeBytes > 0) {
-                        ((sizeBytes * 8000L) / durMs / 1000L).toInt().takeIf { it > 0 }
-                    } else null
-                } else null
-            }.getOrNull()
-
-            if (kbps != null && kbps > 0) {
-                localBitrateCache[mediaId] = kbps
-                withContext(Dispatchers.Main) {
-                    if (player?.currentMediaItem?.mediaId == mediaId) {
-                        publishNerdStats()
-                    }
-                }
-            }
-        }
-    }
-
-    private fun publishNerdStats() {
-        val player = player ?: return
-        val format = player.audioFormat
-        val mediaId = player.currentMediaItem?.mediaId
-        val generation = NerdStats.currentGeneration
-        val measured = format?.measure()
-        // DSD reaches the renderer already decimated to PCM (DsdExtractor), so
-        // its sample mime is `audio/raw`; the extractor leaves `dsd64` and the
-        // like in `codecs`, and that is the name worth showing — with the DSD
-        // stream's own bitrate and rate (2.8224 MHz for DSD64) rather than the
-        // 176.4 kHz PCM it became.
-        val dsd = format?.codecs?.takeIf { it.startsWith("dsd") }
-        val dsdRateHz = dsd?.removePrefix("dsd")?.toIntOrNull()?.times(44_100)
-        val isLossless = dsd != null || NerdStats.isLosslessMime(format?.sampleMimeType)
-        val isRawPcm = NerdStats.isRawPcm(format?.sampleMimeType)
-        val pcmDataRate = measured?.pcmBitrateKbps
-
-        val (bitrate, provenance) = when {
-            format?.averageBitrate != null && format.averageBitrate > 0 ->
-                Pair((format.averageBitrate + 500) / 1000, TelemetryProvenance.AUTHORITATIVE)
-            format?.bitrate != null && format.bitrate > 0 ->
-                Pair((format.bitrate + 500) / 1000, TelemetryProvenance.AUTHORITATIVE)
-            mediaId != null && localBitrateCache.containsKey(mediaId) ->
-                Pair(localBitrateCache[mediaId], TelemetryProvenance.AUTHORITATIVE)
-            dsd == null && isRawPcm && pcmDataRate != null ->
-                Pair(pcmDataRate, TelemetryProvenance.DERIVED)
-            else ->
-                NerdStats.sourceBitrate(mediaId) { measuredStreamKbps(player) }
-                    ?: Pair(null, TelemetryProvenance.UNKNOWN)
-        }
-
-        NerdStats.publish(NerdStats.Snapshot(
-            mimeType = dsd?.let { "audio/$it" } ?: format?.sampleMimeType,
-            bitrateKbps = bitrate,
-            bitrateProvenance = provenance,
-            pcmDataRateKbps = if (isLossless) pcmDataRate else null,
-            sampleRateHz = dsdRateHz ?: measured?.sampleRateHz,
-            channels = measured?.channels,
-            bitDepth = if (dsd != null) 1 else if (isLossless) measured?.bitDepth else null,
-            claimed = NerdStats.declaredFormat(mediaId),
-            sourceName = currentSourceName(mediaId, player.currentMediaItem),
-            container = when (format?.containerMimeType) {
-                "audio/x-dsf" -> "DSF"
-                "audio/x-dff" -> "DFF"
-                else -> null
-            },
-            mediaId = mediaId,
-        ), expectedGeneration = generation)
-    }
-
-    /**
-     * The playing stream's real bitrate: its full size over its length, or
-     * null until both are known.
-     *
-     * For an addon that didn't state a bitrate and got one guessed from the
-     * tier it was asked for — see [NerdStats.sourceBitrate]. The size is what
-     * the server's response said, recorded in the cache index the first time
-     * the rendition was opened, so this works on a stream still downloading.
-     * Slightly high, because container overhead counts toward the bytes and
-     * not toward the audio. Read off the main thread, once per rendition: the
-     * cache index lookup takes the cache's lock, which a loader may be holding.
-     */
-    private fun measuredStreamKbps(player: Player): Int? {
-        val uri = player.currentMediaItem?.localConfiguration?.uri ?: return null
-        val key = uri.toString()
-        measuredBitrateCache[key]?.let { return it }
-        val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return null
-        if (measuringBitrate.add(key)) {
-            scope.launch(Dispatchers.IO) {
-                try {
-                    val bytes = AudioCache.contentLengthOf(uri)
-                    if (bytes > 0) {
-                        val kbps = (bytes * 8 / durationMs).toInt()
-                        if (kbps > 0) measuredBitrateCache[key] = kbps
-                    }
-                } finally {
-                    measuringBitrate.remove(key)
-                }
-            }
-        }
-        return null
-    }
-
     /** Serialize only the bounded window needed for a future cold-start resume. */
     private fun saveQueueSnapshot(player: ExoPlayer) {
         if (ListenTogether.state.value.inParty) return
@@ -6365,7 +6075,7 @@ class PlaybackService : MediaLibraryService() {
             // A video about to be converted plays under another id, so every
             // byte warmed for it now would be wasted.
             (nextIndex..end).map(player::getMediaItemAt)
-                .filterNot { isLocalPlayback(it.mediaId, it) }
+                .filterNot { nerdStats.isLocalPlayback(it.mediaId, it) }
                 .filterNot(MusicOnlyPlayback::wants)
                 .map { it.toSong() }
         } else {
@@ -6415,7 +6125,7 @@ class PlaybackService : MediaLibraryService() {
         MusicOnlyPlayback.forgetExcept(rows.map { exoPlayer.getMediaItemAt(it).mediaId }.toSet())
         for (index in rows) {
             val item = exoPlayer.getMediaItemAt(index)
-            if (isLocalPlayback(item.mediaId, item)) continue
+            if (nerdStats.isLocalPlayback(item.mediaId, item)) continue
             if (!MusicOnlyPlayback.wants(item)) continue
             val video = item.toSong()
             val audio = YtMusicRepository.cachedAudioVersion(video.videoId)
@@ -6588,7 +6298,7 @@ class PlaybackService : MediaLibraryService() {
         if (DirectSourceGate.onPlaying(audible)) AudioCache.cancelDirect()
         prepareDirectCurrent(exoPlayer)
         if (!DirectSourceGate.isActive() || !exoPlayer.isPlaying || AudioCache.isOffline() || next == null) return
-        if (isLocalPlayback(next.mediaId, next)) return
+        if (nerdStats.isLocalPlayback(next.mediaId, next)) return
         if (MusicOnlyPlayback.wants(next)) return
         if (!DirectSourceGate.openNext(next.mediaId)) return
         val song = next.toSong()
@@ -6645,7 +6355,7 @@ class PlaybackService : MediaLibraryService() {
                     savePlaybackState(player)
                     // The renderer can settle on its format a moment after the
                     // track change, which no callback of ours follows up on.
-                    publishNerdStats()
+                    nerdStats.publishNerdStats()
                     // The backstop for the second look. The callbacks that
                     // start it fire at moments a track may not be resolved
                     // yet — the resolve happens on the loader thread when the
@@ -7293,8 +7003,8 @@ class PlaybackService : MediaLibraryService() {
         qualityCheckPlayer?.let(::releaseBufferedPlayer)
         AudioOutputStatus.reset()
         NerdStats.forgetLastSession()
-        localBitrateCache.clear()
-        measuredBitrateCache.clear()
+        nerdStats.localBitrateCache.clear()
+        nerdStats.measuredBitrateCache.clear()
         super.onDestroy()
     }
 
