@@ -494,6 +494,12 @@ object AppSettings {
     /** Whether the queue is held in shuffled order (Mix button). */
     val shuffleEnabled = MutableStateFlow(false)
 
+    /**
+     * Whether the Play button on an album or playlist turns shuffle off so the
+     * release plays in order. Off by default: shuffle stays as the listener left it.
+     */
+    val playResetsShuffle = MutableStateFlow(false)
+
     /** Repeat mode for the player — Off, All, or One. */
     val repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF)
 
@@ -1194,6 +1200,7 @@ object AppSettings {
             )
         }.getOrDefault(com.music.bitchord.data.model.AutoplayMode.FAMILIAR)
         shuffleEnabled.value = prefs.getBoolean(KEY_SHUFFLE_ENABLED, false)
+        playResetsShuffle.value = prefs.getBoolean(KEY_PLAY_RESETS_SHUFFLE, false)
         repeatMode.value = prefs.getInt(KEY_REPEAT_MODE, Player.REPEAT_MODE_OFF)
         showNerdStats.value = prefs.getBoolean(KEY_NERD_STATS, false)
         showBestPart.value = prefs.getBoolean(KEY_BEST_PART, true)
@@ -1496,6 +1503,11 @@ object AppSettings {
     fun setShuffleEnabled(value: Boolean) {
         shuffleEnabled.value = value
         prefs.edit().putBoolean(KEY_SHUFFLE_ENABLED, value).apply()
+    }
+
+    fun setPlayResetsShuffle(value: Boolean) {
+        playResetsShuffle.value = value
+        prefs.edit().putBoolean(KEY_PLAY_RESETS_SHUFFLE, value).apply()
     }
 
     fun setRepeatMode(value: Int) {
@@ -2935,6 +2947,7 @@ object AppSettings {
     private const val KEY_APP_FONT = "app_font"
     private const val KEY_AUTOPLAY = "autoplay"
     private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
+    private const val KEY_PLAY_RESETS_SHUFFLE = "play_resets_shuffle"
     private const val KEY_REPEAT_MODE = "repeat_mode"
     private const val KEY_NERD_STATS = "show_nerd_stats"
     private const val KEY_BEST_PART = "show_best_part"

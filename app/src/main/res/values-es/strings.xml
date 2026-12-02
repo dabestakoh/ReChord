@@ -867,6 +867,8 @@
     <string name="loudness_normalization_subtitle">Iguala la sonoridad de todas las pistas</string>
     <string name="loudness_off_on_speaker">Desactivar en el altavoz del telefono</string>
     <string name="loudness_off_on_speaker_subtitle">Desactiva la normalización de volumen al reproducir por el altavoz del teléfono</string>
+    <string name="play_resets_shuffle">Reproducir restablece el orden aleatorio</string>
+    <string name="play_resets_shuffle_subtitle">Desactivado: Reproducir mantiene el orden aleatorio como lo dejaste. Activado: reproducir un álbum o una playlist desactiva el orden aleatorio para que suene en orden.</string>
     <string name="loudness_target">Sonoridad objetivo</string>
     <string name="loudness_target_subtitle">Más bajo va mejor con auriculares; más alto, en el coche o el altavoz del teléfono</string>
     <string name="loudness_target_value">%1$s LUFS</string>

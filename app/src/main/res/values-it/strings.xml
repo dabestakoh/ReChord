@@ -897,6 +897,8 @@
     <string name="loudness_normalization_subtitle">Porta ogni brano alla stessa intensità sonora</string>
     <string name="loudness_off_on_speaker">Disattiva sull\'altoparlante del telefono</string>
     <string name="loudness_off_on_speaker_subtitle">Disattiva la normalizzazione del volume durante la riproduzione dall’altoparlante del telefono</string>
+    <string name="play_resets_shuffle">Riproduci reimposta il casuale</string>
+    <string name="play_resets_shuffle_subtitle">Disattivo: Riproduci mantiene il casuale come lo hai lasciato. Attivo: riproduci un album o una playlist disattiva il casuale così viene riprodotto in ordine.</string>
     <string name="loudness_target">Intensità di destinazione</string>
     <string name="loudness_target_subtitle">Più bassa per le cuffie; più alta per l\'auto o l\'altoparlante del telefono</string>
     <string name="loudness_target_value">%1$s LUFS</string>

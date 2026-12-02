@@ -903,6 +903,8 @@
     <string name="loudness_normalization_subtitle">מביא כל רצועה לאותה עוצמה נשמעת</string>
     <string name="loudness_off_on_speaker">השבתה ברמקול הטלפון</string>
     <string name="loudness_off_on_speaker_subtitle">מכבה את נרמול עוצמת הקול בזמן ניגון ברמקול הטלפון</string>
+    <string name="play_resets_shuffle">הפעלה מאפסת את הערבוב</string>
+    <string name="play_resets_shuffle_subtitle">כבוי: הפעלה משאירה את הערבוב כפי שהשארת אותו. מופעל: הפעלת אלבום או רשימת השמעה מכבה את הערבוב כדי שינוגן לפי הסדר.</string>
     <string name="loudness_target">עוצמת יעד</string>
     <string name="loudness_target_subtitle">שקט יותר מתאים לאוזניות; חזק יותר לרכב או לרמקול הטלפון</string>
     <string name="loudness_target_value">%1$s LUFS</string>

@@ -3581,8 +3581,16 @@ private fun BitChordApp(
                                         sel.forEach { s -> if (!OfflinePlaylists.isLiked(s)) OfflinePlaylists.toggleLike(s) }
                                     }) else null,
                                     onShuffleSelected = if (isDevice) ({ sel ->
-                                        val shuffled = sel.shuffled()
-                                        if (shuffled.isNotEmpty()) playFrom(shuffled, 0, QueueSource(page.title, PlaybackSourceType.BROWSE, page.browseId))
+                                        if (sel.isNotEmpty()) {
+                                            // As the Shuffle button: shuffle goes on first, so the
+                                            // queue is built shuffled and the button reads on.
+                                            QueueShuffle.enableForNextQueue()
+                                            playFrom(
+                                                sel,
+                                                sel.indices.random(),
+                                                QueueSource(page.title, PlaybackSourceType.BROWSE, page.browseId),
+                                            )
+                                        }
                                     }) else null,
                                     onShareSelected = if (isDevice) ({ sel ->
                                         com.music.bitchord.ui.components.shareLocalSongs(context, sel)

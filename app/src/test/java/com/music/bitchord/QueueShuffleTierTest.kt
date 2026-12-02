@@ -5,6 +5,7 @@ import androidx.media3.common.Player
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.QueueShuffle
 import com.music.bitchord.playback.canonicalIndex
 import com.music.bitchord.playback.queueEntryId
@@ -484,11 +485,34 @@ class QueueShuffleTierTest {
     fun `header play button builds the next queue in order with shuffle left on`() {
         QueueShuffle.enableForNextQueue() // shuffle left on from the last queue
 
-        QueueShuffle.disableForNextQueue()
+        QueueShuffle.disableForNextQueue(resetsShuffle = true)
 
         // playSongs reads this flag for the queue it is about to build (PlayerConnection).
         assertFalse(QueueShuffle.enabled.value)
+        assertFalse(AppSettings.shuffleEnabled.value)
         assertTrue(QueueShuffle.canonicalContext.isEmpty())
+    }
+
+    @Test
+    fun `header play button keeps shuffle on when play does not reset it`() {
+        QueueShuffle.enableForNextQueue() // shuffle left on from the last queue
+
+        QueueShuffle.disableForNextQueue(resetsShuffle = false)
+
+        // The listener's shuffle stays, and the queue about to be replaced forgets its order.
+        assertTrue(QueueShuffle.enabled.value)
+        assertTrue(AppSettings.shuffleEnabled.value)
+        assertTrue(QueueShuffle.canonicalContext.isEmpty())
+    }
+
+    @Test
+    fun `play does not reset shuffle by default`() {
+        assertFalse(AppSettings.playResetsShuffle.value)
+        QueueShuffle.enableForNextQueue()
+
+        QueueShuffle.disableForNextQueue()
+
+        assertTrue(QueueShuffle.enabled.value)
     }
 
     @Test

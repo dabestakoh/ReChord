@@ -879,6 +879,8 @@
     <string name="loudness_normalization_subtitle">Her parçayı aynı ses yüksekliğine getirir</string>
     <string name="loudness_off_on_speaker">Telefon hoparlöründe kapat</string>
     <string name="loudness_off_on_speaker_subtitle">Telefon hoparlöründe çalarken ses düzeyi normalleştirmeyi kapatır</string>
+    <string name="play_resets_shuffle">Çal, karışık çalmayı sıfırlar</string>
+    <string name="play_resets_shuffle_subtitle">Kapalı: Çal, karışık çalmayı bıraktığın gibi tutar. Açık: albüm veya çalma listesi çalmak karışık çalmayı kapatır, böylece sırayla çalar.</string>
     <string name="loudness_target">Hedef ses yüksekliği</string>
     <string name="loudness_target_subtitle">Daha düşük kulaklığa, daha yüksek araba veya telefon hoparlörüne uygundur</string>
     <string name="loudness_target_value">%1$s LUFS</string>

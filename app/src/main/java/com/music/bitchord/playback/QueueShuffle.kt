@@ -181,13 +181,16 @@ object QueueShuffle {
     }
 
     /**
-     * [enableForNextQueue]'s counterpart, for the Play button beside it: an
+     * [enableForNextQueue]'s counterpart, for the Play button beside it. The
+     * queue about to be replaced always drops its remembered order. Shuffle itself
+     * stays as the listener left it, unless "Play resets shuffle" is on: then an
      * album or playlist played from the top plays in its own order, whatever
      * shuffle was left on from the last queue (#1148).
      */
-    fun disableForNextQueue() {
+    fun disableForNextQueue(resetsShuffle: Boolean = AppSettings.playResetsShuffle.value) {
         original = emptyList()
         clearCanonicalContext()
+        if (!resetsShuffle) return
         _enabled.value = false
         AppSettings.setShuffleEnabled(false)
     }

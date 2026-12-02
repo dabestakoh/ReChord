@@ -877,6 +877,8 @@
     <string name="loudness_normalization_subtitle">将每首曲目调整到相同响度</string>
     <string name="loudness_off_on_speaker">在手机扬声器上停用</string>
     <string name="loudness_off_on_speaker_subtitle">通过手机扬声器播放时关闭响度标准化</string>
+    <string name="play_resets_shuffle">播放会重置随机播放</string>
+    <string name="play_resets_shuffle_subtitle">关：播放时保留你设置的随机播放。开：播放专辑或播放列表时会关闭随机播放，按顺序播放。</string>
     <string name="loudness_target">目标响度</string>
     <string name="loudness_target_subtitle">较低适合耳机；较高适合车载或手机扬声器</string>
     <string name="loudness_target_value">%1$s LUFS</string>

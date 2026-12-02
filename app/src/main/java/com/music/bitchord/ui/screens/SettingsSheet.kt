@@ -311,6 +311,7 @@ fun SettingsScreen(
     val convertForLimitedDac by AppSettings.convertForLimitedDac.collectAsStateWithLifecycle()
     val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
     val loudnessOffOnSpeaker by AppSettings.loudnessOffOnSpeaker.collectAsStateWithLifecycle()
+    val playResetsShuffle by AppSettings.playResetsShuffle.collectAsStateWithLifecycle()
     val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
     val playingFormat by NerdStats.current.collectAsStateWithLifecycle()
     val playingDolbyAtmos = playingFormat?.isDolbyAtmos == true
@@ -1020,6 +1021,22 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+            val playResetsShuffleTitle = stringResource(R.string.play_resets_shuffle)
+            row(playResetsShuffleTitle, "shuffle", "play", "album", "playlist", "order") {
+                SettingsRow(
+                    icon = SfIcons.Tune,
+                    title = playResetsShuffleTitle,
+                    subtitle = stringResource(R.string.play_resets_shuffle_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = playResetsShuffle,
+                            onCheckedChange = AppSettings::setPlayResetsShuffle,
+                        )
+                    },
+                    onClick = { AppSettings.setPlayResetsShuffle(!playResetsShuffle) },
+                    titleMaxLines = 2,
+                )
             }
             // Automix decides its own length from each pair of tracks —
             // tempo, key, structure — so it replaces the manual slider rather
