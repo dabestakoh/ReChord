@@ -304,6 +304,33 @@ private val VERSION_PILL_ART_INSET = 12.dp
  * that was cut off rather than one that ran out.
  */
 private const val HERO_FADE_FRACTION = 0.42f
+
+/**
+ * How tall the full-bleed banner is aimed to be on a short portrait window, as a
+ * share of the player's width. A 16:9 screen leaves the square sleeve less room
+ * than the width, so the banner stopped at about three quarters of it and cut
+ * the cover; running it on behind the credits shows the cover as a phone does.
+ */
+private const val SHORT_BANNER_ASPECT = 0.90f
+
+/**
+ * Where the full-bleed banner ends. Today that is the bottom of the sleeve
+ * ([bannerBottom]); on a short portrait window it runs on past it, towards
+ * [SHORT_BANNER_ASPECT] of [playerWidth], and never further than the credits row
+ * is tall, so the album link and the scrubber stay on their own background.
+ * Anything else, and an unmeasured width, keeps [bannerBottom] exactly.
+ */
+internal fun shortPortraitBannerBottom(
+    bannerBottom: Dp,
+    playerWidth: Dp,
+    creditsHeight: Dp,
+    shortPortrait: Boolean,
+): Dp {
+    if (!shortPortrait || playerWidth <= 0.dp) return bannerBottom
+    val wanted = playerWidth * SHORT_BANNER_ASPECT
+    return bannerBottom + (wanted - bannerBottom).coerceIn(0.dp, creditsHeight)
+}
+
 /** Kept transparent so the cover remains edge-to-edge, while aiding icon contrast. */
 /** A modest floor while a subview replaces the hero with its blurred artwork backdrop. */
 private const val SUBVIEW_STATUS_SCRIM_MIN_ALPHA = 0.40f
@@ -3746,9 +3773,24 @@ fun NowPlayingScreen(
                         // from inside a layout. Writing the same answer back costs a
                         // comparison here and a whole frame if it is left to the snapshot
                         // to notice.
+                        // On a short portrait window (the DAP's 16:9) the banner runs on
+                        // behind the credits, under the same bottom fade as always, so the
+                        // cover is not cut to the strip the sleeve leaves. Only with the
+                        // full-bleed banner itself on, and not under a clip or video.
+                        val shortBannerBottom = shortPortraitBannerBottom(
+                            bannerBottom = bannerBottom,
+                            // The box's own width until the player has been measured, so the
+                            // banner does not open short and grow a frame later.
+                            playerWidth = if (playerBounds.width > 0) {
+                                with(density) { playerBounds.width.toDp() }
+                            } else maxWidth,
+                            creditsHeight = portraitHeaderHeight,
+                            shortPortrait = compactPortrait && heroMode && canvas == null && !videoPresentation &&
+                                !spotifyCanvasPresentation,
+                        )
                         val bannerSettled = !lyricsOpen || heroHeight == 0.dp
-                        if (bannerSettled && bannerBottom != heroHeight) {
-                            SideEffect { heroHeight = bannerBottom }
+                        if (bannerSettled && shortBannerBottom != heroHeight) {
+                            SideEffect { heroHeight = shortBannerBottom }
                         }
 
                         // Where the sleeve is drawn, as a function of the collapse — see
