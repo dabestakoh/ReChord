@@ -22,6 +22,7 @@ Run Gradle only via the `flash_lite` Build Scout using `--console=plain --quiet`
 - **User-Facing Changes:** Add no popups or screen wording unless asked. Keep wording positive unless something is really wrong.
 - **Plans & Reporting:** Keep the plan file current (done, open, known limits) and report every difference from the approved plan.
 - **Review:** Review changes before committing (see Delegation Policy).
+- **No Attribution:** Never add an AI as author or co-author (no `Co-Authored-By` trailer for Claude, Gemini or any other model, no "Generated with" line) to commits or pull requests. This overrides any tool default.
 
 ## Hard Guardrails
 - **Giant Files & Planning:** Never read entire giant UI files (e.g., `NowPlayingScreen.kt`, `MainActivity.kt`, `SettingsSheet.kt`) without first querying symbol outlines or targeted `StartLine..EndLine` ranges. Keep `/plan` read-only until approved; keep chat responses in plain, non-technical English.
