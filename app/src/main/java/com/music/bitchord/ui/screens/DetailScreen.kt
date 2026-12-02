@@ -7,7 +7,11 @@ import android.os.Build
 import com.music.bitchord.R
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -254,6 +258,9 @@ private val PILL_SHAPE = RoundedCornerShape(12.dp)
  * search can carry the page up to it.
  */
 private const val SEARCH_ITEM_INDEX = 1
+
+/** How long the header's Play and Shuffle take to fold away, with a little to settle. */
+private const val HEADER_COLLAPSE_MS = 240L
 
 /** The inset the header text and the action pills share. */
 private val HEADER_GUTTER = PAGE_GUTTER + 8.dp
@@ -608,6 +615,23 @@ fun DetailScreen(
     val queue = remember(songs, matches, effectiveQuery) {
         if (effectiveQuery.isBlank()) songs else matches.map { it.value }
     }
+    // A tap on a search result plays that song and carries on through the whole
+    // library in its running order, not only through the matches; the songs
+    // narrowed to are listed, the library is what plays on.
+    val playFromLibrary: (List<Song>, Int) -> Unit = { list, index ->
+        // `matches` is rebuilt after the library changes (a sort, a rescan), so
+        // an index it still holds from the old list is only trusted when it
+        // lands on the very song that was tapped.
+        val tapped = list.getOrNull(index)
+        val original = if (localPage && effectiveQuery.isNotBlank()) {
+            matches.getOrNull(index)?.index?.takeIf { songs.getOrNull(it)?.videoId == tapped?.videoId }
+        } else null
+        if (original != null) onSongClick(songs, original) else onSongClick(list, index)
+    }
+    // The count and Play/Shuffle row a local search shows under its field: only
+    // for a list of songs, not on the Albums or Artists tabs, which list groups.
+    val resultsBarShown = searching && localPage && effectiveQuery.isNotBlank() && queue.isNotEmpty() &&
+        folder?.state?.tab?.isTrackList != false
     val localSongKeys = remember(queue) { uniqueKeys(queue) { "local-song:${it.videoId}" } }
     // Resolve the highlighted track only when the queue or current song changes,
     // not whenever the lazy list recomposes while scrolling.
@@ -674,9 +698,13 @@ fun DetailScreen(
     // the tap, so the row it scrolls to is already in the list by the time it
     // runs.
     val searchStop = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     LaunchedEffect(searching) {
         if (searching) {
             focusSearch = true
+            // A local page folds its Play and Shuffle away as the search opens:
+            // let that finish, or the scroll chases a header still changing height.
+            if (localPage && !reduceAnimation) delay(HEADER_COLLAPSE_MS)
             listState.animateScrollToItem(SEARCH_ITEM_INDEX, -searchStop)
         } else {
             query = ""
@@ -736,7 +764,7 @@ fun DetailScreen(
                 val tabStickyPx = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
                 // The pill bar's row is fixed by what sits above it, so it is computed
                 // rather than remembered from when it last happened to be on screen.
-                val tabsRowIndex = 1 + (if (searching) 1 else 0) +
+                val tabsRowIndex = 1 + (if (searching) 1 else 0) + (if (resultsBarShown) 1 else 0) +
                     (if (!page.description.isNullOrBlank() && page.type == BrowseType.ALBUM) 1 else 0)
                 val onSelectFolderTab: (LocalFolderTab) -> Unit = { nextTab ->
                     if (folderState != null && folderState.tab != nextTab) {
@@ -819,6 +847,9 @@ fun DetailScreen(
                         songs = songs,
                         onPlay = { onPlay(songs) },
                         onShuffle = { onShuffle(songs) },
+                        // Searching a local page gives the pills' room back; the
+                        // results bar below the field plays what was found.
+                        showActions = !(localPage && searching),
                         // A folder's credit says where its tracks live, not who made them.
                         onArtistClick = onArtistClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
@@ -838,6 +869,19 @@ fun DetailScreen(
                         palette = palette,
                         type = page.type,
                     )
+                }
+                // Typing on a local page: how many songs it found, and a way to
+                // play or shuffle just those. A tap on a result plays on through
+                // the whole library instead — see [playFromLibrary].
+                if (resultsBarShown) {
+                    item(key = "search-actions") {
+                        SearchResultsBar(
+                            count = queue.size,
+                            onPlay = { onPlay(queue) },
+                            onShuffle = { onShuffle(queue) },
+                            palette = palette,
+                        )
+                    }
                 }
             }
 
@@ -991,7 +1035,7 @@ fun DetailScreen(
                         groupsLoading = folderGroupsLoading || (folderState.tab.isTrackList && localSongsPreparing),
                         onTabReselected = onReselectFolderTab,
                         onTabSelected = onSelectFolderTab,
-                        onSongClick = onSongClick,
+                        onSongClick = playFromLibrary,
                         onSongLongPress = onSongLongPress,
                         onSongSwipe = onSongSwipe,
                     )
@@ -1061,7 +1105,7 @@ fun DetailScreen(
                             song = displaySong,
                             modifier = Modifier.padding(end = gutter),
                             onClick = {
-                                onSongClick(queue, position)
+                                playFromLibrary(queue, position)
                             },
                             onLongPress = { onSongLongPress(song) },
                             onSwipeToQueue = { onSongSwipe(song) },
@@ -1200,7 +1244,7 @@ fun DetailScreen(
 
                 if (gutter > 0.dp) {
                     val about = !page.description.isNullOrBlank() && page.type == BrowseType.ALBUM
-                    val start = 1 + (if (searching) 1 else 0) + (if (about) 1 else 0) +
+                    val start = 1 + (if (searching) 1 else 0) + (if (resultsBarShown) 1 else 0) + (if (about) 1 else 0) +
                         (if ((folder?.tabs?.size ?: 0) > 1) 1 else 0) +
                         (if (scanProgress.phase != com.music.bitchord.data.LocalLibraryIndex.ScanPhase.IDLE ||
                                 scanProgress.revokedFolders.isNotEmpty()
@@ -1334,7 +1378,12 @@ private fun ReleaseHeader(
     compactLandscape: Boolean = false,
     isSyncing: Boolean = false,
     manualRefreshing: Boolean = false,
+    /** Play and Shuffle fold away while a local page is being searched. */
+    showActions: Boolean = true,
 ) {
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val actionsEnter = if (reduceAnimation) EnterTransition.None else expandVertically(tween(220)) + fadeIn(tween(180))
+    val actionsExit = if (reduceAnimation) ExitTransition.None else shrinkVertically(tween(200)) + fadeOut(tween(140))
     var showUpdating by remember(page.browseId) { mutableStateOf(false) }
     LaunchedEffect(isSyncing, manualRefreshing) {
         if (!isSyncing) {
@@ -1455,36 +1504,44 @@ private fun ReleaseHeader(
                         }
                     }
                 }
-                if (songs.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(RELEASE_ACTION_GAP),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ActionPill(
-                            icon = BitChordIcons.Play,
-                            label = stringResource(R.string.play),
-                            onClick = onPlay,
-                            filled = true,
-                            size = buttonSize,
-                            modifier = Modifier.weight(1f),
-                        )
-                        ActionPill(
-                            icon = BitChordIcons.Shuffle,
-                            label = stringResource(R.string.shuffle),
-                            onClick = onShuffle,
-                            filled = false,
-                            size = buttonSize,
-                            modifier = Modifier.weight(1f),
-                        )
-                        onDownloadAll?.let {
-                            CircleIconButton(
-                                icon = Icons.Rounded.Download,
-                                contentDescription = stringResource(R.string.download_all),
-                                onClick = it,
+                // Visible from the start, so a page whose songs arrive late draws
+                // its pills as before; only a search opening or closing animates.
+                AnimatedVisibility(
+                    visible = showActions,
+                    enter = actionsEnter,
+                    exit = actionsExit,
+                ) {
+                    if (songs.isNotEmpty()) Column {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(RELEASE_ACTION_GAP),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ActionPill(
+                                icon = BitChordIcons.Play,
+                                label = stringResource(R.string.play),
+                                onClick = onPlay,
+                                filled = true,
                                 size = buttonSize,
+                                modifier = Modifier.weight(1f),
                             )
+                            ActionPill(
+                                icon = BitChordIcons.Shuffle,
+                                label = stringResource(R.string.shuffle),
+                                onClick = onShuffle,
+                                filled = false,
+                                size = buttonSize,
+                                modifier = Modifier.weight(1f),
+                            )
+                            onDownloadAll?.let {
+                                CircleIconButton(
+                                    icon = Icons.Rounded.Download,
+                                    contentDescription = stringResource(R.string.download_all),
+                                    onClick = it,
+                                    size = buttonSize,
+                                )
+                            }
                         }
                     }
                 }
@@ -1691,24 +1748,64 @@ private fun ReleaseHeader(
             }
         }
 
-        if (songs.isNotEmpty()) {
-            // Only where YouTube said the release can be saved and the caller
-            // is willing to take the write — see [onToggleLibrary].
-            val library = page.library?.takeIf { onToggleLibrary != null }
-            Spacer(Modifier.height(if (compactLandscape) 10.dp else 18.dp))
-            Row(
-                modifier = Modifier
-                    .widthIn(max = RELEASE_ACTIONS_MAX_WIDTH)
-                    .fillMaxWidth()
-                    .padding(horizontal = HEADER_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(RELEASE_ACTION_GAP),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (page.browseId.startsWith("local:")) {
-                    // Already on this device — a folder, a download, a local
-                    // playlist — so there is no library to add it to, and a
-                    // greyed-out plus would only promise one. Apple Music's
-                    // own pair for that case: Play and Shuffle, side by side.
+        AnimatedVisibility(
+            visible = showActions,
+            enter = actionsEnter,
+            exit = actionsExit,
+        ) {
+            if (songs.isNotEmpty()) Column {
+                // Only where YouTube said the release can be saved and the caller
+                // is willing to take the write — see [onToggleLibrary].
+                val library = page.library?.takeIf { onToggleLibrary != null }
+                Spacer(Modifier.height(if (compactLandscape) 10.dp else 18.dp))
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = RELEASE_ACTIONS_MAX_WIDTH)
+                        .fillMaxWidth()
+                        .padding(horizontal = HEADER_GUTTER),
+                    horizontalArrangement = Arrangement.spacedBy(RELEASE_ACTION_GAP),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (page.browseId.startsWith("local:")) {
+                        // Already on this device — a folder, a download, a local
+                        // playlist — so there is no library to add it to, and a
+                        // greyed-out plus would only promise one. Apple Music's
+                        // own pair for that case: Play and Shuffle, side by side.
+                        ActionPill(
+                            icon = BitChordIcons.Play,
+                            label = stringResource(R.string.play),
+                            onClick = onPlay,
+                            filled = true,
+                            size = actionButtonSize,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ActionPill(
+                            icon = BitChordIcons.Shuffle,
+                            label = stringResource(R.string.shuffle),
+                            onClick = onShuffle,
+                            filled = false,
+                            size = actionButtonSize,
+                            modifier = Modifier.weight(1f),
+                        )
+                        // The song cache's copies, saved to Downloads in one go —
+                        // from disk, so it works offline. See [LocalFolder.onDownload].
+                        onDownloadAll?.let {
+                            CircleIconButton(
+                                icon = Icons.Rounded.Download,
+                                contentDescription = stringResource(R.string.download_all),
+                                onClick = it,
+                                size = actionButtonSize,
+                            )
+                        }
+                        return@Row
+                    }
+                    CircleIconButton(
+                        icon = BitChordIcons.Shuffle,
+                        contentDescription = stringResource(R.string.shuffle),
+                        onClick = onShuffle,
+                        haptic = Haptic.Resume,
+                        size = actionButtonSize,
+                    )
                     ActionPill(
                         icon = BitChordIcons.Play,
                         label = stringResource(R.string.play),
@@ -1717,65 +1814,31 @@ private fun ReleaseHeader(
                         size = actionButtonSize,
                         modifier = Modifier.weight(1f),
                     )
-                    ActionPill(
-                        icon = BitChordIcons.Shuffle,
-                        label = stringResource(R.string.shuffle),
-                        onClick = onShuffle,
-                        filled = false,
-                        size = actionButtonSize,
-                        modifier = Modifier.weight(1f),
-                    )
-                    // The song cache's copies, saved to Downloads in one go —
-                    // from disk, so it works offline. See [LocalFolder.onDownload].
-                    onDownloadAll?.let {
+                    if (library != null) {
                         CircleIconButton(
-                            icon = Icons.Rounded.Download,
-                            contentDescription = stringResource(R.string.download_all),
-                            onClick = it,
+                            // A tick, not a filled-in plus: the pair reads as
+                            // "not yet / done", which is what the state is.
+                            icon = if (library.saved) BitChordIcons.Check else BitChordIcons.Plus,
+                            contentDescription = if (library.saved) {
+                                stringResource(R.string.remove_from_library)
+                            } else {
+                                stringResource(R.string.add_to_library)
+                            },
+                            onClick = { onToggleLibrary?.invoke() },
+                            haptic = if (library.saved) Haptic.ToggleOff else Haptic.ToggleOn,
                             size = actionButtonSize,
                         )
+                    } else {
+                        // Shown but greyed out for a guest, rather than leaving a
+                        // hole beside Play.
+                        CircleIconButton(
+                            icon = BitChordIcons.Plus,
+                            contentDescription = stringResource(R.string.add_to_library),
+                            onClick = {},
+                            size = actionButtonSize,
+                            enabled = false,
+                        )
                     }
-                    return@Row
-                }
-                CircleIconButton(
-                    icon = BitChordIcons.Shuffle,
-                    contentDescription = stringResource(R.string.shuffle),
-                    onClick = onShuffle,
-                    haptic = Haptic.Resume,
-                    size = actionButtonSize,
-                )
-                ActionPill(
-                    icon = BitChordIcons.Play,
-                    label = stringResource(R.string.play),
-                    onClick = onPlay,
-                    filled = true,
-                    size = actionButtonSize,
-                    modifier = Modifier.weight(1f),
-                )
-                if (library != null) {
-                    CircleIconButton(
-                        // A tick, not a filled-in plus: the pair reads as
-                        // "not yet / done", which is what the state is.
-                        icon = if (library.saved) BitChordIcons.Check else BitChordIcons.Plus,
-                        contentDescription = if (library.saved) {
-                            stringResource(R.string.remove_from_library)
-                        } else {
-                            stringResource(R.string.add_to_library)
-                        },
-                        onClick = { onToggleLibrary?.invoke() },
-                        haptic = if (library.saved) Haptic.ToggleOff else Haptic.ToggleOn,
-                        size = actionButtonSize,
-                    )
-                } else {
-                    // Shown but greyed out for a guest, rather than leaving a
-                    // hole beside Play.
-                    CircleIconButton(
-                        icon = BitChordIcons.Plus,
-                        contentDescription = stringResource(R.string.add_to_library),
-                        onClick = {},
-                        size = actionButtonSize,
-                        enabled = false,
-                    )
                 }
             }
         }
@@ -1925,6 +1988,53 @@ internal fun List<Song>.matching(query: String): List<IndexedValue<Song>> {
     val all = withIndex().toList()
     if (query.isBlank()) return all
     return all.filter { (_, song) -> song.matchesSearch(query) }
+}
+
+/**
+ * What a local search found, under the filter box: the count, and Play and
+ * Shuffle for just those songs. The header's big pair is folded away while the
+ * search is open, and it would have played the whole page anyway.
+ */
+@Composable
+private fun SearchResultsBar(
+    count: Int,
+    onPlay: () -> Unit,
+    onShuffle: () -> Unit,
+    palette: ArtworkPalette,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = HEADER_GUTTER)
+            .padding(bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = pluralStringResource(R.plurals.song_count_plural, count, count),
+            style = MaterialTheme.typography.labelLarge,
+            color = palette.onBackgroundVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        ActionPill(
+            icon = BitChordIcons.Play,
+            label = stringResource(R.string.play),
+            onClick = onPlay,
+            filled = true,
+            size = 44.dp,
+            horizontalPadding = 14.dp,
+        )
+        ActionPill(
+            icon = BitChordIcons.Shuffle,
+            label = stringResource(R.string.shuffle),
+            onClick = onShuffle,
+            filled = false,
+            size = 44.dp,
+            horizontalPadding = 14.dp,
+        )
+    }
 }
 
 /**
@@ -2273,6 +2383,7 @@ private fun ActionPill(
     filled: Boolean,
     modifier: Modifier = Modifier,
     size: Dp = 50.dp,
+    horizontalPadding: Dp = 24.dp,
 ) {
     // Resume rather than a flat tap: both start a queue, and the rising pair
     // says so.
@@ -2296,7 +2407,7 @@ private fun ActionPill(
                 haptics.play(Haptic.Resume)
                 onClick()
             }
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = horizontalPadding),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
