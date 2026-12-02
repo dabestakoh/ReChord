@@ -305,6 +305,31 @@ private val VERSION_PILL_ART_INSET = 12.dp
  */
 private const val HERO_FADE_FRACTION = 0.42f
 
+/** How far the sleeve shrinks back while paused: the Apple Music touch. */
+private const val PAUSED_ART_SCALE = 0.86f
+
+/**
+ * What a line that sits on the sleeve's foot has to add, in pixels, so that it
+ * stays where it is drawn while paused instead of riding the sleeve's shrink.
+ *
+ * The line is a child of the card, which the paused shrink scales about its
+ * centre, so its own offset is scaled with it: this is the offset that lands it
+ * on the same screen position at every [cardScale] as when paused
+ * ([PAUSED_ART_SCALE]), the farther from the title. [restingFromCentre] is where
+ * it is laid out, from the card's centre, before any scaling. Zero when
+ * [share] is zero, so a card without a banner behind it is unchanged.
+ */
+internal fun sleeveFootHold(restingFromCentre: Float, cardScale: Float, share: Float): Float =
+    if (share <= 0f || cardScale <= 0f) 0f
+    else share * restingFromCentre * (PAUSED_ART_SCALE / cardScale - 1f)
+
+/**
+ * The size that undoes the sleeve's own scaling on that line, so it reads the
+ * same whether the sleeve is full size or shrunk.
+ */
+internal fun sleeveFootCounterScale(cardScale: Float, share: Float): Float =
+    if (share <= 0f || cardScale <= 0f) 1f else 1f + (1f / cardScale - 1f) * share
+
 /**
  * How tall the full-bleed banner is aimed to be on a short portrait window, as a
  * share of the player's width. A 16:9 screen leaves the square sleeve less room
@@ -1584,7 +1609,7 @@ fun NowPlayingScreen(
 
     // Signature Apple Music touch: the sleeve shrinks back while paused.
     val artScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.86f,
+        targetValue = if (isPlaying) 1f else PAUSED_ART_SCALE,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioLowBouncy,
             stiffness = Spring.StiffnessLow,
@@ -4359,11 +4384,23 @@ fun NowPlayingScreen(
                                     }).graphicsLayer {
                                         alpha = (1f - p() * 2f) * spotifyChromeAlpha
                                         if (!videoMode) {
-                                            translationY = BANNER_FOOT_DROP.toPx() * if (spotifyCanvasPresentation) {
+                                            val drop = BANNER_FOOT_DROP.toPx() * if (spotifyCanvasPresentation) {
                                                 1f - p()
                                             } else {
                                                 bannerShown()
                                             }
+                                            // With the banner behind it, the cover does not shrink
+                                            // when paused, only the card slot this line sits in
+                                            // does: so the line is held where it is drawn paused,
+                                            // at full size, and no longer slides towards the title
+                                            // on play and pause. A bare card keeps its behaviour.
+                                            val share = if (spotifyCanvasPresentation) 0f else bannerShown()
+                                            val scale = cardScale()
+                                            val laidOutFromCentre = artSize().toPx() / 2f - 8.dp.toPx() - size.height / 2f + drop
+                                            translationY = drop + sleeveFootHold(laidOutFromCentre, scale, share)
+                                            val counter = sleeveFootCounterScale(scale, share)
+                                            scaleX = counter
+                                            scaleY = counter
                                         }
                                     },
                                     bestPart = {
