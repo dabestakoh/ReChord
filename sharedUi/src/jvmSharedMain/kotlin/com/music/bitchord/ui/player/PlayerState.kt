@@ -378,6 +378,16 @@ internal class PlayerVolume(
 
     fun release() {
         dragging = false
+        // The drag may have asked for more than the system takes (a held
+        // reduction, a refused request): once it has had a moment to land, the
+        // bar goes back to the level in force.
+        scope.launch {
+            delay(VOLUME_SETTLE_MS)
+            if (!dragging) {
+                system.refresh()
+                level.animateTo(system.level.value, tween(durationMillis = 220, easing = FastOutSlowInEasing))
+            }
+        }
     }
 }
 

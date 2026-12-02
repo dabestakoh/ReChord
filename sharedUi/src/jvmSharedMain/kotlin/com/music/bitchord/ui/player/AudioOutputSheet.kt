@@ -479,6 +479,17 @@ private fun VolumeRow(routeKey: Any) {
     val systemLevel by system.level.collectAsStateWithLifecycle()
     var level by remember(system) { mutableFloatStateOf(systemLevel) }
     var dragging by remember { mutableStateOf(false) }
+    var dragsEnded by remember { mutableStateOf(0) }
+
+    // A drag may ask for more than the system takes; the bar goes back to the level in force.
+    LaunchedEffect(dragsEnded) {
+        if (dragsEnded == 0) return@LaunchedEffect
+        delay(VOLUME_SETTLE_MS)
+        if (!dragging) {
+            system.refresh()
+            level = system.level.value
+        }
+    }
 
     // The hardware keys move the system level; follow it, but never over a
     // finger: the listener's own drag is the one source of truth this must
@@ -516,7 +527,10 @@ private fun VolumeRow(routeKey: Any) {
                 level = it
                 system.set(it)
             },
-            onValueChangeFinished = { dragging = false },
+            onValueChangeFinished = {
+                dragging = false
+                dragsEnded++
+            },
             idleHeight = 6.dp,
             activeHeight = 10.dp,
             modifier = Modifier.weight(1f),
@@ -541,5 +555,6 @@ private fun iconFor(device: AudioOutputDevice): ImageVector = when (device.kind)
 }
 
 /** How many times the level is re-read after a route change, and how far apart. */
+internal const val VOLUME_SETTLE_MS = 300L
 private const val VOLUME_REREADS = 4
 private const val VOLUME_REREAD_GAP_MS = 250L
