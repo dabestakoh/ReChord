@@ -45,6 +45,7 @@ import com.music.bitchord.data.model.artworkAt
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -369,8 +370,11 @@ internal class PlayerVolume(
     var dragging by mutableStateOf(false)
         private set
 
+    private var settleJob: Job? = null
+
     fun drag(to: Float) {
         dragging = true
+        settleJob?.cancel()
         // Follow the finger exactly; only external changes tween.
         scope.launch { level.snapTo(to) }
         system.set(to)
@@ -381,7 +385,8 @@ internal class PlayerVolume(
         // The drag may have asked for more than the system takes (a held
         // reduction, a refused request): once it has had a moment to land, the
         // bar goes back to the level in force.
-        scope.launch {
+        settleJob?.cancel()
+        settleJob = scope.launch {
             delay(VOLUME_SETTLE_MS)
             if (!dragging) {
                 system.refresh()
