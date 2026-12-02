@@ -1397,7 +1397,7 @@
     <string name="usb_allow_fixed_volume_confirm_title">Riprodurre a piena scala?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord non può impostare il volume di questo tipo di DAC, quindi riproduce a piena scala e solo la sua manopola, se presente, controlla il livello. Può essere pericolosamente forte con cuffie sensibili.</string>
     <string name="convert_for_limited_dac">Converti per DAC meno potenti</string>
-    <string name="convert_for_limited_dac_subtitle">Converte i brani oltre il limite del tuo DAC nel suo formato più alto. I brani potrebbero impiegare più tempo ad avviarsi e non saranno Bit-Perfect rispetto all\'originale.</string>
+    <string name="convert_for_limited_dac_subtitle">USB e cablato. Ricampiona solo quando un brano supera la frequenza di campionamento massima del tuo DAC.</string>
     <string name="bit_perfect_confirm_title">Attivare l\'uscita Bit-Perfect?</string>
     <string name="bit_perfect_confirm_message">Il DAC riceve la musica a piena scala e i tasti del volume del telefono potrebbero smettere di funzionare. Abbassa il DAC o l\'amplificatore prima di riprodurre.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d bit</string>
@@ -1654,11 +1654,12 @@
     <string name="advanced_audio">Advanced audio</string>
     <string name="advanced_audio_subtitle">USB driver, headphone jack mode, and precision overrides</string>
     <string name="usb_dac_driver">USB DAC driver</string>
-    <string name="usb_dac_driver_subtitle">Android 14+ shares audio with other apps; Direct USB takes exclusive hardware control.</string>
+    <string name="usb_dac_driver_subtitle">Vale per questo DAC. Android 14+ condivide l’audio con altre app; Direct USB prende il controllo esclusivo.</string>
+    <string name="usb_dac_driver_default_subtitle">Predefinito per i DAC USB. Android 14+ condivide l’audio con altre app; Direct USB prende il controllo esclusivo.</string>
     <string name="usb_dac_driver_android_14">Android 14+ USB</string>
     <string name="usb_dac_driver_direct">Direct USB</string>
     <string name="wired_hires_output">Headphone jack hi-res</string>
-    <string name="wired_hires_output_subtitle">Auto uses Direct Hi-Res or Exclusive on DAPs; Standard AudioTrack keeps full 32-bit float precision.</string>
+    <string name="wired_hires_output_subtitle">Solo jack cuffie. Auto riproduce l’hi-res direttamente; AudioTrack mantiene la precisione float a 32 bit.</string>
     <string name="wired_hires_auto">Auto (Bit-Perfect)</string>
     <string name="wired_hires_standard">Standard AudioTrack</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
@@ -1668,9 +1669,9 @@
     <string name="reset_dac_settings_warning" formatted="false">Ogni DAC ripartirà come nuovo, con volume al 40% o inferiore. Il DAC collegato cambia subito.</string>
     <string name="reset_dac_settings_confirm">Reimposta</string>
     <string name="lead_in_silence">Silenzio iniziale</string>
-    <string name="lead_in_silence_subtitle">Salvato per questo DAC. Aumentalo se l’inizio di un brano viene tagliato.</string>
+    <string name="lead_in_silence_subtitle">Solo USB. Riproduce un breve silenzio quando cambia la frequenza di campionamento, così l’inizio di un brano non viene tagliato. Salvato per questo DAC.</string>
     <string name="sample_rate_switching">Cambio di frequenza</string>
-    <string name="sample_rate_switching_subtitle">Salvato per questo DAC. Scegli Ricollega se senti schiocchi o la riproduzione si ferma.</string>
+    <string name="sample_rate_switching_subtitle">Solo Direct USB. Scegli Ricollega se senti schiocchi o la riproduzione si ferma. Salvato per questo DAC.</string>
     <string name="sample_rate_keep_dac">Mantieni DAC</string>
     <string name="sample_rate_reconnect">Ricollega</string>
     <string name="dac_volume_software">Volume software</string>

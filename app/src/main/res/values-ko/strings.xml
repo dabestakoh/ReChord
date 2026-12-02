@@ -1308,7 +1308,7 @@
     <string name="usb_allow_fixed_volume_confirm_title">최대 레벨로 재생할까요?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord에서 이 유형의 DAC 음량을 설정할 수 없어 최대 레벨로 재생되며, DAC 자체의 노브가 있는 경우에만 음량을 조절할 수 있습니다. 민감한 헤드폰에서는 위험할 정도로 크게 들릴 수 있습니다.</string>
     <string name="convert_for_limited_dac">저사양 DAC에 맞게 변환</string>
-    <string name="convert_for_limited_dac_subtitle">DAC 한도를 넘는 트랙을 DAC의 최고 포맷으로 변환합니다. 트랙 시작이 더 오래 걸릴 수 있으며 원본 대비 비트 퍼펙트가 아닙니다.</string>
+    <string name="convert_for_limited_dac_subtitle">USB 및 유선. 트랙이 DAC의 최고 샘플 레이트를 넘을 때만 리샘플링합니다.</string>
     <string name="bit_perfect_confirm_title">비트 퍼펙트 출력을 켤까요?</string>
     <string name="bit_perfect_confirm_message">DAC에 음악이 최대 레벨로 전달되며 휴대전화의 음량 버튼이 작동하지 않을 수 있습니다. 재생하기 전에 DAC나 앰프의 음량을 낮추세요.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d비트</string>
@@ -1559,11 +1559,12 @@
     <string name="advanced_audio">Advanced audio</string>
     <string name="advanced_audio_subtitle">USB driver, headphone jack mode, and precision overrides</string>
     <string name="usb_dac_driver">USB DAC driver</string>
-    <string name="usb_dac_driver_subtitle">Android 14+ shares audio with other apps; Direct USB takes exclusive hardware control.</string>
+    <string name="usb_dac_driver_subtitle">이 DAC에 적용됩니다. Android 14+는 다른 앱과 오디오를 공유하며, Direct USB는 독점 제어합니다.</string>
+    <string name="usb_dac_driver_default_subtitle">USB DAC 기본값입니다. Android 14+는 다른 앱과 오디오를 공유하며, Direct USB는 독점 제어합니다.</string>
     <string name="usb_dac_driver_android_14">Android 14+ USB</string>
     <string name="usb_dac_driver_direct">Direct USB</string>
     <string name="wired_hires_output">Headphone jack hi-res</string>
-    <string name="wired_hires_output_subtitle">Auto uses Direct Hi-Res or Exclusive on DAPs; Standard AudioTrack keeps full 32-bit float precision.</string>
+    <string name="wired_hires_output_subtitle">헤드폰 잭 전용. 자동은 hi-res를 직접 재생하며, AudioTrack은 32비트 부동소수점 정밀도를 유지합니다.</string>
     <string name="wired_hires_auto">Auto (Bit-Perfect)</string>
     <string name="wired_hires_standard">Standard AudioTrack</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
@@ -1573,9 +1574,9 @@
     <string name="reset_dac_settings_warning" formatted="false">모든 DAC가 새 장치처럼 40% 이하의 볼륨으로 시작합니다. 연결된 DAC에는 바로 적용됩니다.</string>
     <string name="reset_dac_settings_confirm">초기화</string>
     <string name="lead_in_silence">시작 전 무음</string>
-    <string name="lead_in_silence_subtitle">이 DAC에 저장됩니다. 노래의 시작 부분이 잘리면 늘리세요.</string>
+    <string name="lead_in_silence_subtitle">USB 전용. 샘플 레이트가 바뀔 때 짧은 무음을 재생해 노래 시작이 잘리지 않게 합니다. 이 DAC에 저장됩니다.</string>
     <string name="sample_rate_switching">샘플 레이트 전환</string>
-    <string name="sample_rate_switching_subtitle">이 DAC에 저장됩니다. 팝 노이즈가 들리거나 재생이 멈추면 다시 연결을 선택하세요.</string>
+    <string name="sample_rate_switching_subtitle">Direct USB 전용. 팝 노이즈가 들리거나 재생이 멈추면 다시 연결을 선택하세요. 이 DAC에 저장됩니다.</string>
     <string name="sample_rate_keep_dac">DAC 유지</string>
     <string name="sample_rate_reconnect">다시 연결</string>
     <string name="dac_volume_software">소프트웨어 볼륨</string>

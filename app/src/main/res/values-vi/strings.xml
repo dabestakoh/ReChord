@@ -1375,7 +1375,7 @@
     <string name="usb_allow_fixed_volume_confirm_title">Phát ở mức tối đa?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord không thể đặt âm lượng cho loại DAC này, nên nó phát ở mức tối đa và chỉ núm vặn của chính DAC, nếu có, mới điều chỉnh độ to. Âm thanh có thể to đến mức nguy hiểm với tai nghe nhạy.</string>
     <string name="convert_for_limited_dac">Chuyển đổi cho DAC cấu hình thấp</string>
-    <string name="convert_for_limited_dac_subtitle">Chuyển đổi các bản nhạc vượt giới hạn của DAC sang định dạng cao nhất của nó. Bản nhạc có thể mất nhiều thời gian hơn để bắt đầu và sẽ không Bit-Perfect so với bản gốc.</string>
+    <string name="convert_for_limited_dac_subtitle">USB và có dây. Chỉ lấy mẫu lại khi bản nhạc vượt tốc độ lấy mẫu tối đa của DAC.</string>
     <string name="bit_perfect_confirm_title">Bật đầu ra Bit-Perfect?</string>
     <string name="bit_perfect_confirm_message">DAC nhận nhạc ở mức tối đa và các nút âm lượng của điện thoại có thể ngừng hoạt động. Hãy giảm âm lượng DAC hoặc bộ khuếch đại trước khi phát.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d-bit</string>
@@ -1626,11 +1626,12 @@
     <string name="advanced_audio">Advanced audio</string>
     <string name="advanced_audio_subtitle">USB driver, headphone jack mode, and precision overrides</string>
     <string name="usb_dac_driver">USB DAC driver</string>
-    <string name="usb_dac_driver_subtitle">Android 14+ shares audio with other apps; Direct USB takes exclusive hardware control.</string>
+    <string name="usb_dac_driver_subtitle">Áp dụng cho DAC này. Android 14+ chia sẻ âm thanh với các ứng dụng khác; Direct USB giành quyền kiểm soát độc quyền.</string>
+    <string name="usb_dac_driver_default_subtitle">Mặc định cho DAC USB. Android 14+ chia sẻ âm thanh với các ứng dụng khác; Direct USB giành quyền kiểm soát độc quyền.</string>
     <string name="usb_dac_driver_android_14">Android 14+ USB</string>
     <string name="usb_dac_driver_direct">Direct USB</string>
     <string name="wired_hires_output">Headphone jack hi-res</string>
-    <string name="wired_hires_output_subtitle">Auto uses Direct Hi-Res or Exclusive on DAPs; Standard AudioTrack keeps full 32-bit float precision.</string>
+    <string name="wired_hires_output_subtitle">Chỉ jack tai nghe. Tự động phát hi-res trực tiếp; AudioTrack giữ độ chính xác float 32-bit.</string>
     <string name="wired_hires_auto">Auto (Bit-Perfect)</string>
     <string name="wired_hires_standard">Standard AudioTrack</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
@@ -1640,9 +1641,9 @@
     <string name="reset_dac_settings_warning" formatted="false">Mọi DAC sẽ bắt đầu như mới, với âm lượng 40% hoặc thấp hơn. DAC đang kết nối thay đổi ngay.</string>
     <string name="reset_dac_settings_confirm">Đặt lại</string>
     <string name="lead_in_silence">Khoảng lặng mở đầu</string>
-    <string name="lead_in_silence_subtitle">Được lưu cho DAC này. Tăng lên nếu phần đầu bài hát bị cắt.</string>
+    <string name="lead_in_silence_subtitle">Chỉ USB. Phát một khoảng im lặng ngắn khi tần số lấy mẫu thay đổi, để đầu bài hát không bị cắt. Được lưu cho DAC này.</string>
     <string name="sample_rate_switching">Chuyển tần số lấy mẫu</string>
-    <string name="sample_rate_switching_subtitle">Được lưu cho DAC này. Chọn Kết nối lại nếu nghe tiếng lụp bụp hoặc ngừng phát.</string>
+    <string name="sample_rate_switching_subtitle">Chỉ Direct USB. Chọn Kết nối lại nếu nghe tiếng lụp bụp hoặc ngừng phát. Được lưu cho DAC này.</string>
     <string name="sample_rate_keep_dac">Giữ DAC</string>
     <string name="sample_rate_reconnect">Kết nối lại</string>
     <string name="dac_volume_software">Âm lượng phần mềm</string>

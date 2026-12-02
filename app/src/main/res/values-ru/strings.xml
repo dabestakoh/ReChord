@@ -1490,7 +1490,7 @@
     <string name="usb_allow_fixed_volume_confirm_title">Воспроизводить на полной шкале?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord не может задать громкость такого ЦАП, поэтому он играет на полной шкале, а уровень регулирует только его собственная ручка, если она есть. С чувствительными наушниками это может быть опасно громко.</string>
     <string name="convert_for_limited_dac">Преобразование для слабых ЦАП</string>
-    <string name="convert_for_limited_dac_subtitle">Преобразует треки сверх предела вашего ЦАП в его наивысший формат. Треки могут запускаться дольше и не будут Bit-Perfect относительно оригинала.</string>
+    <string name="convert_for_limited_dac_subtitle">USB и проводные. Пересэмплирует только тогда, когда трек превышает максимальную частоту дискретизации вашего ЦАП.</string>
     <string name="bit_perfect_confirm_title">Включить вывод Bit-Perfect?</string>
     <string name="bit_perfect_confirm_message">ЦАП получает музыку на полной шкале, а кнопки громкости телефона могут перестать работать. Перед воспроизведением убавьте громкость ЦАП или усилителя.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s кГц · %3$d бит</string>
@@ -1759,11 +1759,12 @@
     <string name="advanced_audio">Advanced audio</string>
     <string name="advanced_audio_subtitle">USB driver, headphone jack mode, and precision overrides</string>
     <string name="usb_dac_driver">USB DAC driver</string>
-    <string name="usb_dac_driver_subtitle">Android 14+ shares audio with other apps; Direct USB takes exclusive hardware control.</string>
+    <string name="usb_dac_driver_subtitle">Применяется к этому ЦАП. Android 14+ делит звук с другими приложениями; Direct USB берёт эксклюзивный контроль.</string>
+    <string name="usb_dac_driver_default_subtitle">По умолчанию для USB-ЦАП. Android 14+ делит звук с другими приложениями; Direct USB берёт эксклюзивный контроль.</string>
     <string name="usb_dac_driver_android_14">Android 14+ USB</string>
     <string name="usb_dac_driver_direct">Direct USB</string>
     <string name="wired_hires_output">Headphone jack hi-res</string>
-    <string name="wired_hires_output_subtitle">Auto uses Direct Hi-Res or Exclusive on DAPs; Standard AudioTrack keeps full 32-bit float precision.</string>
+    <string name="wired_hires_output_subtitle">Только разъём для наушников. Авто воспроизводит hi-res напрямую; AudioTrack сохраняет 32-битную точность float.</string>
     <string name="wired_hires_auto">Auto (Bit-Perfect)</string>
     <string name="wired_hires_standard">Standard AudioTrack</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
@@ -1773,9 +1774,9 @@
     <string name="reset_dac_settings_warning" formatted="false">Каждый ЦАП начнёт как новый, с громкостью 40% или ниже. У подключённого ЦАП это изменится сразу.</string>
     <string name="reset_dac_settings_confirm">Сбросить</string>
     <string name="lead_in_silence">Начальная тишина</string>
-    <string name="lead_in_silence_subtitle">Сохраняется для этого ЦАП. Увеличьте, если начало трека обрезается.</string>
+    <string name="lead_in_silence_subtitle">Только USB. Проигрывает короткую тишину при смене частоты дискретизации, чтобы начало трека не обрезалось. Сохраняется для этого ЦАП.</string>
     <string name="sample_rate_switching">Смена частоты дискретизации</string>
-    <string name="sample_rate_switching_subtitle">Сохраняется для этого ЦАП. Выберите переподключение, если слышны щелчки или звук пропадает.</string>
+    <string name="sample_rate_switching_subtitle">Только Direct USB. Выберите «Переподключать», если слышны щелчки или звук пропадает. Сохраняется для этого ЦАП.</string>
     <string name="sample_rate_keep_dac">Удерживать ЦАП</string>
     <string name="sample_rate_reconnect">Переподключать</string>
     <string name="dac_volume_software">Программная громкость</string>

@@ -1435,7 +1435,7 @@
     <string name="usb_allow_fixed_volume_confirm_title">以满刻度播放？</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord 无法设置此类 DAC 的音量，因此它会以满刻度播放，只有 DAC 自身的旋钮（如果有）才能控制响度。使用灵敏的耳机时，声音可能大到危险。</string>
     <string name="convert_for_limited_dac">为低规格 DAC 转换</string>
-    <string name="convert_for_limited_dac_subtitle">将超出 DAC 上限的曲目转换为其支持的最高格式。曲目可能需要更长时间才能开始播放，且相对原始音频不再是比特完美。</string>
+    <string name="convert_for_limited_dac_subtitle">USB 和有线。仅当曲目高于 DAC 的最高采样率时才重新采样。</string>
     <string name="bit_perfect_confirm_title">开启比特完美输出？</string>
     <string name="bit_perfect_confirm_message">DAC 将以满刻度接收音乐，手机的音量键可能会失效。播放前请先调低 DAC 或放大器的音量。</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d 位</string>
@@ -1686,11 +1686,12 @@
     <string name="advanced_audio">Advanced audio</string>
     <string name="advanced_audio_subtitle">USB driver, headphone jack mode, and precision overrides</string>
     <string name="usb_dac_driver">USB DAC driver</string>
-    <string name="usb_dac_driver_subtitle">Android 14+ shares audio with other apps; Direct USB takes exclusive hardware control.</string>
+    <string name="usb_dac_driver_subtitle">仅应用于此 DAC。Android 14+ 会与其他应用共享音频；Direct USB 则独占控制。</string>
+    <string name="usb_dac_driver_default_subtitle">USB DAC 的默认设置。Android 14+ 会与其他应用共享音频；Direct USB 则独占控制。</string>
     <string name="usb_dac_driver_android_14">Android 14+ USB</string>
     <string name="usb_dac_driver_direct">Direct USB</string>
     <string name="wired_hires_output">Headphone jack hi-res</string>
-    <string name="wired_hires_output_subtitle">Auto uses Direct Hi-Res or Exclusive on DAPs; Standard AudioTrack keeps full 32-bit float precision.</string>
+    <string name="wired_hires_output_subtitle">仅限耳机插孔。自动模式会直接播放 hi-res；AudioTrack 保留 32 位浮点精度。</string>
     <string name="wired_hires_auto">Auto (Bit-Perfect)</string>
     <string name="wired_hires_standard">Standard AudioTrack</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
@@ -1700,9 +1701,9 @@
     <string name="reset_dac_settings_warning" formatted="false">所有 DAC 都会按新设备处理，音量从 40% 或更低开始。当前连接的 DAC 立即生效。</string>
     <string name="reset_dac_settings_confirm">重置</string>
     <string name="lead_in_silence">前导静音</string>
-    <string name="lead_in_silence_subtitle">按此 DAC 保存。如果歌曲开头被截断，请调高。</string>
+    <string name="lead_in_silence_subtitle">仅限 USB。采样率变化时播放短暂静音，避免歌曲开头被截断。按此 DAC 保存。</string>
     <string name="sample_rate_switching">采样率切换</string>
-    <string name="sample_rate_switching_subtitle">按此 DAC 保存。如果听到爆音或停止播放，请选择重新连接。</string>
+    <string name="sample_rate_switching_subtitle">仅限直接 USB。如果听到爆音或停止播放，请选择重新连接。按此 DAC 保存。</string>
     <string name="sample_rate_keep_dac">保持 DAC</string>
     <string name="sample_rate_reconnect">重新连接</string>
     <string name="dac_volume_software">软件音量</string>

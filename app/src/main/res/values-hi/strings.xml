@@ -1458,7 +1458,7 @@
     <string name="usb_allow_fixed_volume_confirm_title">फ़ुल स्केल पर चलाएँ?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord इस तरह के DAC का वॉल्यूम सेट नहीं कर सकता, इसलिए यह फ़ुल स्केल पर चलता है और सिर्फ़ DAC का अपना नॉब, अगर हो, आवाज़ नियंत्रित करता है। संवेदनशील हेडफ़ोन पर यह ख़तरनाक रूप से तेज़ हो सकता है।</string>
     <string name="convert_for_limited_dac">कम क्षमता वाले DAC के लिए बदलें</string>
-    <string name="convert_for_limited_dac_subtitle">आपके DAC की सीमा से ऊपर के ट्रैक को उसके सबसे ऊँचे फ़ॉर्मैट में बदलता है। ट्रैक शुरू होने में ज़्यादा समय लग सकता है और वे मूल के मुकाबले बिट-परफ़ेक्ट नहीं होंगे।</string>
+    <string name="convert_for_limited_dac_subtitle">USB और वायर्ड। सिर्फ़ तब रीसैंपल करता है जब कोई ट्रैक आपके DAC की सबसे ऊँची सैंपल रेट से ऊपर हो।</string>
     <string name="bit_perfect_confirm_title">बिट-परफ़ेक्ट आउटपुट चालू करें?</string>
     <string name="bit_perfect_confirm_message">DAC को म्यूज़िक फ़ुल स्केल पर मिलता है, और फ़ोन के वॉल्यूम बटन काम करना बंद कर सकते हैं। चलाने से पहले DAC या एम्पलीफ़ायर की आवाज़ कम कर लें।</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d-बिट</string>
@@ -1715,11 +1715,12 @@
     <string name="advanced_audio">Advanced audio</string>
     <string name="advanced_audio_subtitle">USB driver, headphone jack mode, and precision overrides</string>
     <string name="usb_dac_driver">USB DAC driver</string>
-    <string name="usb_dac_driver_subtitle">Android 14+ shares audio with other apps; Direct USB takes exclusive hardware control.</string>
+    <string name="usb_dac_driver_subtitle">इस DAC पर लागू होता है। Android 14+ अन्य ऐप्स के साथ ऑडियो साझा करता है; Direct USB विशेष नियंत्रण लेता है।</string>
+    <string name="usb_dac_driver_default_subtitle">USB DAC के लिए डिफ़ॉल्ट। Android 14+ अन्य ऐप्स के साथ ऑडियो साझा करता है; Direct USB विशेष नियंत्रण लेता है।</string>
     <string name="usb_dac_driver_android_14">Android 14+ USB</string>
     <string name="usb_dac_driver_direct">Direct USB</string>
     <string name="wired_hires_output">Headphone jack hi-res</string>
-    <string name="wired_hires_output_subtitle">Auto uses Direct Hi-Res or Exclusive on DAPs; Standard AudioTrack keeps full 32-bit float precision.</string>
+    <string name="wired_hires_output_subtitle">केवल हेडफ़ोन जैक। Auto hi-res को सीधे चलाता है; AudioTrack 32-bit float सटीकता बनाए रखता है।</string>
     <string name="wired_hires_auto">Auto (Bit-Perfect)</string>
     <string name="wired_hires_standard">Standard AudioTrack</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
@@ -1729,9 +1730,9 @@
     <string name="reset_dac_settings_warning" formatted="false">हर DAC नए की तरह, 40% या उससे कम वॉल्यूम पर शुरू होगा। जुड़ा हुआ DAC अभी बदल जाएगा।</string>
     <string name="reset_dac_settings_confirm">रीसेट करें</string>
     <string name="lead_in_silence">शुरुआती मौन</string>
-    <string name="lead_in_silence_subtitle">इस DAC के लिए सहेजा जाता है। गाने की शुरुआत कट जाए तो इसे बढ़ाएँ।</string>
+    <string name="lead_in_silence_subtitle">केवल USB। सैंपल रेट बदलने पर थोड़ी देर की खामोशी चलती है, ताकि गाने की शुरुआत न कटे। इस DAC के लिए सहेजा जाता है।</string>
     <string name="sample_rate_switching">सैंपल रेट बदलना</string>
-    <string name="sample_rate_switching_subtitle">इस DAC के लिए सहेजा जाता है। खटखट सुनाई दे या बजना रुक जाए तो फिर से कनेक्ट चुनें।</string>
+    <string name="sample_rate_switching_subtitle">केवल Direct USB। खटखट सुनाई दे या बजना रुक जाए तो फिर से कनेक्ट चुनें। इस DAC के लिए सहेजा जाता है।</string>
     <string name="sample_rate_keep_dac">DAC बनाए रखें</string>
     <string name="sample_rate_reconnect">फिर से कनेक्ट</string>
     <string name="dac_volume_software">सॉफ़्टवेयर वॉल्यूम</string>

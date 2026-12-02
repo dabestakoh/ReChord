@@ -875,7 +875,9 @@ fun SettingsScreen(
                                 SettingsRow(
                                     icon = SfIcons.Usb,
                                     title = usbDriverTitle,
-                                    subtitle = stringResource(R.string.usb_dac_driver_subtitle),
+                                    subtitle = stringResource(
+                                        if (dacAttached) R.string.usb_dac_driver_subtitle else R.string.usb_dac_driver_default_subtitle,
+                                    ),
                                 )
                                 val usbDrivers = listOf(BitPerfectMode.USB_ANDROID, BitPerfectMode.USB_DIRECT)
                                 val usbDriverLabels = listOf(

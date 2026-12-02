@@ -1435,7 +1435,7 @@
     <string name="usb_allow_fixed_volume_confirm_title">Putar pada skala penuh?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord tidak bisa mengatur volume DAC jenis ini, jadi DAC memutar pada skala penuh dan hanya kenopnya sendiri, jika ada, yang mengatur kenyaringan. Ini bisa sangat keras dan berbahaya dengan headphone sensitif.</string>
     <string name="convert_for_limited_dac">Konversi untuk DAC spesifikasi rendah</string>
-    <string name="convert_for_limited_dac_subtitle">Mengonversi trek di atas batas DAC Anda ke format tertingginya. Trek mungkin lebih lama dimulai dan tidak akan Bit-Perfect terhadap aslinya.</string>
+    <string name="convert_for_limited_dac_subtitle">USB dan kabel. Melakukan resample hanya saat trek melebihi sample rate tertinggi DAC Anda.</string>
     <string name="bit_perfect_confirm_title">Aktifkan output Bit-Perfect?</string>
     <string name="bit_perfect_confirm_message">DAC menerima musik pada skala penuh, dan tombol volume ponsel mungkin berhenti berfungsi. Kecilkan DAC atau amplifier sebelum memutar.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d-bit</string>
@@ -1686,11 +1686,12 @@
     <string name="advanced_audio">Advanced audio</string>
     <string name="advanced_audio_subtitle">USB driver, headphone jack mode, and precision overrides</string>
     <string name="usb_dac_driver">USB DAC driver</string>
-    <string name="usb_dac_driver_subtitle">Android 14+ shares audio with other apps; Direct USB takes exclusive hardware control.</string>
+    <string name="usb_dac_driver_subtitle">Berlaku untuk DAC ini. Android 14+ berbagi audio dengan aplikasi lain; Direct USB mengambil kendali eksklusif.</string>
+    <string name="usb_dac_driver_default_subtitle">Default untuk DAC USB. Android 14+ berbagi audio dengan aplikasi lain; Direct USB mengambil kendali eksklusif.</string>
     <string name="usb_dac_driver_android_14">Android 14+ USB</string>
     <string name="usb_dac_driver_direct">Direct USB</string>
     <string name="wired_hires_output">Headphone jack hi-res</string>
-    <string name="wired_hires_output_subtitle">Auto uses Direct Hi-Res or Exclusive on DAPs; Standard AudioTrack keeps full 32-bit float precision.</string>
+    <string name="wired_hires_output_subtitle">Hanya jack headphone. Auto memutar hi-res secara langsung; AudioTrack mempertahankan presisi 32-bit float.</string>
     <string name="wired_hires_auto">Auto (Bit-Perfect)</string>
     <string name="wired_hires_standard">Standard AudioTrack</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
@@ -1700,9 +1701,9 @@
     <string name="reset_dac_settings_warning" formatted="false">Setiap DAC akan mulai seperti baru, dengan volume 40% atau lebih rendah. DAC yang tersambung berubah sekarang.</string>
     <string name="reset_dac_settings_confirm">Reset</string>
     <string name="lead_in_silence">Jeda senyap awal</string>
-    <string name="lead_in_silence_subtitle">Disimpan untuk DAC ini. Naikkan jika awal lagu terpotong.</string>
+    <string name="lead_in_silence_subtitle">Hanya USB. Memutar jeda singkat saat sample rate berubah, agar awal lagu tidak terpotong. Disimpan untuk DAC ini.</string>
     <string name="sample_rate_switching">Pergantian sample rate</string>
-    <string name="sample_rate_switching_subtitle">Disimpan untuk DAC ini. Pilih Sambung ulang jika terdengar bunyi letupan atau pemutaran berhenti.</string>
+    <string name="sample_rate_switching_subtitle">Hanya Direct USB. Pilih Sambung ulang jika terdengar bunyi letupan atau pemutaran berhenti. Disimpan untuk DAC ini.</string>
     <string name="sample_rate_keep_dac">Pertahankan DAC</string>
     <string name="sample_rate_reconnect">Sambung ulang</string>
     <string name="dac_volume_software">Volume perangkat lunak</string>

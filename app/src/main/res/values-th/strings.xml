@@ -1441,7 +1441,7 @@
     <string name="usb_allow_fixed_volume_confirm_title">เล่นที่ระดับเต็มสเกลไหม</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord ตั้งระดับเสียงของ DAC ประเภทนี้ไม่ได้ จึงเล่นที่ระดับเต็มสเกล และมีเพียงปุ่มหมุนของ DAC เอง (หากมี) ที่ควบคุมความดังได้ เสียงอาจดังจนเป็นอันตรายกับหูฟังที่มีความไวสูง</string>
     <string name="convert_for_limited_dac">แปลงสำหรับ DAC สเปกต่ำ</string>
-    <string name="convert_for_limited_dac_subtitle">แปลงแทร็กที่เกินขีดจำกัดของ DAC เป็นฟอร์แมตสูงสุดของ DAC แทร็กอาจเริ่มเล่นช้าลงและจะไม่เป็น Bit-Perfect เมื่อเทียบกับต้นฉบับ</string>
+    <string name="convert_for_limited_dac_subtitle">USB และแบบมีสาย จะแปลงอัตราการสุ่มตัวอย่างเฉพาะเมื่อแทร็กสูงกว่าอัตราสูงสุดของ DAC</string>
     <string name="bit_perfect_confirm_title">เปิดเอาต์พุต Bit-Perfect ไหม</string>
     <string name="bit_perfect_confirm_message">DAC จะได้รับเพลงที่ระดับเต็มสเกล และปุ่มระดับเสียงของโทรศัพท์อาจใช้ไม่ได้ ลดระดับเสียงของ DAC หรือแอมป์ก่อนเล่น</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d บิต</string>
@@ -1692,11 +1692,12 @@
     <string name="advanced_audio">Advanced audio</string>
     <string name="advanced_audio_subtitle">USB driver, headphone jack mode, and precision overrides</string>
     <string name="usb_dac_driver">USB DAC driver</string>
-    <string name="usb_dac_driver_subtitle">Android 14+ shares audio with other apps; Direct USB takes exclusive hardware control.</string>
+    <string name="usb_dac_driver_subtitle">ใช้กับ DAC นี้ Android 14+ แชร์เสียงกับแอปอื่น; Direct USB ควบคุมแบบเฉพาะตัว</string>
+    <string name="usb_dac_driver_default_subtitle">ค่าเริ่มต้นสำหรับ USB DAC Android 14+ แชร์เสียงกับแอปอื่น; Direct USB ควบคุมแบบเฉพาะตัว</string>
     <string name="usb_dac_driver_android_14">Android 14+ USB</string>
     <string name="usb_dac_driver_direct">Direct USB</string>
     <string name="wired_hires_output">Headphone jack hi-res</string>
-    <string name="wired_hires_output_subtitle">Auto uses Direct Hi-Res or Exclusive on DAPs; Standard AudioTrack keeps full 32-bit float precision.</string>
+    <string name="wired_hires_output_subtitle">เฉพาะช่องหูฟัง อัตโนมัติจะเล่น hi-res โดยตรง; AudioTrack คงความแม่นยำ 32-bit float</string>
     <string name="wired_hires_auto">Auto (Bit-Perfect)</string>
     <string name="wired_hires_standard">Standard AudioTrack</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
@@ -1706,9 +1707,9 @@
     <string name="reset_dac_settings_warning" formatted="false">DAC ทุกตัวจะเริ่มใหม่ที่ระดับเสียง 40% หรือต่ำกว่า DAC ที่เชื่อมต่ออยู่จะเปลี่ยนทันที</string>
     <string name="reset_dac_settings_confirm">รีเซ็ต</string>
     <string name="lead_in_silence">ช่วงเงียบนำหน้า</string>
-    <string name="lead_in_silence_subtitle">บันทึกสำหรับ DAC นี้ เพิ่มค่าหากต้นเพลงถูกตัด</string>
+    <string name="lead_in_silence_subtitle">เฉพาะ USB เล่นความเงียบสั้นๆ เมื่ออัตราการสุ่มตัวอย่างเปลี่ยน เพื่อไม่ให้ต้นเพลงถูกตัด บันทึกสำหรับ DAC นี้</string>
     <string name="sample_rate_switching">การสลับอัตราสุ่มตัวอย่าง</string>
-    <string name="sample_rate_switching_subtitle">บันทึกสำหรับ DAC นี้ เลือกเชื่อมต่อใหม่หากได้ยินเสียงป๊อปหรือการเล่นหยุด</string>
+    <string name="sample_rate_switching_subtitle">เฉพาะ Direct USB เลือกเชื่อมต่อใหม่หากได้ยินเสียงป๊อปหรือการเล่นหยุด บันทึกสำหรับ DAC นี้</string>
     <string name="sample_rate_keep_dac">คง DAC ไว้</string>
     <string name="sample_rate_reconnect">เชื่อมต่อใหม่</string>
     <string name="dac_volume_software">ระดับเสียงด้วยซอฟต์แวร์</string>

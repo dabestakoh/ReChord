@@ -1458,7 +1458,7 @@
     <string name="usb_allow_fixed_volume_confirm_title">Mit voller Aussteuerung abspielen?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord kann die Lautstärke dieser Art von DAC nicht einstellen. Er spielt daher mit voller Aussteuerung, und nur sein eigener Regler, falls vorhanden, ändert die Lautstärke. Mit empfindlichen Kopfhörern kann das gefährlich laut sein.</string>
     <string name="convert_for_limited_dac">Für einfachere DACs umwandeln</string>
-    <string name="convert_for_limited_dac_subtitle">Wandelt Titel, die über dem Limit deines DACs liegen, in sein höchstes Format um. Titel starten eventuell langsamer und sind nicht bit-perfekt zum Original.</string>
+    <string name="convert_for_limited_dac_subtitle">USB und kabelgebunden. Wird nur neu abgetastet, wenn ein Titel über der höchsten Abtastrate deines DACs liegt.</string>
     <string name="bit_perfect_confirm_title">Bit-perfekte Ausgabe einschalten?</string>
     <string name="bit_perfect_confirm_message">Der DAC erhält die Musik mit voller Aussteuerung, und die Lautstärketasten des Telefons funktionieren möglicherweise nicht mehr. Dreh den DAC oder Verstärker vor der Wiedergabe herunter.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d Bit</string>
@@ -1715,11 +1715,12 @@
     <string name="advanced_audio">Advanced audio</string>
     <string name="advanced_audio_subtitle">USB driver, headphone jack mode, and precision overrides</string>
     <string name="usb_dac_driver">USB DAC driver</string>
-    <string name="usb_dac_driver_subtitle">Android 14+ shares audio with other apps; Direct USB takes exclusive hardware control.</string>
+    <string name="usb_dac_driver_subtitle">Gilt für diesen DAC. Android 14+ teilt Audio mit anderen Apps; Direct USB übernimmt die exklusive Steuerung.</string>
+    <string name="usb_dac_driver_default_subtitle">Standard für USB-DACs. Android 14+ teilt Audio mit anderen Apps; Direct USB übernimmt die exklusive Steuerung.</string>
     <string name="usb_dac_driver_android_14">Android 14+ USB</string>
     <string name="usb_dac_driver_direct">Direct USB</string>
     <string name="wired_hires_output">Headphone jack hi-res</string>
-    <string name="wired_hires_output_subtitle">Auto uses Direct Hi-Res or Exclusive on DAPs; Standard AudioTrack keeps full 32-bit float precision.</string>
+    <string name="wired_hires_output_subtitle">Nur Kopfhörerbuchse. Auto spielt hi-res direkt ab; AudioTrack behält 32-Bit-Float-Genauigkeit bei.</string>
     <string name="wired_hires_auto">Auto (Bit-Perfect)</string>
     <string name="wired_hires_standard">Standard AudioTrack</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
@@ -1729,9 +1730,9 @@
     <string name="reset_dac_settings_warning" formatted="false">Jeder DAC startet wie neu, mit höchstens 40 % Lautstärke. Beim angeschlossenen DAC gilt das sofort.</string>
     <string name="reset_dac_settings_confirm">Zurücksetzen</string>
     <string name="lead_in_silence">Vorlaufstille</string>
-    <string name="lead_in_silence_subtitle">Für diesen DAC gespeichert. Erhöhen, falls der Anfang eines Titels abgeschnitten wird.</string>
+    <string name="lead_in_silence_subtitle">Nur USB. Spielt bei Samplerate-Wechsel kurze Stille ab, damit der Anfang eines Titels nicht abgeschnitten wird. Für diesen DAC gespeichert.</string>
     <string name="sample_rate_switching">Wechsel der Abtastrate</string>
-    <string name="sample_rate_switching_subtitle">Für diesen DAC gespeichert. Bei Knacken oder Aussetzern „Neu verbinden“ wählen.</string>
+    <string name="sample_rate_switching_subtitle">Nur Direct USB. Bei Knacken oder Aussetzern „Neu verbinden“ wählen. Für diesen DAC gespeichert.</string>
     <string name="sample_rate_keep_dac">DAC halten</string>
     <string name="sample_rate_reconnect">Neu verbinden</string>
     <string name="dac_volume_software">Software-Lautstärke</string>

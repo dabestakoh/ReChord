@@ -1415,7 +1415,7 @@
     <string name="usb_allow_fixed_volume_confirm_title">Tam ölçekte çalınsın mı?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord bu tür bir DAC\'ın ses düzeyini ayarlayamaz, bu yüzden tam ölçekte çalar ve yalnızca varsa DAC\'ın kendi düğmesi ses düzeyini denetler. Hassas kulaklıklarla tehlikeli derecede yüksek olabilir.</string>
     <string name="convert_for_limited_dac">Düşük özellikli DAC\'lar için dönüştür</string>
-    <string name="convert_for_limited_dac_subtitle">DAC\'ınızın sınırını aşan parçaları en yüksek biçimine dönüştürür. Parçaların başlaması daha uzun sürebilir ve özgün kayda göre Bit-Perfect olmaz.</string>
+    <string name="convert_for_limited_dac_subtitle">USB ve kablolu. Yalnızca bir parça DAC\'ınızın en yüksek örnekleme hızını aşarsa yeniden örnekler.</string>
     <string name="bit_perfect_confirm_title">Bit-Perfect çıkış açılsın mı?</string>
     <string name="bit_perfect_confirm_message">DAC müziği tam ölçekte alır ve telefonun ses düğmeleri çalışmayabilir. Çalmadan önce DAC\'ın veya amfinin sesini kısın.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d bit</string>
@@ -1672,11 +1672,12 @@
     <string name="advanced_audio">Advanced audio</string>
     <string name="advanced_audio_subtitle">USB driver, headphone jack mode, and precision overrides</string>
     <string name="usb_dac_driver">USB DAC driver</string>
-    <string name="usb_dac_driver_subtitle">Android 14+ shares audio with other apps; Direct USB takes exclusive hardware control.</string>
+    <string name="usb_dac_driver_subtitle">Bu DAC için geçerlidir. Android 14+ sesi diğer uygulamalarla paylaşır; Direct USB münhasır kontrol alır.</string>
+    <string name="usb_dac_driver_default_subtitle">USB DAC\'ler için varsayılan. Android 14+ sesi diğer uygulamalarla paylaşır; Direct USB münhasır kontrol alır.</string>
     <string name="usb_dac_driver_android_14">Android 14+ USB</string>
     <string name="usb_dac_driver_direct">Direct USB</string>
     <string name="wired_hires_output">Headphone jack hi-res</string>
-    <string name="wired_hires_output_subtitle">Auto uses Direct Hi-Res or Exclusive on DAPs; Standard AudioTrack keeps full 32-bit float precision.</string>
+    <string name="wired_hires_output_subtitle">Yalnızca kulaklık girişi. Otomatik, hi-res’i doğrudan çalar; AudioTrack 32 bit kayan nokta hassasiyetini korur.</string>
     <string name="wired_hires_auto">Auto (Bit-Perfect)</string>
     <string name="wired_hires_standard">Standard AudioTrack</string>
     <string name="output_precision_subtitle">Auto preserves hi-res tracks on supported DACs, DAPs, and LDAC.</string>
@@ -1686,9 +1687,9 @@
     <string name="reset_dac_settings_warning" formatted="false">Her DAC yeni gibi, %40 veya daha düşük ses düzeyiyle başlar. Bağlı DAC hemen değişir.</string>
     <string name="reset_dac_settings_confirm">Sıfırla</string>
     <string name="lead_in_silence">Başlangıç sessizliği</string>
-    <string name="lead_in_silence_subtitle">Bu DAC için kaydedilir. Şarkının başı kesiliyorsa artırın.</string>
+    <string name="lead_in_silence_subtitle">Yalnızca USB. Örnekleme hızı değiştiğinde kısa bir sessizlik çalar, böylece şarkının başı kesilmez. Bu DAC için kaydedilir.</string>
     <string name="sample_rate_switching">Örnekleme hızı geçişi</string>
-    <string name="sample_rate_switching_subtitle">Bu DAC için kaydedilir. Patlama sesi duyarsanız veya çalma durursa Yeniden bağlan’ı seçin.</string>
+    <string name="sample_rate_switching_subtitle">Yalnızca Direct USB. Patlama sesi duyarsanız veya çalma durursa Yeniden bağlan’ı seçin. Bu DAC için kaydedilir.</string>
     <string name="sample_rate_keep_dac">DAC’ı tut</string>
     <string name="sample_rate_reconnect">Yeniden bağlan</string>
     <string name="dac_volume_software">Yazılımsal ses düzeyi</string>
