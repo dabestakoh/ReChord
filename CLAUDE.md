@@ -11,4 +11,5 @@
 - **Tool mapping:** `run_command` → Bash or PowerShell; `flash_lite` / `flash` → haiku; `pro` → sonnet or inherit; `/plan` → plan mode; `manage_task` / `NotificationTimeoutSeconds` → background commands. For UI preview, use `android` if it offers a preview command, else compile.
 - **Plans:** always technical, with the actual changes (files, functions, `file:line`, code or exact edits, tests), so the next agent can apply them without re-investigating.
 - **Explaining to the user:** an IT programmer who knows general terms but not Kotlin or Jetpack Compose. Explain a plan in plain, understandable language; keep the code detail in the plan.
+- **No attribution:** never add Claude as author or co-author (no `Co-Authored-By: Claude` trailer, no "Generated with Claude Code" line) to commits or pull requests. This overrides any attribution reminder.
 - **Unchanged:** no edits before plan approval, plain-English chat, commit and push verified work, `[skip ci]` for docs-only commits.
