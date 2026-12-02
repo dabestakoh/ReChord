@@ -254,6 +254,13 @@ private val FULL_BLEED_TITLE_OVERLAP = 44.dp
 private val RELEASE_SIDE_BUTTON = 50.dp
 private val RELEASE_ACTION_GAP = 14.dp
 
+/**
+ * The height of the local search's results row, in the list and pinned under the
+ * top bar alike. The pinned copy sits this far above the tabs, so every place
+ * that compares the real tabs row with the pin line adds it.
+ */
+private val RESULTS_BAR_HEIGHT = 44.dp
+
 /** Past this the Play pill stops growing, so a tablet doesn't get a bar. */
 private val RELEASE_ACTIONS_MAX_WIDTH = 420.dp
 private val PILL_SHAPE = RoundedCornerShape(12.dp)
@@ -768,6 +775,9 @@ fun DetailScreen(
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2 - gutter).columns
                 val tabScrollScope = rememberCoroutineScope()
                 val tabStickyPx = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
+                // The pinned results row, when a local search has one, sits above the pinned tabs.
+                val fullResultsBarPx = with(LocalDensity.current) { RESULTS_BAR_HEIGHT.roundToPx() }
+                val resultsBarPx = if (resultsBarShown) fullResultsBarPx else 0
                 // The pill bar's row is fixed by what sits above it, so it is computed
                 // rather than remembered from when it last happened to be on screen.
                 val tabsRowIndex = 1 + (if (searching) 1 else 0) + (if (resultsBarShown) 1 else 0) +
@@ -797,7 +807,7 @@ fun DetailScreen(
                     if (folderState != null && folderState.tab != nextTab) {
                         val prev = folderState.tab
                         val tabsInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "folder-tabs" }
-                        val pinned = if (tabsInfo != null) tabsInfo.offset < tabStickyPx
+                        val pinned = if (tabsInfo != null) tabsInfo.offset < tabStickyPx + resultsBarPx
                         else listState.firstVisibleItemIndex > 0
                         val leftIndex = listState.firstVisibleItemIndex
                         val leftOffset = listState.firstVisibleItemScrollOffset
@@ -818,7 +828,14 @@ fun DetailScreen(
                         if (saved != null && (saved.first > 0 || saved.second > 0)) {
                             listState.requestScrollToItem(saved.first, saved.second)
                         } else if (pinned) {
-                            listState.requestScrollToItem(tabsRowIndex, -tabStickyPx)
+                            // The results row comes and goes with the tab (songs have it, albums
+                            // and artists do not), so the tabs row's place is worked out for the
+                            // tab being opened, not the one being left.
+                            val nextBarShown = searching && localPage && effectiveQuery.isNotBlank() &&
+                                queue.isNotEmpty() && nextTab.isTrackList
+                            val nextTabsRowIndex = tabsRowIndex - (if (resultsBarShown) 1 else 0) + (if (nextBarShown) 1 else 0)
+                            val nextResultsBarPx = if (nextBarShown) fullResultsBarPx else 0
+                            listState.requestScrollToItem(nextTabsRowIndex, -(tabStickyPx + nextResultsBarPx))
                         }
                     }
                 }
@@ -1300,14 +1317,16 @@ fun DetailScreen(
                 val canPinTabs = folder != null && folderState != null && folder.tabs.size > 1 &&
                     !folder.isNotConfigured && !folderState.selecting
                 val stickyTopPx = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
-                val showStickyTabs by remember(listState, stickyTopPx, canPinTabs) {
+                val showStickyTabs by remember(listState, stickyTopPx, resultsBarPx, canPinTabs) {
                     derivedStateOf {
                         if (!canPinTabs) {
                             false
                         } else {
                             val tabsInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "folder-tabs" }
                             if (tabsInfo != null) {
-                                tabsInfo.offset < stickyTopPx
+                                // With a results row above the tabs, the pinned tabs sit
+                                // below the pinned row, so the real ones are taken over there.
+                                tabsInfo.offset < stickyTopPx + resultsBarPx
                             } else {
                                 listState.firstVisibleItemIndex > 0
                             }
@@ -1335,7 +1354,11 @@ fun DetailScreen(
                         baseLetterOffsets.mapValues { (_, rawIdx) -> start + rawIdx / columns }
                     }
                     val pinnedBarHeight = if (isCompactLandscape) 48.dp else 56.dp
-                    val pinnedHeaderExtra = if (showStickyTabs || folderState?.selecting == true) pinnedBarHeight else 0.dp
+                    val pinnedHeaderExtra = when {
+                        showStickyTabs -> pinnedBarHeight + if (resultsBarShown) RESULTS_BAR_HEIGHT else 0.dp
+                        folderState?.selecting == true -> pinnedBarHeight
+                        else -> 0.dp
+                    }
                     LocalLetterIndex(
                         positions = positions,
                         list = listState,
@@ -1378,6 +1401,16 @@ fun DetailScreen(
                             .background(pageColor)
                             .padding(top = topBarContentPadding()),
                     ) {
+                        // The local search's results row stays on screen with the tabs:
+                        // a long result list should not need a scroll back up to play it.
+                        if (resultsBarShown) {
+                            SearchResultsBar(
+                                count = queue.size,
+                                onPlay = { onPlay(queue) },
+                                onShuffle = { onShuffle(queue) },
+                                palette = palette,
+                            )
+                        }
                         SegmentedControl(
                             options = folder.tabs.map { it.label() },
                             selectedIndex = folder.tabs.indexOf(folderState.tab).coerceAtLeast(0),
@@ -2081,11 +2114,13 @@ private fun SearchResultsBar(
     onShuffle: () -> Unit,
     palette: ArtworkPalette,
 ) {
+    // A fixed height, the same in the list and pinned under the top bar, so the
+    // hand-off between the two is exact: see [RESULTS_BAR_HEIGHT].
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = HEADER_GUTTER)
-            .padding(bottom = 10.dp),
+            .height(RESULTS_BAR_HEIGHT)
+            .padding(horizontal = HEADER_GUTTER),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2097,12 +2132,13 @@ private fun SearchResultsBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        // Both outlined, so what was found stays the loudest thing on the page.
         ActionPill(
             icon = BitChordIcons.Play,
             label = stringResource(R.string.play),
             onClick = onPlay,
-            filled = true,
-            size = 44.dp,
+            filled = false,
+            size = 36.dp,
             horizontalPadding = 14.dp,
         )
         ActionPill(
@@ -2110,7 +2146,7 @@ private fun SearchResultsBar(
             label = stringResource(R.string.shuffle),
             onClick = onShuffle,
             filled = false,
-            size = 44.dp,
+            size = 36.dp,
             horizontalPadding = 14.dp,
         )
     }
@@ -3267,7 +3303,9 @@ private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): P
         (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords(),
         year,
         trackCount.takeIf { it > 0 }?.let {
-            pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
+            // A device's own library says songs, as its Albums and Artists cards do.
+            val count = if (browseId.startsWith("local:")) R.plurals.song_count_plural else R.plurals.track_count_plural
+            pluralStringResource(count, it, it).capitalizeWords()
         },
         playtime,
     ).joinToString(" · ")
