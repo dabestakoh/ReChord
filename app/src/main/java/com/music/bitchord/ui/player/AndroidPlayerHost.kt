@@ -410,12 +410,28 @@ private class CastAwareVolume(
     private val system: SystemVolume,
     scope: CoroutineScope,
 ) : SystemVolume {
+    init {
+        // The output moved, or a volume in force changed: Android's is read again.
+        VolumeFollowsRoute(
+            scope,
+            combine(
+                AudioOutputStatus.current,
+                BitPerfectOutput.status,
+                AudioRouting.selectedId,
+                AudioRouting.newest,
+                BitPerfectOutput.volumeEvents,
+            ) { _, _, _, _, _ -> },
+            system::refresh,
+        )
+    }
+
     override val level: StateFlow<Float> = combine(
         system.level,
         CastController.volume,
         CastController.state.map { it.casting },
         WearBridge.watchOutput,
-        DacVolume.level,
+        // The DAC's own level, else the loudness being held while Android will not lower its volume.
+        combine(DacVolume.level, BitPerfectOutput.guardedMediaLevel) { dac, held -> dac ?: held },
     ) { phone, receiver, casting, watch, dac ->
         when {
             casting -> receiver
@@ -457,6 +473,22 @@ private class MusicStreamVolume(private val context: Context) : SystemVolume {
                 override fun onChange(selfChange: Boolean) = refresh()
             },
         )
+        // The system's own notice of a music volume change, which also covers a change of output.
+        androidx.core.content.ContextCompat.registerReceiver(
+            context,
+            object : android.content.BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: android.content.Intent) {
+                    if (intent.getIntExtra(EXTRA_STREAM_TYPE, -1) == AudioManager.STREAM_MUSIC) refresh()
+                }
+            },
+            android.content.IntentFilter(VOLUME_CHANGED_ACTION),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+    }
+
+    private companion object {
+        const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
+        const val EXTRA_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
     }
 
     private fun max(): Int = manager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15

@@ -82,6 +82,10 @@ internal class MediaVolumeGuard(private val gainBetween: (current: Int, target: 
     val engaged: Boolean
         @Synchronized get() = target != null
 
+    /** The Android volume step ReChord holds the playing loudness to; null when not reducing. */
+    val targetIndex: Int?
+        @Synchronized get() = target
+
     @Synchronized
     fun engage(current: Int, defaultIndex: Int) {
         if (current <= defaultIndex) return

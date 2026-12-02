@@ -107,6 +107,16 @@ class MediaVolumeTest {
     }
 
     @Test
+    fun theLoudnessHeldIsTheTargetStepWhileReducing() {
+        val guard = MediaVolumeGuard { current, target -> target.toFloat() / current }
+        assertEquals(null, guard.targetIndex)
+        guard.engage(current = 150, defaultIndex = 90)
+        assertEquals(90, guard.targetIndex)
+        guard.release()
+        assertEquals(null, guard.targetIndex)
+    }
+
+    @Test
     fun theReductionFollowsAndroidsDecibelsElseTheAppsCurve() {
         assertEquals(0.1f, MediaVolumeGuard.gainFor(150, 90, 150, currentDb = 0f, targetDb = -20f), 1e-6f)
         val curve = MediaVolumeGuard.gainFor(150, 90, 150, currentDb = null, targetDb = null)

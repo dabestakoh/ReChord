@@ -1130,6 +1130,22 @@ internal object BitPerfectOutput {
 
     private val mediaVolume = MediaVolumeRequest()
 
+    private val _guardedLevel = MutableStateFlow<Float?>(null)
+
+    /** The loudness held while Android will not lower its volume, as a share of its range; null when not reducing. */
+    val guardedMediaLevel: StateFlow<Float?> = _guardedLevel.asStateFlow()
+
+    private val _volumeEvents = MutableStateFlow(0)
+
+    /** Counts every change of a volume in force, so a screen reads Android's again. */
+    val volumeEvents: StateFlow<Int> = _volumeEvents.asStateFlow()
+    private var mediaMax = 15
+
+    private fun publishMediaVolume() {
+        _guardedLevel.value = mediaGuard.targetIndex?.let { it.toFloat() / mediaMax.coerceAtLeast(1) }
+        _volumeEvents.value += 1
+    }
+
     /** What the bound [MediaVolumeGuard] needs to know about Android's volume steps. */
     @Volatile private var volumeSteps: ((Int, Int) -> Float)? = null
     private val mediaGuard = MediaVolumeGuard { current, target -> volumeSteps?.invoke(current, target) ?: 1f }
@@ -1159,6 +1175,7 @@ internal object BitPerfectOutput {
         mediaGuard.release()
         seenMediaIndex = null
         volumeState.leave(VolumeKind.ANDROID_MEDIA)
+        publishMediaVolume()
     }
 
     /**
@@ -1184,6 +1201,7 @@ internal object BitPerfectOutput {
         val attached = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) ?: return
         val id = dacId(context, audio, ANDROID_USB_ATTACHMENT + usb.id) ?: return
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        mediaMax = max
         val fallback = DacMemory.mediaIndex(DacMemory.MEDIA_DEFAULT, max)
         val certain = mediaDacCertain(context, audio)
         val saved = if (certain) dacMemory(context).mediaVolume(id) else null
@@ -1213,6 +1231,7 @@ internal object BitPerfectOutput {
         } else {
             mediaGuard.release()
         }
+        publishMediaVolume()
     }
 
     private fun reductionGain(audio: AudioManager, type: Int, current: Int, target: Int, max: Int): Float {
@@ -1227,6 +1246,14 @@ internal object BitPerfectOutput {
     /** A system setting changed: save the DAC's media volume if the listener moved it. */
     @Synchronized
     private fun onMediaVolumeChanged(context: Context) {
+        try {
+            handleMediaVolumeChanged(context)
+        } finally {
+            publishMediaVolume()
+        }
+    }
+
+    private fun handleMediaVolumeChanged(context: Context) {
         applyMediaVolume(context)
         val audio = context.getSystemService(AudioManager::class.java) ?: return
         val attached = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) ?: return
@@ -1633,6 +1660,7 @@ internal object BitPerfectOutput {
 
     private fun publishVolume(snapshot: UsbVolume.Snapshot?) {
         _hardwareVolume.value = snapshot
+        _volumeEvents.value += 1
         DacVolume.onSnapshot(snapshot)
     }
 
