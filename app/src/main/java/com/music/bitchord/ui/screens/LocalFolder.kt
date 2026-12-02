@@ -465,6 +465,12 @@ internal fun LazyListScope.localFolderItems(
     songs: List<Song>,
     groups: List<LocalGroup>,
     query: String,
+    /**
+     * Whether the page's search is open. What the list shows around its rows is
+     * decided by this and not by the text: a note or a row that left on the first
+     * letter shifted everything under it as the text was typed.
+     */
+    searching: Boolean = false,
     columns: Int,
     indexGutter: Dp,
     scanProgress: LocalLibraryIndex.ScanProgress,
@@ -505,7 +511,7 @@ internal fun LazyListScope.localFolderItems(
                 onReselect = { onTabReselected(tabs[it]) },
                 modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 14.dp),
             )
-            if (state.tab == LocalFolderTab.RECENTLY_ADDED && query.isBlank() && songs.isNotEmpty()) {
+            if (state.tab == LocalFolderTab.RECENTLY_ADDED && !searching && songs.isNotEmpty()) {
                 Text(
                     text = stringResource(
                         R.string.local_recently_added_note,
@@ -543,7 +549,7 @@ internal fun LazyListScope.localFolderItems(
 
     // Ahead of the list rather than in the top bar: making a playlist is the
     // one thing this tab is for before there is anything on it.
-    if (state.tab == LocalFolderTab.PLAYLISTS && query.isBlank()) {
+    if (state.tab == LocalFolderTab.PLAYLISTS && !searching) {
         folder.onCreatePlaylist?.let { create ->
             item(key = "folder-new-playlist") {
                 NewPlaylistRow(palette, onClick = create)

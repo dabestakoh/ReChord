@@ -606,22 +606,22 @@ fun DetailScreen(
             value = query
         }
     }
+    // With nothing typed this is the whole list, on a device folder too. A state
+    // that is produced keeps its last value while the next is computed, so the
+    // first letter finds the full list still standing here for the frame it takes
+    // to filter it; held empty, it read as "Nothing matches" for that frame.
+    // The first value is worked out once: the parameter would be evaluated on every
+    // recomposition and thrown away, a full copy of a big library each time.
+    val firstMatches = remember {
+        if (effectiveQuery.isBlank()) songs.withIndex().toList() else songs.matching(effectiveQuery)
+    }
     val matches by produceState(
-        initialValue = when {
-            folder != null && effectiveQuery.isBlank() -> emptyList()
-            effectiveQuery.isBlank() -> songs.withIndex().toList()
-            else -> songs.matching(effectiveQuery)
-        },
+        initialValue = firstMatches,
         key1 = songs,
         key2 = effectiveQuery,
-        key3 = folder != null,
     ) {
-        value = when {
-            folder != null && effectiveQuery.isBlank() -> emptyList()
-            effectiveQuery.isBlank() -> songs.withIndex().toList()
-            songs.size > 400 -> withContext(Dispatchers.Default) { songs.matching(effectiveQuery) }
-            else -> songs.matching(effectiveQuery)
-        }
+        fun compute() = if (effectiveQuery.isBlank()) songs.withIndex().toList() else songs.matching(effectiveQuery)
+        value = if (songs.size > 400) withContext(Dispatchers.Default) { compute() } else compute()
     }
     // What a tap plays: the filtered set of tracks currently standing in the
     // list. When no filter is active, use `songs` directly (zero wrapper allocations).
@@ -643,8 +643,10 @@ fun DetailScreen(
     }
     // The count and Play/Shuffle row a local search shows under its field: only
     // for a list of songs, not on the Albums or Artists tabs, which list groups.
-    val resultsBarShown = searching && localPage && effectiveQuery.isNotBlank() && queue.isNotEmpty() &&
-        folder?.state?.tab?.isTrackList != false
+    // Present from the moment the search opens, counting the whole list while
+    // nothing is typed, and kept when nothing matches: a row that came and went
+    // with the text made everything under it jump on the first letter.
+    val resultsBarShown = searching && localPage && folder?.state?.tab?.isTrackList != false
     val localSongKeys = remember(queue) { uniqueKeys(queue) { "local-song:${it.videoId}" } }
     // Resolve the highlighted track only when the queue or current song changes,
     // not whenever the lazy list recomposes while scrolling.
@@ -771,7 +773,18 @@ fun DetailScreen(
                 // Reserve the 32.dp right gutter at all times whenever the list has an
                 // alphabetical index (> 1 section), so rows and grid cards never shift
                 // horizontally when the A-Z rail fades in as the user starts scrolling.
-                val gutter = if (localPage && sections > 1 && !isArtist && reorder == null) 32.dp else 0.dp
+                val wantedGutter = if (localPage && sections > 1 && !isArtist && reorder == null) 32.dp else 0.dp
+                // Kept as it was while a search is open: the letters come from the
+                // matches, so a few of them leave one section and the gutter would
+                // switch off, widening every row sideways as the text is typed.
+                // Per tab, and while searching it only grows: a search restored already
+                // open (a rotation) or a list still loading starts from what is wanted
+                // then, and widens to it once it is known, never the other way round.
+                var keptGutter by remember(page.browseId, tab) { mutableStateOf(wantedGutter) }
+                if (keptGutter != wantedGutter && (!searching || wantedGutter > keptGutter)) {
+                    SideEffect { keptGutter = wantedGutter }
+                }
+                val gutter = if (searching) keptGutter else wantedGutter
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2 - gutter).columns
                 val tabScrollScope = rememberCoroutineScope()
                 val tabStickyPx = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
@@ -831,8 +844,7 @@ fun DetailScreen(
                             // The results row comes and goes with the tab (songs have it, albums
                             // and artists do not), so the tabs row's place is worked out for the
                             // tab being opened, not the one being left.
-                            val nextBarShown = searching && localPage && effectiveQuery.isNotBlank() &&
-                                queue.isNotEmpty() && nextTab.isTrackList
+                            val nextBarShown = searching && localPage && nextTab.isTrackList
                             val nextTabsRowIndex = tabsRowIndex - (if (resultsBarShown) 1 else 0) + (if (nextBarShown) 1 else 0)
                             val nextResultsBarPx = if (nextBarShown) fullResultsBarPx else 0
                             listState.requestScrollToItem(nextTabsRowIndex, -(tabStickyPx + nextResultsBarPx))
@@ -1119,6 +1131,7 @@ fun DetailScreen(
                         songs = queue,
                         groups = folderGroups,
                         query = effectiveQuery,
+                        searching = searching,
                         columns = gridColumns,
                         indexGutter = gutter,
                         scanProgress = scanProgress,
@@ -1339,7 +1352,10 @@ fun DetailScreen(
                     }
                 }
 
-                if (gutter > 0.dp) {
+                // The rail itself answers to what the list wants, not to the strip kept
+                // for it while searching: a few matches in one letter leave the strip
+                // empty rather than drawing a rail of one.
+                if (gutter > 0.dp && wantedGutter > 0.dp) {
                     val about = !page.description.isNullOrBlank() && page.type == BrowseType.ALBUM
                     val start = 1 + (if (searching) 1 else 0) + (if (resultsBarShown) 1 else 0) + (if (about) 1 else 0) +
                         (if ((folder?.tabs?.size ?: 0) > 1) 1 else 0) +
@@ -1347,7 +1363,7 @@ fun DetailScreen(
                                 scanProgress.revokedFolders.isNotEmpty()
                             ) 1 else 0) +
                         (if (folder?.onManageFolders != null) 1 else 0) +
-                        (if (tab == LocalFolderTab.PLAYLISTS && query.isBlank() && folder?.onCreatePlaylist != null) 1 else 0)
+                        (if (tab == LocalFolderTab.PLAYLISTS && !searching && folder?.onCreatePlaylist != null) 1 else 0)
                     val activeViewType = folderState?.let { it.viewTypes[it.tab] } ?: folder?.viewType
                     val columns = (if (activeViewType == com.music.bitchord.data.settings.LibraryViewType.GRID) gridColumns else 1).coerceAtLeast(1)
                     val positions = remember(baseLetterOffsets, start, columns) {
@@ -2132,23 +2148,27 @@ private fun SearchResultsBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        // Both outlined, so what was found stays the loudest thing on the page.
-        ActionPill(
-            icon = BitChordIcons.Play,
-            label = stringResource(R.string.play),
-            onClick = onPlay,
-            filled = false,
-            size = 36.dp,
-            horizontalPadding = 14.dp,
-        )
-        ActionPill(
-            icon = BitChordIcons.Shuffle,
-            label = stringResource(R.string.shuffle),
-            onClick = onShuffle,
-            filled = false,
-            size = 36.dp,
-            horizontalPadding = 14.dp,
-        )
+        // Nothing to play when nothing matches, but the row keeps its height, so the
+        // list under it does not jump as the text is typed.
+        if (count > 0) {
+            // Both outlined, so what was found stays the loudest thing on the page.
+            ActionPill(
+                icon = BitChordIcons.Play,
+                label = stringResource(R.string.play),
+                onClick = onPlay,
+                filled = false,
+                size = 36.dp,
+                horizontalPadding = 14.dp,
+            )
+            ActionPill(
+                icon = BitChordIcons.Shuffle,
+                label = stringResource(R.string.shuffle),
+                onClick = onShuffle,
+                filled = false,
+                size = 36.dp,
+                horizontalPadding = 14.dp,
+            )
+        }
     }
 }
 
