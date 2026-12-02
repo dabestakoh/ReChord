@@ -5,6 +5,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.download.DownloadedCollection
 import com.music.bitchord.download.Downloads
+import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -396,11 +397,42 @@ object LocalGroups {
  * into the Search tab with its Library source picked, which has to find the
  * same tracks a folder would.
  */
-fun Song.matchesSearch(query: String): Boolean =
-    title.contains(query, ignoreCase = true) ||
-        artist.contains(query, ignoreCase = true) ||
-        albumName?.contains(query, ignoreCase = true) == true ||
-        localAlbumArtist?.contains(query, ignoreCase = true) == true
+fun Song.matchesSearch(query: String): Boolean = matchesSearch(SearchTerm(query))
+
+/** [matchesSearch] for a term built once and tried against every row. */
+fun Song.matchesSearch(term: SearchTerm): Boolean =
+    term.matches(title) ||
+        term.matches(artist) ||
+        term.matches(albumName) ||
+        term.matches(localAlbumArtist) ||
+        // An untagged file is still found by the name it has on disk.
+        term.matches(localPath?.substringAfterLast('/'))
+
+/**
+ * What was typed into a search box, with its accent-free form, so "beyonce"
+ * finds "Beyoncé" and the other way round. Plain text is tried first; the
+ * folded comparison only runs for a field or a term that has an accent or
+ * another non-ASCII letter to fold, so a long all-ASCII library costs no more
+ * than before.
+ */
+class SearchTerm(raw: String) {
+    private val plain = raw.trim()
+    private val folded = foldAccents(plain)
+    private val termNeedsFold = plain.any { it.code > 127 }
+
+    fun matches(field: String?): Boolean {
+        if (field.isNullOrEmpty() || plain.isEmpty()) return false
+        if (field.contains(plain, ignoreCase = true)) return true
+        if (!termNeedsFold && field.none { it.code > 127 }) return false
+        return foldAccents(field).contains(folded, ignoreCase = true)
+    }
+}
+
+private val COMBINING_MARKS = Regex("\\p{M}+")
+
+/** [text] without its accents: "Beyoncé" becomes "Beyonce". */
+internal fun foldAccents(text: String): String =
+    Normalizer.normalize(text, Normalizer.Form.NFD).replace(COMBINING_MARKS, "")
 
 /** Group dates reflect the newest dated track in the group. Missing dates sort last. */
 internal fun List<LocalGroup>.sortedLocalGroups(
@@ -431,21 +463,31 @@ internal fun List<LocalGroup>.sortedLocalGroups(
 }
 
 /** A device folder's running order, per the sort its top bar menu picked. */
-fun List<Song>.sortedForLibrary(order: LocalMusicSort): List<Song> = when (order) {
-    LocalMusicSort.TITLE_ASC -> sortedByTitle()
-    LocalMusicSort.TITLE_DESC -> sortedWith(compareByDescending<Song> { it.title.lowercase(Locale.ROOT) })
-    LocalMusicSort.DATE_ADDED -> sortedWith(
-        compareByDescending<Song> { it.localDateAddedSeconds ?: Long.MIN_VALUE }
-            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.videoId },
-    )
-    LocalMusicSort.DATE_ADDED_OLDEST -> sortedWith(
-        compareBy<Song> { it.localDateAddedSeconds ?: Long.MAX_VALUE }
-            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.videoId },
-    )
+fun List<Song>.sortedForLibrary(order: LocalMusicSort): List<Song> {
+    // The same alphabet the title sort and the A-Z rail use, so "Éclat" sits
+    // among the E's whichever way the list is sorted, and songs added in the
+    // same moment (a copied album) fall in the same order too.
+    val alphabet = LocalAlphabet(Locale.getDefault(), ignoreThe = false)
+    val byTitle = Comparator<Song> { first, second -> alphabet.compare(first.title, second.title) }
+    return when (order) {
+        LocalMusicSort.TITLE_ASC -> sortedWith(byTitle.thenBy { it.videoId })
+        LocalMusicSort.TITLE_DESC -> sortedWith(byTitle.reversed().thenBy { it.videoId })
+        LocalMusicSort.DATE_ADDED -> sortedWith(
+            compareByDescending<Song> { it.localDateAddedSeconds ?: Long.MIN_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        LocalMusicSort.DATE_ADDED_OLDEST -> sortedWith(
+            compareBy<Song> { it.localDateAddedSeconds ?: Long.MAX_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+    }
 }
 
-private fun List<Song>.sortedByTitle(): List<Song> =
-    sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+/** A group's songs by title, in the same alphabet the library's own title sort uses. */
+private fun List<Song>.sortedByTitle(): List<Song> {
+    val alphabet = LocalAlphabet(Locale.getDefault(), ignoreThe = false)
+    return sortedWith { first, second -> alphabet.compare(first.title, second.title) }
+}
 
 /**
  * Release order for one tag-derived album: by the file's own track number,
@@ -472,8 +514,11 @@ fun List<Song>.useTrackTags(): Boolean {
 }
 
 
+/** How many of the newest songs the Recently Added tab lists. */
+internal const val RECENT_LIMIT = 100
+
 /** Choose the recent set before applying any display sort or search filter. */
 internal fun recentlyAddedTracks(songs: List<Song>): List<Song> =
     songs.filter { (it.localDateAddedSeconds ?: 0) > 0 }
         .sortedForLibrary(LocalMusicSort.DATE_ADDED)
-        .take(100)
+        .take(RECENT_LIMIT)

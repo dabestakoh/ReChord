@@ -242,6 +242,9 @@ class LocalFolderState {
     var hiResOnly by mutableStateOf(false)
     var groupSorts by mutableStateOf<Map<LocalFolderTab, LocalMusicSort>>(emptyMap())
     var savedScrollByTab by mutableStateOf<Map<LocalFolderTab, Pair<Int, Int>>>(emptyMap())
+
+    /** Whether the position kept from the last run has been tried: once per run, not on every return to the page. */
+    var diskScrollApplied = false
     var viewTypes by mutableStateOf<Map<LocalFolderTab, LibraryViewType>>(emptyMap())
 
     /** One persisted choice per view; only the historical Songs sort uses the old setting. */
@@ -282,6 +285,12 @@ class LocalFolderState {
 
     fun selectAll(songs: List<Song>) {
         selectedIds = songs.mapTo(linkedSetOf()) { it.videoId }
+    }
+
+    /** Selects what was not selected and the other way round; nothing left selected ends selecting. */
+    fun invert(songs: List<Song>) {
+        selectedIds = songs.mapTo(linkedSetOf()) { it.videoId } - selectedIds
+        selectedGroups = emptySet()
     }
 
     fun clear() {
@@ -418,9 +427,9 @@ fun rememberLocalFolderGroups(
         when {
             cachedForTab == null -> null
             query.isBlank() -> cachedForTab
-            cachedForTab.size <= 400 -> cachedForTab.filter {
-                it.title.contains(query, ignoreCase = true) ||
-                    it.subtitle.contains(query, ignoreCase = true)
+            cachedForTab.size <= 400 -> {
+                val term = com.music.bitchord.data.SearchTerm(query)
+                cachedForTab.filter { term.matches(it.title) || term.matches(it.subtitle) }
             }
             else -> null
         }
@@ -433,9 +442,9 @@ fun rememberLocalFolderGroups(
         initialRows = syncFiltered,
     ) { pending ->
         val base = sortedFor(tab, pending, sort)
-        if (query.isBlank()) base else base.filter {
-            it.title.contains(query, ignoreCase = true) ||
-                it.subtitle.contains(query, ignoreCase = true)
+        if (query.isBlank()) base else {
+            val term = com.music.bitchord.data.SearchTerm(query)
+            base.filter { term.matches(it.title) || term.matches(it.subtitle) }
         }
     }
     val result = if (songs.isEmpty() && tab != LocalFolderTab.PLAYLISTS) syncFiltered.orEmpty() else prepared
@@ -486,13 +495,28 @@ internal fun LazyListScope.localFolderItems(
 
     val tabs = folder.tabs
     if (tabs.size > 1) item(key = "folder-tabs") {
-        SegmentedControl(
-            options = tabs.map { it.label() },
-            selectedIndex = tabs.indexOf(state.tab).coerceAtLeast(0),
-            onSelect = { onTabSelected(tabs[it]) },
-            onReselect = { onTabReselected(tabs[it]) },
-            modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 14.dp),
-        )
+        // The note is part of this row, not a row of its own: the A-Z rail and
+        // the tab jumps count the rows above the list, and one more would shift them.
+        Column {
+            SegmentedControl(
+                options = tabs.map { it.label() },
+                selectedIndex = tabs.indexOf(state.tab).coerceAtLeast(0),
+                onSelect = { onTabSelected(tabs[it]) },
+                onReselect = { onTabReselected(tabs[it]) },
+                modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 14.dp),
+            )
+            if (state.tab == LocalFolderTab.RECENTLY_ADDED && query.isBlank() && songs.isNotEmpty()) {
+                Text(
+                    text = stringResource(
+                        R.string.local_recently_added_note,
+                        com.music.bitchord.data.RECENT_LIMIT,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.onBackgroundVariant,
+                    modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 10.dp),
+                )
+            }
+        }
     }
 
     val showScanBanner = scanProgress.phase != LocalLibraryIndex.ScanPhase.IDLE ||
@@ -542,11 +566,17 @@ internal fun LazyListScope.localFolderItems(
                     } else if (state.tab == LocalFolderTab.HI_RES || state.hiResOnly) {
                         stringResource(R.string.no_hi_res_tracks)
                     } else if (state.tab == LocalFolderTab.ALBUMS) {
-                        stringResource(R.string.no_local_albums)
+                        // A device library says what groups it into albums; the
+                        // Downloads wording is about downloading, which a device is not.
+                        stringResource(
+                            if (folder.onRefreshIndex != null) R.string.no_local_albums_device else R.string.no_local_albums,
+                        )
                     } else if (state.tab == LocalFolderTab.FOLDERS) {
                         stringResource(R.string.no_local_folders)
                     } else {
-                        stringResource(R.string.no_tracks_here)
+                        stringResource(
+                            if (folder.onRefreshIndex != null) R.string.no_tracks_device else R.string.no_tracks_here,
+                        )
                     },
                 )
             }
@@ -1441,7 +1471,10 @@ internal fun LocalFolderSelectionBar(
     val shape = RoundedCornerShape(14.dp)
     val scheme = MaterialTheme.colorScheme
     var overflowOpen by remember { mutableStateOf(false) }
-    val hasOverflow = folder.onPlayNext != null ||
+    // Invert needs tracks to flip, so it is not offered while albums or artists are selected.
+    val canInvert = state.selectedGroups.isEmpty() && songs.isNotEmpty()
+    val hasOverflow = canInvert ||
+        folder.onPlayNext != null ||
         folder.onShuffleSelected != null ||
         folder.onFavoriteSelected != null ||
         folder.onShareSelected != null ||
@@ -1543,6 +1576,12 @@ internal fun LocalFolderSelectionBar(
                     onDismissRequest = { overflowOpen = false },
                     containerColor = scheme.surface,
                 ) {
+                    if (canInvert) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(stringResource(R.string.local_invert_selection), color = scheme.onSurface) },
+                            onClick = { overflowOpen = false; state.invert(songs) },
+                        )
+                    }
                     folder.onPlayNext?.let { playNext ->
                         androidx.compose.material3.DropdownMenuItem(
                             text = { Text(stringResource(R.string.play_next), color = scheme.onSurface) },

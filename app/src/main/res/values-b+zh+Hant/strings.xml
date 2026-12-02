@@ -647,6 +647,10 @@
         <item quantity="other">%1$d 個月的收聽記錄</item>
     </plurals>
     <string name="no_local_albums">這裡還沒有任何屬於專輯或播放列表的內容。下載完整的專輯或播放列表後，它們會顯示在這裡。</string>
+    <string name="no_local_albums_device">還沒有專輯。歌曲會依標籤分組成專輯，沒有專輯標籤的檔案會留在歌曲中。</string>
+    <string name="no_tracks_device">找不到音樂。請在選單的管理資料夾中選擇要搜尋的位置，並確認 ReChord 可以讀取你的音樂。</string>
+    <string name="local_invert_selection">反向選取</string>
+    <string name="local_recently_added_note">最近新增的 %1$d 首歌曲</string>
     <string name="play_your_replay">播放你的 Replay</string>
     <string name="counted_on_device_with_bitchord">由 ReChord 在此裝置上統計</string>
     <string name="this_month">本月</string>

@@ -616,6 +616,10 @@
     <string name="unknown_error">nieznany błąd</string>
     <string name="no_listening_history">brak historii odtwarzania</string>
     <string name="no_local_albums">Nic stąd jeszcze nie należy do albumu ani playlisty. Pobierz cały album lub playlistę, a pojawi się tutaj.</string>
+    <string name="no_local_albums_device">Brak albumów. Piosenki są grupowane w albumy według tagów, więc pliki bez tagu albumu zostają w Piosenkach.</string>
+    <string name="no_tracks_device">Nie znaleziono muzyki. Wybierz miejsca wyszukiwania w menu, w Zarządzaj folderami, i sprawdź, czy ReChord może odczytać Twoją muzykę.</string>
+    <string name="local_invert_selection">Odwróć zaznaczenie</string>
+    <string name="local_recently_added_note">Ostatnio dodane: %1$d piosenek</string>
     <string name="play_your_replay">Odtwórz swój Replay</string>
     <string name="counted_on_device_with_bitchord">Obliczono na tym urządzeniu z ReChord</string>
     <string name="this_month">Ten miesiąc</string>

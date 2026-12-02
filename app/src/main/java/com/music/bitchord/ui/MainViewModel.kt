@@ -270,7 +270,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val term = query.trim()
         when {
             term.isEmpty() -> null
-            state is UiState.Success -> UiState.Success(state.data.filter { it.matchesSearch(term) })
+            state is UiState.Success -> {
+                val searchTerm = com.music.bitchord.data.SearchTerm(term)
+                UiState.Success(state.data.filter { it.matchesSearch(searchTerm) })
+            }
             else -> state
         }
     }.flowOn(Dispatchers.Default)

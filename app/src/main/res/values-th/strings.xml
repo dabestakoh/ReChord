@@ -678,6 +678,10 @@
         <item quantity="other">ฟังมาแล้ว %1$d เดือน</item>
     </plurals>
     <string name="no_local_albums">ยังไม่มีอะไรที่นี่เป็นของอัลบั้มหรือเพลย์ลิสต์ ดาวน์โหลดอัลบั้มหรือเพลย์ลิสต์ทั้งชุดแล้วจะปรากฏที่นี่</string>
+    <string name="no_local_albums_device">ยังไม่มีอัลบั้ม เพลงจะถูกจัดกลุ่มเป็นอัลบั้มตามแท็ก ไฟล์ที่ไม่มีแท็กอัลบั้มจะอยู่ในเพลง</string>
+    <string name="no_tracks_device">ไม่พบเพลง เลือกตำแหน่งที่ต้องการค้นหาได้จากจัดการโฟลเดอร์ในเมนู และตรวจสอบว่า ReChord อ่านเพลงของคุณได้</string>
+    <string name="local_invert_selection">กลับการเลือก</string>
+    <string name="local_recently_added_note">เพลงล่าสุดที่เพิ่ม %1$d เพลง</string>
     <string name="play_your_replay">เล่น Replay ของคุณ</string>
     <string name="counted_on_device_with_bitchord">นับบนอุปกรณ์นี้ด้วย ReChord</string>
     <string name="this_month">เดือนนี้</string>

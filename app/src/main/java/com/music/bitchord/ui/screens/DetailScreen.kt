@@ -89,9 +89,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -766,14 +772,44 @@ fun DetailScreen(
                 // rather than remembered from when it last happened to be on screen.
                 val tabsRowIndex = 1 + (if (searching) 1 else 0) + (if (resultsBarShown) 1 else 0) +
                     (if (!page.description.isNullOrBlank() && page.type == BrowseType.ALBUM) 1 else 0)
+                // The device library keeps where each tab was left across restarts: a
+                // long list should not drop back to the top with every launch.
+                val keepsScroll = folder != null && folderState != null && page.browseId == "local:all"
+                val scrollPrefs = LocalContext.current.getSharedPreferences("local_music_view", 0)
+                fun keepScroll(scrollTab: LocalFolderTab, index: Int, offset: Int) {
+                    val key = "scroll:local:all:${scrollTab.name}"
+                    if (index == 0 && offset == 0) scrollPrefs.edit().remove(key).apply()
+                    else scrollPrefs.edit().putString(key, "$index:$offset").apply()
+                }
+                // False until the position kept from the last run has been tried.
+                var scrollSettled by remember(page.browseId) { mutableStateOf(folderState?.diskScrollApplied == true) }
+                // A restore that gave up leaves the top of its tab showing; that top is
+                // not the listener's choice, so it is not saved over the position kept.
+                var gaveUpTab by remember(page.browseId) { mutableStateOf<LocalFolderTab?>(null) }
+                val searchingNow by rememberUpdatedState(searching)
+                // Rows still being prepared leave the list short, so a position read
+                // from it then is a clamped one, not where the listener was.
+                val rowsLoading by rememberUpdatedState(folderGroupsLoading || localSongsPreparing)
+                fun savableScroll(scrollTab: LocalFolderTab, index: Int, offset: Int): Boolean =
+                    keepsScroll && scrollSettled && !searchingNow && !rowsLoading &&
+                        !(gaveUpTab == scrollTab && index == 0 && offset == 0)
                 val onSelectFolderTab: (LocalFolderTab) -> Unit = { nextTab ->
                     if (folderState != null && folderState.tab != nextTab) {
                         val prev = folderState.tab
                         val tabsInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "folder-tabs" }
                         val pinned = if (tabsInfo != null) tabsInfo.offset < tabStickyPx
                         else listState.firstVisibleItemIndex > 0
-                        folderState.savedScrollByTab = folderState.savedScrollByTab +
-                            (prev to (listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset))
+                        val leftIndex = listState.firstVisibleItemIndex
+                        val leftOffset = listState.firstVisibleItemScrollOffset
+                        // On the device library a position is only taken while it can be
+                        // trusted: not mid-restore, mid-search or while rows still load.
+                        if (!keepsScroll || savableScroll(prev, leftIndex, leftOffset)) {
+                            folderState.savedScrollByTab = folderState.savedScrollByTab + (prev to (leftIndex to leftOffset))
+                            if (keepsScroll) {
+                                if (gaveUpTab == prev) gaveUpTab = null
+                                keepScroll(prev, leftIndex, leftOffset)
+                            }
+                        }
                         val saved = folderState.savedScrollByTab[nextTab]
                         folderState.tab = nextTab
                         // Request the target scroll position synchronously in the exact same
@@ -789,12 +825,54 @@ fun DetailScreen(
                 val onReselectFolderTab: (LocalFolderTab) -> Unit = { tab ->
                     if (folderState != null) {
                         folderState.savedScrollByTab = folderState.savedScrollByTab - tab
+                        if (keepsScroll) keepScroll(tab, 0, 0)
                         if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
                             tabScrollScope.launch {
                                 if (listState.firstVisibleItemIndex > 12) listState.scrollToItem(12)
                                 listState.animateScrollToItem(0)
                             }
                         }
+                    }
+                }
+                // Once per run, when the library opens: back to where the open tab was
+                // left, as soon as its rows exist. A list the listener has already
+                // scrolled, one that never fills, or a position cleared meanwhile is
+                // left alone. Cancelled mid-wait (the page closed), it tries again
+                // next time, because the run is only marked done once it has ended.
+                LaunchedEffect(page.browseId, folderState) {
+                    if (!keepsScroll || folderState == null) return@LaunchedEffect
+                    if (!folderState.diskScrollApplied) {
+                        val targetTab = folderState.tab
+                        val saved = folderState.savedScrollByTab[targetTab]
+                        if (saved != null && (saved.first > 0 || saved.second > 0)) {
+                            val total = withTimeoutOrNull(4_000) {
+                                snapshotFlow { if (rowsLoading) 0 else listState.layoutInfo.totalItemsCount }
+                                    .first { it > saved.first }
+                            }
+                            val stillWanted = folderState.tab == targetTab &&
+                                folderState.savedScrollByTab[targetTab] == saved
+                            if (total != null && stillWanted && listState.firstVisibleItemIndex == 0 &&
+                                listState.firstVisibleItemScrollOffset == 0
+                            ) {
+                                listState.scrollToItem(saved.first.coerceAtMost(total - 1), saved.second)
+                            } else if (total == null && stillWanted) {
+                                gaveUpTab = targetTab
+                            }
+                        }
+                        folderState.diskScrollApplied = true
+                    }
+                    scrollSettled = true
+                }
+                // Only after that, so the top of the list is not saved over the position being restored.
+                LaunchedEffect(scrollSettled, folderState, listState) {
+                    if (!keepsScroll || folderState == null || !scrollSettled) return@LaunchedEffect
+                    snapshotFlow {
+                        Triple(folderState.tab, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                    }.collectLatest { (scrollTab, index, offset) ->
+                        delay(400)
+                        if (!savableScroll(scrollTab, index, offset)) return@collectLatest
+                        if (gaveUpTab == scrollTab) gaveUpTab = null
+                        keepScroll(scrollTab, index, offset)
                     }
                 }
 
@@ -1987,7 +2065,8 @@ internal fun List<Song>.sortedForDetail(sort: SongSort): List<Song> = when (sort
 internal fun List<Song>.matching(query: String): List<IndexedValue<Song>> {
     val all = withIndex().toList()
     if (query.isBlank()) return all
-    return all.filter { (_, song) -> song.matchesSearch(query) }
+    val term = com.music.bitchord.data.SearchTerm(query)
+    return all.filter { (_, song) -> song.matchesSearch(term) }
 }
 
 /**

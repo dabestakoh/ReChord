@@ -695,6 +695,10 @@
         <item quantity="many">%1$d месяцев прослушивания</item>
     </plurals>
     <string name="no_local_albums">Здесь пока ничего нет из альбома или плейлиста. Загрузите полный альбом или плейлист, и он появится здесь.</string>
+    <string name="no_local_albums_device">Альбомов пока нет. Песни группируются в альбомы по тегам, поэтому файлы без тега альбома остаются в разделе «Песни».</string>
+    <string name="no_tracks_device">Музыка не найдена. Выберите места поиска в меню «Управление папками» и проверьте, что ReChord может читать вашу музыку.</string>
+    <string name="local_invert_selection">Инвертировать выбор</string>
+    <string name="local_recently_added_note">Последние добавленные песни: %1$d</string>
     <string name="play_your_replay">Воспроизвести ваш Replay</string>
     <string name="counted_on_device_with_bitchord">Подсчитано на этом устройстве с помощью ReChord</string>
     <string name="this_month">Этот месяц</string>

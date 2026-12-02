@@ -649,6 +649,10 @@
         <item quantity="other">%1$dか月の再生履歴</item>
     </plurals>
     <string name="no_local_albums">ここにはまだアルバムやプレイリストに属するものがありません。完全なアルバムやプレイリストをダウンロードするとここに表示されます。</string>
+    <string name="no_local_albums_device">まだアルバムがありません。曲はタグに基づいてアルバムにまとめられるため、アルバムタグのないファイルは「曲」に残ります。</string>
+    <string name="no_tracks_device">音楽が見つかりません。メニューの「フォルダを管理」で検索場所を選び、ReChordが音楽を読み取れるか確認してください。</string>
+    <string name="local_invert_selection">選択を反転</string>
+    <string name="local_recently_added_note">最近追加された曲 %1$d 件</string>
     <string name="play_your_replay">あなたのReplayを再生</string>
     <string name="counted_on_device_with_bitchord">ReChordでこのデバイス内で集計</string>
     <string name="this_month">今月</string>

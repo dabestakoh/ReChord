@@ -699,6 +699,10 @@
         <item quantity="other">%1$d aylık dinleme</item>
     </plurals>
     <string name="no_local_albums">Burada henüz bir albüme veya çalma listesine ait bir şey yok. Tam bir albüm veya çalma listesi indir, burada görünecek.</string>
+    <string name="no_local_albums_device">Henüz albüm yok. Şarkılar etiketlerine göre albümlere ayrılır; albüm etiketi olmayan dosyalar Şarkılar\'da kalır.</string>
+    <string name="no_tracks_device">Müzik bulunamadı. Menüdeki Klasörleri yönet ile nerede arama yapılacağını seçin ve ReChord\'un müziğinizi okuyabildiğini kontrol edin.</string>
+    <string name="local_invert_selection">Seçimi ters çevir</string>
+    <string name="local_recently_added_note">Son eklenen %1$d şarkı</string>
     <string name="play_your_replay">Replay\'ini çal</string>
     <string name="counted_on_device_with_bitchord">Bu cihazda ReChord ile sayıldı</string>
     <string name="this_month">Bu ay</string>

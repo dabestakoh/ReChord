@@ -697,6 +697,10 @@
         <item quantity="other">%1$d tháng nghe nhạc</item>
     </plurals>
     <string name="no_local_albums">Chưa có mục nào ở đây thuộc về một album hoặc danh sách phát. Tải xuống toàn bộ album hoặc danh sách phát và nội dung sẽ xuất hiện ở đây.</string>
+    <string name="no_local_albums_device">Chưa có album nào. Bài hát được nhóm thành album theo thẻ, nên các tệp không có thẻ album vẫn nằm trong Bài hát.</string>
+    <string name="no_tracks_device">Không tìm thấy nhạc. Chọn nơi cần tìm bằng Quản lý thư mục trong menu, rồi kiểm tra xem ReChord có thể đọc nhạc của bạn không.</string>
+    <string name="local_invert_selection">Đảo ngược lựa chọn</string>
+    <string name="local_recently_added_note">%1$d bài hát mới được thêm gần đây</string>
     <string name="play_your_replay">Phát Replay của bạn</string>
     <string name="counted_on_device_with_bitchord">Được thống kê trên thiết bị này bằng ReChord</string>
     <string name="this_month">Tháng này</string>

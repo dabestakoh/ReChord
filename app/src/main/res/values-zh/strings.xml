@@ -649,6 +649,10 @@
         <item quantity="other">%1$d 个月的收听记录</item>
     </plurals>
     <string name="no_local_albums">这里还没有任何属于专辑或播放列表的内容。下载完整的专辑或播放列表后，它们会显示在这里。</string>
+    <string name="no_local_albums_device">还没有专辑。歌曲会根据标签归入专辑，没有专辑标签的文件会保留在歌曲中。</string>
+    <string name="no_tracks_device">未找到音乐。请在菜单中的管理文件夹里选择搜索位置，并确认 ReChord 可以读取你的音乐。</string>
+    <string name="local_invert_selection">反向选择</string>
+    <string name="local_recently_added_note">最近添加的 %1$d 首歌曲</string>
     <string name="play_your_replay">播放你的 Replay</string>
     <string name="counted_on_device_with_bitchord">由 ReChord 在此设备上统计</string>
     <string name="this_month">本月</string>

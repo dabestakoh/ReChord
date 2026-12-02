@@ -3497,6 +3497,18 @@ private fun BitChordApp(
                                                 val saved = preferences.getString("view:${page.browseId}:${group.name}", null)
                                                 LibraryViewType.entries.firstOrNull { it.name == saved }?.let { group to it }
                                             }.toMap()
+                                            // Where each tab of the device library was left, so a restart
+                                            // does not drop a long list back to the top.
+                                            if (isDevice) savedScrollByTab = LocalFolderTab.entries.mapNotNull { group ->
+                                                preferences.getString("scroll:${page.browseId}:${group.name}", null)
+                                                    ?.split(':')
+                                                    ?.takeIf { it.size == 2 }
+                                                    ?.let { (index, offset) ->
+                                                        val i = index.toIntOrNull()
+                                                        val o = offset.toIntOrNull()
+                                                        if (i != null && o != null && i >= 0) group to (i to o) else null
+                                                    }
+                                            }.toMap()
                                             if (localArtist) tab = LocalFolderTab.ALBUMS
                                             else if (isDevice) tab = context.getSharedPreferences("local_music_view", 0)
                                                 .getString("tab", null)?.let { name ->

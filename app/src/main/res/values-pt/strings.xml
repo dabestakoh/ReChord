@@ -618,6 +618,10 @@
     <string name="unknown_error">erro desconhecido</string>
     <string name="no_listening_history">sem histórico</string>
     <string name="no_local_albums">Nenhum álbum ou playlist ainda. Baixe um álbum e ele aparecerá aqui.</string>
+    <string name="no_local_albums_device">Nenhum álbum ainda. As músicas são agrupadas em álbuns pelas tags, então arquivos sem tag de álbum ficam em Músicas.</string>
+    <string name="no_tracks_device">Nenhuma música encontrada. Escolha onde procurar em Gerenciar pastas no menu e confira se o ReChord pode ler suas músicas.</string>
+    <string name="local_invert_selection">Inverter seleção</string>
+    <string name="local_recently_added_note">Últimas %1$d músicas adicionadas</string>
     <string name="play_your_replay">Tocar seu Replay</string>
     <string name="counted_on_device_with_bitchord">Contabilizado neste dispositivo com ReChord</string>
     <string name="this_month">Este mês</string>

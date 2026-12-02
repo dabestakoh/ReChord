@@ -669,6 +669,10 @@
         <item quantity="other">%1$d महीनों का सुनना</item>
     </plurals>
     <string name="no_local_albums">यहां अभी तक कुछ भी किसी एल्बम या प्लेलिस्ट का हिस्सा नहीं है। पूरा एल्बम या प्लेलिस्ट डाउनलोड करें और यह यहां दिखेगा।</string>
+    <string name="no_local_albums_device">अभी कोई एल्बम नहीं है। गाने टैग के आधार पर एल्बम में समूहित किए जाते हैं, इसलिए जिन फ़ाइलों में एल्बम टैग नहीं है, वे गाने में ही रहती हैं।</string>
+    <string name="no_tracks_device">कोई संगीत नहीं मिला। मेन्यू में फ़ोल्डर प्रबंधित करें से खोजने की जगह चुनें, और जाँचें कि ReChord आपका संगीत पढ़ सकता है।</string>
+    <string name="local_invert_selection">चयन उलटें</string>
+    <string name="local_recently_added_note">हाल में जोड़े गए %1$d गाने</string>
     <string name="play_your_replay">अपना Replay चलाएं</string>
     <string name="counted_on_device_with_bitchord">इस डिवाइस पर ReChord के साथ गिना गया</string>
     <string name="this_month">इस महीने</string>

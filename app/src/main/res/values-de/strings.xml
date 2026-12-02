@@ -669,6 +669,10 @@
         <item quantity="other">%1$d Monate Hörverlauf</item>
     </plurals>
     <string name="no_local_albums">Hier gehört noch nichts zu einem Album oder einer Playlist. Lade ein vollständiges Album oder eine Playlist herunter, dann erscheint es hier.</string>
+    <string name="no_local_albums_device">Noch keine Alben. Songs werden anhand ihrer Tags in Alben gruppiert, Dateien ohne Album-Tag bleiben unter Songs.</string>
+    <string name="no_tracks_device">Keine Musik gefunden. Wähle unter Ordner verwalten im Menü aus, wo gesucht werden soll, und prüfe, ob ReChord deine Musik lesen kann.</string>
+    <string name="local_invert_selection">Auswahl umkehren</string>
+    <string name="local_recently_added_note">Zuletzt hinzugefügt: %1$d Songs</string>
     <string name="play_your_replay">Dein Replay abspielen</string>
     <string name="counted_on_device_with_bitchord">Auf diesem Gerät mit ReChord gezählt</string>
     <string name="this_month">Dieser Monat</string>

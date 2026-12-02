@@ -682,6 +682,10 @@
         <item quantity="other">%1$d meses de reproducciones</item>
     </plurals>
     <string name="no_local_albums">Todavía no hay archivos asociados a un álbum o playlist. Descarga un álbum o una playlist completa para que aparezca aquí.</string>
+    <string name="no_local_albums_device">Aún no hay álbumes. Las canciones se agrupan en álbumes según sus etiquetas, así que los archivos sin etiqueta de álbum se quedan en Canciones.</string>
+    <string name="no_tracks_device">No se encontró música. Elige dónde buscar con Administrar carpetas en el menú y comprueba que ReChord puede leer tu música.</string>
+    <string name="local_invert_selection">Invertir selección</string>
+    <string name="local_recently_added_note">Últimas %1$d canciones añadidas</string>
     <string name="play_your_replay">Reproducir tu Replay</string>
     <string name="counted_on_device_with_bitchord">Calculado en este dispositivo con ReChord</string>
     <string name="this_month">Este mes</string>

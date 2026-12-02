@@ -617,6 +617,10 @@
     <string name="unknown_error">שגיאה לא ידועה</string>
     <string name="no_listening_history">אין היסטוריית האזנה</string>
     <string name="no_local_albums">שום דבר כאן לא שייך עדיין לאלבום או רשימת השמעה. הורד אלבום מלא או רשימת השמעה והם יופיעו כאן.</string>
+    <string name="no_local_albums_device">עדיין אין אלבומים. שירים מקובצים לאלבומים לפי התגיות שלהם, ולכן קבצים בלי תג אלבום נשארים בשירים.</string>
+    <string name="no_tracks_device">לא נמצאה מוזיקה. בחרו איפה לחפש דרך ניהול תיקיות בתפריט, ובדקו ש-ReChord יכול לקרוא את המוזיקה שלכם.</string>
+    <string name="local_invert_selection">היפוך בחירה</string>
+    <string name="local_recently_added_note">%1$d השירים האחרונים שנוספו</string>
     <string name="play_your_replay">הפעל את ה-Replay שלך</string>
     <string name="counted_on_device_with_bitchord">נספר במכשיר זה עם ReChord</string>
     <string name="this_month">החודש</string>

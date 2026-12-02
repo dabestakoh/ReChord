@@ -649,6 +649,10 @@
         <item quantity="other">%1$d bulan mendengarkan</item>
     </plurals>
     <string name="no_local_albums">Belum ada yang termasuk album atau playlist di sini. Unduh album atau playlist lengkap dan akan muncul di sini.</string>
+    <string name="no_local_albums_device">Belum ada album. Lagu dikelompokkan menjadi album berdasarkan tag, jadi file tanpa tag album tetap ada di Lagu.</string>
+    <string name="no_tracks_device">Musik tidak ditemukan. Pilih lokasi pencarian lewat Kelola folder di menu, lalu pastikan ReChord bisa membaca musik Anda.</string>
+    <string name="local_invert_selection">Balikkan pilihan</string>
+    <string name="local_recently_added_note">%1$d lagu terbaru ditambahkan</string>
     <string name="play_your_replay">Putar Replay Anda</string>
     <string name="counted_on_device_with_bitchord">Dihitung di perangkat ini dengan ReChord</string>
     <string name="this_month">Bulan ini</string>

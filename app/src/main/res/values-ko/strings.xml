@@ -891,6 +891,10 @@
         <item quantity="other">%1$d개월 동안 감상</item>
     </plurals>
     <string name="no_local_albums">여기에 앨범이나 재생목록으로 표시할 항목이 없습니다. 앨범이나 재생목록 전체를 다운로드하면 여기에 나타납니다.</string>
+    <string name="no_local_albums_device">아직 앨범이 없습니다. 노래는 태그에 따라 앨범으로 묶이며, 앨범 태그가 없는 파일은 음악에 남습니다.</string>
+    <string name="no_tracks_device">음악을 찾지 못했습니다. 메뉴의 폴더 관리에서 검색할 위치를 선택하고, ReChord가 음악 파일을 읽을 수 있는지 확인하세요.</string>
+    <string name="local_invert_selection">선택 반전</string>
+    <string name="local_recently_added_note">최근 추가된 곡 %1$d개</string>
     <string name="play_your_replay">내 리플레이 재생</string>
     <string name="counted_on_device_with_bitchord">ReChord가 이 기기에서 집계</string>
     <string name="this_month">이번 달</string>
