@@ -32,6 +32,14 @@ class SleeveFootHoldTest {
         }
     }
 
+    @Test fun onlyAShortPortraitWindowHoldsTheLine() {
+        assertEquals(1f, sleeveFootShare(bannerShown = 1f, spotifyCanvas = false, shortPortrait = true), 0.001f)
+        assertEquals(0.5f, sleeveFootShare(bannerShown = 0.5f, spotifyCanvas = false, shortPortrait = true), 0.001f)
+        // A phone with room to spare, and a Spotify Canvas, are left exactly as they were.
+        assertEquals(0f, sleeveFootShare(bannerShown = 1f, spotifyCanvas = false, shortPortrait = false), 0.001f)
+        assertEquals(0f, sleeveFootShare(bannerShown = 1f, spotifyCanvas = true, shortPortrait = true), 0.001f)
+    }
+
     @Test fun theHoldFadesInWithTheBanner() {
         val half = sleeveFootHold(laidOut, cardScale = 1f, share = 0.5f)
         assertEquals(sleeveFootHold(laidOut, 1f, 1f) / 2f, half, 0.001f)

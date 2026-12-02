@@ -309,6 +309,15 @@ private const val HERO_FADE_FRACTION = 0.42f
 private const val PAUSED_ART_SCALE = 0.86f
 
 /**
+ * How much the stats line is held at its paused position: only on a short
+ * portrait window, where the title is close under it, and only with the
+ * full-bleed banner behind the card ([bannerShown]) and no Spotify Canvas. A
+ * phone with room to spare is left exactly as it is.
+ */
+internal fun sleeveFootShare(bannerShown: Float, spotifyCanvas: Boolean, shortPortrait: Boolean): Float =
+    if (spotifyCanvas || !shortPortrait) 0f else bannerShown
+
+/**
  * What a line that sits on the sleeve's foot has to add, in pixels, so that it
  * stays where it is drawn while paused instead of riding the sleeve's shrink.
  *
@@ -4394,7 +4403,7 @@ fun NowPlayingScreen(
                                             // does: so the line is held where it is drawn paused,
                                             // at full size, and no longer slides towards the title
                                             // on play and pause. A bare card keeps its behaviour.
-                                            val share = if (spotifyCanvasPresentation) 0f else bannerShown()
+                                            val share = sleeveFootShare(bannerShown(), spotifyCanvasPresentation, compactPortrait)
                                             val scale = cardScale()
                                             val laidOutFromCentre = artSize().toPx() / 2f - 8.dp.toPx() - size.height / 2f + drop
                                             translationY = drop + sleeveFootHold(laidOutFromCentre, scale, share)
