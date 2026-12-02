@@ -1776,8 +1776,8 @@
     <string name="lead_in_silence">Начальная тишина</string>
     <string name="lead_in_silence_subtitle">Только USB. Проигрывает короткую тишину при смене частоты дискретизации, чтобы начало трека не обрезалось. Сохраняется для этого ЦАП.</string>
     <string name="sample_rate_switching">Смена частоты дискретизации</string>
-    <string name="sample_rate_switching_subtitle">Только Direct USB. Выберите «Переподключать», если слышны щелчки или звук пропадает. Сохраняется для этого ЦАП.</string>
+    <string name="sample_rate_switching_subtitle">Только Direct USB. Выберите «Переподключение», если слышны щелчки или звук пропадает. Сохраняется для этого ЦАП.</string>
     <string name="sample_rate_keep_dac">Удерживать ЦАП</string>
-    <string name="sample_rate_reconnect">Переподключать</string>
+    <string name="sample_rate_reconnect">Переподключение</string>
     <string name="dac_volume_software">Программная громкость</string>
 </resources>
