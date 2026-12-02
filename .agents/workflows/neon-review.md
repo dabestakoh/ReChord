@@ -1,0 +1,28 @@
+---
+description: Run git diff in the active worktree and have the other model (Gemini Neon, or Claude Sonnet when Gemini leads) audit the changes in read-only mode before committing
+---
+# Neon Diff Review Workflow (Worktree-Safe)
+
+Run `/neon-review` in any active Git worktree before committing:
+
+1. **Inspect active worktree & diff scope** (never assume `main` or `develop`):
+   ```powershell
+   git branch --show-current; git status --short; git diff --stat
+   ```
+2. **Verify targeted checks passed** (via `gradle-ci-scout`):
+   - `:app:compileDevDebugKotlin --console=plain --quiet`
+   - Targeted `:app:testDevDebugUnitTest --tests "<AffectedTest>" --console=plain --quiet`
+   - `:tv:compileDevDebugKotlin --console=plain --quiet` (if shared code or `BuildConfig` changed)
+   - `LocaleStringsTest` (if `strings.xml` keys changed)
+3. **Run the read-only audit with the other model (medium):** the Antigravity CLI (`agy`) reviews the diff in plan mode, which cannot edit files. The reviewer is never the model that wrote the code:
+   - Claude leads: `agy --model gemini-4-neon-medium --mode plan -p "<review prompt>"`
+   - Gemini Neon leads: `agy --model claude-sonnet-5-5-medium --mode plan -p "<review prompt>"`
+   - The prompt names the diff (`git diff` for uncommitted work, or `git diff <base>..HEAD` for committed work), the areas to focus on, and asks for real bugs only, each with `file:line`, a concrete failure scenario and a severity.
+   - Headless mode needs `read_file` and `mcp` allow rules under `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`. Never pass `--dangerously-skip-permissions`.
+   - **If `agy` is missing, fails or is rate-limited:** do not fail. Run `git diff` and execute this strict self-audit checklist directly:
+     - Coroutine cancellation, dispatcher hygiene & race conditions
+     - `StateFlow` immutability & Compose recomposition stability
+     - Nullability & edge-case handling
+     - USB DAC bit-perfect & 50%-capped software volume constraints
+     - `MainActivity.BitChordApp` 64 KB limit, safe-area insets (`ModalBottomSheet`/`Dialog`/`Popup`), and `reduceAnimation`/`reduceDynamicBlur`/Light-Dark theme parity.
+4. **Fix confirmed edge cases** and re-run affected targeted tests via `gradle-ci-scout` before committing.

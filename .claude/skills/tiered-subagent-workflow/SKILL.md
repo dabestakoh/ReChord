@@ -12,8 +12,8 @@ Read `.agents/skills/tiered-subagent-workflow/SKILL.md` for the gates and flow. 
 | `flash_lite` runner | `gradle-ci-scout` agent |
 | `flash` search scout | `search-scout` agent, for broad searches only; look up known files yourself |
 | `pro` UI Layout Reviewer | `ui-layout-reviewer` agent |
-| Codex as coder (`task --write`) | Not used |
-| Codex `review` | `/codex-review` |
+| Coder delegation (`task --write`) | Not used: you write all code |
+| Pre-commit `review` | `/neon-review` (Gemini Neon medium via `agy`) |
 | `/plan`, `implementation_plan.md` | Plan mode and its plan file |
 | `manage_task`, `NotificationTimeoutSeconds` | Background commands; you are notified when they finish |
 | `agy-fast` | Grep, Glob and targeted Read |

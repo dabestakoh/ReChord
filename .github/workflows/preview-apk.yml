@@ -30,6 +30,9 @@ jobs:
           java-version: '17'
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Save the Gradle cache from this branch too; by default only the default branch writes it.
+          cache-read-only: false
 
       - name: Install Android NDK with retry for corrupt SDK downloads
         shell: bash
@@ -40,6 +43,10 @@ jobs:
           if [ -z "$SDK_ROOT" ]; then
             echo "::error::Android SDK location is not configured"
             exit 1
+          fi
+          if [ -x "$SDK_ROOT/ndk/$NDK_VERSION/ndk-build" ]; then
+            echo "Android NDK $NDK_VERSION already installed"
+            exit 0
           fi
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKMANAGER" ]; then
