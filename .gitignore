@@ -53,3 +53,6 @@ AGENTS.md
 !.claude/rules/
 !.claude/agents/
 !.claude/skills/
+
+# Friends-only unlock: the code generator and the plain codes stay on the owner PC
+tools/unlock-codes/

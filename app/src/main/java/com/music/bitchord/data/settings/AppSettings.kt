@@ -1058,6 +1058,7 @@ object AppSettings {
     fun init(context: Context, authStore: AuthStore) {
         prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
         this.authStore = authStore
+        FeatureLock.init(prefs)
         if (prefs.all.isEmpty()) {
             prefs.edit()
                 .putBoolean(KEY_NERD_STATS, true)

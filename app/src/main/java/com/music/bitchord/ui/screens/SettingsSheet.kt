@@ -177,6 +177,7 @@ import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.scrobbling.LastFM
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.FeatureLock
 import com.music.bitchord.data.settings.OutputPcmMode
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.playback.AudioOutputStatus
@@ -278,6 +279,7 @@ fun SettingsScreen(
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val disableBlendEffects by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
+    val extrasUnlocked by FeatureLock.unlocked.collectAsStateWithLifecycle()
     val liquidGlass by AppSettings.liquidGlass.collectAsStateWithLifecycle()
     val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
     val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
@@ -1443,6 +1445,12 @@ fun SettingsScreen(
                         onClick = { onOpenChoice(SettingsChoiceKind.NOW_PLAYING_LAYOUT) },
                     )
                 }
+                if (FeatureLock.available) {
+                    val unlockTitle = stringResource(R.string.unlock_extras)
+                    row(unlockTitle, "unlock", "code", "extra", "extras", "lock", "friends") {
+                        UnlockFeaturesRow()
+                    }
+                }
                 if (searching) {
                     val defaultOptions = listOf(
                         R.string.full_screen_cover_art to listOf("artwork", "cover", "player", "default"),
@@ -1475,6 +1483,8 @@ fun SettingsScreen(
                             icon = SfIcons.Appearance,
                             title = vinylTitle,
                             subtitle = nowPlayingLayoutLabel(NowPlayingLayout.VINYL),
+                            enabled = extrasUnlocked,
+                            trailing = if (extrasUnlocked) null else ({ LockGlyph() }),
                             onClick = { onOpenChoice(SettingsChoiceKind.VINYL_APPEARANCE) },
                         )
                     }
@@ -1559,6 +1569,8 @@ fun SettingsScreen(
                         icon = SfIcons.MusicNote,
                         title = lyricsStyleTitle,
                         subtitle = lyricsStyleLabel(lyricsStyle),
+                        enabled = extrasUnlocked,
+                        trailing = if (extrasUnlocked) null else ({ LockGlyph() }),
                         onClick = { onOpenChoice(SettingsChoiceKind.LYRICS_STYLE) },
                     )
                 }
@@ -3610,6 +3622,7 @@ fun SettingsChoicePage(
             SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
             SettingsChoiceKind.POSTER_LAYOUT_SETTINGS -> {
                 val layout by AppSettings.nowPlayingLayout.collectAsStateWithLifecycle()
+                val pickerExtrasUnlocked by FeatureLock.unlocked.collectAsStateWithLifecycle()
                 var defaultHide by rememberSaveable { mutableStateOf(AppSettings.hideVolumeBar.value) }
                 var vinylHide by rememberSaveable { mutableStateOf(AppSettings.hideVinylVolumeBar.value) }
                 var posterHide by rememberSaveable { mutableStateOf(AppSettings.hidePosterVolumeBar.value) }
@@ -3655,7 +3668,8 @@ fun SettingsChoicePage(
                                 SettingsRow(
                                     icon = SfIcons.Appearance,
                                     title = stringResource(R.string.vinyl_appearance),
-                                    trailing = { Chevron() },
+                                    enabled = pickerExtrasUnlocked,
+                                    trailing = if (pickerExtrasUnlocked) ({ Chevron() }) else ({ LockGlyph() }),
                                     onClick = { onOpenChoice(SettingsChoiceKind.VINYL_APPEARANCE) },
                                 )
                             }

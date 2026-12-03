@@ -107,6 +107,7 @@ jobs:
       - name: Build signed production APK
         env:
           RECHORD_DIAGNOSTICS_SERVER: ${{ vars.RECHORD_DIAGNOSTICS_SERVER }}
+          UNLOCK_LIST_URL: ${{ vars.UNLOCK_LIST_URL }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleProdRelease -Pbitchord.bundleWear=false \

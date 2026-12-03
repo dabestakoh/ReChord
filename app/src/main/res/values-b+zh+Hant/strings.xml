@@ -1492,6 +1492,16 @@
     <string name="find_a_playlist">尋找播放列表</string>
     <string name="no_playlists_match">沒有符合「%1$s」的播放列表</string>
     <string name="hide_lyrics_preview">隱藏歌詞</string>
+    <string name="unlock_extras">解鎖額外功能</string>
+    <string name="unlock_extras_off">輸入代碼以開啟額外功能</string>
+    <string name="unlock_extras_on">已解鎖</string>
+    <string name="unlock_code">代碼</string>
+    <string name="unlock_paste">貼上</string>
+    <string name="unlock_action">解鎖</string>
+    <string name="unlock_checking">正在檢查…</string>
+    <string name="unlock_wrong_code">該代碼無效</string>
+    <string name="unlock_no_connection">無法連線到清單。請再試一次。</string>
+    <string name="unlock_too_many_tries">嘗試次數過多。請稍候。</string>
     <string name="hide_lyrics_preview_subtitle">隱藏播放器上的歌詞行</string>
     <string name="show_total_duration">顯示總時長</string>
     <string name="show_total_duration_subtitle">顯示歌曲的完整長度，而非剩餘時間</string>

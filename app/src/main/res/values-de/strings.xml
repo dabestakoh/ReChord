@@ -1520,6 +1520,16 @@
     <string name="find_a_playlist">Playlist finden</string>
     <string name="no_playlists_match">Keine Playlists für „%1$s“</string>
     <string name="hide_lyrics_preview">Songtext ausblenden</string>
+    <string name="unlock_extras">Zusätzliche Funktionen freischalten</string>
+    <string name="unlock_extras_off">Gib einen Code ein, um die Extras einzuschalten</string>
+    <string name="unlock_extras_on">Freigeschaltet</string>
+    <string name="unlock_code">Code</string>
+    <string name="unlock_paste">Einfügen</string>
+    <string name="unlock_action">Freischalten</string>
+    <string name="unlock_checking">Wird geprüft…</string>
+    <string name="unlock_wrong_code">Dieser Code hat nicht funktioniert</string>
+    <string name="unlock_no_connection">Die Liste ist nicht erreichbar. Versuch es noch einmal.</string>
+    <string name="unlock_too_many_tries">Zu viele Versuche. Warte kurz.</string>
     <string name="hide_lyrics_preview_subtitle">Blendet die Songtextzeile im Player aus</string>
     <string name="show_total_duration">Gesamtdauer anzeigen</string>
     <string name="show_total_duration_subtitle">Zeigt die volle Länge des Songs statt der Restzeit</string>

@@ -1437,6 +1437,16 @@
     <string name="find_a_playlist">Tìm danh sách phát</string>
     <string name="no_playlists_match">Không có danh sách phát nào khớp với “%1$s”</string>
     <string name="hide_lyrics_preview">Ẩn lời bài hát</string>
+    <string name="unlock_extras">Mở khóa tính năng bổ sung</string>
+    <string name="unlock_extras_off">Nhập mã để bật các tính năng bổ sung</string>
+    <string name="unlock_extras_on">Đã mở khóa</string>
+    <string name="unlock_code">Mã</string>
+    <string name="unlock_paste">Dán</string>
+    <string name="unlock_action">Mở khóa</string>
+    <string name="unlock_checking">Đang kiểm tra…</string>
+    <string name="unlock_wrong_code">Mã này không hoạt động</string>
+    <string name="unlock_no_connection">Không thể kết nối tới danh sách. Hãy thử lại.</string>
+    <string name="unlock_too_many_tries">Thử quá nhiều lần. Vui lòng đợi một lát.</string>
     <string name="hide_lyrics_preview_subtitle">Ẩn dòng lời bài hát trên trình phát</string>
     <string name="show_total_duration">Hiện tổng thời lượng</string>
     <string name="show_total_duration_subtitle">Hiện toàn bộ thời lượng bài hát thay vì thời gian còn lại</string>

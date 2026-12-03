@@ -1497,6 +1497,16 @@
     <string name="find_a_playlist">查找播放列表</string>
     <string name="no_playlists_match">没有与“%1$s”匹配的播放列表</string>
     <string name="hide_lyrics_preview">隐藏歌词</string>
+    <string name="unlock_extras">解锁额外功能</string>
+    <string name="unlock_extras_off">输入代码以开启额外功能</string>
+    <string name="unlock_extras_on">已解锁</string>
+    <string name="unlock_code">代码</string>
+    <string name="unlock_paste">粘贴</string>
+    <string name="unlock_action">解锁</string>
+    <string name="unlock_checking">正在检查…</string>
+    <string name="unlock_wrong_code">该代码无效</string>
+    <string name="unlock_no_connection">无法连接到列表。请重试。</string>
+    <string name="unlock_too_many_tries">尝试次数过多。请稍后再试。</string>
     <string name="hide_lyrics_preview_subtitle">隐藏播放器上的歌词行</string>
     <string name="show_total_duration">显示总时长</string>
     <string name="show_total_duration_subtitle">显示歌曲的完整时长，而不是剩余时间</string>

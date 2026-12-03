@@ -1459,6 +1459,16 @@
     <string name="find_a_playlist">Cerca una playlist</string>
     <string name="no_playlists_match">Nessuna playlist corrisponde a “%1$s”</string>
     <string name="hide_lyrics_preview">Nascondi testo</string>
+    <string name="unlock_extras">Sblocca funzioni extra</string>
+    <string name="unlock_extras_off">Inserisci un codice per attivare gli extra</string>
+    <string name="unlock_extras_on">Sbloccato</string>
+    <string name="unlock_code">Codice</string>
+    <string name="unlock_paste">Incolla</string>
+    <string name="unlock_action">Sblocca</string>
+    <string name="unlock_checking">Verifica in corso…</string>
+    <string name="unlock_wrong_code">Il codice non ha funzionato</string>
+    <string name="unlock_no_connection">Impossibile raggiungere la lista. Riprova.</string>
+    <string name="unlock_too_many_tries">Troppi tentativi. Attendi un momento.</string>
     <string name="hide_lyrics_preview_subtitle">Nasconde la riga del testo nel player</string>
     <string name="show_total_duration">Mostra durata totale</string>
     <string name="show_total_duration_subtitle">Mostra la durata completa del brano invece del tempo rimanente</string>

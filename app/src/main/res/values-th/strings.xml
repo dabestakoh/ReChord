@@ -1503,6 +1503,16 @@
     <string name="find_a_playlist">ค้นหาเพลย์ลิสต์</string>
     <string name="no_playlists_match">ไม่มีเพลย์ลิสต์ที่ตรงกับ “%1$s”</string>
     <string name="hide_lyrics_preview">ซ่อนเนื้อเพลง</string>
+    <string name="unlock_extras">ปลดล็อกฟีเจอร์เพิ่มเติม</string>
+    <string name="unlock_extras_off">ป้อนรหัสเพื่อเปิดฟีเจอร์เพิ่มเติม</string>
+    <string name="unlock_extras_on">ปลดล็อกแล้ว</string>
+    <string name="unlock_code">รหัส</string>
+    <string name="unlock_paste">วาง</string>
+    <string name="unlock_action">ปลดล็อก</string>
+    <string name="unlock_checking">กำลังตรวจสอบ…</string>
+    <string name="unlock_wrong_code">รหัสนี้ใช้ไม่ได้</string>
+    <string name="unlock_no_connection">เชื่อมต่อรายการไม่ได้ ลองอีกครั้ง</string>
+    <string name="unlock_too_many_tries">พยายามมากเกินไป โปรดรอสักครู่</string>
     <string name="hide_lyrics_preview_subtitle">ซ่อนบรรทัดเนื้อเพลงบนหน้าเครื่องเล่น</string>
     <string name="show_total_duration">แสดงความยาวทั้งหมด</string>
     <string name="show_total_duration_subtitle">แสดงความยาวเต็มของเพลงแทนเวลาที่เหลือ</string>

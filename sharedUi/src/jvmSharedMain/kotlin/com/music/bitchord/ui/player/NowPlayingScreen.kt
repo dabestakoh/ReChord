@@ -1164,6 +1164,7 @@ fun NowPlayingScreen(
     val savedHideVolumeBar by PlayerSettings.hideVolumeBarFor(layout).collectAsStateWithLifecycle()
     val hideVolumeBar = previewHideVolume ?: savedHideVolumeBar
     val disableBlendEffects by PlayerSettings.disableBlendEffects.collectAsStateWithLifecycle()
+    val extrasUnlocked by PlayerSettings.extrasUnlocked.collectAsStateWithLifecycle()
     // The lyric slot above the scrubber: the tallest line it holds — titleMedium's
     // own line box — and the 4dp each of them is padded by above and below.
     val lyricSlotHeight = with(density) {
@@ -1453,7 +1454,8 @@ fun NowPlayingScreen(
                 showLyricsProviders || showListenTogetherMembers || lyricsShare != null || currentLyricsOffsetOpen
         }
     }
-    val lyricsShareEnabled = lyricsShareAvailable
+    // The share card and video are one of the friends-only extras.
+    val lyricsShareEnabled = lyricsShareAvailable && extrasUnlocked
     val lyricPicker = rememberLyricsPicker(
         song = song,
         lines = lyrics,
@@ -1470,8 +1472,10 @@ fun NowPlayingScreen(
     // A pick lives in the lyrics panel. Leaving it any way — the cover in the
     // header, a swipe, the queue — ends the pick, or its bar stays up over the
     // main player and keeps the transport hidden (see [SlidingPlayerDeck]).
-    LaunchedEffect(lyricsOpen) {
-        if (!lyricsOpen && lyricPicker.picking) lyricPicker.cancel()
+    // Also ends when the share extra is switched off underneath it (a revoked code).
+    LaunchedEffect(lyricsOpen, lyricsShareEnabled) {
+        if ((!lyricsOpen || !lyricsShareEnabled) && lyricPicker.picking) lyricPicker.cancel()
+        if (!lyricsShareEnabled) lyricsShare = null
     }
     // Nothing here resets [lyricsOpen] on a track change, deliberately. The
     // panel is a place, not a property of the track: someone reading along who
@@ -2507,14 +2511,17 @@ fun NowPlayingScreen(
     DisposableEffect(Unit) { onDispose { reportLiveCanvas(false) } }
     val frostOff by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val frost = if (frostOff) null else PlayerPlatform.host.rememberPlayerFrost()
-    CompositionLocalProvider(LocalPlayerAccent provides if (disableBlendEffects) Color.White else trackAccent) {
+    // Locked Vinyl and Poster draw their glyphs and text in plain white, the
+    // same as "Disable blend effects" does for every layout.
+    val plainInk = disableBlendEffects || (alternateLayout && !extrasUnlocked)
+    CompositionLocalProvider(LocalPlayerAccent provides if (plainInk) Color.White else trackAccent) {
     FrostedPlayerFrame(
         modifier = modifier,
         // Off where a music video is the backdrop: it can go bright under the
         // controls. On over a Canvas: the controls only show with its dim and
         // glass deck up, so the glyphs blend into the blurred, darkened clip.
         // And off everywhere with "Disable blend effects".
-        chrome = !disableBlendEffects && !videoFullscreen,
+        chrome = !plainInk && !videoFullscreen,
         softened = !spotifyCanvasPresentation &&
             (playerTheme == PlayerTheme.DEFAULT || playerTheme == PlayerTheme.LEGACY),
         frost = frost,
@@ -2700,6 +2707,7 @@ fun NowPlayingScreen(
                     onMenu = onOpenMenu,
                     onOpenPicker = openLayoutPicker,
                     reduceAnimation = reduceAnimation,
+                    vinylDropAnimation = extrasUnlocked,
                     artworkBackdrop = accentTarget,
                     recordPalette = resolvedAccent ?: Color.Unspecified,
                     statusScrimAlpha = artworkStatusScrimAlpha,
@@ -2731,7 +2739,7 @@ fun NowPlayingScreen(
                     dock = dock,
                     lyrics = {
                         key(song.videoId) {
-                            if (layout == NowPlayingLayout.POSTER) {
+                            if (layout == NowPlayingLayout.POSTER && extrasUnlocked) {
                                 PosterLyricSpotlight(
                                     lines = (if (lyricsTranslation.subLines != null) lyrics.orEmpty() else lyricsTranslation.displayedLyrics)
                                         .takeIf { syncedLyricsEnabled }.orEmpty(),

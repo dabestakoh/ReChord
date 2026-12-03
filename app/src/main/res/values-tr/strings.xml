@@ -1477,6 +1477,16 @@
     <string name="find_a_playlist">Çalma listesi bul</string>
     <string name="no_playlists_match">“%1$s” ile eşleşen çalma listesi yok</string>
     <string name="hide_lyrics_preview">Şarkı sözlerini gizle</string>
+    <string name="unlock_extras">Ek özellikleri aç</string>
+    <string name="unlock_extras_off">Ekstraları açmak için bir kod girin</string>
+    <string name="unlock_extras_on">Açıldı</string>
+    <string name="unlock_code">Kod</string>
+    <string name="unlock_paste">Yapıştır</string>
+    <string name="unlock_action">Aç</string>
+    <string name="unlock_checking">Kontrol ediliyor…</string>
+    <string name="unlock_wrong_code">Bu kod işe yaramadı</string>
+    <string name="unlock_no_connection">Listeye ulaşılamadı. Tekrar deneyin.</string>
+    <string name="unlock_too_many_tries">Çok fazla deneme yapıldı. Lütfen biraz bekleyin.</string>
     <string name="hide_lyrics_preview_subtitle">Oynatıcıdaki şarkı sözü satırını gizler</string>
     <string name="show_total_duration">Toplam süreyi göster</string>
     <string name="show_total_duration_subtitle">Kalan süre yerine şarkının tam uzunluğunu gösterir</string>

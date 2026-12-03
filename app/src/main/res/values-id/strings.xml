@@ -1497,6 +1497,16 @@
     <string name="find_a_playlist">Cari playlist</string>
     <string name="no_playlists_match">Tidak ada playlist yang cocok dengan “%1$s”</string>
     <string name="hide_lyrics_preview">Sembunyikan lirik</string>
+    <string name="unlock_extras">Buka fitur tambahan</string>
+    <string name="unlock_extras_off">Masukkan kode untuk mengaktifkan fitur tambahan</string>
+    <string name="unlock_extras_on">Terbuka</string>
+    <string name="unlock_code">Kode</string>
+    <string name="unlock_paste">Tempel</string>
+    <string name="unlock_action">Buka</string>
+    <string name="unlock_checking">Memeriksa…</string>
+    <string name="unlock_wrong_code">Kode itu tidak berhasil</string>
+    <string name="unlock_no_connection">Tidak dapat terhubung ke daftar. Coba lagi.</string>
+    <string name="unlock_too_many_tries">Terlalu banyak percobaan. Tunggu sebentar.</string>
     <string name="hide_lyrics_preview_subtitle">Menyembunyikan baris lirik di pemutar</string>
     <string name="show_total_duration">Tampilkan durasi total</string>
     <string name="show_total_duration_subtitle">Menampilkan durasi penuh lagu, bukan sisa waktu</string>

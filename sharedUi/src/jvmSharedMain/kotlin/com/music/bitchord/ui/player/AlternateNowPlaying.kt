@@ -209,6 +209,12 @@ internal fun AlternateNowPlaying(
     onMenu: () -> Unit,
     onOpenPicker: (() -> Unit)?,
     reduceAnimation: Boolean,
+    /**
+     * Off: the tonearm no longer swings and lowers, and the record no longer
+     * lifts and drops on a track change. The record still spins, a swipe still
+     * slides the next cover in, and the arm still drags to seek.
+     */
+    vinylDropAnimation: Boolean = true,
     artworkBackdrop: Color,
     recordPalette: Color = artworkBackdrop,
     statusScrimAlpha: Float,
@@ -253,7 +259,7 @@ internal fun AlternateNowPlaying(
         label = "alternateBackdropTone",
     )
     val swipe = rememberAlternateTrackSwipe(
-        song, previousSong, nextSong, pane == PlayerPane.Main && !reduceAnimation, record = vinyl,
+        song, previousSong, nextSong, pane == PlayerPane.Main && !reduceAnimation, record = vinyl && vinylDropAnimation,
     )
     val prevArt = rememberRemoteArtworkUrl(previousSong)
     val nextArt = rememberRemoteArtworkUrl(nextSong)
@@ -304,7 +310,7 @@ internal fun AlternateNowPlaying(
     }
     var seekingArm by remember { mutableStateOf(false) }
     var tonearmSeated by remember { mutableStateOf(true) }
-    val vinylRecordLanded = if (!vinyl || reduceAnimation) true else swipe.isRecordLanded(song)
+    val vinylRecordLanded = if (!vinyl || reduceAnimation || !vinylDropAnimation) true else swipe.isRecordLanded(song)
     LaunchedEffect(vinyl, vinylStyle, previousSong?.swipeIdentity, nextSong?.swipeIdentity, prevColor, nextColor, prevArt, nextArt) {
         if (!vinyl) return@LaunchedEffect
         val prev = previousSong
@@ -599,7 +605,7 @@ internal fun AlternateNowPlaying(
                                             }
                                             VinylTonearm(
                                                 shown, drag, onScrubFinished, onScrubCanceled, { seekingArm = it },
-                                                reduceAnimation, lessBlur, { swipe.artworkOffset(song) }, Modifier.fillMaxSize(),
+                                                reduceAnimation || !vinylDropAnimation, lessBlur, { swipe.artworkOffset(song) }, Modifier.fillMaxSize(),
                                                 durationMs = durationMs,
                                                 trackKey = song.swipeIdentity,
                                                 mountTopInset = 0,
@@ -862,7 +868,7 @@ internal fun AlternateNowPlaying(
                                         }
                                         VinylTonearm(
                                             shown, drag, onScrubFinished, onScrubCanceled, { seekingArm = it },
-                                            reduceAnimation, lessBlur, { swipe.artworkOffset(song) }, Modifier.fillMaxSize(),
+                                            reduceAnimation || !vinylDropAnimation, lessBlur, { swipe.artworkOffset(song) }, Modifier.fillMaxSize(),
                                             durationMs = durationMs,
                                             trackKey = song.swipeIdentity,
                                             mountTopInset = mountTopInset,

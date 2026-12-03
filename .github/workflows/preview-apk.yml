@@ -101,6 +101,7 @@ jobs:
       - name: Assemble signed ARM64 Preview APK
         env:
           RECHORD_DIAGNOSTICS_SERVER: ${{ vars.RECHORD_DIAGNOSTICS_SERVER }}
+          UNLOCK_LIST_URL: ${{ vars.UNLOCK_LIST_URL }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDevDebug -PbitchordArm64Only=true -Pbitchord.bundleWear=false \
