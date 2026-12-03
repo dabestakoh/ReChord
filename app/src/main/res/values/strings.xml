@@ -1422,6 +1422,12 @@
     <string name="unlock_wrong_code">This code is not valid. Please check it and try again.</string>
     <string name="unlock_no_connection">Unable to verify the code. Check your connection and try again.</string>
     <string name="unlock_too_many_tries">Too many attempts. Please try again shortly.</string>
+    <string name="unlock_features_title">Included with your code</string>
+    <string name="unlock_feature_vinyl">Vinyl colours and finishes</string>
+    <string name="unlock_feature_poster">Interactive lyrics on the Poster player</string>
+    <string name="unlock_feature_lyrics">Lyrics styles, share card and video</string>
+    <string name="unlock_feature_vinyl_motion">Tonearm and record-drop animation on the Vinyl player</string>
+    <string name="unlock_feature_colors">Album-art colours for Vinyl and Poster controls</string>
     <string name="hide_lyrics_preview_subtitle">Hides the lyrics line on the main player screen</string>
     <string name="show_total_duration">Show total duration</string>
     <string name="show_total_duration_subtitle">Shows the song\'s full length instead of the time remaining</string>

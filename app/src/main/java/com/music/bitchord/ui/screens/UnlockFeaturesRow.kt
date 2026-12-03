@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -93,6 +94,7 @@ private fun UnlockCodeDialog(onDismiss: () -> Unit) {
         title = { Text(stringResource(R.string.unlock_extras)) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                UnlockedFeatureList()
                 OutlinedTextField(
                     value = input,
                     onValueChange = {
@@ -148,6 +150,36 @@ private fun UnlockCodeDialog(onDismiss: () -> Unit) {
             }
         },
     )
+}
+
+/** What a code opens, so nobody types one in without knowing what it is for. */
+@Composable
+private fun UnlockedFeatureList() {
+    val features = listOf(
+        R.string.unlock_feature_vinyl,
+        R.string.unlock_feature_poster,
+        R.string.unlock_feature_lyrics,
+        R.string.unlock_feature_vinyl_motion,
+        R.string.unlock_feature_colors,
+    )
+    Column(Modifier.fillMaxWidth().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.unlock_features_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        features.forEach { feature ->
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 2.dp).size(16.dp),
+                )
+                Text(text = stringResource(feature), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
 }
 
 private fun clipboardText(context: Context): String? {

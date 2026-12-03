@@ -1380,6 +1380,12 @@
     <string name="unlock_wrong_code">이 코드는 유효하지 않습니다. 확인한 후 다시 시도하세요.</string>
     <string name="unlock_no_connection">코드를 확인할 수 없습니다. 연결 상태를 확인한 후 다시 시도하세요.</string>
     <string name="unlock_too_many_tries">시도 횟수가 너무 많습니다. 잠시 후 다시 시도하세요.</string>
+    <string name="unlock_features_title">코드에 포함됨</string>
+    <string name="unlock_feature_vinyl">바이닐 색상 및 마감</string>
+    <string name="unlock_feature_poster">Poster 플레이어의 인터랙티브 가사</string>
+    <string name="unlock_feature_lyrics">가사 스타일, 공유 카드 및 동영상</string>
+    <string name="unlock_feature_vinyl_motion">바이닐 플레이어의 톤암 및 레코드 낙하 애니메이션</string>
+    <string name="unlock_feature_colors">바이닐 및 Poster 컨트롤의 앨범 아트 색상</string>
     <string name="hide_lyrics_preview_subtitle">플레이어의 가사 줄을 숨깁니다</string>
     <string name="show_total_duration">전체 재생 시간 표시</string>
     <string name="show_total_duration_subtitle">남은 시간 대신 곡의 전체 길이를 표시합니다</string>

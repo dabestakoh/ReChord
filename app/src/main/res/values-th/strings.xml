@@ -1513,6 +1513,12 @@
     <string name="unlock_wrong_code">รหัสนี้ไม่ถูกต้อง โปรดตรวจสอบและลองอีกครั้ง</string>
     <string name="unlock_no_connection">ไม่สามารถยืนยันรหัสได้ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง</string>
     <string name="unlock_too_many_tries">พยายามมากเกินไป โปรดลองอีกครั้งในอีกสักครู่</string>
+    <string name="unlock_features_title">รวมอยู่กับรหัสของคุณ</string>
+    <string name="unlock_feature_vinyl">สีและการตกแต่งของไวนิล</string>
+    <string name="unlock_feature_poster">เนื้อเพลงแบบโต้ตอบในเครื่องเล่น Poster</string>
+    <string name="unlock_feature_lyrics">รูปแบบเนื้อเพลง การ์ดแชร์ และวิดีโอ</string>
+    <string name="unlock_feature_vinyl_motion">แอนิเมชันแขนเครื่องเล่นและการหล่นของแผ่นในเครื่องเล่นไวนิล</string>
+    <string name="unlock_feature_colors">สีปกอัลบั้มสำหรับตัวควบคุมไวนิลและ Poster</string>
     <string name="hide_lyrics_preview_subtitle">ซ่อนบรรทัดเนื้อเพลงบนหน้าเครื่องเล่น</string>
     <string name="show_total_duration">แสดงความยาวทั้งหมด</string>
     <string name="show_total_duration_subtitle">แสดงความยาวเต็มของเพลงแทนเวลาที่เหลือ</string>

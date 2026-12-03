@@ -1535,6 +1535,12 @@
     <string name="unlock_wrong_code">הקוד אינו תקף. בדוק אותו ונסה שוב.</string>
     <string name="unlock_no_connection">לא ניתן לאמת את הקוד. בדוק את החיבור שלך ונסה שוב.</string>
     <string name="unlock_too_many_tries">בוצעו יותר מדי ניסיונות. נסה שוב בעוד מספר רגעים.</string>
+    <string name="unlock_features_title">כלול עם הקוד שלך</string>
+    <string name="unlock_feature_vinyl">צבעים וגימורים של ויניל</string>
+    <string name="unlock_feature_poster">מילים אינטראקטיביות בנגן Poster</string>
+    <string name="unlock_feature_lyrics">סגנונות מילים, כרטיס שיתוף וסרטון</string>
+    <string name="unlock_feature_vinyl_motion">אנימציית זרוע הפטיפון ונפילת התקליט בנגן הוויניל</string>
+    <string name="unlock_feature_colors">צבעי עטיפת האלבום לבקרי הוויניל והפוסטר</string>
     <string name="hide_lyrics_preview_subtitle">מסתיר את שורת מילות השיר בנגן</string>
     <string name="show_total_duration">הצגת משך כולל</string>
     <string name="show_total_duration_subtitle">מציג את האורך המלא של השיר במקום הזמן שנותר</string>

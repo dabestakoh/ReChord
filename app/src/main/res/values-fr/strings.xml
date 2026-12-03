@@ -1531,6 +1531,12 @@
     <string name="unlock_wrong_code">Ce code n\'est pas valide. Vérifiez-le et réessayez.</string>
     <string name="unlock_no_connection">Impossible de vérifier le code. Vérifiez votre connexion et réessayez.</string>
     <string name="unlock_too_many_tries">Trop de tentatives. Réessayez dans quelques instants.</string>
+    <string name="unlock_features_title">Inclus avec votre code</string>
+    <string name="unlock_feature_vinyl">Couleurs et finitions du vinyle</string>
+    <string name="unlock_feature_poster">Paroles interactives sur le lecteur Poster</string>
+    <string name="unlock_feature_lyrics">Styles de paroles, carte de partage et vidéo</string>
+    <string name="unlock_feature_vinyl_motion">Animation du bras et de la chute du disque sur le lecteur vinyle</string>
+    <string name="unlock_feature_colors">Couleurs de pochette pour les commandes Vinyle et Poster</string>
     <string name="hide_lyrics_preview_subtitle">Masque la ligne de paroles dans le lecteur</string>
     <string name="show_total_duration">Afficher la durée totale</string>
     <string name="show_total_duration_subtitle">Affiche la durée complète du titre au lieu du temps restant</string>

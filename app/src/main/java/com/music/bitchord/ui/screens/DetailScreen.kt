@@ -130,6 +130,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
@@ -1343,7 +1345,7 @@ fun DetailScreen(
                 // The filter field's own pin, for a local search: it takes over from the
                 // one in the list as that one reaches the top bar. Not while a selection
                 // is under way, whose bar occupies the same place.
-                val showPinnedSearch by remember(listState, stickyTopPx, pinSearch, folderState) {
+                val showPinnedSearch by remember(listState, stickyTopPx, pinSearch, folderState, showStickyTabs) {
                     derivedStateOf {
                         if (!pinSearch || folderState?.selecting == true) {
                             false
@@ -1361,8 +1363,18 @@ fun DetailScreen(
                 // up says the listener was typing, so the field in the list takes the focus.
                 @OptIn(ExperimentalLayoutApi::class)
                 val keyboardUp by rememberUpdatedState(WindowInsets.isImeVisible)
+                // The same going down: the field in the list leaves the screen as the
+                // pinned one arrives, so the typing carries over to it.
+                var focusPinned by remember(page.browseId) { mutableStateOf(false) }
                 LaunchedEffect(showPinnedSearch) {
-                    if (!showPinnedSearch && pinSearch && keyboardUp) focusSearch = true
+                    if (!showPinnedSearch) focusPinned = false
+                    if (showPinnedSearch) {
+                        if (keyboardUp) focusPinned = true
+                    } else if (pinSearch && keyboardUp && folderState?.selecting != true) {
+                        // Not for a selection starting, which also takes the pinned copy
+                        // away while the field in the list is far off screen.
+                        focusSearch = true
+                    }
                 }
                 val showLetterIndex by remember(listState, showStickyTabs) {
                     derivedStateOf {
@@ -1445,8 +1457,8 @@ fun DetailScreen(
                                 query = query,
                                 onQueryChange = { query = it },
                                 onClose = closeSearch,
-                                autoFocus = false,
-                                onFocused = {},
+                                autoFocus = focusPinned,
+                                onFocused = { focusPinned = false },
                                 palette = palette,
                                 type = page.type,
                                 onPlay = if (searchPlays && queue.isNotEmpty()) ({ onPlay(queue) }) else null,
@@ -2028,6 +2040,14 @@ private fun DetailSearchField(
     // the keyboard is going to get — so it comes up with the field rather than
     // making the tap land twice. Once only: see [autoFocus]'s owner.
     val focus = remember { FocusRequester() }
+    // A fresh field starts its cursor at the front; one taking over mid-word
+    // from the pinned copy has to start it at the end of what was typed.
+    var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
+    // Only an outside change (the clear button) is copied in, after the fact, so
+    // typing never has its own composing text rewritten mid-keystroke.
+    LaunchedEffect(query) {
+        if (field.text != query) field = TextFieldValue(query, TextRange(query.length))
+    }
     LaunchedEffect(autoFocus) {
         if (autoFocus) {
             focus.requestFocus()
@@ -2065,8 +2085,11 @@ private fun DetailSearchField(
                 )
             }
             BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
+                value = field,
+                onValueChange = {
+                    field = it
+                    if (it.text != query) onQueryChange(it.text)
+                },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.onBackground),
                 cursorBrush = SolidColor(palette.accent),

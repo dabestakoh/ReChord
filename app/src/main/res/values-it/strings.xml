@@ -1469,6 +1469,12 @@
     <string name="unlock_wrong_code">Questo codice non è valido. Controllalo e riprova.</string>
     <string name="unlock_no_connection">Impossibile verificare il codice. Controlla la connessione e riprova.</string>
     <string name="unlock_too_many_tries">Troppi tentativi. Riprova tra poco.</string>
+    <string name="unlock_features_title">Incluso con il tuo codice</string>
+    <string name="unlock_feature_vinyl">Colori e finiture del vinile</string>
+    <string name="unlock_feature_poster">Testi interattivi nel player Poster</string>
+    <string name="unlock_feature_lyrics">Stili dei testi, scheda di condivisione e video</string>
+    <string name="unlock_feature_vinyl_motion">Animazione del braccio e della caduta del disco nel player Vinile</string>
+    <string name="unlock_feature_colors">Colori della copertina per i controlli di Vinile e Poster</string>
     <string name="hide_lyrics_preview_subtitle">Nasconde la riga del testo nel player</string>
     <string name="show_total_duration">Mostra durata totale</string>
     <string name="show_total_duration_subtitle">Mostra la durata completa del brano invece del tempo rimanente</string>

@@ -1445,6 +1445,13 @@ fun SettingsScreen(
                         onClick = { onOpenChoice(SettingsChoiceKind.NOW_PLAYING_LAYOUT) },
                     )
                 }
+                // Only found by search: the main list carries its own Unlock row.
+                if (searching && FeatureLock.available) {
+                    val unlockTitle = stringResource(R.string.unlock_extras)
+                    row(unlockTitle, "unlock", "code", "extra", "extras", "lock", "friends") {
+                        UnlockFeaturesRow()
+                    }
+                }
                 if (searching) {
                     val defaultOptions = listOf(
                         R.string.full_screen_cover_art to listOf("artwork", "cover", "player", "default"),

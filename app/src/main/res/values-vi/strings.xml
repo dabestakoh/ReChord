@@ -1447,6 +1447,12 @@
     <string name="unlock_wrong_code">Mã này không hợp lệ. Vui lòng kiểm tra và thử lại.</string>
     <string name="unlock_no_connection">Không thể xác minh mã. Vui lòng kiểm tra kết nối và thử lại.</string>
     <string name="unlock_too_many_tries">Thử quá nhiều lần. Vui lòng thử lại sau ít phút.</string>
+    <string name="unlock_features_title">Có trong mã của bạn</string>
+    <string name="unlock_feature_vinyl">Màu sắc và lớp hoàn thiện đĩa vinyl</string>
+    <string name="unlock_feature_poster">Lời bài hát tương tác trên trình phát Poster</string>
+    <string name="unlock_feature_lyrics">Kiểu lời bài hát, thẻ chia sẻ và video</string>
+    <string name="unlock_feature_vinyl_motion">Hoạt ảnh cần đàn và đĩa rơi trên trình phát Vinyl</string>
+    <string name="unlock_feature_colors">Màu bìa album cho điều khiển Vinyl và Poster</string>
     <string name="hide_lyrics_preview_subtitle">Ẩn dòng lời bài hát trên trình phát</string>
     <string name="show_total_duration">Hiện tổng thời lượng</string>
     <string name="show_total_duration_subtitle">Hiện toàn bộ thời lượng bài hát thay vì thời gian còn lại</string>
