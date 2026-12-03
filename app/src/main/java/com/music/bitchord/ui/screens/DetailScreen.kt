@@ -30,7 +30,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -255,11 +258,14 @@ private val RELEASE_SIDE_BUTTON = 50.dp
 private val RELEASE_ACTION_GAP = 14.dp
 
 /**
- * The height of the local search's results row, in the list and pinned under the
- * top bar alike. The pinned copy sits this far above the tabs, so every place
- * that compares the real tabs row with the pin line adds it.
+ * The height of the local search's filter row (the 46.dp field and the 10.dp under
+ * it), in the list and pinned under the top bar alike. The pinned copy sits this
+ * far above the tabs, so every place that compares the real tabs row with the pin
+ * line adds it.
  */
-private val RESULTS_BAR_HEIGHT = 44.dp
+private val SEARCH_FIELD_HEIGHT = 46.dp
+private val SEARCH_FIELD_GAP = 10.dp
+private val SEARCH_BAR_HEIGHT = SEARCH_FIELD_HEIGHT + SEARCH_FIELD_GAP
 
 /** Past this the Play pill stops growing, so a tablet doesn't get a bar. */
 private val RELEASE_ACTIONS_MAX_WIDTH = 420.dp
@@ -641,12 +647,13 @@ fun DetailScreen(
         } else null
         if (original != null) onSongClick(songs, original) else onSongClick(list, index)
     }
-    // The count and Play/Shuffle row a local search shows under its field: only
-    // for a list of songs, not on the Albums or Artists tabs, which list groups.
-    // Present from the moment the search opens, counting the whole list while
-    // nothing is typed, and kept when nothing matches: a row that came and went
-    // with the text made everything under it jump on the first letter.
-    val resultsBarShown = searching && localPage && folder?.state?.tab?.isTrackList != false
+    // A local search's filter field stays pinned under the top bar while the list
+    // scrolls, on every tab, so the text can be changed from anywhere in it.
+    val pinSearch = searching && localPage
+    // Play and Shuffle sit inside that field: only for a list of songs, not on the
+    // Albums or Artists tabs, which list groups. Present from the moment the search
+    // opens, playing the whole list while nothing is typed.
+    val searchPlays = pinSearch && folder?.state?.tab?.isTrackList != false
     val localSongKeys = remember(queue) { uniqueKeys(queue) { "local-song:${it.videoId}" } }
     // Resolve the highlighted track only when the queue or current song changes,
     // not whenever the lazy list recomposes while scrolling.
@@ -788,12 +795,11 @@ fun DetailScreen(
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2 - gutter).columns
                 val tabScrollScope = rememberCoroutineScope()
                 val tabStickyPx = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
-                // The pinned results row, when a local search has one, sits above the pinned tabs.
-                val fullResultsBarPx = with(LocalDensity.current) { RESULTS_BAR_HEIGHT.roundToPx() }
-                val resultsBarPx = if (resultsBarShown) fullResultsBarPx else 0
+                // The pinned search field, when a local search has one, sits above the pinned tabs.
+                val searchBarPx = if (pinSearch) with(LocalDensity.current) { SEARCH_BAR_HEIGHT.roundToPx() } else 0
                 // The pill bar's row is fixed by what sits above it, so it is computed
                 // rather than remembered from when it last happened to be on screen.
-                val tabsRowIndex = 1 + (if (searching) 1 else 0) + (if (resultsBarShown) 1 else 0) +
+                val tabsRowIndex = 1 + (if (searching) 1 else 0) +
                     (if (!page.description.isNullOrBlank() && page.type == BrowseType.ALBUM) 1 else 0)
                 // The device library keeps where each tab was left across restarts: a
                 // long list should not drop back to the top with every launch.
@@ -820,7 +826,7 @@ fun DetailScreen(
                     if (folderState != null && folderState.tab != nextTab) {
                         val prev = folderState.tab
                         val tabsInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "folder-tabs" }
-                        val pinned = if (tabsInfo != null) tabsInfo.offset < tabStickyPx + resultsBarPx
+                        val pinned = if (tabsInfo != null) tabsInfo.offset < tabStickyPx + searchBarPx
                         else listState.firstVisibleItemIndex > 0
                         val leftIndex = listState.firstVisibleItemIndex
                         val leftOffset = listState.firstVisibleItemScrollOffset
@@ -841,13 +847,9 @@ fun DetailScreen(
                         if (saved != null && (saved.first > 0 || saved.second > 0)) {
                             listState.requestScrollToItem(saved.first, saved.second)
                         } else if (pinned) {
-                            // The results row comes and goes with the tab (songs have it, albums
-                            // and artists do not), so the tabs row's place is worked out for the
-                            // tab being opened, not the one being left.
-                            val nextBarShown = searching && localPage && nextTab.isTrackList
-                            val nextTabsRowIndex = tabsRowIndex - (if (resultsBarShown) 1 else 0) + (if (nextBarShown) 1 else 0)
-                            val nextResultsBarPx = if (nextBarShown) fullResultsBarPx else 0
-                            listState.requestScrollToItem(nextTabsRowIndex, -(tabStickyPx + nextResultsBarPx))
+                            // The search field is pinned on every tab, so the tabs row sits in the
+                            // same place whichever tab is opened.
+                            listState.requestScrollToItem(tabsRowIndex, -(tabStickyPx + searchBarPx))
                         }
                     }
                 }
@@ -975,20 +977,12 @@ fun DetailScreen(
                         onFocused = { focusSearch = false },
                         palette = palette,
                         type = page.type,
+                        // Play and Shuffle for just what was found; a tap on a result
+                        // plays on through the whole library instead — see
+                        // [playFromLibrary]. Nothing to play when nothing matches.
+                        onPlay = if (searchPlays && queue.isNotEmpty()) ({ onPlay(queue) }) else null,
+                        onShuffle = if (searchPlays && queue.isNotEmpty()) ({ onShuffle(queue) }) else null,
                     )
-                }
-                // Typing on a local page: how many songs it found, and a way to
-                // play or shuffle just those. A tap on a result plays on through
-                // the whole library instead — see [playFromLibrary].
-                if (resultsBarShown) {
-                    item(key = "search-actions") {
-                        SearchResultsBar(
-                            count = queue.size,
-                            onPlay = { onPlay(queue) },
-                            onShuffle = { onShuffle(queue) },
-                            palette = palette,
-                        )
-                    }
                 }
             }
 
@@ -1330,21 +1324,45 @@ fun DetailScreen(
                 val canPinTabs = folder != null && folderState != null && folder.tabs.size > 1 &&
                     !folder.isNotConfigured && !folderState.selecting
                 val stickyTopPx = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
-                val showStickyTabs by remember(listState, stickyTopPx, resultsBarPx, canPinTabs) {
+                val showStickyTabs by remember(listState, stickyTopPx, searchBarPx, canPinTabs) {
                     derivedStateOf {
                         if (!canPinTabs) {
                             false
                         } else {
                             val tabsInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "folder-tabs" }
                             if (tabsInfo != null) {
-                                // With a results row above the tabs, the pinned tabs sit
-                                // below the pinned row, so the real ones are taken over there.
-                                tabsInfo.offset < stickyTopPx + resultsBarPx
+                                // With a search field above the tabs, the pinned tabs sit
+                                // below the pinned field, so the real ones are taken over there.
+                                tabsInfo.offset < stickyTopPx + searchBarPx
                             } else {
                                 listState.firstVisibleItemIndex > 0
                             }
                         }
                     }
+                }
+                // The filter field's own pin, for a local search: it takes over from the
+                // one in the list as that one reaches the top bar. Not while a selection
+                // is under way, whose bar occupies the same place.
+                val showPinnedSearch by remember(listState, stickyTopPx, pinSearch, folderState) {
+                    derivedStateOf {
+                        if (!pinSearch || folderState?.selecting == true) {
+                            false
+                        } else if (showStickyTabs) {
+                            // The tabs are pinned below it, so it is always up with them.
+                            true
+                        } else {
+                            val field = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "search" }
+                            if (field != null) field.offset < stickyTopPx else listState.firstVisibleItemIndex > 0
+                        }
+                    }
+                }
+                // Typing in the pinned field narrows the list, which can bring it back to
+                // the top and take the pinned copy away mid-word. The keyboard still being
+                // up says the listener was typing, so the field in the list takes the focus.
+                @OptIn(ExperimentalLayoutApi::class)
+                val keyboardUp by rememberUpdatedState(WindowInsets.isImeVisible)
+                LaunchedEffect(showPinnedSearch) {
+                    if (!showPinnedSearch && pinSearch && keyboardUp) focusSearch = true
                 }
                 val showLetterIndex by remember(listState, showStickyTabs) {
                     derivedStateOf {
@@ -1357,7 +1375,7 @@ fun DetailScreen(
                 // empty rather than drawing a rail of one.
                 if (gutter > 0.dp && wantedGutter > 0.dp) {
                     val about = !page.description.isNullOrBlank() && page.type == BrowseType.ALBUM
-                    val start = 1 + (if (searching) 1 else 0) + (if (resultsBarShown) 1 else 0) + (if (about) 1 else 0) +
+                    val start = 1 + (if (searching) 1 else 0) + (if (about) 1 else 0) +
                         (if ((folder?.tabs?.size ?: 0) > 1) 1 else 0) +
                         (if (scanProgress.phase != com.music.bitchord.data.LocalLibraryIndex.ScanPhase.IDLE ||
                                 scanProgress.revokedFolders.isNotEmpty()
@@ -1371,7 +1389,8 @@ fun DetailScreen(
                     }
                     val pinnedBarHeight = if (isCompactLandscape) 48.dp else 56.dp
                     val pinnedHeaderExtra = when {
-                        showStickyTabs -> pinnedBarHeight + if (resultsBarShown) RESULTS_BAR_HEIGHT else 0.dp
+                        showStickyTabs -> pinnedBarHeight + if (pinSearch) SEARCH_BAR_HEIGHT else 0.dp
+                        showPinnedSearch -> SEARCH_BAR_HEIGHT
                         folderState?.selecting == true -> pinnedBarHeight
                         else -> 0.dp
                     }
@@ -1409,7 +1428,8 @@ fun DetailScreen(
                 // `.background(pageColor)` comes BEFORE `.padding(top = topBarContentPadding())`
                 // so the entire zone behind the top bar and above the pill bar is solid pageColor
                 // and scrolled rows never peek through behind the top bar buttons.
-                if (showStickyTabs && folder != null && folderState != null) {
+                val pinTabs = showStickyTabs && folder != null && folderState != null
+                if (pinTabs || showPinnedSearch) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -1417,27 +1437,35 @@ fun DetailScreen(
                             .background(pageColor)
                             .padding(top = topBarContentPadding()),
                     ) {
-                        // The local search's results row stays on screen with the tabs:
-                        // a long result list should not need a scroll back up to play it.
-                        if (resultsBarShown) {
-                            SearchResultsBar(
-                                count = queue.size,
-                                onPlay = { onPlay(queue) },
-                                onShuffle = { onShuffle(queue) },
+                        // The local search's filter field stays on screen with the tabs: a
+                        // long result list should not need a scroll back up to change the
+                        // text or to play what it found.
+                        if (showPinnedSearch) {
+                            DetailSearchField(
+                                query = query,
+                                onQueryChange = { query = it },
+                                onClose = closeSearch,
+                                autoFocus = false,
+                                onFocused = {},
                                 palette = palette,
+                                type = page.type,
+                                onPlay = if (searchPlays && queue.isNotEmpty()) ({ onPlay(queue) }) else null,
+                                onShuffle = if (searchPlays && queue.isNotEmpty()) ({ onShuffle(queue) }) else null,
                             )
                         }
-                        SegmentedControl(
-                            options = folder.tabs.map { it.label() },
-                            selectedIndex = folder.tabs.indexOf(folderState.tab).coerceAtLeast(0),
-                            onSelect = { onSelectFolderTab(folder.tabs[it]) },
-                            onReselect = { onReselectFolderTab(folder.tabs[it]) },
-                            modifier = Modifier.padding(
-                                horizontal = PAGE_GUTTER,
-                                vertical = if (isCompactLandscape) 4.dp else 8.dp,
-                            ),
-                        )
-                        HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+                        if (pinTabs && folder != null && folderState != null) {
+                            SegmentedControl(
+                                options = folder.tabs.map { it.label() },
+                                selectedIndex = folder.tabs.indexOf(folderState.tab).coerceAtLeast(0),
+                                onSelect = { onSelectFolderTab(folder.tabs[it]) },
+                                onReselect = { onReselectFolderTab(folder.tabs[it]) },
+                                modifier = Modifier.padding(
+                                    horizontal = PAGE_GUTTER,
+                                    vertical = if (isCompactLandscape) 4.dp else 8.dp,
+                                ),
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+                        }
                     }
                 }
 
@@ -1992,6 +2020,9 @@ private fun DetailSearchField(
     onFocused: () -> Unit,
     palette: ArtworkPalette,
     type: BrowseType,
+    /** Play and Shuffle for what the filter left, kept inside the field to save the row they used to take. */
+    onPlay: (() -> Unit)? = null,
+    onShuffle: (() -> Unit)? = null,
 ) {
     // Opened by a tap on a button, which is as clear a statement of intent as
     // the keyboard is going to get — so it comes up with the field rather than
@@ -2008,8 +2039,8 @@ private fun DetailSearchField(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = HEADER_GUTTER)
-            .padding(bottom = 10.dp)
-            .height(46.dp)
+            .padding(bottom = SEARCH_FIELD_GAP)
+            .height(SEARCH_FIELD_HEIGHT)
             .clip(PILL_SHAPE)
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
             .border(0.5.dp, Color.White.copy(alpha = 0.10f), PILL_SHAPE)
@@ -2044,6 +2075,8 @@ private fun DetailSearchField(
                     .focusRequester(focus),
             )
         }
+        if (onPlay != null) SearchFieldAction(BitChordIcons.Play, R.string.play, palette.accent, onPlay)
+        if (onShuffle != null) SearchFieldAction(BitChordIcons.Shuffle, R.string.shuffle, palette.accent, onShuffle)
         Box(
             modifier = Modifier
                 .size(30.dp)
@@ -2119,56 +2152,32 @@ internal fun List<Song>.matching(query: String): List<IndexedValue<Song>> {
 }
 
 /**
- * What a local search found, under the filter box: the count, and Play and
- * Shuffle for just those songs. The header's big pair is folded away while the
- * search is open, and it would have played the whole page anyway.
+ * A plain accent-coloured glyph at the right of [DetailSearchField]: Play or
+ * Shuffle for just what the filter left. The header's big pair is folded away
+ * while the search is open, and it would have played the whole page anyway.
  */
 @Composable
-private fun SearchResultsBar(
-    count: Int,
-    onPlay: () -> Unit,
-    onShuffle: () -> Unit,
-    palette: ArtworkPalette,
+private fun SearchFieldAction(
+    icon: ImageVector,
+    description: Int,
+    tint: Color,
+    onClick: () -> Unit,
 ) {
-    // A fixed height, the same in the list and pinned under the top bar, so the
-    // hand-off between the two is exact: see [RESULTS_BAR_HEIGHT].
-    Row(
+    // Wider than the 30.dp clear button beside it: the row is only 46.dp tall, so
+    // the room for a bigger target is across, and two of these sit side by side.
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .height(RESULTS_BAR_HEIGHT)
-            .padding(horizontal = HEADER_GUTTER),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .size(width = 38.dp, height = SEARCH_FIELD_HEIGHT)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = pluralStringResource(R.plurals.song_count_plural, count, count),
-            style = MaterialTheme.typography.labelLarge,
-            color = palette.onBackgroundVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+        Icon(
+            imageVector = icon,
+            contentDescription = stringResource(description),
+            tint = tint,
+            modifier = Modifier.size(20.dp),
         )
-        // Nothing to play when nothing matches, but the row keeps its height, so the
-        // list under it does not jump as the text is typed.
-        if (count > 0) {
-            // Both outlined, so what was found stays the loudest thing on the page.
-            ActionPill(
-                icon = BitChordIcons.Play,
-                label = stringResource(R.string.play),
-                onClick = onPlay,
-                filled = false,
-                size = 36.dp,
-                horizontalPadding = 14.dp,
-            )
-            ActionPill(
-                icon = BitChordIcons.Shuffle,
-                label = stringResource(R.string.shuffle),
-                onClick = onShuffle,
-                filled = false,
-                size = 36.dp,
-                horizontalPadding = 14.dp,
-            )
-        }
     }
 }
 

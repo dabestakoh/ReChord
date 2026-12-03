@@ -1445,12 +1445,6 @@ fun SettingsScreen(
                         onClick = { onOpenChoice(SettingsChoiceKind.NOW_PLAYING_LAYOUT) },
                     )
                 }
-                if (FeatureLock.available) {
-                    val unlockTitle = stringResource(R.string.unlock_extras)
-                    row(unlockTitle, "unlock", "code", "extra", "extras", "lock", "friends") {
-                        UnlockFeaturesRow()
-                    }
-                }
                 if (searching) {
                     val defaultOptions = listOf(
                         R.string.full_screen_cover_art to listOf("artwork", "cover", "player", "default"),
@@ -3480,6 +3474,12 @@ private fun SettingsCategoryList(onOpen: (SettingsCategory) -> Unit) {
                 title = stringResource(category.title),
                 onClick = { onOpen(category) },
             )
+        }
+        // The friends-only unlock sits last, under Language. Builds with no
+        // list address have nothing to unlock against, so they omit it.
+        if (FeatureLock.available) {
+            RowDivider()
+            UnlockFeaturesRow()
         }
     }
 }
