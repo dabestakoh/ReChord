@@ -54,9 +54,23 @@ internal class StableSessionPlayer(
      */
     private var playWhenReadyReason = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
 
+    /** Position of an unannounced jump, reported once by the next state. */
+    @Volatile private var pendingJumpMs = C.TIME_UNSET
+    @Volatile private var lastGoodState: State? = null
+
     private val relay = object : Player.Listener {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             playWhenReadyReason = reason
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            // SessionPlayer announces mix jumps and receiver seeks this way; the
+            // state snapshot alone cannot tell a controller the clock moved.
+            if (reason == Player.DISCONTINUITY_REASON_INTERNAL) pendingJumpMs = newPosition.positionMs
         }
 
         override fun onEvents(player: Player, events: Player.Events) {
@@ -73,10 +87,22 @@ internal class StableSessionPlayer(
         delegate.removeListener(relay)
         delegate = next
         next.addListener(relay)
+        playWhenReadyReason = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
         invalidateState()
     }
 
     override fun getState(): State {
+        if (released) return State.Builder().build()
+        // A deck released mid-handback can throw on read; keep the last good
+        // snapshot instead of taking the session down.
+        return try {
+            buildState().also { lastGoodState = it }
+        } catch (e: RuntimeException) {
+            lastGoodState ?: State.Builder().build()
+        }
+    }
+
+    private fun buildState(): State {
         if (released) return State.Builder().build()
         val p = delegate
         val timeline = p.currentTimeline
@@ -94,7 +120,7 @@ internal class StableSessionPlayer(
             .setAvailableCommands(p.availableCommands)
             .setPlayWhenReady(p.playWhenReady, playWhenReadyReason)
             .setPlaybackState(playbackState)
-            .setPlaybackSuppressionReason(p.playbackSuppressionReason)
+            .setPlaybackSuppressionReason(if (p.isPlaying) Player.PLAYBACK_SUPPRESSION_REASON_NONE else p.playbackSuppressionReason)
             .setPlayerError(p.playerError)
             .setRepeatMode(p.repeatMode)
             .setShuffleModeEnabled(p.shuffleModeEnabled)
@@ -111,7 +137,7 @@ internal class StableSessionPlayer(
             .setDeviceVolume(p.deviceVolume)
             .setIsDeviceMuted(p.isDeviceMuted)
             .setPlaylist(
-                if (timeline.isEmpty) timeline else QueueOrderTimeline(timeline),
+                if (timeline.isEmpty) timeline else QueueOrderTimeline(timeline, p.currentMediaItemIndex, p.duration),
                 p.currentTracks,
                 p.mediaMetadata,
             )
@@ -120,6 +146,13 @@ internal class StableSessionPlayer(
             .setContentPositionMs { delegate.currentPosition }
             .setContentBufferedPositionMs { delegate.bufferedPosition }
             .setTotalBufferedDurationMs { delegate.totalBufferedDuration }
+            .apply {
+                val jump = pendingJumpMs
+                if (jump != C.TIME_UNSET) {
+                    pendingJumpMs = C.TIME_UNSET
+                    setPositionDiscontinuity(Player.DISCONTINUITY_REASON_INTERNAL, jump)
+                }
+            }
             .build()
     }
 
@@ -303,7 +336,20 @@ internal class StableSessionPlayer(
  * wrong track.
  */
 @OptIn(UnstableApi::class)
-internal class QueueOrderTimeline(timeline: Timeline) : ForwardingTimeline(timeline) {
+internal class QueueOrderTimeline(
+    timeline: Timeline,
+    private val durationWindowIndex: Int = C.INDEX_UNSET,
+    private val durationMs: Long = C.TIME_UNSET,
+) : ForwardingTimeline(timeline) {
+    /** A Cast or watch receiver owns the clock, so its duration replaces the paused local deck's. */
+    override fun getWindow(windowIndex: Int, window: Timeline.Window, defaultPositionProjectionUs: Long): Timeline.Window {
+        super.getWindow(windowIndex, window, defaultPositionProjectionUs)
+        if (windowIndex == durationWindowIndex && durationMs != C.TIME_UNSET && durationMs >= 0) {
+            window.durationUs = androidx.media3.common.util.Util.msToUs(durationMs)
+        }
+        return window
+    }
+
     override fun getNextWindowIndex(windowIndex: Int, repeatMode: Int, shuffleModeEnabled: Boolean): Int =
         timeline.getNextWindowIndex(windowIndex, repeatMode, false)
 
