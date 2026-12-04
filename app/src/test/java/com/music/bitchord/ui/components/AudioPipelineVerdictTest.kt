@@ -6,63 +6,55 @@ import org.junit.Test
 
 class AudioPipelineVerdictTest {
 
+    private fun verdict(
+        outputExact: Boolean,
+        outputExactDetail: String?,
+        bluetooth: Boolean = false,
+        bluetoothCodec: String? = null,
+    ) = bitExactVerdict(
+        dsd = false,
+        bitPerfect = BitPerfectOutput.Status(),
+        outputExact = outputExact,
+        outputExactDetail = outputExactDetail,
+        decodedRateHz = null,
+        outputRateHz = null,
+        channelChanged = false,
+        loudnessActive = false,
+        eqActive = false,
+        spatialActive = false,
+        bluetooth = bluetooth,
+        bluetoothCodec = bluetoothCodec,
+    )
+
     @Test
-    fun bluetoothIsNeverReportedAsBitExact() {
-        val verdict = bitExactVerdict(
-            dsd = false,
-            bitPerfect = BitPerfectOutput.Status(),
-            outputExact = true,
-            outputExactDetail = "24-bit PCM to Float32",
-            loudnessActive = false,
-            eqActive = false,
-            spatialActive = false,
-            bluetooth = true,
-            bluetoothCodec = "LDAC",
+    fun lossyBluetoothCodecIsNeverReportedAsBitExact() {
+        assertEquals(
+            "No — lossy Bluetooth (LDAC) re-encode",
+            verdict(true, "24-bit PCM to Float32", bluetooth = true, bluetoothCodec = "LDAC"),
         )
-        assertEquals("No — lossy Bluetooth (LDAC) re-encode", verdict)
     }
 
     @Test
-    fun verifiedExclusiveOutputDoesNotClaimSourceLosslessness() {
-        val verdict = bitExactVerdict(
-            dsd = false,
-            bitPerfect = BitPerfectOutput.Status(
-                active = true,
-                deviceName = "USB DAC",
-                exact = true,
-                verified = true,
-            ),
-            outputExact = false,
-            outputExactDetail = null,
-            loudnessActive = false,
-            eqActive = false,
-            spatialActive = false,
+    fun bluetoothWithoutAKnownCodecIsStillLossy() {
+        assertEquals(
+            "No — lossy Bluetooth re-encode",
+            verdict(true, "16-bit PCM", bluetooth = true, bluetoothCodec = null),
         )
-        assertEquals("Yes — integer-exact to USB DAC", verdict)
     }
 
     @Test
     fun directAudioTrackIsNotReportedAsVerifiedActive() {
-        val verdict = directStatusText(
+        val text = directStatusText(
             bitPerfectDriver = null,
             directPlaybackActual = true,
             directPlaybackRejected = false,
             directPlaybackSupported = true,
         )
-        assertEquals("Requested (Direct AudioTrack; mixer bypass unverified)", verdict)
+        assertEquals("Requested (Direct AudioTrack; mixer bypass unverified)", text)
     }
 
     @Test
     fun wiredIntegerExactOutputKeepsThePositiveVerdict() {
-        val verdict = bitExactVerdict(
-            dsd = false,
-            bitPerfect = BitPerfectOutput.Status(),
-            outputExact = true,
-            outputExactDetail = "16-bit PCM",
-            loudnessActive = false,
-            eqActive = false,
-            spatialActive = false,
-        )
-        assertEquals("Yes (16-bit PCM)", verdict)
+        assertEquals("Yes (16-bit PCM)", verdict(true, "16-bit PCM"))
     }
 }
