@@ -58,6 +58,7 @@ When upstream changes conflict with any of the following ReChord areas, retain R
 | Upstream Tag | Upstream Commit | ReChord Merge Commit (`develop`) | Notes |
 | --- | --- | --- | --- |
 | `v1.10` | `2135620` | `43dab3b` | Selectively ported playback, queue, lyrics, Replay Year, Best Part, Animated Lyrics Share, and Default-skin-only AutoMix artwork transitions; omitted Google Drive Backup, on-demand AutoMix model downloads, Radio tab, Diwali overlay, and manual YT Premium toggle. |
+| `v1.10.1` | `f4170ce2` | pending (`feature/upstream-bitchord-1.10.1`) | Ported security/privacy, scrobble outbox, account transition journal, addon/WebDAV hardening, download durability, JNI guards, updater verification, playback safety fixes, StableSessionPlayer facade, lyrics provider removal (Musixmatch, PaxSenix). Skipped: usb_transport short-packet policy, BitPerfect sink/idle-release, TV CI upload, debug download harness, version bumps. |
 
 ### Pre-Merge Audit Commands
 Before committing any future upstream sync, run these checks from the repository root:
