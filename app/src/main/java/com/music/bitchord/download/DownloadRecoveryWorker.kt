@@ -42,6 +42,7 @@ class DownloadRecoveryWorker(
             )
             Result.success()
         }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
             android.util.Log.w("DownloadRecovery", "recovery start failed: ${it.message}", it)
             Result.retry()
         }

@@ -4377,7 +4377,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * state interleaved.
      */
     fun switchAccount(targetAccountId: String) {
-        if (targetAccountId.isBlank() || targetAccountId == _activeAccountId.value) return
+        if (targetAccountId.isBlank() || targetAccountId == _activeAccountId.value || _accountSwitching.value) return
         val target = authStore.sessions.firstOrNull { it.accountId == targetAccountId } ?: return
         // Checked before anything is detached: finding out there is no profile
         // to activate only after A's party, listener state and Google cookies
@@ -4445,6 +4445,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             when {
                 com.music.bitchord.auth.AccountTransitionRules.isRecoverable(transition, available) -> {
+                    // A target with no profile can never complete: drop the journal instead of replaying it every launch.
+                    if (authStore.sessions.firstOrNull { it.accountId == transition.to }?.profiles.isNullOrEmpty()) {
+                        authStore.clearTransition()
+                        return@launch
+                    }
                     // Resume activating the target; detach state was already cleared.
                     switchAccount(transition.to)
                 }

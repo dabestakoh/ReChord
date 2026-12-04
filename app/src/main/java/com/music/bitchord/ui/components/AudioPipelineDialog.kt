@@ -546,7 +546,7 @@ fun AudioPipelineDialog(
                             eqActive = eqEnabled,
                             spatialActive = spatialAudio,
                             bluetooth = outputStatus.routeKind == AudioRouting.Kind.BLUETOOTH,
-                            bluetoothCodec = outputStatus.bluetoothTelemetry?.codecName,
+                            bluetoothCodec = outputStatus.bluetoothTelemetry?.takeIf { it.hasNamedCodec }?.codecName,
                         ),
                     )
                 }

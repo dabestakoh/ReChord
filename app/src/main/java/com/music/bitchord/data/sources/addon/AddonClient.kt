@@ -388,6 +388,9 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
             redirect?.let { next ->
                 redirects++
                 if (redirects > MAX_REDIRECTS) throw AddonException("Addon redirected too many times")
+                if (next.startsWith("http://", ignoreCase = true) && !com.music.bitchord.data.sources.cleartextPermitted(next)) {
+                    throw AddonException("Addon redirected to an insecure address")
+                }
                 currentUrl = next
                 continue
             }

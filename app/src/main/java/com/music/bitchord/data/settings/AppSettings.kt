@@ -2870,6 +2870,7 @@ object AppSettings {
         "downloaded_tracks",
         "downloaded_tracks_metadata",
         "downloaded_collections",
+        "pending_download_jobs_v1",
         KEY_LOCAL_MUSIC_FOLDER_URI,
         KEY_LOCAL_MUSIC_SCAN_MODE,
         KEY_LOCAL_MUSIC_FOLDERS,

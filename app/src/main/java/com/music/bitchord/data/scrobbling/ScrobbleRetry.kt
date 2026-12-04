@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -72,6 +73,7 @@ object ScrobbleRetry {
 
     /** The account a queued Last.fm listen belongs to, or "" when signed out. */
     fun lastFmAccount(): String {
+        if (AppSettings.lastfmSessionKey.value.isBlank()) return ""
         val username = AppSettings.lastfmUsername.value.trim()
         if (username.isNotEmpty()) return "lastfm:$username"
         val sessionKey = AppSettings.lastfmSessionKey.value
@@ -166,7 +168,11 @@ object ScrobbleRetry {
      * have switched or signed out since the queue was written, and a listen
      * must never be submitted under an account it does not belong to.
      */
-    suspend fun flush() {
+    suspend fun flush() = flushLock.withLock { flushLocked() }
+
+    private val flushLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun flushLocked() {
         val box = requireOutbox() ?: return
         val scrobblingAvailable = AppSettings.scrobblingAvailable
         val lastFm =

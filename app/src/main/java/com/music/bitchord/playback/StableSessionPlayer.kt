@@ -143,9 +143,9 @@ internal class StableSessionPlayer(
             )
             .setPlaylistMetadata(p.playlistMetadata)
             .setCurrentMediaItemIndex(p.currentMediaItemIndex)
-            .setContentPositionMs { delegate.currentPosition }
-            .setContentBufferedPositionMs { delegate.bufferedPosition }
-            .setTotalBufferedDurationMs { delegate.totalBufferedDuration }
+            .setContentPositionMs { runCatching { delegate.currentPosition }.getOrDefault(0L) }
+            .setContentBufferedPositionMs { runCatching { delegate.bufferedPosition }.getOrDefault(0L) }
+            .setTotalBufferedDurationMs { runCatching { delegate.totalBufferedDuration }.getOrDefault(0L) }
             .apply {
                 val jump = pendingJumpMs
                 if (jump != C.TIME_UNSET) {

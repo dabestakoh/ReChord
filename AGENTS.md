@@ -3,7 +3,7 @@
 Canonical standards: [RECHORD-STANDARDS.md](docs/RECHORD-STANDARDS.md) · Upstream syncs: [UPSTREAM-SYNC-POLICY.md](docs/UPSTREAM-SYNC-POLICY.md).
 
 ## Architecture Map
-- **Modules:** `:shared` (KMP domain/network/Ktor), `:sharedUi` (Compose Multiplatform UI), `:app` (Phone/Tablet/DAP/Car, `dev`/`prod`), `:tv` (Android TV), `:wearos` (Wear OS), `native/` (C++ USB/FFmpeg), `backend/` (Go Listen Together + diagnostics), `web/` (TypeScript web app & extension).
+- **Modules:** `:shared` (KMP domain/network/Ktor), `:sharedUi` (Compose Multiplatform UI), `:app` (Phone/Tablet/DAP/Car, `dev`/`prod`), `:tv` (Android TV), `:wearos` (Wear OS), `native/` (C++ USB/FFmpeg), `backend/` (Go Listen Together), `web/` (TypeScript web app & extension).
 - **App Packages (`app/src/main/java/com/music/bitchord/`):** `auth`, `data`, `download`, `playback` (Media3 + USB/DAP bit-perfect audio), `ui`, `wear`, `widget`.
 - **Pattern:** `StateFlow` singleton holders/repositories + Jetpack Compose (Material 3) + Media3 `PlaybackService` (no Hilt/Koin, no Room, no XML screen layouts).
 

@@ -158,7 +158,7 @@ object AppUpdateChecker {
                 ?.let { return it }
         }
         return apks.firstOrNull { asset ->
-            asset.name.substringBeforeLast('.').substringAfter(prefix).none { it == '_' }
+            asset.name.substringBeforeLast('.').drop(prefix.length).none { it == '_' }
         }
     }
 

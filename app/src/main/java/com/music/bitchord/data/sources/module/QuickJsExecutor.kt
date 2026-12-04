@@ -300,15 +300,16 @@ internal object QuickJsExecutor {
 
         TrackLog.d(TAG, "QuickJsExecutor.callExport($moduleId, $functionName) args=$args")
         return withContext(Dispatchers.Default) {
+            // Marked busy from before the engine is acquired until it is returned, so
+            // eviction cannot close this module's pool while an engine is being built.
+            pool.inUse.incrementAndGet()
             val qjs = try {
                 acquire(moduleId, pool)
             } catch (e: Throwable) {
+                pool.inUse.decrementAndGet()
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 return@withContext Result.failure(e)
             }
-            // Marked busy for as long as the engine is out, so eviction can
-            // see that this module is not a candidate for closing.
-            pool.inUse.incrementAndGet()
             val cancellation = kotlinx.coroutines.currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
                 if (cause is kotlinx.coroutines.CancellationException) {
                     runCatching { qjs.interruptEvaluation() }

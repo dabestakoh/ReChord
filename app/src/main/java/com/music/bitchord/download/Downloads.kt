@@ -1192,7 +1192,9 @@ object Downloads {
             DownloadSession.retitle(id, plan.track)
             transfer(context, song, plan)
         } catch (e: CancellationException) {
-            clear(id)
+            // A service torn down mid-download keeps its journal entry so recovery can resume it;
+            // [cancel] already clears the ones the user called off.
+            if (serviceAlive || synchronized(lock) { id !in pendingJobs }) clear(id)
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "download failed for $id: ${e.message}", e)
