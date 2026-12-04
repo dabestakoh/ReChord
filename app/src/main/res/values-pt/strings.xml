@@ -1501,8 +1501,6 @@
     <string name="home_recently_played">Reproduzidas recentemente</string>
     <string name="home_trending">Em alta</string>
     <string name="diagnostics">Diagnóstico</string>
-    <string name="send_diagnostic_report">Enviar relatório de diagnóstico</string>
-    <string name="diagnostic_report_github">Publica um relatório sem dados confidenciais no GitHub.</string>
     <string name="export_diagnostic_log">Exportar registro de diagnóstico</string>
     <string name="diagnostic_report_error">Não foi possível abrir ou exportar o relatório de diagnóstico.</string>
     <string name="now_playing_layout">Layout do leitor</string>

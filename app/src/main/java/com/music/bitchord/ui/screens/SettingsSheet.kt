@@ -2049,11 +2049,9 @@ fun SettingsScreen(
         }
 
         if (shows(SettingsCategory.DIAGNOSTICS)) {
-            val sendTitle = stringResource(R.string.send_diagnostic_report)
             val exportTitle = stringResource(R.string.export_diagnostic_log)
             val reportError = stringResource(R.string.diagnostic_report_error)
             val diagnosticsScope = rememberCoroutineScope()
-            var sendingReport by remember { mutableStateOf(false) }
             val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
                 if (uri != null) diagnosticsScope.launch {
                     val result = withContext(Dispatchers.IO) {
@@ -2067,34 +2065,6 @@ fun SettingsScreen(
                 }
             }
             SearchableSettingsGroup(search, header = stringResource(R.string.diagnostics)) {
-                row(sendTitle, "crash", "github") {
-                    SettingsRow(
-                        icon = SfIcons.Miscellaneous,
-                        title = sendTitle,
-                        subtitle = stringResource(R.string.diagnostic_report_github),
-                        enabled = AppDiagnostics.canSubmit && !sendingReport,
-                        onClick = {
-                            if (!sendingReport) {
-                                sendingReport = true
-                                diagnosticsScope.launch {
-                                    try {
-                                        val result = withContext(Dispatchers.IO) {
-                                            runCatching { AppDiagnostics.submit(context) }
-                                        }
-                                        val message = result.fold(
-                                            onSuccess = { "${context.getString(R.string.done)} · #$it" },
-                                            onFailure = { "$sendTitle · ${context.getString(R.string.failed)}" },
-                                        )
-                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                                    } finally {
-                                        sendingReport = false
-                                    }
-                                }
-                            }
-                        },
-                        trailing = if (sendingReport) ({ CircularProgressIndicator(Modifier.size(18.dp)) }) else null,
-                    )
-                }
                 row(exportTitle, "crash", "logs") {
                     SettingsRow(
                         icon = SfIcons.Download,

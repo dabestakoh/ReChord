@@ -3,9 +3,6 @@ package com.music.bitchord.data
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
-import java.net.URI
-import javax.net.ssl.HttpsURLConnection
-import org.json.JSONObject
 import android.os.Build
 import android.util.AtomicFile
 import com.music.bitchord.BuildConfig
@@ -74,38 +71,6 @@ internal object AppDiagnostics {
             appendLine()
             appendLine("Recent app events")
             appendLine(recent)
-        }
-    }
-
-    private val submitUrl = runCatching {
-        val base = URI(BuildConfig.DIAGNOSTICS_SERVER.trim().trimEnd('/'))
-        require(base.scheme == "https" && base.host != null && base.userInfo == null &&
-            base.query == null && base.fragment == null)
-        URI(base.toString() + "/api/diagnostics").toURL()
-    }.getOrNull()
-
-    val canSubmit: Boolean get() = submitUrl != null
-
-    /** The caller runs this on the IO dispatcher. */
-    fun submit(context: Context): Int {
-        val url = checkNotNull(submitUrl)
-        val connection = url.openConnection() as HttpsURLConnection
-        try {
-            val body = JSONObject().put("report", report(context).take(10_000)).toString().toByteArray()
-            connection.requestMethod = "POST"
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 15_000
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.setFixedLengthStreamingMode(body.size)
-            connection.outputStream.use { it.write(body) }
-            check(connection.responseCode == 201)
-            return connection.inputStream.bufferedReader().use {
-                JSONObject(it.readText()).getInt("number").also { number -> check(number > 0) }
-            }
-        } finally {
-            connection.disconnect()
         }
     }
 

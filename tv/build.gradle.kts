@@ -95,8 +95,6 @@ android {
             "LISTEN_TOGETHER_SERVER",
             "\"${listenTogetherServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
-        val diagnosticsServer = providers.environmentVariable("RECHORD_DIAGNOSTICS_SERVER").orNull.orEmpty()
-        buildConfigField("String", "DIAGNOSTICS_SERVER", "\"${diagnosticsServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         // The friends-only unlock is a phone feature. The TV compiles the same
         // FeatureLock, which only needs the field to exist; empty means no list.
         buildConfigField("String", "UNLOCK_LIST_URL", "\"\"")

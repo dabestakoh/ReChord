@@ -80,8 +80,6 @@ android {
             "LISTEN_TOGETHER_SERVER",
             "\"${listenTogetherServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
-        val diagnosticsServer = providers.environmentVariable("RECHORD_DIAGNOSTICS_SERVER").orNull.orEmpty()
-        buildConfigField("String", "DIAGNOSTICS_SERVER", "\"${diagnosticsServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         // Where the friends-only unlock list is kept (a plain file of one-way
         // fingerprints, never the codes). Empty is supported: the unlock row is
         // simply not offered. Must be https. See FeatureLock.
