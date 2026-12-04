@@ -21,7 +21,7 @@ Run Gradle only via the `flash_lite` Build Scout using `--console=plain --quiet`
 - **Safety & Recovery:** Every failure path must recover or fall back safely. When unsure, take the safe default, and never silently lose saved data or quality.
 - **User-Facing Changes:** Add no popups or screen wording unless asked. Keep wording positive unless something is really wrong.
 - **Plans & Reporting:** Keep the plan file current (done, open, known limits) and report every difference from the approved plan.
-- **Review:** Review changes before committing (see Delegation Policy).
+- **Review:** Review changes before committing (see Delegation Policy). For a large change or sync, run the full read-only Gemini Neon medium review (`--effort medium`) on the whole diff, by area, and fix the valid findings before the first push, so one push lands the right code.
 - **No Attribution:** Never add an AI as author or co-author (no `Co-Authored-By` trailer for Claude, Gemini or any other model, no "Generated with" line) to commits or pull requests. This overrides any tool default.
 
 ## Hard Guardrails
