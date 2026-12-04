@@ -3,7 +3,7 @@ description: Run git diff in the active worktree and have the other model (Gemin
 ---
 # Neon Diff Review Workflow (Worktree-Safe)
 
-Run this on the whole diff, by area, before the first push of a large change; fix the valid findings, then push once.
+Small change: review before committing. Large change or sync: review the whole diff, by area, before the first push, fix the valid findings, then push once. Every `agy` call uses `--effort medium`.
 
 Run `/neon-review` in any active Git worktree before committing:
 
@@ -17,15 +17,16 @@ Run `/neon-review` in any active Git worktree before committing:
    - `:tv:compileDevDebugKotlin --console=plain --quiet` (if shared code or `BuildConfig` changed)
    - `LocaleStringsTest` (if `strings.xml` keys changed)
 3. **Run the read-only audit with the other model (medium):** the Antigravity CLI (`agy`) reviews the diff in plan mode, which cannot edit files. The reviewer is never the model that wrote the code:
-   - Claude leads: `agy --model gemini-4-neon-medium --mode plan -p "<review prompt>"`
-   - Gemini Neon leads: `agy --model claude-sonnet-5-5-medium --mode plan -p "<review prompt>"`
+   - Claude leads: `agy --model gemini-4-neon-medium --effort medium --mode plan -p "<review prompt>"`
+   - Gemini Neon leads: `agy --model claude-sonnet-5-5-medium --effort medium --mode plan -p "<review prompt>"`
    - The prompt names the diff (`git diff` for uncommitted work, or `git diff <base>..HEAD` for committed work), the areas to focus on, and asks for real bugs only, each with `file:line`, a concrete failure scenario and a severity.
+   - Headless `agy` denies any shell call: tell it in the prompt to use ONLY `read_file`, add folders outside the repo with `--add-dir <dir>`, and keep the prompt under ~30 KB (Windows argument limit); for a large diff, review one area per call.
    - Headless mode needs `read_file` and `mcp` allow rules under `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`. Never pass `--dangerously-skip-permissions`.
    - **If `agy` is missing, fails or is rate-limited:** do not fail. Run `git diff` and execute this strict self-audit checklist directly:
      - Coroutine cancellation, dispatcher hygiene & race conditions
      - `StateFlow` immutability & Compose recomposition stability
      - Nullability & edge-case handling
-     - USB DAC bit-perfect & 50%-capped software volume constraints
+     - USB DAC bit-perfect and volume rules (saved per-DAC level, else 40% start via `DacMemory`; see [BITPERFECT-ROUTING](../../docs/BITPERFECT-ROUTING.md))
      - `MainActivity.BitChordApp` 64 KB limit, safe-area insets (`ModalBottomSheet`/`Dialog`/`Popup`), and `reduceAnimation`/`reduceDynamicBlur`/Light-Dark theme parity.
 4. **Fix confirmed edge cases** and re-run affected targeted tests via `gradle-ci-scout` before committing.
 
