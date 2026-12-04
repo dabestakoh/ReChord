@@ -1533,7 +1533,7 @@ fun SettingsScreen(
                 val syncedLyricsTitle = stringResource(R.string.synced_lyrics)
                 // Carries the keywords of the rows that only appear once it is on,
                 // so searching "lrclib" or "translation" while off still finds the toggle.
-                row(syncedLyricsTitle, "lyrics", "translation", "lrclib", "musixmatch", "poster") {
+                row(syncedLyricsTitle, "lyrics", "translation", "lrclib", "poster") {
                     SettingsRow(
                         icon = SfIcons.Notes,
                         title = syncedLyricsTitle,
@@ -1595,7 +1595,7 @@ fun SettingsScreen(
                         )
                     }
                     val lyricsSourcesTitle = stringResource(R.string.lyrics_sources)
-                    row(lyricsSourcesTitle, "lyrics", "lrclib", "musixmatch") {
+                    row(lyricsSourcesTitle, "lyrics", "lrclib") {
                         SettingsRow(
                             icon = SfIcons.Language,
                             title = lyricsSourcesTitle,

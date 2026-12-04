@@ -1909,7 +1909,7 @@ class PlaybackService : MediaLibraryService() {
         incoming.addAnalyticsListener(formatListener)
         adoptFormatOf(incoming)
 
-        mediaSession?.player = newSessionPlayer(incoming, requireNotNull(crossfade))
+        switchSessionPlayer(incoming, requireNotNull(crossfade))
 
         // The queue moving on used to arrive here as an item transition on the
         // one player that owned the queue. It cannot any more — the incoming
@@ -1924,6 +1924,9 @@ class PlaybackService : MediaLibraryService() {
             reason = Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
             alreadyAudible = true,
         )
+        // A blended advance never reaches the listener-driven prune above: do
+        // it here so consumed USER_QUEUE rows cannot be replayed by repeat-all.
+        QueueCoordinator.consumePlayedUserQueue(incoming)
 
         // A crossfade starts the incoming item on the player that was idle, so
         // it never delivers onMediaItemTransition to playbackListener. Keep
@@ -2012,8 +2015,14 @@ class PlaybackService : MediaLibraryService() {
      * play right up to the moment it is released.
      */
     private fun publishWidgetState(playing: Boolean? = null) {
-        val exoPlayer = player ?: return
-        val song = exoPlayer.currentMediaItem?.toSong() ?: return
+        val exoPlayer = player
+        val song = exoPlayer?.currentMediaItem?.toSong()
+        if (song == null) {
+            // Clearing the queue is a real state: do not leave the launcher
+            // and the watch showing the last track's controls forever.
+            MediaWidgetSnapshot.save(this, MediaWidgetSnapshot.EMPTY)
+            return
+        }
         // LikeState only knows ratings this process has seen: a fresh service
         // started from the widget or a restart has none until something seeds
         // it. Unknown is not "not liked", so keep what was last published for
@@ -2512,3 +2521,49 @@ internal fun lyricsSettingChanges(
 ): Flow<List<Any>> = combine(synced, sources, order, prioritizeSyllableSync) { s, src, o, p ->
     listOf(s, src, o, p)
 }.distinctUntilChanged()
+
+/** The session wrapper when present, because it routes pause to the active speaker. */
+internal fun sleepPauseTarget(sessionPlayer: Player?, localPlayer: Player?): Player? = sessionPlayer ?: localPlayer
+
+/** A valid index even when the player is empty. */
+internal fun safeCurrentIndex(current: Int, count: Int): Int =
+    if (count <= 0) 0 else current.coerceIn(0, count - 1)
+
+/** Version swaps are local-only; a remote speaker would be left playing the old cut. */
+internal fun shouldDeferVersionSwap(remoteSpeakerActive: Boolean): Boolean = remoteSpeakerActive
+
+/** Releases old focus owners before starting the replacement player. */
+internal fun retireThenStart(oldActive: ExoPlayer, oldSpare: ExoPlayer, newActive: ExoPlayer, playWhenReady: Boolean) {
+    oldActive.release()
+    oldSpare.release()
+    newActive.playWhenReady = playWhenReady
+}
+
+/** System/companion controllers that legitimately drive the media session. */
+private val TRUSTED_CONTROLLER_PACKAGES = setOf(
+    "android",
+    "com.android.systemui",
+    "com.android.bluetooth",
+    "com.google.android.gms",
+    "com.google.android.googlequicksearchbox",
+    "com.google.android.projection.gearhead",
+    "com.google.android.wearable.app",
+)
+
+/**
+ * Only this app, its system media surfaces, and the automotive/assistant
+ * controllers may connect. A random installed app must not be able to browse
+ * the library or send transport/custom commands.
+ */
+internal fun isControllerAllowed(
+    packageName: String,
+    ownPackage: String,
+    trusted: Boolean,
+    automotive: Boolean,
+    autoCompanion: Boolean,
+): Boolean = packageName == ownPackage ||
+    trusted ||
+    automotive ||
+    autoCompanion ||
+    packageName in TRUSTED_CONTROLLER_PACKAGES
+

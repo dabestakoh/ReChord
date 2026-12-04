@@ -261,7 +261,8 @@ internal class ExclusiveTransport private constructor(
         ): ExclusiveTransport {
             val outputs = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             val wired = outputs.firstOrNull(::isWiredHiResDevice)
-            val offered = wired?.sampleRates?.takeIf { it.isNotEmpty() }?.toList() ?: BitPerfectPcm.STANDARD_RATES
+                ?: throw BitPerfectTransportException("no_wired_output")
+            val offered = wired.sampleRates.takeIf { it.isNotEmpty() }?.toList() ?: BitPerfectPcm.STANDARD_RATES
             val rates = if (convert) BitPerfectPcm.rankRates(rate, offered + rate).take(MAX_RATE_ATTEMPTS) else listOf(rate)
             val depths = if (convert) listOf(32, 24, 16).filter { it <= sourceBits } else listOf(sourceBits)
             var openedRate = rate
@@ -271,7 +272,7 @@ internal class ExclusiveTransport private constructor(
                 for (bits in depths) {
                     if (skipExact && candidate == rate && bits == sourceBits) continue
                     try {
-                        handle = ExclusiveNative.open(candidate, channels, bits, wired?.id ?: 0)
+                        handle = ExclusiveNative.open(candidate, channels, bits, wired.id)
                         openedRate = candidate
                         break@search
                     } catch (error: IllegalStateException) {
@@ -284,6 +285,12 @@ internal class ExclusiveTransport private constructor(
             if (handle == 0L) throw BitPerfectTransportException("exclusive_unavailable", failure)
             try {
                 val device = ExclusiveNative.device(handle)
+                // AAudio may ignore the requested device and open the default
+                // route. Never accept a stream that is not on the wired DAC we
+                // asked for; the owner will report the accurate fallback.
+                if (device != wired.id) {
+                    throw BitPerfectTransportException("exclusive_device_mismatch")
+                }
                 val name = outputs.firstOrNull { it.id == device }?.productName?.toString()
                     ?.takeIf { it.isNotBlank() } ?: "AAudio"
                 return ExclusiveTransport(
@@ -297,7 +304,10 @@ internal class ExclusiveTransport private constructor(
                 )
             } catch (error: Exception) {
                 ExclusiveNative.close(handle)
-                throw BitPerfectTransportException("exclusive_unavailable", error)
+                // Keep a specific reason (exclusive_device_mismatch) intact so
+                // the owner can report the accurate fallback.
+                throw error as? BitPerfectTransportException
+                    ?: BitPerfectTransportException("exclusive_unavailable", error)
             }
         }
     }

@@ -42,21 +42,6 @@ enum class LyricsSource(
         detail = "QQ Music karaoke timings through BetterLyrics",
         wordSynced = true,
     ),
-    PAXSENIX(
-        label = "PaxSenix",
-        detail = "Apple Music timings through the original keyless provider",
-        wordSynced = true,
-    ),
-    PAXSENIX_SPOTIFY(
-        label = "PaxSenix: Spotify",
-        detail = "Spotify lyrics with PaxSenix fallback; API key required",
-        wordSynced = false,
-    ),
-    PAXSENIX_MUSIXMATCH(
-        label = "PaxSenix: Musixmatch",
-        detail = "Musixmatch timings with PaxSenix fallback; API key required",
-        wordSynced = true,
-    ),
     LYRICS_PLUS(
         label = "YouLyPlus (LyricsPlus)",
         detail = "Syllable by syllable, on community mirrors",
@@ -98,11 +83,6 @@ enum class LyricsSource(
         detail = "Whole lines only, and always up",
         wordSynced = false,
     ),
-    MUSIXMATCH(
-        label = "Musixmatch",
-        detail = "Whole lines, from the biggest lyrics database there is",
-        wordSynced = false,
-    ),
     DEEZER(
         label = "Deezer",
         detail = "Word, line, or plain lyrics matched by recording",
@@ -133,7 +113,7 @@ enum class LyricsSource(
     companion object {
         /** Every source a listener can see and choose, in default priority. */
         internal val standard: List<LyricsSource> = listOf(
-            LYRICS_PLUS, BETTER_LYRICS, PAXSENIX, LRC_RED, SIMP_MUSIC, LRCLIB, DEEZER,
+            LYRICS_PLUS, BETTER_LYRICS, LRC_RED, SIMP_MUSIC, LRCLIB, DEEZER,
             YOUTUBE_TRANSCRIPT, YOUTUBE_MUSIC, NETEASE, QQ_MUSIC, KUGOU, YOUTUBE_AUTO_CAPTIONS,
         )
         val offered: List<LyricsSource> = standard + entries.filterNot { it.hidden || it in standard }
