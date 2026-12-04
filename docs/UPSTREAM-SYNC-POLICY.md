@@ -73,3 +73,5 @@ ls -lh app/src/main/assets/*.onnx
 # 3. Confirm no user-facing "BitChord" copy leaked into strings or share/replay UI
 rg -n "BitChord" app/src/main/res/values*/strings.xml sharedUi/src/commonMain/composeResources/values*/strings.xml
 ```
+
+> Part of the ReChord docs: see the [Documentation Map](../AGENTS.md#documentation-map).
