@@ -98,7 +98,7 @@ internal interface QualityUpgradeControllerHost {
         fun releaseBufferedPlayer(target: ExoPlayer)
         fun updatePlayerBufferRoles(outgoing: ExoPlayer, incoming: ExoPlayer)
         fun refreshRoute()
-        fun newSessionPlayer(player: Player, crossfade: CrossfadeController): SessionPlayer
+        fun switchSessionPlayer(player: Player, crossfade: CrossfadeController)
         fun refreshCustomLayouts()
         fun adoptFormatOf(incoming: ExoPlayer)
         fun adoptPlayer(outgoing: ExoPlayer, incoming: ExoPlayer)
@@ -417,7 +417,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
         incoming.addListener(playbackListener)
         incoming.addAnalyticsListener(formatListener)
         adoptFormatOf(incoming)
-        mediaSession?.player = newSessionPlayer(incoming, requireNotNull(crossfade))
+        switchSessionPlayer(incoming, requireNotNull(crossfade))
         crossfade?.listenTo(incoming)
         currentAudioInputFormat = incoming.audioFormat
         dsp.activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(currentAudioInputFormat?.sampleMimeType)

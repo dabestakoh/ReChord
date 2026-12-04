@@ -13,6 +13,7 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.BoundedQueueEdits
+import com.music.bitchord.playback.asSessionPlayer
 import com.music.bitchord.playback.EXTRA_QUEUE_BULK_ENTRY_IDS
 import com.music.bitchord.playback.EXTRA_QUEUE_BULK_ENTRY_ID_PRESENT
 import com.music.bitchord.playback.EXTRA_QUEUE_BULK_MEDIA_IDS
@@ -440,7 +441,7 @@ internal suspend fun SessionQueue.replayFromHistory(args: Bundle): Boolean {
     if (!settleQueueUndoEdit() || ListenTogether.state.value.controlsLocked ||
         ListenTogether.state.value.inParty || boundedEditState.contextGeneration != contextGeneration
     ) return false
-    val activePlayer = mediaSession?.player as? SessionPlayer ?: return false
+    val activePlayer = mediaSession?.player.asSessionPlayer() ?: return false
     val from = (0 until activePlayer.mediaItemCount)
         .filter { activePlayer.getMediaItemAt(it) === original }.singleOrNull() ?: return false
     if (!activePlayer.replayFromHistory(from)) return false

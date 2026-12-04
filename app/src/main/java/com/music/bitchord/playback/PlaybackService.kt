@@ -202,6 +202,7 @@ internal class ManualUpgradeThrottle(private val cooldownMs: Long) {
 class PlaybackService : MediaLibraryService() {
 
     private var mediaSession: MediaLibrarySession? = null
+    private var sessionFacade: StableSessionPlayer? = null
     private val runtime = Runtime.getRuntime()
     private val memoryBudget by lazy {
         PlaybackMemoryBudget(runtime.maxMemory(), getSystemService(ActivityManager::class.java)?.isLowRamDevice == true)
@@ -637,8 +638,8 @@ class PlaybackService : MediaLibraryService() {
         override fun refreshRoute(): Unit =
             this@PlaybackService.refreshRoute()
 
-        override fun newSessionPlayer(player: Player, crossfade: CrossfadeController): SessionPlayer =
-            this@PlaybackService.newSessionPlayer(player, crossfade)
+        override fun switchSessionPlayer(player: Player, crossfade: CrossfadeController) =
+            this@PlaybackService.switchSessionPlayer(player, crossfade)
 
         override fun refreshCustomLayouts(): Unit =
             buttons.refreshCustomLayouts()
@@ -719,8 +720,8 @@ class PlaybackService : MediaLibraryService() {
         override fun updatePlayerBufferRoles(outgoing: ExoPlayer, incoming: ExoPlayer): Unit =
             this@PlaybackService.updatePlayerBufferRoles(outgoing, incoming)
 
-        override fun newSessionPlayer(player: Player, crossfade: CrossfadeController): SessionPlayer =
-            this@PlaybackService.newSessionPlayer(player, crossfade)
+        override fun switchSessionPlayer(player: Player, crossfade: CrossfadeController) =
+            this@PlaybackService.switchSessionPlayer(player, crossfade)
 
         override fun refreshCustomLayouts(): Unit =
             buttons.refreshCustomLayouts()
@@ -1395,7 +1396,7 @@ class PlaybackService : MediaLibraryService() {
                 .collectLatest { enabled ->
                     buttons.refreshCustomLayouts()
                     publishWidgetState()
-                    (mediaSession?.player as? SessionPlayer)?.onShuffleChanged(enabled)
+                    mediaSession?.player.asSessionPlayer()?.onShuffleChanged(enabled)
                 }
         }
         // While the watch is the speaker this process serves its audio, and a
@@ -1605,7 +1606,7 @@ class PlaybackService : MediaLibraryService() {
 
         mediaSession = MediaLibrarySession.Builder(
             this,
-            newSessionPlayer(exoPlayer, controller),
+            StableSessionPlayer(newSessionPlayer(exoPlayer, controller)).also { sessionFacade = it },
             LibraryCallback(this, scope, songCache, catalog, queue, libraryHost),
         )
             .setId(SESSION_ID)
@@ -1643,7 +1644,8 @@ class PlaybackService : MediaLibraryService() {
 
     /** Points the media session at the player that now owns playback. */
     private fun switchSessionPlayer(player: Player, crossfade: CrossfadeController) {
-        mediaSession?.player = newSessionPlayer(player, crossfade)
+        val next = newSessionPlayer(player, crossfade)
+        sessionFacade?.switchTo(next) ?: StableSessionPlayer(next).also { sessionFacade = it; mediaSession?.player = it }
     }
 
     private fun newSessionPlayer(player: Player, crossfade: CrossfadeController) = SessionPlayer(
@@ -1847,7 +1849,7 @@ class PlaybackService : MediaLibraryService() {
             },
             syncedLines = ::loopMixLyrics,
             loudnessGain = dsp::loudnessGainFor,
-            onMixPositionJump = { wrapped -> (mediaSession?.player as? SessionPlayer)?.announceMixPosition(wrapped) },
+            onMixPositionJump = { wrapped -> mediaSession?.player.asSessionPlayer()?.announceMixPosition(wrapped) },
         )
 
     /**
@@ -2201,7 +2203,7 @@ class PlaybackService : MediaLibraryService() {
             val newCrossfade = createCrossfadeController()
             crossfade = newCrossfade
             newCrossfade.start()
-            mediaSession?.player = newSessionPlayer(player, newCrossfade)
+            switchSessionPlayer(player, newCrossfade)
         }
 
         override fun applyRoute() = outputRouter.apply()
@@ -2279,7 +2281,7 @@ class PlaybackService : MediaLibraryService() {
             var available = false
             DacVolume.level.collect { level ->
                 val now = level != null
-                (mediaSession?.player as? SessionPlayer)?.onDacVolumeChanged(routeChanged = now != available)
+                mediaSession?.player.asSessionPlayer()?.onDacVolumeChanged(routeChanged = now != available)
                 available = now
             }
         }

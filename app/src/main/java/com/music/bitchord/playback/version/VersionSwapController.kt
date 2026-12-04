@@ -95,7 +95,7 @@ internal interface VersionSwapControllerHost {
         val playbackListener: Player.Listener
         val formatListener: AnalyticsListener
         fun updatePlayerBufferRoles(outgoing: ExoPlayer, incoming: ExoPlayer)
-        fun newSessionPlayer(player: Player, crossfade: CrossfadeController): SessionPlayer
+        fun switchSessionPlayer(player: Player, crossfade: CrossfadeController)
         fun refreshCustomLayouts()
         fun adoptFormatOf(incoming: ExoPlayer)
         fun adoptPlayer(outgoing: ExoPlayer, incoming: ExoPlayer)
@@ -546,7 +546,7 @@ internal class VersionSwapController(host: VersionSwapControllerHost) : VersionS
         incoming.addAnalyticsListener(formatListener)
         adoptFormatOf(incoming)
 
-        mediaSession?.player = newSessionPlayer(incoming, requireNotNull(crossfade))
+        switchSessionPlayer(incoming, requireNotNull(crossfade))
         // The version swap installs a new live player; the controller must not
         // keep listening to the retired one for seeks/errors/end-of-media.
         crossfade?.listenTo(incoming)
