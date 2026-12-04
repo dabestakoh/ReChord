@@ -1260,9 +1260,6 @@ object Downloads {
                 return@withContext Prepared(song.videoId, track, route = route, alreadyAt = null)
             }
         }
-        DownloadTestRoute.routeFor(context, track)?.let { route ->
-            return@withContext Prepared(song.videoId, track, route = route, alreadyAt = null)
-        }
         val route = try {
             routeFor(context, track, quality)
         } catch (e: CancellationException) {

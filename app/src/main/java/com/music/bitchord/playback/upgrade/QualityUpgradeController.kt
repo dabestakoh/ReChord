@@ -418,6 +418,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
         incoming.addAnalyticsListener(formatListener)
         adoptFormatOf(incoming)
         mediaSession?.player = newSessionPlayer(incoming, requireNotNull(crossfade))
+        crossfade?.listenTo(incoming)
         currentAudioInputFormat = incoming.audioFormat
         dsp.activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(currentAudioInputFormat?.sampleMimeType)
         dsp.applySpatialAudioEnabled()

@@ -469,6 +469,8 @@ class PlaybackService : MediaLibraryService() {
     private val progressHost: ProgressReporter.Host = object : ProgressReporter.Host {
         override val player: ExoPlayer?
             get() = this@PlaybackService.player
+        override val sessionPlayer: Player?
+            get() = this@PlaybackService.mediaSession?.player
         override var lastPositionSeconds: Long
             get() = this@PlaybackService.lastPositionSeconds
             set(value) {
@@ -684,6 +686,9 @@ class PlaybackService : MediaLibraryService() {
         override val mediaSession: MediaLibrarySession?
             get() = this@PlaybackService.mediaSession
 
+        override val remoteSpeakerActive: Boolean
+            get() = this@PlaybackService.speakers.active
+
         override val bitPerfectPlayerTokens: MutableMap<ExoPlayer, Any>
             get() = this@PlaybackService.bitPerfectPlayerTokens
 
@@ -820,6 +825,8 @@ class PlaybackService : MediaLibraryService() {
 
         override val player: ExoPlayer?
             get() = this@PlaybackService.player
+        override val sessionPlayer: Player?
+            get() = this@PlaybackService.mediaSession?.player
 
         override val crossfade: CrossfadeController?
             get() = this@PlaybackService.crossfade
@@ -1632,6 +1639,11 @@ class PlaybackService : MediaLibraryService() {
     private fun transportSlotReservations() = Bundle().apply {
         putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_PREV, true)
         putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_NEXT, true)
+    }
+
+    /** Points the media session at the player that now owns playback. */
+    private fun switchSessionPlayer(player: Player, crossfade: CrossfadeController) {
+        mediaSession?.player = newSessionPlayer(player, crossfade)
     }
 
     private fun newSessionPlayer(player: Player, crossfade: CrossfadeController) = SessionPlayer(
@@ -2501,10 +2513,6 @@ class PlaybackService : MediaLibraryService() {
 
         /** The longest a rebuild waits for Android to list a released DAC again. */
         const val HANDBACK_WAIT_MS = UsbHandback.LIMIT_MS + 500L
-
-
-
-
     }
 }
 
@@ -2521,49 +2529,3 @@ internal fun lyricsSettingChanges(
 ): Flow<List<Any>> = combine(synced, sources, order, prioritizeSyllableSync) { s, src, o, p ->
     listOf(s, src, o, p)
 }.distinctUntilChanged()
-
-/** The session wrapper when present, because it routes pause to the active speaker. */
-internal fun sleepPauseTarget(sessionPlayer: Player?, localPlayer: Player?): Player? = sessionPlayer ?: localPlayer
-
-/** A valid index even when the player is empty. */
-internal fun safeCurrentIndex(current: Int, count: Int): Int =
-    if (count <= 0) 0 else current.coerceIn(0, count - 1)
-
-/** Version swaps are local-only; a remote speaker would be left playing the old cut. */
-internal fun shouldDeferVersionSwap(remoteSpeakerActive: Boolean): Boolean = remoteSpeakerActive
-
-/** Releases old focus owners before starting the replacement player. */
-internal fun retireThenStart(oldActive: ExoPlayer, oldSpare: ExoPlayer, newActive: ExoPlayer, playWhenReady: Boolean) {
-    oldActive.release()
-    oldSpare.release()
-    newActive.playWhenReady = playWhenReady
-}
-
-/** System/companion controllers that legitimately drive the media session. */
-private val TRUSTED_CONTROLLER_PACKAGES = setOf(
-    "android",
-    "com.android.systemui",
-    "com.android.bluetooth",
-    "com.google.android.gms",
-    "com.google.android.googlequicksearchbox",
-    "com.google.android.projection.gearhead",
-    "com.google.android.wearable.app",
-)
-
-/**
- * Only this app, its system media surfaces, and the automotive/assistant
- * controllers may connect. A random installed app must not be able to browse
- * the library or send transport/custom commands.
- */
-internal fun isControllerAllowed(
-    packageName: String,
-    ownPackage: String,
-    trusted: Boolean,
-    automotive: Boolean,
-    autoCompanion: Boolean,
-): Boolean = packageName == ownPackage ||
-    trusted ||
-    automotive ||
-    autoCompanion ||
-    packageName in TRUSTED_CONTROLLER_PACKAGES
-
