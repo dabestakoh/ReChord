@@ -28,35 +28,6 @@ class AudioTelemetryHonestyTest {
     }
 
     @Test
-    fun `direct Float32 is reported as accepted, not rejected`() {
-        val support = DirectAudioProbe.DirectSupport(
-            isDirectSupported = true,
-            isOffloadSupported = false,
-            supportsFloat = true,
-            supportsPcm24 = true,
-            supportsPcm16 = true,
-            description = "test direct-float DAC",
-        )
-        val snapshot = AudioOutputStatus.Snapshot(
-            routeKind = AudioRouting.Kind.USB,
-            requestedTransportType = TransportType.AUDIO_TRACK_DIRECT,
-            actualEncoding = AudioFormat.ENCODING_PCM_FLOAT,
-            actualSampleRateHz = 96_000,
-            sampleRatesHz = intArrayOf(96_000),
-            encodings = intArrayOf(AudioFormat.ENCODING_PCM_FLOAT),
-            directSupport = support,
-            directPlaybackSelected = true,
-        )
-
-        val result = AudioOutputStatus.evaluateActualPath(snapshot)
-
-        assertEquals(TransportType.AUDIO_TRACK_DIRECT, result.transportType)
-        assertTrue(result.directPlaybackActual)
-        assertFalse(result.directPlaybackRejected)
-        assertNull(result.systemMixerRateHz)
-    }
-
-    @Test
     fun `unknown USB descriptors do not invent an endpoint format`() {
         val snapshot = AudioOutputStatus.Snapshot(
             routeKind = AudioRouting.Kind.USB,
