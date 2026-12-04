@@ -20,6 +20,7 @@ Run `/neon-review` in any active Git worktree before committing:
    - Claude leads: `agy --model gemini-4-neon-medium --effort medium --mode plan -p "<review prompt>"`
    - Gemini Neon leads: `agy --model claude-sonnet-5-5-medium --effort medium --mode plan -p "<review prompt>"`
    - The prompt names the diff (`git diff` for uncommitted work, or `git diff <base>..HEAD` for committed work), the areas to focus on, and asks for real bugs only, each with `file:line`, a concrete failure scenario and a severity.
+   - Split the diff first: `.agents/scripts/review-diff.sh [base] [out-dir]` writes one `<area>.diff` per area (default base `develop`, output `build/review-diff`, git-ignored) and prints the folder and a ready prompt. Pass that folder with `--add-dir` (or tell your reviewer to read it) and review one area per call.
    - Headless `agy` denies any shell call: tell it in the prompt to use ONLY `read_file`, add folders outside the repo with `--add-dir <dir>`, and keep the prompt under ~30 KB (Windows argument limit); for a large diff, review one area per call.
    - Headless mode needs `read_file` and `mcp` allow rules under `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`. Never pass `--dangerously-skip-permissions`.
    - **If `agy` is missing, fails or is rate-limited:** do not fail. Run `git diff` and execute this strict self-audit checklist directly:

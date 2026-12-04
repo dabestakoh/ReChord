@@ -44,6 +44,7 @@ Every project doc is reachable from here. Read the scoped rule before editing a 
 - **Design docs:** [PLAYBACK-ARCHITECTURE.md](docs/PLAYBACK-ARCHITECTURE.md) · [BITPERFECT-ROUTING.md](docs/BITPERFECT-ROUTING.md) · [LYRICS_TRANSLATION.md](docs/LYRICS_TRANSLATION.md) · [audio-fidelity-ui-optimization.md](docs/features/audio-fidelity-ui-optimization.md)
 - **Scoped rules (`.agents/rules/`):** [architecture-state](.agents/rules/architecture-state.md) · [audio-playback](.agents/rules/audio-playback.md) · [data-network](.agents/rules/data-network.md) · [go-backend](.agents/rules/go-backend.md) · [testing](.agents/rules/testing.md) · [ui-compose](.agents/rules/ui-compose.md)
 - **Workflows:** [neon-review](.agents/workflows/neon-review.md) (Gemini review before the first push) · [repo-health-check](.agents/workflows/repo-health-check.md) · [tiered-subagent-workflow](.agents/skills/tiered-subagent-workflow/SKILL.md)
+- **Scripts:** [review-diff.sh](.agents/scripts/review-diff.sh) (splits a diff into one file per area for read-only reviewers)
 - **Helper agents:** [gradle-ci-scout](.agents/agents/gradle-ci-scout.md) · [search-scout](.agents/agents/search-scout.md)
 - **Module READMEs:** [backend](backend/README.md) · [tv](tv/README.md) · [wearos](wearos/README.md) · [native third-party](native/third_party/README.md)
 - **Entry points:** [GEMINI.md](GEMINI.md) (Gemini) · [CLAUDE.md](CLAUDE.md) (Claude adapters in `.claude/`)
