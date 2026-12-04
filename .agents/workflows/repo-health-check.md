@@ -19,3 +19,5 @@ Designed to run on `flash_lite` (on-demand `/repo-health-check` or Desktop App A
    - Version (`bitchordVersionName` / `bitchordVersionCode`) + R8 pin intact?
    - CI / compile result (`PASS` or exact `e:` error count)
    - Stray files or action needed (or `None`)
+
+> Part of the ReChord docs: see the [Documentation Map](../../AGENTS.md#documentation-map).

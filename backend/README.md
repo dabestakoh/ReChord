@@ -353,3 +353,5 @@ main.go               REST routes, the socket loop, the heartbeat ticker
 main_test.go          REST endpoints and WebSocket integration tests
 party/party_test.go   Capacity limits, queue limits, delta moves, step
 ```
+
+> Part of the ReChord docs: see the [Documentation Map](../AGENTS.md#documentation-map).

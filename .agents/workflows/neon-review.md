@@ -3,6 +3,8 @@ description: Run git diff in the active worktree and have the other model (Gemin
 ---
 # Neon Diff Review Workflow (Worktree-Safe)
 
+Run this on the whole diff, by area, before the first push of a large change; fix the valid findings, then push once.
+
 Run `/neon-review` in any active Git worktree before committing:
 
 1. **Inspect active worktree & diff scope** (never assume `main` or `develop`):
@@ -26,3 +28,5 @@ Run `/neon-review` in any active Git worktree before committing:
      - USB DAC bit-perfect & 50%-capped software volume constraints
      - `MainActivity.BitChordApp` 64 KB limit, safe-area insets (`ModalBottomSheet`/`Dialog`/`Popup`), and `reduceAnimation`/`reduceDynamicBlur`/Light-Dark theme parity.
 4. **Fix confirmed edge cases** and re-run affected targeted tests via `gradle-ci-scout` before committing.
+
+> Part of the ReChord docs: see the [Documentation Map](../../AGENTS.md#documentation-map).

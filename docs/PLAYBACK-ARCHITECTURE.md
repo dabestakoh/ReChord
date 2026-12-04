@@ -47,3 +47,5 @@ Every trigger goes `OutputTriggers` -> `requestOutputReconfiguration` -> `Output
 ## Adding behaviour
 
 Put it in the unit that owns the job, or a new one. `PlaybackArchitectureTest` fails if the service grows past its line budget or output calls spread.
+
+> Part of the ReChord docs: see the [Documentation Map](../AGENTS.md#documentation-map).

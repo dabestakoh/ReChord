@@ -37,3 +37,5 @@ The reported package must match the installed test APK. No claim of measured per
 
 ## Current preview builds
 The unified [ReChord Preview APK workflow](../../.github/workflows/preview-apk.yml) builds the signed arm64 Preview APK on `develop` pushes and when triggered manually on any feature or fix branch, while [Check](../../.github/workflows/check.yml) runs compile and unit tests without building an APK. Preview APKs are uploaded directly without zipping (`actions/upload-artifact@v7` with `archive: false`) so they download straight as an installable `.apk`. Preview uses `com.rechord.preview` and installs alongside `com.music.rechord`.
+
+> Part of the ReChord docs: see the [Documentation Map](../../AGENTS.md#documentation-map).

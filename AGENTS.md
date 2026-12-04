@@ -37,3 +37,13 @@ Follow [tiered-subagent-workflow](.agents/skills/tiered-subagent-workflow/SKILL.
 - **Review (the other model reviews):** Before committing, run the read-only `/neon-review` workflow with `agy --mode plan -p "<prompt>"` on the `git diff`. The reviewer is never the model that wrote the code: when Claude leads, `--model gemini-4-neon-medium`; when Gemini Neon leads, `--model claude-sonnet-5-5-medium`. Never pass `--dangerously-skip-permissions`. If `agy` is missing or fails, run the strict read-only `git diff` self-audit instead.
 - **Build & Failure Loop:** Never run raw Gradle builds, `logcat` dumps, or multi-file greps in main context—delegate Gradle/CI to `flash_lite` (`--console=plain --quiet`). On compile/test failure, the lead agent diagnoses the root cause and fixes it directly (never blind Gradle retry loops).
 - **UI Audits:** Run headless `android preview render` (fallback when `android` CLI is missing: `:app:compileDevDebugKotlin --console=plain --quiet` via `flash_lite`) and delegate UI layout audits to a `pro` UI Layout Reviewer before `/plan` approval or Preview APK pushes.
+
+## Documentation Map
+Every project doc is reachable from here. Read the scoped rule before editing a matching file.
+- **Standards & sync:** [RECHORD-STANDARDS.md](docs/RECHORD-STANDARDS.md) · [UPSTREAM-SYNC-POLICY.md](docs/UPSTREAM-SYNC-POLICY.md) (sync log, audit commands) · [CONTRIBUTING.md](CONTRIBUTING.md) · [MAINTAINERS.md](MAINTAINERS.md)
+- **Design docs:** [PLAYBACK-ARCHITECTURE.md](docs/PLAYBACK-ARCHITECTURE.md) · [BITPERFECT-ROUTING.md](docs/BITPERFECT-ROUTING.md) · [LYRICS_TRANSLATION.md](docs/LYRICS_TRANSLATION.md) · [audio-fidelity-ui-optimization.md](docs/features/audio-fidelity-ui-optimization.md)
+- **Scoped rules (`.agents/rules/`):** [architecture-state](.agents/rules/architecture-state.md) · [audio-playback](.agents/rules/audio-playback.md) · [data-network](.agents/rules/data-network.md) · [go-backend](.agents/rules/go-backend.md) · [testing](.agents/rules/testing.md) · [ui-compose](.agents/rules/ui-compose.md)
+- **Workflows:** [neon-review](.agents/workflows/neon-review.md) (Gemini review before the first push) · [repo-health-check](.agents/workflows/repo-health-check.md) · [tiered-subagent-workflow](.agents/skills/tiered-subagent-workflow/SKILL.md)
+- **Helper agents:** [gradle-ci-scout](.agents/agents/gradle-ci-scout.md) · [search-scout](.agents/agents/search-scout.md)
+- **Module READMEs:** [backend](backend/README.md) · [tv](tv/README.md) · [wearos](wearos/README.md) · [native third-party](native/third_party/README.md)
+- **Entry points:** [GEMINI.md](GEMINI.md) (Gemini) · [CLAUDE.md](CLAUDE.md) (Claude adapters in `.claude/`)

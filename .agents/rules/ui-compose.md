@@ -14,3 +14,5 @@ globs: "**/*Screen*.kt, **/*Component*.kt, app/src/main/java/com/music/bitchord/
 - **Landscape & Scrims:** In landscape (`width >= 560dp && width > height`), keep `FloatingBottomBar` + `MiniPlayer` side by side (`<= 880dp`) and cap `BottomFadeScrim` / `FloatingBarsTapGuard` to that width so side rails (A–Z index) stay untinted and tappable.
 - **`MainActivity.BitChordApp` Limit:** Never add inline lambdas or state to `BitChordApp`; extract top-level private helpers/composables.
 - **Lists & Vinyl GPU:** Use stable unique `LazyColumn`/`LazyRow` keys, call `requestScrollToItem` synchronously on content switches, pre-bake vinyl textures off-thread (`Dispatchers.Default`), and gate spin/visualizer clocks on foreground visibility.
+
+> Part of the ReChord docs: see the [Documentation Map](../../AGENTS.md#documentation-map).
