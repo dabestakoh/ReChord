@@ -92,6 +92,9 @@ android {
         // the same GitHub release, told apart by file name. See
         // AppUpdateChecker.apkAssetUrl.
         buildConfigField("String", "UPDATE_APK_PREFIX", "\"ReChord-\"")
+        // Set by the Preview CI to the run number so a tester can tell builds
+        // apart; empty for every other build. Not part of versionName.
+        buildConfigField("String", "BUILD_NUMBER", "\"${providers.gradleProperty("bitchord.buildNumber").orNull.orEmpty().filter { it.isDigit() }}\"")
     }
 
     splits {

@@ -2247,7 +2247,7 @@ fun SettingsScreen(
         if (section == null && searchQuery.isBlank()) {
         Text(
             text = buildAnnotatedString {
-                append("ReChord $version  ")
+                append("ReChord $version${com.music.bitchord.BuildConfig.BUILD_NUMBER.let { if (it.isEmpty()) "" else " (b$it)" }}  ")
                 val linkStyles = TextLinkStyles(
                     style = SpanStyle(
                         color = MaterialTheme.colorScheme.primary,

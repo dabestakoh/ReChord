@@ -103,6 +103,9 @@ android {
         // the updater installs the TV app here, never the phone app. See
         // AppUpdateChecker.apkAssetUrl.
         buildConfigField("String", "UPDATE_APK_PREFIX", "\"ReChordTV-\"")
+        // Set by the Preview CI to the run number so a tester can tell builds
+        // apart; empty for every other build. Not part of versionName.
+        buildConfigField("String", "BUILD_NUMBER", "\"${providers.gradleProperty("bitchord.buildNumber").orNull.orEmpty().filter { it.isDigit() }}\"")
     }
 
     splits {
