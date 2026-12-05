@@ -67,6 +67,19 @@ internal class SessionDsp(
      */
     var activeTrackIsDolbyAtmos = false
 
+    private val taps = java.util.IdentityHashMap<TransitionFilterProcessor, AlignmentTap>()
+
+    /** Called as each player's sink is built, so its tap can be found by the role its filter holds. */
+    fun registerTap(filter: TransitionFilterProcessor, tap: AlignmentTap) {
+        taps[filter] = tap
+    }
+
+    /** The tap on the session player's sink. */
+    fun activeTap(): AlignmentTap? = taps[activeFilter]
+
+    /** The tap on the spare player's sink. */
+    fun spareTap(): AlignmentTap? = taps[spareFilter]
+
     fun swapRoles() {
         val held = activeFilter
         activeFilter = spareFilter

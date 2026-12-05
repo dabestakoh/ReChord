@@ -42,7 +42,9 @@ import com.music.bitchord.playback.StreamContainer
 import com.music.bitchord.playback.audio.SessionDsp
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
+import com.music.bitchord.playback.audio.AlignmentTap
 import com.music.bitchord.playback.cast.CastController
+import com.music.bitchord.playback.smart.SpectralOffsetEstimator
 import com.music.bitchord.playback.cast.CastPlayback
 import com.music.bitchord.playback.diagnostics.NerdStatsPublisher
 import com.music.bitchord.playback.library.AutoBrowseCatalog
@@ -504,6 +506,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             }
         }
         standby.addAnalyticsListener(standbyOutputListener)
+        var armedTaps: List<AlignmentTap> = emptyList()
         try {
             val items = List(active.mediaItemCount) { i ->
                 if (i == index) replacement else active.getMediaItemAt(i)
@@ -571,6 +574,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             val alignment = SeamlessUpgradeAlignment()
             val alignmentDeadline = SystemClock.elapsedRealtime() + 5_000L
             var nextCorrectionAt = SystemClock.elapsedRealtime() + 450L
+            var alignmentSeeks = 0
             while (true) {
                 val now = SystemClock.elapsedRealtime()
                 if (!valid() || standby.playerError != null) return fail("invalidated")
@@ -594,12 +598,49 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
                 if (now >= nextCorrectionAt && alignmentDeadline - now >= 750L) {
                     val target = alignment.correctionTarget(now, activePosition, measuredDrift)
                     if (target != null) {
+                        alignmentSeeks++
+                        TrackLog.d(
+                            "BitChord",
+                            "smooth upgrade alignment seek #$alignmentSeeks: drift=${measuredDrift}ms lead=${target - activePosition}ms",
+                        )
                         standby.seekTo(index, target)
                         alignment.reset()
                         nextCorrectionAt = now + 450L
                     }
                 }
                 delay(20)
+            }
+
+            // How the two renditions really line up, measured while both play
+            // side by side with nothing seeking either. Logged only: the blend
+            // below is unchanged until field logs confirm the sign and the
+            // scores of what this reports.
+            val tapActive = dsp.activeTap()
+            val tapStandby = dsp.spareTap()
+            if (tapActive != null && tapStandby != null) {
+                armedTaps = listOf(tapActive, tapStandby)
+                val captureA = tapActive.arm()
+                val captureS = tapStandby.arm()
+                val captureDeadline = SystemClock.elapsedRealtime() + SPECTRAL_CAPTURE_WAIT_MS
+                // Keep the drift filter warm and stop measuring if the pair
+                // slips, so the blend below starts from the same state as before.
+                while (valid() && standby.isPlaying && standby.playerError == null &&
+                    !(captureA.isFull && captureS.isFull) && !captureA.invalid && !captureS.invalid &&
+                    SystemClock.elapsedRealtime() < captureDeadline
+                ) {
+                    val warm = alignment.measureDrift(
+                        SystemClock.elapsedRealtime(), active.currentPosition - standby.currentPosition,
+                    )
+                    if (warm != null && abs(warm) > 60L) break
+                    delay(20)
+                }
+                tapActive.disarm()
+                tapStandby.disarm()
+                if (!valid() || !standby.isPlaying || standby.playerError != null) return fail("invalidated")
+                val lengthDifference = standby.duration - originalDuration
+                scope.launch(Dispatchers.Default) {
+                    logSpectralOffset(mediaId, captureA, captureS, lengthDifference)
+                }
             }
 
             // Equal-power blend: both players must continue advancing. Do not
@@ -670,6 +711,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             return true
         } finally {
             try {
+                armedTaps.forEach { it.disarm() }
                 standby.removeAnalyticsListener(standbyOutputListener)
                 dsp.setBlendTrim(1f)
                 if (!adopted) {
@@ -712,6 +754,39 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
     // Short enough that the two decoders' small timing differences do not smear
     // into a comb-filtered mix.
     private val seamlessUpgradeFadeMs = 400L
+
+    private suspend fun logSpectralOffset(
+        mediaId: String,
+        active: AlignmentTap.Capture,
+        standby: AlignmentTap.Capture,
+        lengthDifferenceMs: Long,
+    ) {
+        val audioA = active.audioOrNull()
+        val audioS = standby.audioOrNull()
+        if (audioA == null || audioS == null) {
+            TrackLog.d(
+                "BitChord",
+                "spectral offset for $mediaId not measured: active ${active.written} samples" +
+                    (if (active.invalid) " (broken)" else "") + ", standby ${standby.written} samples" +
+                    (if (standby.invalid) " (broken)" else ""),
+                about = mediaId,
+            )
+            return
+        }
+        val result = withContext(Dispatchers.Default) {
+            SpectralOffsetEstimator.estimate(
+                audioA, active.sampleRate, active.startTrackUs / 1000.0,
+                audioS, standby.sampleRate, standby.startTrackUs / 1000.0,
+            )
+        }
+        TrackLog.d(
+            "BitChord",
+            "spectral offset for $mediaId: ${result ?: "no answer"} confident=${result?.isConfident()} " +
+                "lengthDifference=${lengthDifferenceMs}ms rates=${active.sampleRate}/${standby.sampleRate} " +
+                "(measured only, not applied)",
+            about = mediaId,
+        )
+    }
 
     /** Why the last smooth attempt gave up; read by the retry in [swapIn]. */
     private var lastSeamlessFailure: String? = null
@@ -1442,6 +1517,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
          */
         const val UPGRADE_MIN_REMAINING_MS = 20_000L
         const val SMOOTH_SWAP_RETRY_DELAY_MS = 1_500L
+        const val SPECTRAL_CAPTURE_WAIT_MS = 6_500L
         val TRANSIENT_SMOOTH_FAILURES = setOf(
             "prepare_timeout", "buffer_timeout", "start_timeout", "align_timeout", "fade_drift", "focus_stall",
         )

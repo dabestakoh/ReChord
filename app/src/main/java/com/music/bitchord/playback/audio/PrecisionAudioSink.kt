@@ -423,6 +423,13 @@ class PrecisionAudioSink(
                 }
             }
 
+            // Before any effect, so a quality upgrade measures the audio as decoded.
+            dspChain.alignmentTap.observe(
+                audioBlock,
+                configuredSampleRate,
+                if (loopBlockUs == C.TIME_UNSET) C.TIME_UNSET else loopBlockUs - loop.streamOffsetUs,
+            )
+
             // Process normalized Float32 samples through custom DSP chain
             dspChain.process(audioBlock)
 

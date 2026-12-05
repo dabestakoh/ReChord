@@ -41,6 +41,9 @@ class DspChain(
     private var currentSampleRate: Int = 0
     private var processCounter: Long = 0L
 
+    /** Records a few seconds of this player's audio when a quality upgrade asks it to. */
+    val alignmentTap = AlignmentTap()
+
     override fun configure(sampleRate: Int, channelCount: Int) {
         this.currentSampleRate = sampleRate
         spatial.configure(sampleRate, channelCount)
@@ -96,6 +99,7 @@ class DspChain(
 
     @Suppress("DEPRECATION")
     override fun flush() {
+        alignmentTap.reset()
         spatial.flush()
         equalizer.flush()
         transition.flush()
@@ -103,6 +107,7 @@ class DspChain(
     }
 
     override fun reset() {
+        alignmentTap.reset()
         processCounter = 0L
         spatial.reset()
         equalizer.reset()
