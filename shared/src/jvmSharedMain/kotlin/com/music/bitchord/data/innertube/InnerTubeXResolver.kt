@@ -79,7 +79,7 @@ object InnerTubeXResolver {
     private var warmup: Job? = null
 
     /**
-     * @param filesDir where the preprocessed EJS players are kept.
+     * @param filesDir where preprocessed players were kept by InnerTubeX before 0.11 (the cache hooks are now no-ops there).
      * @param poTokenProvider the platform's BotGuard minter — the phone's
      *   WebView one. Null where there is none, which leaves the clients that
      *   need a PoToken out of the catalog.
@@ -95,8 +95,8 @@ object InnerTubeXResolver {
     }
 
     /**
-     * Pays the cold costs before a track needs them: the player config, the EJS
-     * solver (8.7s in QuickJS when zemer-cipher lacks the player's hash), and the
+     * Pays the cold costs before a track needs them: the player config, the cipher
+     * solver (QuackJS since InnerTubeX 0.11; it was 8.7s in QuickJS), and the
      * BotGuard WebView behind WEB_REMIX's PoToken. Measured cold, those put an
      * age-restricted track 15-20s from first audio when paid on the play path.
      */
@@ -117,7 +117,7 @@ object InnerTubeXResolver {
     }
 
     /**
-     * EJS preprocessed players, kept across processes. Solving a player from
+     * Preprocessed players, kept across processes (a no-op since InnerTubeX 0.11). Solving a player from
      * scratch is the 8.7s step; a preprocessed one is reused per player version,
      * so only the first launch after YouTube rotates its player pays it.
      */
