@@ -141,12 +141,15 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
         // The loader selected an entire FLAC from disk. No further
         // catalogue search or "Upgrading Quality" request is necessary.
         if (AudioCache.isReplayingCachedFlac(mediaId)) return
-        // The swap is refused in a party or while casting (see [swapIn]), so
-        // auditioning a better copy only churns a silent player under the live
-        // one and re-offers the shelved proof every few seconds.
-        if (ListenTogether.state.value.inParty || castPlayback.active ||
-            CastController.state.value.casting
-        ) return
+        // The swap is refused while casting (see [swapIn]), so auditioning a
+        // better copy only churns a silent player under the live one and
+        // re-offers the shelved proof every few seconds. The resolver raised
+        // the "looking for a better copy" badge when it settled for less, and
+        // only the upgrade job lowers it, so lower it here or it stays up.
+        if (castPlayback.active || CastController.state.value.casting) {
+            NerdStats.onLosslessRaceEnd(mediaId)
+            return
+        }
         val alreadyPending = QualityUpgrade.isPending(mediaId)
         val shelved = QualityUpgrade.shelvedFor(mediaId)
         if (shelved != null && keepDirectUsbStream(player)) return
@@ -270,11 +273,9 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
     fun upgradeQualityNow() {
         val player = player ?: return
         val mediaId = player.currentMediaItem?.mediaId ?: return
-        // No swap is allowed in a party or while casting; do not burn the
-        // cooldown or unpin the track for a search that cannot land.
-        if (ListenTogether.state.value.inParty || castPlayback.active ||
-            CastController.state.value.casting
-        ) return
+        // No swap is allowed while casting; do not burn the cooldown or unpin
+        // the track for a search that cannot land.
+        if (castPlayback.active || CastController.state.value.casting) return
         // Do not charge the manual cooldown for a command that merely arrived
         // while this track's automatic or manual upgrade was already running.
         // The UI disables the row too, but the service is the authoritative
@@ -903,8 +904,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
                     player.currentMediaItemIndex != originalIndex ||
                     latest == null || latest.uri != now.uri ||
                     crossfade?.isTransitioning() == true || versionSwapJob?.isActive == true ||
-                    castPlayback.active || CastController.state.value.casting ||
-                    ListenTogether.state.value.inParty
+                    castPlayback.active || CastController.state.value.casting
                 ) {
                     QualityUpgrade.shelve(mediaId, stream)
                     return@withContext
