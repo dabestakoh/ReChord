@@ -758,9 +758,15 @@ class PartySync(
             .map { exo.getMediaItemAt(it) }
             .filterNot { it.mediaId.startsWith("content://") || it.mediaId.startsWith("file://") }
 
-        // The whole running order, playlist or album rows included: a host whose
-        // upcoming rows were dropped on joining would be left with no next track.
-        val localItems = rawLocalItems
+        val rawTrackIndex = rawLocalItems.indexOfFirst { it.mediaId == track.videoId }
+        val localItems = if (rawTrackIndex >= 0) {
+            val pastAndCurrent = rawLocalItems.subList(0, rawTrackIndex + 1)
+            val upcoming = rawLocalItems.subList(rawTrackIndex + 1, rawLocalItems.size)
+                .filter { it.queueTier != QueueTier.CONTEXT }
+            pastAndCurrent + upcoming
+        } else {
+            rawLocalItems.filter { it.queueTier != QueueTier.CONTEXT }
+        }
 
         val localIds = localItems.map { it.mediaId }
         val trackIndex = localIds.indexOf(track.videoId)
@@ -890,7 +896,15 @@ class PartySync(
         val song = exo.currentMediaItem?.toSong() ?: return
         if (song.isDeviceFile()) return
         Log.i(TAG, "seeding the new party with what this device is already playing")
-        // The host's queue goes to the party as it is: nothing is removed.
+        val currentIndex = exo.currentMediaItemIndex
+        if (currentIndex >= 0 && currentIndex + 1 < exo.mediaItemCount) {
+            val toKeep = (currentIndex + 1 until exo.mediaItemCount)
+                .map { exo.getMediaItemAt(it) }
+                .filter { it.queueTier != QueueTier.CONTEXT }
+            if (toKeep.size != exo.mediaItemCount - (currentIndex + 1)) {
+                exo.replaceMediaItems(currentIndex + 1, exo.mediaItemCount, toKeep)
+            }
+        }
         publish()
     }
 
@@ -978,14 +992,8 @@ class PartySync(
         desiredUpcoming.forEachIndexed { index, track ->
             val localIndex = currentIndex + 1 + index
             val item = exo.getMediaItemAt(localIndex)
-            // A playlist or album row of the host stays as it is unless the party calls it AutoPlay.
-            val inTier = if (track.fromAutoplay) {
-                item.queueTier == QueueTier.AUTOPLAY
-            } else {
-                item.queueTier != QueueTier.AUTOPLAY
-            }
             val tier = if (track.fromAutoplay) QueueTier.AUTOPLAY else QueueTier.USER_QUEUE
-            if (!inTier) {
+            if (item.queueTier != tier) {
                 exo.replaceMediaItems(
                     localIndex,
                     localIndex + 1,
