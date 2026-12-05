@@ -1,6 +1,7 @@
 package com.music.bitchord.playback
 
 import android.os.SystemClock
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.listentogether.ListenTogether
@@ -88,6 +89,12 @@ class PartySync(
     private val scope: CoroutineScope,
     /** Read fresh every time: the service swaps players at a crossfade. */
     private val player: () -> Player?,
+    /**
+     * True while a smooth quality upgrade is handing the song to another
+     * player. Its blend needs the playhead left alone, and the focus hand-over
+     * it makes is not another app taking the audio.
+     */
+    private val isUpgrading: () -> Boolean = { false },
 ) {
 
     private val jobs = mutableListOf<Job>()
@@ -323,7 +330,7 @@ class PartySync(
             return
         }
         if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS &&
-            ListenTogether.state.value.inParty
+            ListenTogether.state.value.inParty && !isUpgrading()
         ) {
             Log.i(TAG, "another app took the audio; dropping out of the party until asked back")
             focusLost = true
@@ -520,7 +527,9 @@ class PartySync(
             return
         }
         loadingVideoId = null
-        reconcileQueue(party, exo)
+        // Held while a quality upgrade runs: the second player was built from
+        // this queue, and the next tick after it lands puts any change right.
+        if (!isUpgrading()) reconcileQueue(party, exo)
 
         // Muted by its own listener while the party plays on. Everything above
         // this line still applies — the track the party moved to is loaded, the
@@ -598,6 +607,10 @@ class PartySync(
             driftStrikes = 0
             return
         }
+
+        // A seek here would break the blend the upgrade is making; the drift
+        // limit is wide enough to wait for it.
+        if (isUpgrading()) return
 
         val drift = exo.currentPosition - want
         // A control this device has not yet put itself on. Everyone is meant to
@@ -762,10 +775,10 @@ class PartySync(
         val localItems = if (rawTrackIndex >= 0) {
             val pastAndCurrent = rawLocalItems.subList(0, rawTrackIndex + 1)
             val upcoming = rawLocalItems.subList(rawTrackIndex + 1, rawLocalItems.size)
-                .filter { it.queueTier != QueueTier.CONTEXT }
+                .filter { it.isSharedInParty() }
             pastAndCurrent + upcoming
         } else {
-            rawLocalItems.filter { it.queueTier != QueueTier.CONTEXT }
+            rawLocalItems.filter { it.isSharedInParty() }
         }
 
         val localIds = localItems.map { it.mediaId }
@@ -900,7 +913,7 @@ class PartySync(
         if (currentIndex >= 0 && currentIndex + 1 < exo.mediaItemCount) {
             val toKeep = (currentIndex + 1 until exo.mediaItemCount)
                 .map { exo.getMediaItemAt(it) }
-                .filter { it.queueTier != QueueTier.CONTEXT }
+                .filter { it.isSharedInParty() }
             if (toKeep.size != exo.mediaItemCount - (currentIndex + 1)) {
                 exo.replaceMediaItems(currentIndex + 1, exo.mediaItemCount, toKeep)
             }
@@ -943,7 +956,11 @@ class PartySync(
         val partyIndex = partyQueueIndexOf(party.queue, party.playback, currentMediaId)
         if (partyIndex < 0) return
 
-        val desiredUpcoming = partyQueue.subList(partyIndex + 1, partyQueue.size).take(MAX_PARTY_UPCOMING_QUEUE)
+        // A party queue holds what people added on purpose. Suggested songs from
+        // an older client are not brought onto this device.
+        val desiredUpcoming = partyQueue.subList(partyIndex + 1, partyQueue.size)
+            .filterNot { it.fromAutoplay }
+            .take(MAX_PARTY_UPCOMING_QUEUE)
         val desiredUpcomingIds = desiredUpcoming.map { it.videoId }
 
         val localUpcomingIds = (currentIndex + 1 until exo.mediaItemCount).map {
@@ -1183,3 +1200,13 @@ internal fun detectSingleMove(
     }
     return null
 }
+
+/**
+ * Only a song somebody queued on purpose goes to the party. The rest of the
+ * playlist or album being played, and AutoPlay's suggestions, are one
+ * device's guesses and stay out of the shared queue.
+ */
+private fun MediaItem.isSharedInParty(): Boolean = queueTier.isSharedInParty()
+
+internal fun QueueTier.isSharedInParty(): Boolean =
+    this != QueueTier.CONTEXT && this != QueueTier.AUTOPLAY

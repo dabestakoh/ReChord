@@ -1480,8 +1480,8 @@
     <string name="usb_volume_fixed">Volume fixo</string>
     <string name="usb_volume_waiting">Aguardando USB direto · Enquanto isso, volume de mídia do Android</string>
     <string name="usb_volume_android">Volume de mídia do Android</string>
-    <string name="usb_software_volume">USB direto sem controle de volume do DAC</string>
-    <string name="usb_software_volume_subtitle">Ativado: o USB direto continua ativo e o ReChord define o volume dos DACs que não têm controle de volume próprio. Desativado: esses DACs tocam pelo áudio USB do Android.</string>
+    <string name="usb_software_volume">Volume do app em USB direto</string>
+    <string name="usb_software_volume_subtitle">Ativado: o USB direto continua ativo e o ReChord define o volume dos DACs que não têm controle de volume próprio.\nDesativado: esses DACs tocam pelo áudio USB do Android.</string>
     <string name="usb_volume_fixed_permission">Permitir volume fixo como alternativa</string>
     <string name="bit_perfect_standard_output">Saída de áudio padrão</string>
     <string name="local_album_artists">Artistas dos álbuns</string>

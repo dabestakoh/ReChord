@@ -1458,8 +1458,8 @@
     <string name="usb_volume_fixed">ระดับเสียงคงที่</string>
     <string name="usb_volume_waiting">กำลังรอ USB โดยตรง · ใช้ระดับเสียงสื่อของ Android ระหว่างนี้</string>
     <string name="usb_volume_android">ระดับเสียงสื่อของ Android</string>
-    <string name="usb_software_volume">USB ตรงโดยไม่มีการควบคุมระดับเสียงของ DAC</string>
-    <string name="usb_software_volume_subtitle">เปิด: USB ตรงยังทำงานอยู่ และ ReChord จะตั้งระดับเสียงให้ DAC ที่ไม่มีตัวควบคุมระดับเสียงของตัวเอง ปิด: DAC เหล่านั้นจะเล่นผ่านเสียง USB ของ Android แทน</string>
+    <string name="usb_software_volume">ระดับเสียงแอปผ่าน USB ตรง</string>
+    <string name="usb_software_volume_subtitle">เปิด: USB ตรงยังทำงานอยู่ และ ReChord จะตั้งระดับเสียงให้ DAC ที่ไม่มีตัวควบคุมระดับเสียงของตัวเอง\nปิด: DAC เหล่านั้นจะเล่นผ่านเสียง USB ของ Android แทน</string>
     <string name="usb_volume_fixed_permission">อนุญาตให้ใช้ระดับเสียงคงที่เป็นทางเลือก</string>
     <string name="bit_perfect_standard_output">เอาต์พุตเสียงมาตรฐาน</string>
     <string name="local_album_artists">ศิลปินอัลบั้ม</string>

@@ -269,6 +269,7 @@ fun SettingsScreen(
     val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()
     val directSourceStream by AppSettings.directSourceStream.collectAsStateWithLifecycle()
     val seamlessQualityUpgrade by AppSettings.seamlessQualityUpgrade.collectAsStateWithLifecycle()
+    val partySeamlessQualityUpgrade by AppSettings.partySeamlessQualityUpgrade.collectAsStateWithLifecycle()
     // A property of the hardware, so it is read once rather than remembered
     // against a key that can never change — see [DeviceCodecs.playsDolbyAtmos],
     // which caches the codec-list walk for the life of the process.
@@ -592,6 +593,15 @@ fun SettingsScreen(
                         checked = seamlessQualityUpgrade,
                         onCheckedChange = AppSettings::setSeamlessQualityUpgrade,
                         subtitle = "Keep music playing while a better addon stream is prepared. Exclusive DAC output stays Bit-Perfect.",
+                    )
+                }
+                row("Seamless Quality Upgrade in Parties", "quality", "upgrade", "listen together", "party", "gapless") {
+                    SettingsSubRow(
+                        icon = SfIcons.Upgrade,
+                        title = "Seamless Quality Upgrade in Parties",
+                        checked = partySeamlessQualityUpgrade,
+                        onCheckedChange = AppSettings::setPartySeamlessQualityUpgrade,
+                        subtitle = "Songs in a Listen Together party start on their best quality. If a song starts before its lossless copy is ready, upgrade it while it plays. Off: it keeps the quality it started with.",
                     )
                 }
                 val onWifiTitle = stringResource(R.string.on_wifi)

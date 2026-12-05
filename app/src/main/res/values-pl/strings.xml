@@ -1515,8 +1515,8 @@
     <string name="usb_volume_fixed">Stała głośność</string>
     <string name="usb_volume_waiting">Oczekiwanie na bezpośrednie USB · Tymczasowo głośność multimediów Androida</string>
     <string name="usb_volume_android">Głośność multimediów Androida</string>
-    <string name="usb_software_volume">Bezpośredni USB bez regulacji głośności DAC</string>
-    <string name="usb_software_volume_subtitle">Włączone: bezpośredni USB pozostaje aktywny, a ReChord ustawia głośność dla DAC bez własnej regulacji. Wyłączone: te DAC-i odtwarzają dźwięk przez audio USB Androida.</string>
+    <string name="usb_software_volume">Bezpośredni USB: głośność aplikacji</string>
+    <string name="usb_software_volume_subtitle">Włączone: bezpośredni USB pozostaje aktywny, a ReChord ustawia głośność dla DAC bez własnej regulacji.\nWyłączone: te DAC-i odtwarzają dźwięk przez audio USB Androida.</string>
     <string name="usb_volume_fixed_permission">Zezwól na stałą głośność w trybie awaryjnym</string>
     <string name="bit_perfect_standard_output">Standardowe wyjście audio</string>
     <string name="local_album_artists">Wykonawcy albumów</string>

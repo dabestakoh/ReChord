@@ -96,6 +96,8 @@ internal fun SessionQueue.loadAutoplayForCurrentTrack() {
     val exoPlayer = player ?: return
     if (isQueueUndoRestoring(exoPlayer)) return
     val party = ListenTogether.state.value
+    // The party queue is manual: no suggestions are added while in one.
+    if (party.inParty) return
     if (!autoplayEnabled(party) ||
         exoPlayer.repeatMode == Player.REPEAT_MODE_ALL ||
         (party.inParty && autoplaySupplierId(party) != party.you?.memberId)

@@ -1507,8 +1507,8 @@
     <string name="usb_volume_fixed">Фиксированная громкость</string>
     <string name="usb_volume_waiting">Ожидание прямого USB · Пока используется громкость мультимедиа Android</string>
     <string name="usb_volume_android">Громкость мультимедиа Android</string>
-    <string name="usb_software_volume">Прямой USB без регулировки громкости ЦАП</string>
-    <string name="usb_software_volume_subtitle">Вкл: прямой USB остаётся активным, а ReChord задаёт громкость для ЦАП без собственной регулировки. Выкл: такие ЦАП воспроизводят звук через USB-аудио Android.</string>
+    <string name="usb_software_volume">Прямой USB: громкость приложения</string>
+    <string name="usb_software_volume_subtitle">Вкл: прямой USB остаётся активным, а ReChord задаёт громкость для ЦАП без собственной регулировки.\nВыкл: такие ЦАП воспроизводят звук через USB-аудио Android.</string>
     <string name="usb_volume_fixed_permission">Разрешить переход на фиксированную громкость</string>
     <string name="bit_perfect_standard_output">Стандартный аудиовыход</string>
     <string name="local_album_artists">Исполнители альбомов</string>

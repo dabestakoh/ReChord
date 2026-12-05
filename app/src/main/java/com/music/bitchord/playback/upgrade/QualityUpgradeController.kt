@@ -133,6 +133,8 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
      * instead — see [adoptCachedTrack] and [QualityUpgrade.adoptUnresolved].
      */
     fun lookForBetterCopy(player: ExoPlayer) {
+        // What a party gave up on only applies to that party.
+        if (partyGaveUp.isNotEmpty() && !ListenTogether.state.value.inParty) partyGaveUp.clear()
         val item = player.currentMediaItem ?: return
         val mediaId = item.mediaId
         val uri = item.localConfiguration?.uri
@@ -147,6 +149,15 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
         // the "looking for a better copy" badge when it settled for less, and
         // only the upgrade job lowers it, so lower it here or it stays up.
         if (castPlayback.active || CastController.state.value.casting) {
+            NerdStats.onLosslessRaceEnd(mediaId)
+            return
+        }
+        // In a party a song keeps the quality it started with unless the party
+        // upgrade setting is on, and a song the smooth hand-over already failed
+        // on is left alone.
+        if (ListenTogether.state.value.inParty &&
+            (!AppSettings.partySeamlessQualityUpgrade.value || mediaId in partyGaveUp)
+        ) {
             NerdStats.onLosslessRaceEnd(mediaId)
             return
         }
@@ -461,25 +472,25 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
         replacement: MediaItem,
         requiresLossless: Boolean,
     ): Boolean {
-        val active = player ?: return false
-        val standby = spare ?: return false
+        lastSeamlessFailure = null
+        val active = player ?: return fail("not_eligible")
+        val standby = spare ?: return fail("not_eligible")
         val index = active.currentMediaItemIndex
-        if (!AppSettings.seamlessQualityUpgrade.value ||
+        if (!smoothSwapAllowed() ||
             qualityUpgradeFadeActive || versionSwapJob?.isActive == true ||
             crossfade?.isTransitioning() == true || playerRebuilder.isBusy ||
-            ListenTogether.state.value.inParty ||
             castPlayback.active || CastController.state.value.casting ||
             BitPerfectOutput.ready.value || BitPerfectOutput.status.value.active ||
             !active.isPlaying || active.playbackState != Player.STATE_READY ||
             active.currentMediaItem?.mediaId != mediaId ||
             index !in 0 until active.mediaItemCount
         ) {
-            return false
+            return fail("not_eligible")
         }
 
         val originalDuration = active.duration
         val originalPosition = active.currentPosition
-        if (originalDuration <= 0 || originalDuration - originalPosition < UPGRADE_MIN_REMAINING_MS) return false
+        if (originalDuration <= 0 || originalDuration - originalPosition < UPGRADE_MIN_REMAINING_MS) return fail("too_little_time_left")
         qualityUpgradeFadeActive = true
         var adopted = false
         var focusTransferred = false
@@ -513,8 +524,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
                 active.currentMediaItemIndex == index &&
                 active.currentMediaItem?.mediaId == mediaId &&
                 active.isPlaying &&
-                AppSettings.seamlessQualityUpgrade.value &&
-                !ListenTogether.state.value.inParty &&
+                smoothSwapAllowed() &&
                 !BitPerfectOutput.ready.value && !BitPerfectOutput.status.value.active &&
                 !castPlayback.active && !CastController.state.value.casting &&
                 crossfade?.isTransitioning() != true
@@ -523,12 +533,12 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             while (valid() && standby.playbackState != Player.STATE_READY &&
                 standby.playerError == null && SystemClock.elapsedRealtime() < prepareDeadline
             ) delay(25)
-            if (!valid() || standby.playbackState != Player.STATE_READY || standby.playerError != null) return false
+            if (!valid() || standby.playbackState != Player.STATE_READY || standby.playerError != null) return fail(if (valid()) "prepare_timeout" else "invalidated")
 
             // Different cuts or long introductions are inappropriate for a blind
             // clock-based blend; preserve the playing stream instead.
             if (standby.duration <= 0 || abs(standby.duration - originalDuration) > 700L) {
-                return false
+                return fail("duration_mismatch")
             }
 
             // Buffer *ahead* of the live playhead, not the point where prepare
@@ -544,7 +554,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             if (!valid() || standby.playerError != null ||
                 standby.playbackState != Player.STATE_READY ||
                 standby.bufferedPosition < active.currentPosition + 3_000L
-            ) return false
+            ) return fail(if (valid()) "buffer_timeout" else "invalidated")
 
             // A READY decoder is not necessarily delivering audio. Start muted
             // and verify the playback clock actually advances before touching
@@ -554,7 +564,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             while (valid() && !standby.isPlaying && standby.playerError == null &&
                 SystemClock.elapsedRealtime() < startDeadline
             ) delay(15)
-            if (!valid() || !standby.isPlaying || standby.playerError != null) return false
+            if (!valid() || !standby.isPlaying || standby.playerError != null) return fail(if (valid()) "start_timeout" else "invalidated")
 
             // Player positions can jump when the audio clock takes over.
             // Wait for stable alignment while muted and correct persistent drift.
@@ -563,9 +573,9 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             var nextCorrectionAt = SystemClock.elapsedRealtime() + 450L
             while (true) {
                 val now = SystemClock.elapsedRealtime()
-                if (!valid() || standby.playerError != null) return false
+                if (!valid() || standby.playerError != null) return fail("invalidated")
                 if (now >= alignmentDeadline) {
-                    return false
+                    return fail("align_timeout")
                 }
                 val activePosition = active.currentPosition
                 val standbyPosition = standby.currentPosition
@@ -600,7 +610,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
                 if (!valid() || !standby.isPlaying ||
                     standby.playbackState != Player.STATE_READY ||
                     standby.playerError != null
-                ) return false
+                ) return fail("blend_invalidated")
                 val now = SystemClock.elapsedRealtime()
                 val rawDrift = active.currentPosition - standby.currentPosition
                 val measuredDrift = alignment.measureDrift(now, rawDrift)
@@ -609,7 +619,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
                     (measuredDrift != null && abs(measuredDrift) > 85L) ||
                     (measuredDrift == null && (abs(rawDrift) > 85L || elapsed >= seamlessUpgradeFadeMs))
                 ) {
-                    return false
+                    return fail("fade_drift")
                 }
                 if (measuredDrift == null) {
                     delay(16)
@@ -646,11 +656,11 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
                     standby.playbackState != Player.STATE_READY ||
                     standby.playerError != null
                 ) {
-                    return false
+                    return fail(if (valid()) "focus_stall" else "invalidated")
                 }
                 if (standby.currentPosition > probePosition) break
                 if (SystemClock.elapsedRealtime() >= focusDeadline) {
-                    return false
+                    return fail(if (valid()) "focus_stall" else "invalidated")
                 }
                 delay(20)
             }
@@ -699,7 +709,35 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
         }
     }
 
-    private val seamlessUpgradeFadeMs = 1_000L
+    // Short enough that the two decoders' small timing differences do not smear
+    // into a comb-filtered mix.
+    private val seamlessUpgradeFadeMs = 400L
+
+    /** Why the last smooth attempt gave up; read by the retry in [swapIn]. */
+    private var lastSeamlessFailure: String? = null
+
+    private fun fail(reason: String): Boolean {
+        lastSeamlessFailure = reason
+        TrackLog.d("BitChord", "smooth upgrade gave up: $reason")
+        return false
+    }
+
+    /** Causes worth one more attempt; the rest would fail the same way again. */
+    private fun isTransient(reason: String?): Boolean = reason in TRANSIENT_SMOOTH_FAILURES
+
+    /** Tracks a party gave up upgrading, so the search does not start again every tick. */
+    private val partyGaveUp = HashSet<String>()
+
+    /**
+     * The blended hand-over to the better copy. In a Listen Together party the
+     * party setting decides; elsewhere the "seamless quality upgrade" setting.
+     */
+    private fun smoothSwapAllowed(): Boolean =
+        if (ListenTogether.state.value.inParty) {
+            AppSettings.partySeamlessQualityUpgrade.value
+        } else {
+            AppSettings.seamlessQualityUpgrade.value
+        }
 
     private fun keepDirectUsbStream(player: ExoPlayer): Boolean {
         val output = BitPerfectOutput.status.value
@@ -817,7 +855,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
         // different route. And nothing is held back on a track nowhere near a
         // transition: the reading is then already long past the grace.
         withContext(Dispatchers.Main) { crossfade?.msSinceTransition() }?.let { since ->
-            if (AppSettings.seamlessQualityUpgrade.value && since < UPGRADE_AFTER_CROSSFADE_MS) {
+            if (smoothSwapAllowed() && since < UPGRADE_AFTER_CROSSFADE_MS) {
                 val settle = UPGRADE_AFTER_CROSSFADE_MS - since
                 TrackLog.d("BitChord", "upgrade for $mediaId holding ${settle}ms; a transition just ended")
                 delay(settle)
@@ -889,13 +927,34 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
                 .withResolvedStreamType(stream.url)
                 .build()
             val originalIndex = player.currentMediaItemIndex
-            val seamlessRequested = AppSettings.seamlessQualityUpgrade.value &&
+            val seamlessRequested = smoothSwapAllowed() &&
                 !BitPerfectOutput.ready.value && !BitPerfectOutput.status.value.active &&
-                !ListenTogether.state.value.inParty && !castPlayback.active &&
-                !CastController.state.value.casting
-            val seamlessApplied = if (seamlessRequested) {
-                trySeamlessQualityUpgrade(mediaId, upgradedItem, stream.format.isLossless == true)
-            } else false
+                !castPlayback.active && !CastController.state.value.casting
+            lastSeamlessFailure = null
+            var seamlessApplied = false
+            if (seamlessRequested) {
+                seamlessApplied = trySeamlessQualityUpgrade(mediaId, upgradedItem, stream.format.isLossless == true)
+                if (!seamlessApplied && isTransient(lastSeamlessFailure)) {
+                    // One more go before the plain stop-and-restart swap, which
+                    // is the audible gap this path exists to avoid. Only for a
+                    // cause that can pass: a length mismatch would fail again.
+                    TrackLog.d("BitChord", "smooth upgrade for $mediaId did not land ($lastSeamlessFailure); trying once more", about = mediaId)
+                    delay(SMOOTH_SWAP_RETRY_DELAY_MS)
+                    seamlessApplied = trySeamlessQualityUpgrade(mediaId, upgradedItem, stream.format.isLossless == true)
+                } else if (seamlessApplied) {
+                    TrackLog.d("BitChord", "smooth upgrade for $mediaId landed", about = mediaId)
+                }
+            }
+            if (!seamlessApplied && ListenTogether.state.value.inParty) {
+                // A party never takes the restart swap: it is the audible gap,
+                // and the other members' clocks keep running through it. The
+                // song keeps the quality it started with.
+                TrackLog.d("BitChord", "party upgrade for $mediaId skipped: no smooth hand-over ($lastSeamlessFailure)", about = mediaId)
+                partyGaveUp += mediaId
+                QualityUpgrade.forget(mediaId)
+                NerdStats.onLosslessRaceEnd(mediaId)
+                return@withContext
+            }
             if (!seamlessApplied) {
                 // The fade is optional. The proved stream can still replace
                 // the same queue item using the active output and play intent.
@@ -1382,6 +1441,10 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
          * be worth the break in the audio it costs.
          */
         const val UPGRADE_MIN_REMAINING_MS = 20_000L
+        const val SMOOTH_SWAP_RETRY_DELAY_MS = 1_500L
+        val TRANSIENT_SMOOTH_FAILURES = setOf(
+            "prepare_timeout", "buffer_timeout", "start_timeout", "align_timeout", "fade_drift", "focus_stall",
+        )
         /** Minimum interval between accepted listener-requested quality retries. */
         const val MANUAL_UPGRADE_COOLDOWN_MS = 30_000L
         /** How often to recheck [CrossfadeController.isTransitioning] while an upgrade waits on one. */

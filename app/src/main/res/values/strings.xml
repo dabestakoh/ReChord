@@ -1364,8 +1364,8 @@
     <string name="usb_volume_fixed">Fixed volume</string>
     <string name="usb_volume_waiting">Waiting for Direct USB · Android media volume during fallback</string>
     <string name="usb_volume_android">Android media volume</string>
-    <string name="usb_software_volume">Direct USB without DAC volume control</string>
-    <string name="usb_software_volume_subtitle">On: Direct USB stays active and ReChord sets the volume for DACs that have no volume control of their own. Off: those DACs play through Android\'s USB audio instead.</string>
+    <string name="usb_software_volume">Direct USB app volume</string>
+    <string name="usb_software_volume_subtitle">On: Direct USB stays active and ReChord sets the volume for DACs that have no volume control of their own.\nOff: those DACs play through Android\'s USB audio instead.</string>
     <string name="usb_volume_fixed_permission">Allow fixed-volume fallback</string>
     <string name="playlist_link_title" translatable="false">Import playlist from link</string>
     <string name="playlist_link_fetching" translatable="false">Reading playlist…</string>
