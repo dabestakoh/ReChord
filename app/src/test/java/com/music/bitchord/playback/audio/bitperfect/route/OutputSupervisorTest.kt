@@ -77,6 +77,23 @@ class OutputSupervisorTest {
         assertNull(supervisor.note)
     }
 
+    @Test fun aVanishedRouteIsNeitherCondemnedNorBlocked() {
+        assertEquals(24, open())
+        assertTrue(supervisor.recordFailure(FailureKind.ROUTE_CHANGED))
+        assertNull(memory.blocked(narrow))
+        assertEquals(24, open())
+    }
+
+    @Test fun aRouteThatKeepsVanishingIsFinallyCondemned() {
+        repeat(2) {
+            open()
+            assertTrue(supervisor.recordFailure(FailureKind.ROUTE_CHANGED))
+        }
+        open()
+        supervisor.recordFailure(FailureKind.ROUTE_CHANGED)
+        assertEquals(SkipReason.FAILED, memory.blocked(narrow))
+    }
+
     @Test fun idleReopenReturnsToTheSameWorkingOutput() {
         assertEquals(24, open())
         assertEquals(24, open())

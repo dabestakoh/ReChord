@@ -1328,8 +1328,8 @@
     <string name="usb_volume_fixed">고정 볼륨</string>
     <string name="usb_volume_waiting">직접 USB 대기 중 · 대체 출력에는 Android 미디어 볼륨 사용</string>
     <string name="usb_volume_android">Android 미디어 볼륨</string>
-    <string name="usb_software_volume">USB 소프트웨어 볼륨</string>
-    <string name="usb_software_volume_subtitle">하드웨어 볼륨을 사용할 수 없으면 앱에서 볼륨 조절</string>
+    <string name="usb_software_volume">DAC 볼륨 조절 없이 직접 USB</string>
+    <string name="usb_software_volume_subtitle">켜짐: 직접 USB를 유지하고, 자체 볼륨 조절이 없는 DAC는 ReChord가 볼륨을 설정합니다. 꺼짐: 해당 DAC는 대신 Android USB 오디오로 재생합니다.</string>
     <string name="usb_volume_fixed_permission">대체 방식으로 고정 볼륨 허용</string>
     <string name="bit_perfect_standard_output">표준 오디오 출력</string>
     <string name="local_album_artists">앨범 아티스트</string>

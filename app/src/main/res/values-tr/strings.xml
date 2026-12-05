@@ -1432,8 +1432,8 @@
     <string name="usb_volume_fixed">Sabit ses düzeyi</string>
     <string name="usb_volume_waiting">Doğrudan USB bekleniyor · Bu sırada Android medya ses düzeyi kullanılır</string>
     <string name="usb_volume_android">Android medya ses düzeyi</string>
-    <string name="usb_software_volume">USB yazılımsal ses düzeyi</string>
-    <string name="usb_software_volume_subtitle">Donanım ses kontrolü kullanılamadığında uygulama ses düzeyini kullan</string>
+    <string name="usb_software_volume">DAC ses denetimi olmayan doğrudan USB</string>
+    <string name="usb_software_volume_subtitle">Açık: Doğrudan USB etkin kalır ve ReChord, kendi ses denetimi olmayan DAC\'ler için ses düzeyini ayarlar. Kapalı: Bu DAC\'ler bunun yerine Android\'in USB ses çıkışıyla çalar.</string>
     <string name="usb_volume_fixed_permission">Alternatif olarak sabit ses düzeyine izin ver</string>
     <string name="bit_perfect_standard_output">Standart ses çıkışı</string>
     <string name="local_album_artists">Albüm sanatçıları</string>

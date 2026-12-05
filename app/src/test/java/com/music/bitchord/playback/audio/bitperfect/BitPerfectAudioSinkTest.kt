@@ -783,6 +783,26 @@ class BitPerfectAudioSinkTest {
         assertEquals(60_000_000, sink.getCurrentPositionUs(false))
     }
 
+    @Test
+    fun newTrackAfterIdleReleaseIsAcceptedWhilePaused() {
+        var now = 0L
+        val outputs = FakeOutputs().apply { driver = BitPerfectDriver.AAUDIO_EXCLUSIVE }
+        val sink = BitPerfectAudioSink(outputs) { now }
+        sink.configure(config(format()))
+        sink.play()
+        sink.handleBuffer(pcm16(441), 0, 1)
+        sink.pause()
+        now = BitPerfectAudioSink.IDLE_RELEASE_MS
+        sink.handleBuffer(pcm16(441), 10_000, 1)
+        assertTrue(outputs.opened.single().released)
+
+        // A new track while still paused: the player needs it accepted to reach READY.
+        sink.flush()
+        sink.configure(config(format()))
+        assertTrue(sink.handleBuffer(pcm16(441), 0, 1))
+        assertEquals(2, outputs.opened.size)
+    }
+
     // ---- Routing --------------------------------------------------------------------------
 
     /** Just enough of an AudioSink to see what the router hands it. */

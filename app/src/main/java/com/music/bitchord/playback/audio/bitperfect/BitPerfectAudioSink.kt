@@ -77,6 +77,8 @@ internal class BitPerfectAudioSink(
     private var converterDrained = false
     private var endOfStream = false
     private var suspended = false
+    /** The input that was live when the DAC was released idle; only it waits for play. */
+    private var releasedInput: Input? = null
     private var handingOff = false
     private var playing = false
     private var started = false
@@ -185,7 +187,15 @@ internal class BitPerfectAudioSink(
                 continueStream(input)
             }
         }
-        if (suspended && (!playing || yielding())) return false
+        if (suspended && yielding()) return false
+        if (suspended && !playing) {
+            // Only the stream that was released (a resume, or a seek in it) waits for
+            // play. A newly configured track must be accepted to reach READY, and the
+            // player only plays from READY: waiting here would hold it in BUFFERING
+            // forever.
+            if (input === releasedInput) return false
+            suspended = false
+        }
         if (recovering != null) {
             if (outputs.normalOutputPending()) return false
             if (current == null) {
@@ -263,6 +273,7 @@ internal class BitPerfectAudioSink(
                 yieldedAt = if (taken) outputs.listenerActions() else null
                 fenceTransport()
                 suspended = true
+                releasedInput = current
                 outputs.forgetLeadIn()
                 outputs.publishIdle(this)
                 return
@@ -585,6 +596,7 @@ internal class BitPerfectAudioSink(
         configured = null
         remainingPrimingAfterSeek = null
         suspended = false
+        releasedInput = null
         recovering = null
         outputs.publishIdle(this)
     }
@@ -600,6 +612,11 @@ internal class BitPerfectAudioSink(
     // Accepted and ignored: each would have to alter the samples to take effect.
     override fun setPlaybackParameters(playbackParameters: PlaybackParameters) = Unit
     override fun getPlaybackParameters(): PlaybackParameters = PlaybackParameters.DEFAULT
+    /** A new media item reached the renderer, even in the same format: it no longer waits for a resume. */
+    override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
+        releasedInput = null
+    }
+
     override fun setSkipSilenceEnabled(skipSilenceEnabled: Boolean) = Unit
     override fun getSkipSilenceEnabled(): Boolean = false
     override fun setVolume(volume: Float) = Unit

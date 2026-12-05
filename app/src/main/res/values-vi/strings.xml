@@ -1392,8 +1392,8 @@
     <string name="usb_volume_fixed">Âm lượng cố định</string>
     <string name="usb_volume_waiting">Đang chờ USB trực tiếp · Tạm dùng âm lượng đa phương tiện Android</string>
     <string name="usb_volume_android">Âm lượng đa phương tiện Android</string>
-    <string name="usb_software_volume">Âm lượng USB bằng phần mềm</string>
-    <string name="usb_software_volume_subtitle">Dùng âm lượng ứng dụng khi không thể điều chỉnh bằng phần cứng</string>
+    <string name="usb_software_volume">USB trực tiếp không có điều khiển âm lượng DAC</string>
+    <string name="usb_software_volume_subtitle">Bật: USB trực tiếp vẫn hoạt động và ReChord đặt âm lượng cho các DAC không có điều khiển âm lượng riêng. Tắt: các DAC đó phát qua âm thanh USB của Android.</string>
     <string name="usb_volume_fixed_permission">Cho phép dùng âm lượng cố định thay thế</string>
     <string name="bit_perfect_standard_output">Đầu ra âm thanh tiêu chuẩn</string>
     <string name="local_album_artists">Nghệ sĩ album</string>
