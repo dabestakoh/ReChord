@@ -111,7 +111,7 @@ object LocalMediaRepository {
      */
     suspend fun getDownloadedSongs(context: Context): List<Song> = withContext(Dispatchers.IO) {
         val appDownloads = Downloads.getDownloadedSongs(context)
-        val knownUris = appDownloads.mapNotNull { it.localUri }.toSet()
+        val knownUris = appDownloads.mapNotNull { it.localUri }.toSet() + Downloads.allSavedUris()
         val extraSongs = mutableListOf<Song>()
 
         /** uri to what the media scanner read off that file. */
@@ -310,7 +310,7 @@ object LocalMediaRepository {
             val selectedFolders = normalizeScanFolders(AppSettings.localMusicFolders.value)
             val excludedFolders = AppSettings.localMusicExcludedFolders.value
             val useLegacy = LocalStorageVolumes.shouldUseLegacyScan(context, AppSettings.localLegacyScanMode.value)
-            val videoIdByUri = Downloads.saved.value.entries.associate { (id, uri) -> uri to id }
+            val videoIdByUri = Downloads.videoIdByUri()
 
             val discovered = ArrayList<DiscoveredAudioFile>(512)
             val seenCanonicalPaths = HashSet<String>(1024)
@@ -893,7 +893,7 @@ object LocalMediaRepository {
         }
         val filterNonMusic = AppSettings.filterNonMusicAudio.value
         val minDurationMs = if (filterNonMusic) AppSettings.localMusicMinDurationSec.value * 1_000L else 0L
-        val videoIdByUri = Downloads.saved.value.entries.associate { (id, uri) -> uri to id }
+        val videoIdByUri = Downloads.videoIdByUri()
         val songs = mutableListOf<Song>()
         queryMediaStore(
             context = context,
@@ -1087,7 +1087,7 @@ object LocalMediaRepository {
         }
         resolver.query(target, if (Build.VERSION.SDK_INT >= 30) AUDIO_PROJECTION else AUDIO_PROJECTION.dropLast(1).toTypedArray(), selection, args, null)?.use { cursor ->
             if (!cursor.moveToFirst()) return@use null
-            val videoIdByUri = Downloads.saved.value.entries.associate { (id, saved) -> saved to id }
+            val videoIdByUri = Downloads.videoIdByUri()
             AudioColumns(cursor).song(cursor, videoIdByUri)
         }
     }.getOrNull()

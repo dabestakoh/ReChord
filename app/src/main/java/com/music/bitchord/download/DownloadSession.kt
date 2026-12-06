@@ -68,6 +68,8 @@ object DownloadSession {
         val from: String? = null,
         /** Ask order, so the list reads the way the queue drains. */
         val sequence: Long,
+        /** Typed origin so retries keep the same playlist/album folder template. */
+        val origin: DownloadOrigin? = null,
     )
 
     data class State(
@@ -141,7 +143,7 @@ object DownloadSession {
      * and two rows for one song would leave the failure on screen next to its
      * own retry.
      */
-    fun queued(song: Song, from: String? = null) {
+    fun queued(song: Song, from: String? = null, origin: DownloadOrigin? = null) {
         update { state ->
             val existing = state.items.indexOfFirst { it.videoId == song.videoId }
             val item = Item(
@@ -150,6 +152,7 @@ object DownloadSession {
                 progress = DownloadProgress.Queued,
                 from = from ?: state.items.getOrNull(existing)?.from,
                 sequence = if (existing >= 0) state.items[existing].sequence else tick(),
+                origin = origin ?: state.items.getOrNull(existing)?.origin,
             )
             val items = if (existing >= 0) {
                 state.items.toMutableList().also { it[existing] = item }

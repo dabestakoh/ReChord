@@ -328,15 +328,22 @@ object PlaylistSync {
             post(context, notification, askNotification(context, notification, record.title, fresh.size))
             return
         }
-        // Already on the device for some other reason: joins the playlist
-        // without being fetched again.
-        val saved = Downloads.saved.value
-        val (onDevice, missing) = fresh.partition { it.videoId in saved }
+        val origin = DownloadOrigin(collectionId = record.id, title = record.title, isPlaylist = true)
+        val indexByVideoId = listing.songs.withIndex().associate { (idx, s) -> s.videoId to (idx + 1) }
         val cover = listing.cover ?: record.thumbnailUrl?.takeIf { it.startsWith("http") }
-        val fetch = missing.map { song ->
-            if (song.thumbnailUrl.isNullOrBlank() && cover != null) song.copy(thumbnailUrl = cover) else song
+        val enrichedFresh = fresh.map { song ->
+            song.copy(
+                thumbnailUrl = if (song.thumbnailUrl.isNullOrBlank() && cover != null) cover else song.thumbnailUrl,
+                trackNumber = song.trackNumber ?: indexByVideoId[song.videoId],
+            )
         }
-        val handled = onDevice.mapTo(HashSet()) { it.videoId } + Downloads.downloadNow(context, fetch, record.title)
+        val copies = Downloads.savedCopies.value
+        val (onDevice, fetch) = enrichedFresh.partition { song ->
+            val targetFolder = Downloads.targetFolderFor(song, origin)
+            Downloads.copyInFolder(song.videoId, targetFolder, copies) != null
+        }
+        val handled = onDevice.mapTo(HashSet()) { it.videoId } +
+            Downloads.downloadNow(context, fetch, record.title, origin)
 
         // Read again: the listener may have deleted this download meanwhile, and
         // writing the record back would bring it back from the dead.
@@ -352,7 +359,7 @@ object PlaylistSync {
             ),
             order,
         )
-        val arrived = missing.count { it.videoId in handled && it.videoId in Downloads.saved.value }
+        val arrived = fetch.count { it.videoId in handled && it.videoId in Downloads.saved.value }
         if (announce && arrived > 0) post(context, notification, doneNotification(context, record.title, arrived))
     }
 

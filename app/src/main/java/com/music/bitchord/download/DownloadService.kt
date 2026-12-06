@@ -129,8 +129,8 @@ class DownloadService : Service() {
     private suspend fun work() {
         var idleFor = 0L
         while (true) {
-            val song = Downloads.takeNext()
-            if (song == null) {
+            val item = Downloads.takeNext()
+            if (item == null) {
                 // Nothing to take, but something may still be arriving — or
                 // another worker may fail a track back into view. Only a queue
                 // that stays empty, with nothing else in flight, is finished.
@@ -139,13 +139,14 @@ class DownloadService : Service() {
                 idleFor += IDLE_POLL_MS
                 continue
             }
+            val song = item.song
             idleFor = 0L
             current = song
             postNotification()
 
             // Its own job, so one track can be cancelled out from under the
             // loop without taking the rest of the queue with it.
-            val job = scope.launch { Downloads.run(this@DownloadService, song) }
+            val job = scope.launch { Downloads.run(this@DownloadService, song, item.origin) }
             Downloads.onRunning(song.videoId, job)
             job.join()
             Downloads.onIdle(song.videoId)

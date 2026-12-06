@@ -237,25 +237,31 @@ object DownloadPathTemplate {
     }
 
     /**
-     * Prepare a tapped list of songs for download: filter already-saved tracks
-     * and stamp collection cover art, album name, album artist, and track index.
+     * Prepare a tapped list of songs for download: filter tracks that already
+     * have a copy in the target folder, and stamp collection cover art, album
+     * name, album artist, and track index.
      */
     fun prepareForDownload(
         requested: List<Song>,
-        saved: Map<String, String>,
+        savedCopies: Map<String, List<SavedCopy>>,
         from: DownloadTarget?,
     ): List<Song> {
         val cover = from?.thumbnailUrl?.takeIf { it.isNotBlank() }
         val albumTitle = from?.takeIf { !it.playlist }?.title?.takeIf { it.isNotBlank() }
         val albumArtist = from?.takeIf { !it.playlist }?.let { extractAlbumArtistFromSubtitle(it.subtitle) }
+        val origin = from?.toOrigin()
         return requested.mapIndexedNotNull { index, song ->
-            if (song.videoId in saved) return@mapIndexedNotNull null
-            song.copy(
+            val enriched = song.copy(
                 thumbnailUrl = if (song.thumbnailUrl.isNullOrBlank() && cover != null) cover else song.thumbnailUrl,
                 albumName = if (song.albumName.isNullOrBlank() && albumTitle != null) albumTitle else song.albumName,
                 localAlbumArtist = song.localAlbumArtist ?: albumArtist,
                 trackNumber = song.trackNumber ?: (index + 1).takeIf { from != null },
             )
+            val targetFolder = Downloads.targetFolderFor(enriched, origin)
+            if (Downloads.copyInFolder(enriched.videoId, targetFolder, savedCopies) != null) {
+                return@mapIndexedNotNull null
+            }
+            enriched
         }
     }
 
