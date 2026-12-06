@@ -1253,7 +1253,17 @@ class PlaybackService : MediaLibraryService() {
             queue.checkQueueUndoValidity()
             // Whether or not it is playing: a held video buffers until this answers.
             readAhead.convertVideosAround(exoPlayer)
-            if (exoPlayer.isPlaying) readAhead.prefetchAround(exoPlayer)
+            // Also when about to play: a joiner's queue arrives while it is still
+            // starting, and the lookup is only useful ahead of time.
+            if (exoPlayer.isPlaying ||
+                (exoPlayer.playWhenReady && exoPlayer.playbackState != Player.STATE_IDLE &&
+                    exoPlayer.playbackState != Player.STATE_ENDED) ||
+                // A joiner still starting up is waiting for the party's clock; a
+                // paused party is not worth downloading for.
+                (ListenTogether.state.value.inParty && exoPlayer.playbackState == Player.STATE_BUFFERING)
+            ) {
+                readAhead.prefetchAround(exoPlayer)
+            }
             // A queue edit can change what follows gaplessly, and the loudness
             // stage switches to that track on its own at the boundary.
             dsp.followQueue(exoPlayer)

@@ -170,7 +170,8 @@ internal class ReadAheadController(
             return
         }
         val nextIndex = player.nextMediaItemIndex
-        val upcomingSongs = if (nextIndex != C.INDEX_UNSET) {
+        // Repeat-one makes the next track this one, which is already playing.
+        val upcomingSongs = if (nextIndex != C.INDEX_UNSET && nextIndex != player.currentMediaItemIndex) {
             val end = (nextIndex + AudioCache.QUEUE_DEPTH - 1).coerceAtMost(player.mediaItemCount - 1)
             // A video about to be converted plays under another id, so every
             // byte warmed for it now would be wasted.
