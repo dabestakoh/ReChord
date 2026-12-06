@@ -204,7 +204,6 @@ internal class PlayerFactory(host: PlayerFactoryHost) : PlayerFactoryHost by hos
             // the whole session, while the transition filter belongs to
             // one handoff and has to have the last word on it.
             val dspChain = DspChain(spatial, equalizer, transition, loudness)
-            dsp.registerTap(transition, dspChain.alignmentTap)
             val precision = PrecisionAudioSink(
                 delegate = defaultSink,
                 dspChain = dspChain,
