@@ -1104,7 +1104,13 @@ internal object BitPerfectOutput {
                 useVolumeMemory(id, kind)
             }
         } catch (error: BitPerfectTransportException) {
-            if (error.awaitsHandback) {
+            if (error.awaitsHandback && error.message == UsbDirectTransport.CLOSING_MESSAGE) {
+                // Nothing was claimed: the stream before this one is still being
+                // released. Ask again shortly rather than on every tick. The wait
+                // is bounded by the release itself: after CLOSING_WAIT_MS the
+                // transport reports the DAC as busy and the ladder moves on.
+                handback.start(UsbHandback.CLOSING_RETRY_MS)
+            } else if (error.awaitsHandback) {
                 handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
                 // The claim may have reset what Android had set.
                 forgetMediaVolume()

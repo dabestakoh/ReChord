@@ -3,6 +3,7 @@ package com.music.bitchord
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import com.music.bitchord.playback.shouldFollowAfterEnd
+import com.music.bitchord.playback.shouldRecoverStopped
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,5 +51,17 @@ class PartyFollowAfterEndTest {
         // and its position is held at 200 s.
         assertFalse(shouldFollowAfterEnd(Player.STATE_ENDED, 200_000L, 205_000L, 200_000L))
         assertTrue(shouldFollowAfterEnd(Player.STATE_ENDED, 1_000L, 205_000L, 200_000L))
+    }
+
+    @Test
+    fun aStoppedPlayerGetsOneTryPerPartyControl() {
+        assertTrue(shouldRecoverStopped(stopped = true, seq = 7L, lastTriedSeq = 6L))
+        assertFalse(shouldRecoverStopped(stopped = true, seq = 7L, lastTriedSeq = 7L))
+        assertTrue(shouldRecoverStopped(stopped = true, seq = 8L, lastTriedSeq = 7L))
+    }
+
+    @Test
+    fun aPlayerThatIsNotStoppedIsNeverPreparedAgain() {
+        assertFalse(shouldRecoverStopped(stopped = false, seq = 7L, lastTriedSeq = 6L))
     }
 }

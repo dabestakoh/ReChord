@@ -90,6 +90,12 @@ class PartySync(
     private val scope: CoroutineScope,
     /** Read fresh every time: the service swaps players at a crossfade. */
     private val player: () -> Player?,
+    /**
+     * Whether an audio-output error left this player stopped. Such a player
+     * only plays again once it is prepared, and nothing here would do that:
+     * the party's own play and seek calls do nothing to an idle player.
+     */
+    private val stoppedByOutput: (Player) -> Boolean = { false },
 ) {
 
     private val jobs = mutableListOf<Job>()
@@ -145,6 +151,16 @@ class PartySync(
      * track cannot set off a replay loop whatever the two durations say.
      */
     private var endFollowSeq = -1L
+
+    /** The party control a stopped player was last prepared again for; one try per control. */
+    private var recoverSeq = -1L
+
+    /** Prepares [exo] again when an output error left it stopped, so the play that follows can start it. */
+    private fun recoverStopped(exo: Player) {
+        if (!stoppedByOutput(exo)) return
+        Log.i(TAG, "player stopped by an output error; preparing it again")
+        exo.prepare()
+    }
 
     /**
      * A resume this device has accepted but not yet performed.
@@ -382,6 +398,7 @@ class PartySync(
             // and pause again — which is what a listener saw as the music
             // starting and immediately stopping.
             if (!party.playback.isPlaying) return true
+            recoverStopped(exo)
             ListenTogether.partyPositionMs()
                 ?.takeIf { party.clockSynced }
                 ?.let(exo::seekTo)
@@ -471,6 +488,7 @@ class PartySync(
             val exo = player() ?: return@launch
             if (!exo.playWhenReady) {
                 Log.w(TAG, "party never acknowledged the resume; starting locally")
+                recoverStopped(exo)
                 exo.play()
             }
         }
@@ -493,6 +511,8 @@ class PartySync(
             lastPositionMs = 0L
             lastTrackId = null
             lastIsPlaying = false
+            recoverSeq = -1L
+            endFollowSeq = -1L
             return
         }
         // Before any of the early returns below, so a local pause cannot
@@ -555,6 +575,16 @@ class PartySync(
             return
         }
 
+        // The party is playing and this player was stopped by an output error:
+        // nothing below can start it, and the listener's own press may never
+        // reach it (a locked party handles that press itself). One try per party
+        // control, so a dead output is not retried every tick; the service's
+        // own error steps decide what a failed try falls back to.
+        if (shouldRecoverStopped(stoppedByOutput(exo), target.seq, recoverSeq)) {
+            recoverSeq = target.seq
+            recoverStopped(exo)
+        }
+
         // A playing party cannot be joined *in time* without a measured clock:
         // [PartyPlayback.positionMs] is the position at an anchor that may be
         // minutes old, so seeking to it unsynced would land this device wherever
@@ -583,6 +613,7 @@ class PartySync(
                 }
                 return
             }
+            recoverStopped(exo)
             if (want != null) exo.seekTo(want)
             deferredPlayPending = false
             startJob?.cancel()
@@ -1146,6 +1177,10 @@ class PartySync(
  * whose whole identity is a `content://` or `file://` URI is unshareable — that
  * URI names a row in this device's media store and nothing at all anywhere else.
  */
+/** Whether a stopped player gets another try for the party control [seq]; one try per control. */
+internal fun shouldRecoverStopped(stopped: Boolean, seq: Long, lastTriedSeq: Long): Boolean =
+    stopped && seq != lastTriedSeq
+
 /** How close to the end the party must be for an ended player to stay ended. */
 internal const val END_FOLLOW_MARGIN_MS = 2_000L
 

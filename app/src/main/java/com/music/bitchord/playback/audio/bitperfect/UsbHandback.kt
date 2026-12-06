@@ -38,5 +38,6 @@ internal class UsbHandback(private val clock: () -> Long) {
     companion object {
         const val LIMIT_MS = 3_000L
         const val FAILED_CLAIM_SETTLE_MS = 500L
+        const val CLOSING_RETRY_MS = 250L
     }
 }

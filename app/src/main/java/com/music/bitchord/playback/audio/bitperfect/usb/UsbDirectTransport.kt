@@ -363,11 +363,14 @@ internal class UsbDirectTransport private constructor(
         if (closing == 0L) return
         handle = 0
         runCatching { UsbDirectNative.requestFence(closing) }
-        val handback = FutureTask { finishClose(closing) }
+        val closedAt = android.os.SystemClock.elapsedRealtime()
+        val handback = FutureTask { finishClose(closing, closedAt) }
+        closingSince[usbDeviceId] = closedAt
         Thread(handback, "ReChord-USB-Handback").apply { isDaemon = true }.start()
         try {
             handback.get(HANDBACK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         } catch (_: TimeoutException) {
+            com.music.bitchord.data.AppDiagnostics.record("USB handback still running after $HANDBACK_TIMEOUT_MS ms")
             latch(FailureKind.TIMEOUT, "USB handback timed out")
         } catch (_: ExecutionException) {
             latch(FailureKind.IO, "USB handback failed")
@@ -377,7 +380,7 @@ internal class UsbDirectTransport private constructor(
         }
     }
 
-    private fun finishClose(closing: Long) {
+    private fun finishClose(closing: Long, closedAt: Long) {
         try {
             val volume = volumeControl
             if (volume == null) {
@@ -409,6 +412,9 @@ internal class UsbDirectTransport private constructor(
             try {
                 connection.close()
             } finally {
+                // Only this release's own mark: a stream opened in between may
+                // already be closing and has put its own there.
+                closingSince.remove(usbDeviceId, closedAt)
                 leasedDevices.remove(usbDeviceId)
             }
         }
@@ -441,6 +447,28 @@ internal class UsbDirectTransport private constructor(
         private const val MAX_WRITE = 256 * 1024
         private const val HANDBACK_TIMEOUT_MS = 850L
         private val leasedDevices = ConcurrentHashMap.newKeySet<Int>()
+
+        /** When each DAC's release started, while it is still finishing in the background. */
+        private val closingSince = ConcurrentHashMap<Int, Long>()
+
+        /** How long an open waits for a release in progress before the DAC counts as busy. */
+        const val CLOSING_WAIT_MS = 3_000L
+
+        const val CLOSING_MESSAGE = "usb_closing"
+
+        /**
+         * The failure for an open that finds the DAC leased. While the previous
+         * stream is still being released the DAC comes back by itself, so the
+         * open waits for it and is not held against Direct USB; once that has
+         * gone on past [CLOSING_WAIT_MS] the DAC is truly busy and the ladder
+         * moves on, so a release that never finishes cannot hold playback.
+         */
+        internal fun busyFailure(closingSinceMs: Long?, nowMs: Long): BitPerfectTransportException =
+            if (closingSinceMs != null && nowMs - closingSinceMs < CLOSING_WAIT_MS) {
+                BitPerfectTransportException(CLOSING_MESSAGE, awaitsHandback = true, retrySame = true)
+            } else {
+                BitPerfectTransportException("usb_busy")
+            }
         private const val MAX_GAIN_CHANGES = 512
         private const val PROGRESS_TIMEOUT_NS = 2_500_000_000L
 
@@ -461,7 +489,9 @@ internal class UsbDirectTransport private constructor(
             softwareVolume: Boolean,
             keepAliveSpeaker: AudioDeviceInfo? = null,
         ): UsbDirectTransport {
-            if (!leasedDevices.add(device.deviceId)) throw BitPerfectTransportException("usb_busy")
+            if (!leasedDevices.add(device.deviceId)) {
+                throw busyFailure(closingSince[device.deviceId], android.os.SystemClock.elapsedRealtime())
+            }
             val connection = try {
                 manager.openDevice(device) ?: throw BitPerfectTransportException("cannot_open_usb")
             } catch (error: Exception) {

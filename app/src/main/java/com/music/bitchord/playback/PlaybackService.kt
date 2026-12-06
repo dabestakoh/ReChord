@@ -375,6 +375,7 @@ class PlaybackService : MediaLibraryService() {
     /** The output failed, not the track: no cache, retry budget or skip is spent on it. */
     private fun recoverFromOutputError(failed: ExoPlayer) {
         val step = audioErrorRecovery.next()
+        TrackLog.w("BitChord", "audio output error ${failed.playerError?.errorCodeName}; recovery step $step")
         if (step == AudioErrorRecovery.Step.STOP) return
         val failedOn = outputRevision
         scope.launch {
@@ -1573,6 +1574,7 @@ class PlaybackService : MediaLibraryService() {
         partySync = PartySync(
             scope,
             player = { player },
+            stoppedByOutput = { stoppedByOutput(it) && !audioErrorRecovery.retryPending },
         ).also { it.start() }
         // AutoPlay has one shared supplier in a party. The host supplies it
         // while connected; if they disappear, the lowest stable connected member
