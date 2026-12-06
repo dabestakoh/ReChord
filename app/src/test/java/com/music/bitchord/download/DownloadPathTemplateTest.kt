@@ -203,4 +203,18 @@ class DownloadPathTemplateTest {
         assertEquals("Music/ReChord", DownloadStore.mediaStoreRelativePath(""))
         assertEquals("Music/ReChord/Artist/Album", DownloadStore.mediaStoreRelativePath("Artist/Album"))
     }
+
+    @Test
+    fun `unsuitable SAF tree document ids are rejected and valid ones format cleanly`() {
+        assertTrue(DownloadStore.isUnsuitableTreeDocumentId("primary:"))
+        assertTrue(DownloadStore.isUnsuitableTreeDocumentId("1234-5678:"))
+        assertTrue(DownloadStore.isUnsuitableTreeDocumentId("primary:Android/data"))
+        assertTrue(DownloadStore.isUnsuitableTreeDocumentId("primary:Android/data/com.example"))
+        assertTrue(DownloadStore.isUnsuitableTreeDocumentId("primary:Android/obb"))
+        assertFalse(DownloadStore.isUnsuitableTreeDocumentId("primary:Music/ReChord"))
+        assertFalse(DownloadStore.isUnsuitableTreeDocumentId("1234-5678:Music"))
+
+        assertEquals("Music/ReChord", DownloadStore.displayNameForTreeDocumentId("primary:Music/ReChord"))
+        assertEquals("1234-5678/Music", DownloadStore.displayNameForTreeDocumentId("1234-5678:Music"))
+    }
 }

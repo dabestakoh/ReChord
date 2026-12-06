@@ -111,7 +111,19 @@ object LocalMediaRepository {
      */
     suspend fun getDownloadedSongs(context: Context): List<Song> = withContext(Dispatchers.IO) {
         val appDownloads = Downloads.getDownloadedSongs(context)
-        val knownUris = appDownloads.mapNotNull { it.localUri }.toSet() + Downloads.allSavedUris()
+        val rawKnownUris = appDownloads.mapNotNull { it.localUri }.toSet() + Downloads.allSavedUris()
+        val knownUris = buildSet {
+            addAll(rawKnownUris)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                rawKnownUris.forEach { raw ->
+                    if (raw.startsWith("content://") && !raw.startsWith("content://media/")) {
+                        runCatching { MediaStore.getMediaUri(context, Uri.parse(raw))?.toString() }
+                            .getOrNull()
+                            ?.let(::add)
+                    }
+                }
+            }
+        }
         val extraSongs = mutableListOf<Song>()
 
         /** uri to what the media scanner read off that file. */

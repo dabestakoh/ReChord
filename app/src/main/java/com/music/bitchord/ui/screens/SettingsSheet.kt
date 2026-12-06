@@ -321,7 +321,10 @@ fun SettingsScreen(
     val showCacheFolder by AppSettings.showCacheFolder.collectAsStateWithLifecycle()
     val downloadQuality by AppSettings.downloadQuality.collectAsStateWithLifecycle()
     val wifiOnlyDownloads by AppSettings.wifiOnlyDownloads.collectAsStateWithLifecycle()
-    val exportDownloads by AppSettings.exportDownloads.collectAsStateWithLifecycle()
+    val downloadSaveMode by AppSettings.downloadSaveMode.collectAsStateWithLifecycle()
+    val downloadFolderUri by AppSettings.downloadFolderUri.collectAsStateWithLifecycle()
+    val downloadTemplate by AppSettings.downloadTemplate.collectAsStateWithLifecycle()
+    val downloadPlaylistTemplate by AppSettings.downloadPlaylistTemplate.collectAsStateWithLifecycle()
     val syncDownloadedPlaylists by AppSettings.syncDownloadedPlaylists.collectAsStateWithLifecycle()
     val downloadLikedSongs by AppSettings.downloadLikedSongs.collectAsStateWithLifecycle()
     val stopOnTaskRemoved by AppSettings.stopOnTaskRemoved.collectAsStateWithLifecycle()
@@ -692,14 +695,32 @@ fun SettingsScreen(
                     badge = stringResource(R.string.blocking).takeIf { wifiOnlyDownloads && metered == true },
                 )
             }
-            val exportDownloadsTitle = stringResource(R.string.export_compatible_downloads)
-            row(exportDownloadsTitle, "music folder") {
-                SettingsSubRow(
+            val saveToTitle = stringResource(R.string.download_save_to)
+            row(saveToTitle, "music folder", "storage", "sd card", "folder", "private") {
+                SettingsRow(
+                    icon = SfIcons.Folder,
+                    title = saveToTitle,
+                    subtitle = stringResource(R.string.download_save_to_subtitle),
+                    value = downloadSaveModeValueLabel(downloadSaveMode, downloadFolderUri),
+                    onClick = { onOpenChoice(SettingsChoiceKind.DOWNLOAD_SAVE_TO) },
+                )
+            }
+            val songTemplateTitle = stringResource(R.string.download_template_title)
+            row(songTemplateTitle, "template", "folder", "naming", "album", "artist") {
+                SettingsRow(
                     icon = SfIcons.FileUpload,
-                    title = exportDownloadsTitle,
-                    checked = exportDownloads,
-                    onCheckedChange = AppSettings::setExportDownloads,
-                    subtitle = "Music/ReChord".takeIf { exportDownloads },
+                    title = songTemplateTitle,
+                    subtitle = downloadTemplate,
+                    onClick = { onOpenChoice(SettingsChoiceKind.DOWNLOAD_TEMPLATE) },
+                )
+            }
+            val playlistTemplateTitle = stringResource(R.string.download_playlist_template_title)
+            row(playlistTemplateTitle, "playlist", "template", "folder", "naming") {
+                SettingsRow(
+                    icon = SfIcons.PlaylistPlay,
+                    title = playlistTemplateTitle,
+                    subtitle = downloadPlaylistTemplate,
+                    onClick = { onOpenChoice(SettingsChoiceKind.DOWNLOAD_PLAYLIST_TEMPLATE) },
                 )
             }
             val syncPlaylistsTitle = stringResource(R.string.sync_downloaded_playlists)
@@ -3373,6 +3394,9 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     AUDIO_QUALITY_WIFI(R.string.on_wifi),
     AUDIO_QUALITY_CELLULAR(R.string.on_mobile_data),
     DOWNLOAD_QUALITY(R.string.download_quality),
+    DOWNLOAD_SAVE_TO(R.string.download_save_to),
+    DOWNLOAD_TEMPLATE(R.string.download_template_title),
+    DOWNLOAD_PLAYLIST_TEMPLATE(R.string.download_playlist_template_title),
     AUTOMIX_PERFORMANCE(R.string.automix_performance),
     BIT_PERFECT(R.string.bit_perfect_output),
     FONT(R.string.font),
@@ -3552,6 +3576,18 @@ fun SettingsChoicePage(
                     AppSettings.setDownloadQuality(quality)
                     onChosen()
                 }
+            }
+
+            SettingsChoiceKind.DOWNLOAD_SAVE_TO -> {
+                DownloadSaveToChoicePage(onChosen = onChosen)
+            }
+
+            SettingsChoiceKind.DOWNLOAD_TEMPLATE -> {
+                DownloadTemplateEditorPage(isPlaylist = false, onSaved = onChosen)
+            }
+
+            SettingsChoiceKind.DOWNLOAD_PLAYLIST_TEMPLATE -> {
+                DownloadTemplateEditorPage(isPlaylist = true, onSaved = onChosen)
             }
 
             SettingsChoiceKind.AUTOMIX_PERFORMANCE -> {

@@ -367,10 +367,13 @@ object PlaylistSync {
      * Below Android 10 an exported download needs a permission only a window can
      * ask for, and every track would fail for the want of it.
      */
-    private fun storageWritable(context: Context): Boolean =
-        AppSettings.downloadSaveMode.value != DownloadSaveMode.MUSIC || !DownloadStore.needsLegacyPermission() ||
+    private fun storageWritable(context: Context): Boolean = when (AppSettings.downloadSaveMode.value) {
+        DownloadSaveMode.PRIVATE -> true
+        DownloadSaveMode.CUSTOM -> DownloadStore.hasWritableSafPermission(context, AppSettings.downloadFolderUri.value)
+        DownloadSaveMode.MUSIC -> !DownloadStore.needsLegacyPermission() ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
             PackageManager.PERMISSION_GRANTED
+    }
 
     // ---- Reading a playlist -------------------------------------------------
 
