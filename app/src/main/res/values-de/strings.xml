@@ -1266,12 +1266,6 @@
     </plurals>
     <string name="party_queue_full">Warteschlange ist voll (maximal %d Songs in der Party)</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
-
 
 
 
@@ -1481,8 +1475,8 @@
     <string name="usb_volume_fixed">Feste Lautstärke</string>
     <string name="usb_volume_waiting">Warten auf direktes USB · vorübergehend Android-Medienlautstärke</string>
     <string name="usb_volume_android">Android-Medienlautstärke</string>
-    <string name="usb_software_volume">USB-Softwarelautstärke</string>
-    <string name="usb_software_volume_subtitle">App-Lautstärke verwenden, wenn die Hardwarelautstärke nicht verfügbar ist</string>
+    <string name="usb_software_volume">Direktes USB: App-Lautstärke</string>
+    <string name="usb_software_volume_subtitle">Ein: Direktes USB bleibt aktiv, und ReChord regelt die Lautstärke für DACs ohne eigene Lautstärkeregelung.\nAus: Diese DACs spielen stattdessen über das USB-Audio von Android ab.</string>
     <string name="usb_volume_fixed_permission">Ausgabe mit fester Lautstärke erlauben</string>
     <string name="bit_perfect_standard_output">Standard-Audioausgabe</string>
     <string name="local_album_artists">Albuminterpreten</string>
@@ -1502,8 +1496,6 @@
     <string name="home_recently_played">Kürzlich gehört</string>
     <string name="home_trending">Im Trend</string>
     <string name="diagnostics">Diagnose</string>
-    <string name="send_diagnostic_report">Diagnosebericht senden</string>
-    <string name="diagnostic_report_github">Veröffentlicht einen bereinigten Bericht auf GitHub.</string>
     <string name="export_diagnostic_log">Diagnoseprotokoll exportieren</string>
     <string name="diagnostic_report_error">Der Diagnosebericht konnte nicht geöffnet oder exportiert werden.</string>
     <string name="now_playing_layout">Wiedergabelayout</string>

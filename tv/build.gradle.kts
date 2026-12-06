@@ -95,8 +95,6 @@ android {
             "LISTEN_TOGETHER_SERVER",
             "\"${listenTogetherServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
-        val diagnosticsServer = providers.environmentVariable("RECHORD_DIAGNOSTICS_SERVER").orNull.orEmpty()
-        buildConfigField("String", "DIAGNOSTICS_SERVER", "\"${diagnosticsServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         // The friends-only unlock is a phone feature. The TV compiles the same
         // FeatureLock, which only needs the field to exist; empty means no list.
         buildConfigField("String", "UNLOCK_LIST_URL", "\"\"")
@@ -105,6 +103,9 @@ android {
         // the updater installs the TV app here, never the phone app. See
         // AppUpdateChecker.apkAssetUrl.
         buildConfigField("String", "UPDATE_APK_PREFIX", "\"ReChordTV-\"")
+        // Set by the Preview CI to the run number so a tester can tell builds
+        // apart; empty for every other build. Not part of versionName.
+        buildConfigField("String", "BUILD_NUMBER", "\"${providers.gradleProperty("bitchord.buildNumber").orNull.orEmpty().filter { it.isDigit() }}\"")
     }
 
     splits {
@@ -399,17 +400,17 @@ dependencies {
     // ---- Innertube (YouTube Music) client: Ktor + kotlinx.serialization ----
     // Ktor and serialization are held at InnerTubeX's versions (below) so the
     // upgrade it forces is explicit rather than resolved behind our backs.
-    implementation("io.ktor:ktor-client-core:3.5.2")
-    implementation("io.ktor:ktor-client-okhttp:3.5.2")
-    implementation("io.ktor:ktor-client-content-negotiation:3.5.2")
-    implementation("io.ktor:ktor-serialization-kotlinx-json:3.5.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    implementation("io.ktor:ktor-client-core:3.6.0")
+    implementation("io.ktor:ktor-client-okhttp:3.6.0")
+    implementation("io.ktor:ktor-client-content-negotiation:3.6.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
 
     // ---- Discord Rich Presence: the gateway is a WebSocket, so Ktor needs the plugin ----
-    implementation("io.ktor:ktor-client-websockets:3.5.2")
+    implementation("io.ktor:ktor-client-websockets:3.6.0")
 
     // ---- YouTube stream extraction: live-benchmarked client catalog + cipher tiers ----
-    implementation("com.github.MetrolistGroup.innertubex:innertubex-android:v0.7.0")
+    implementation("com.github.MetrolistGroup.innertubex:innertubex-android:v0.13.2")
 
     // ---- Stream resolution: NewPipe solves YouTube's signature + `n` throttling ----
     // Pinned to v0.26.3, not the newer v0.26.4: v0.26.4's player-JS parser fails with
@@ -436,7 +437,7 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     // ---- JS module execution: QuickJS VM for style source plugins ----
-    // Held at InnerTubeX's version; the same VM runs QuickJsExecutor's module sources.
+    // Used only by QuickJsExecutor's module sources: InnerTubeX 0.11+ no longer uses QuickJS.
     implementation("io.github.dokar3:quickjs-kt-android:1.0.14")
 
     // ---- SMB file shares: pure-Java SMB2/3 client (listing + streaming) ----

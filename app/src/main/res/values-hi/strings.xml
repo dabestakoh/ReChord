@@ -1266,12 +1266,6 @@
     </plurals>
     <string name="party_queue_full">कतार भर गई है (पार्टी में अधिकतम %d गाने)</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
-
 
 
 
@@ -1481,8 +1475,8 @@
     <string name="usb_volume_fixed">स्थिर वॉल्यूम</string>
     <string name="usb_volume_waiting">डायरेक्ट USB की प्रतीक्षा · तब तक Android मीडिया वॉल्यूम</string>
     <string name="usb_volume_android">Android मीडिया वॉल्यूम</string>
-    <string name="usb_software_volume">USB सॉफ़्टवेयर वॉल्यूम</string>
-    <string name="usb_software_volume_subtitle">हार्डवेयर वॉल्यूम उपलब्ध न हो तो ऐप का वॉल्यूम इस्तेमाल करें</string>
+    <string name="usb_software_volume">डायरेक्ट USB ऐप वॉल्यूम</string>
+    <string name="usb_software_volume_subtitle">चालू: डायरेक्ट USB चालू रहता है और ReChord उन DAC के लिए वॉल्यूम सेट करता है जिनमें अपना वॉल्यूम कंट्रोल नहीं है।\nबंद: वे DAC इसके बजाय Android के USB ऑडियो से चलते हैं।</string>
     <string name="usb_volume_fixed_permission">विकल्प के रूप में स्थिर वॉल्यूम की अनुमति दें</string>
     <string name="bit_perfect_standard_output">मानक ऑडियो आउटपुट</string>
     <string name="local_album_artists">एल्बम कलाकार</string>
@@ -1502,8 +1496,6 @@
     <string name="home_recently_played">हाल में सुने गए</string>
     <string name="home_trending">चर्चित</string>
     <string name="diagnostics">निदान</string>
-    <string name="send_diagnostic_report">निदान रिपोर्ट भेजें</string>
-    <string name="diagnostic_report_github">संवेदनशील जानकारी हटाकर रिपोर्ट GitHub पर प्रकाशित करता है।</string>
     <string name="export_diagnostic_log">निदान लॉग निर्यात करें</string>
     <string name="diagnostic_report_error">निदान रिपोर्ट खोली या निर्यात नहीं की जा सकी।</string>
     <string name="now_playing_layout">प्लेयर का लेआउट</string>

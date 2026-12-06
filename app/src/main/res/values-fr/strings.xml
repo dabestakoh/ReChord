@@ -1267,12 +1267,6 @@
     </plurals>
     <string name="party_queue_full">La file est pleine (%d titres maximum dans la session)</string>
 
-    <string name="paxsenix_api_key">Clé API PaxSenix</string>
-
-    <string name="paxsenix_api_key_configured">Clé API PaxSenix — configurée</string>
-
-    <string name="paxsenix_api_key_missing">Clé API PaxSenix — optionnelle, non configurée</string>
-
 
 
 
@@ -1482,8 +1476,8 @@
     <string name="usb_volume_fixed">Volume fixe</string>
     <string name="usb_volume_waiting">En attente de l’USB direct · Volume multimédia Android en attendant</string>
     <string name="usb_volume_android">Volume multimédia Android</string>
-    <string name="usb_software_volume">Volume USB logiciel</string>
-    <string name="usb_software_volume_subtitle">Utiliser le volume de l’application si le réglage matériel est indisponible</string>
+    <string name="usb_software_volume">Volume de l’app en USB direct</string>
+    <string name="usb_software_volume_subtitle">Activé : l’USB direct reste actif et ReChord règle le volume des DAC qui n’ont pas de réglage de volume propre.\nDésactivé : ces DAC lisent via l’audio USB d’Android.</string>
     <string name="usb_volume_fixed_permission">Autoriser le volume fixe en secours</string>
     <string name="bit_perfect_standard_output">Sortie audio standard</string>
     <string name="local_album_artists">Artistes des albums</string>
@@ -1503,8 +1497,6 @@
     <string name="home_recently_played">Écoutés récemment</string>
     <string name="home_trending">Tendances</string>
     <string name="diagnostics">Diagnostic</string>
-    <string name="send_diagnostic_report">Envoyer un rapport de diagnostic</string>
-    <string name="diagnostic_report_github">Publie un rapport expurgé sur GitHub.</string>
     <string name="export_diagnostic_log">Exporter le journal de diagnostic</string>
     <string name="diagnostic_report_error">Impossible d’ouvrir ou d’exporter le rapport de diagnostic.</string>
     <string name="now_playing_layout">Disposition du lecteur</string>

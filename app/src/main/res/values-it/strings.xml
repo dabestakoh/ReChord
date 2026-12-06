@@ -1205,12 +1205,6 @@
     </plurals>
     <string name="party_queue_full">La coda è piena (massimo %d brani nel party)</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
-
 
 
 
@@ -1420,8 +1414,8 @@
     <string name="usb_volume_fixed">Volume fisso</string>
     <string name="usb_volume_waiting">In attesa di USB diretto · Nel frattempo, volume multimediale Android</string>
     <string name="usb_volume_android">Volume multimediale Android</string>
-    <string name="usb_software_volume">Volume USB software</string>
-    <string name="usb_software_volume_subtitle">Usa il volume dell’app se il controllo hardware non è disponibile</string>
+    <string name="usb_software_volume">Volume app USB diretto</string>
+    <string name="usb_software_volume_subtitle">Attivo: l’USB diretto resta attivo e ReChord imposta il volume per i DAC che non hanno un controllo volume proprio.\nDisattivo: questi DAC riproducono tramite l’audio USB di Android.</string>
     <string name="usb_volume_fixed_permission">Consenti il volume fisso come alternativa</string>
     <string name="bit_perfect_standard_output">Uscita audio standard</string>
     <string name="local_album_artists">Artisti degli album</string>
@@ -1441,8 +1435,6 @@
     <string name="home_recently_played">Ascoltati di recente</string>
     <string name="home_trending">Di tendenza</string>
     <string name="diagnostics">Diagnostica</string>
-    <string name="send_diagnostic_report">Invia rapporto di diagnostica</string>
-    <string name="diagnostic_report_github">Pubblica su GitHub un rapporto senza dati sensibili.</string>
     <string name="export_diagnostic_log">Esporta registro di diagnostica</string>
     <string name="diagnostic_report_error">Impossibile aprire o esportare il rapporto di diagnostica.</string>
     <string name="now_playing_layout">Layout del lettore</string>

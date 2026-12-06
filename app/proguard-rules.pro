@@ -36,6 +36,8 @@
 -keep class org.jsoup.** { *; }
 -keep class com.metrolist.** { *; }
 -keep class com.dokar.quickjs.** { *; }
+# InnerTubeX 0.11+ solves YouTube ciphers with QuackJS (pure Kotlin, no consumer rules); kept whole like the other libraries that run YouTube's player script.
+-keep class meow.nyx.quackjs.** { *; }
 
 # ---- Native and crypto --------------------------------------------------------
 # ONNX Runtime and QuickJS are called from JNI, which R8 cannot see. SMBJ picks

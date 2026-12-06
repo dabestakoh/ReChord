@@ -1306,12 +1306,6 @@
     </plurals>
     <string name="party_queue_full">Kolejka jest pełna (maksymalnie %d utworów na imprezie)</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
-
 
 
 
@@ -1521,8 +1515,8 @@
     <string name="usb_volume_fixed">Stała głośność</string>
     <string name="usb_volume_waiting">Oczekiwanie na bezpośrednie USB · Tymczasowo głośność multimediów Androida</string>
     <string name="usb_volume_android">Głośność multimediów Androida</string>
-    <string name="usb_software_volume">Programowa głośność USB</string>
-    <string name="usb_software_volume_subtitle">Użyj głośności aplikacji, gdy regulacja sprzętowa jest niedostępna</string>
+    <string name="usb_software_volume">Bezpośredni USB: głośność aplikacji</string>
+    <string name="usb_software_volume_subtitle">Włączone: bezpośredni USB pozostaje aktywny, a ReChord ustawia głośność dla DAC bez własnej regulacji.\nWyłączone: te DAC-i odtwarzają dźwięk przez audio USB Androida.</string>
     <string name="usb_volume_fixed_permission">Zezwól na stałą głośność w trybie awaryjnym</string>
     <string name="bit_perfect_standard_output">Standardowe wyjście audio</string>
     <string name="local_album_artists">Wykonawcy albumów</string>
@@ -1542,8 +1536,6 @@
     <string name="home_recently_played">Ostatnio odtwarzane</string>
     <string name="home_trending">Na czasie</string>
     <string name="diagnostics">Diagnostyka</string>
-    <string name="send_diagnostic_report">Wyślij raport diagnostyczny</string>
-    <string name="diagnostic_report_github">Publikuje raport bez danych wrażliwych w serwisie GitHub.</string>
     <string name="export_diagnostic_log">Eksportuj dziennik diagnostyczny</string>
     <string name="diagnostic_report_error">Nie udało się otworzyć ani wyeksportować raportu diagnostycznego.</string>
     <string name="now_playing_layout">Układ odtwarzacza</string>

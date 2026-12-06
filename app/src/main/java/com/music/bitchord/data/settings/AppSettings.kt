@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.media3.common.Player
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.auth.AuthStore
+import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.canvas.SpotifyToken
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.lyrics.LyricsSource
@@ -435,6 +436,7 @@ object AppSettings {
     /** Opt-in seamless mid-track rendition handoff; disabled for existing installs. */
     val seamlessQualityUpgrade = MutableStateFlow(false)
 
+
     /**
      * Widens stereo output via [com.music.bitchord.playback.SpatialAudioProcessor],
      * a stereo widening + cross-feed effect running inside ExoPlayer's own
@@ -510,7 +512,7 @@ object AppSettings {
      * The "Best Part" button on the player's artwork, which skips to the part of
      * the song listeners replay most. On unless turned off.
      */
-    val showBestPart = MutableStateFlow(true)
+    val showBestPart = MutableStateFlow(false)
 
     /** Show the output / Listen Together pill under the player's transport. */
     val showListenTogetherButton = MutableStateFlow(false)
@@ -751,9 +753,6 @@ object AppSettings {
      * independent choices.
      */
     val lyricsSourceOrder = MutableStateFlow<List<LyricsSource>>(LyricsSource.offered)
-
-    /** User-issued credential required by api.paxsenix.org. */
-    val paxSenixApiKey = MutableStateFlow("")
 
     /**
      * Disk budget for cached audio. [AudioCache][com.music.bitchord.playback.AudioCache] evicts past it.
@@ -1204,7 +1203,7 @@ object AppSettings {
         playResetsShuffle.value = prefs.getBoolean(KEY_PLAY_RESETS_SHUFFLE, false)
         repeatMode.value = prefs.getInt(KEY_REPEAT_MODE, Player.REPEAT_MODE_OFF)
         showNerdStats.value = prefs.getBoolean(KEY_NERD_STATS, false)
-        showBestPart.value = prefs.getBoolean(KEY_BEST_PART, true)
+        showBestPart.value = prefs.getBoolean(KEY_BEST_PART, false)
         showListenTogetherButton.value = prefs.getBoolean(KEY_LISTEN_TOGETHER_BUTTON, false)
         reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
         onboardingComplete.value = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
@@ -1314,9 +1313,11 @@ object AppSettings {
         syncedLyrics.value = prefs.getBoolean(KEY_SYNCED_LYRICS, true)
         lyricsSources.value = readLyricsSources()
         lyricsSourceOrder.value = readLyricsSourceOrder()
-        paxSenixApiKey.value = prefs.getString(KEY_PAXSENIX_API_KEY, "").orEmpty()
-            .ifBlank { secret(KEY_PAXSENIX_API_KEY) }
-        com.music.bitchord.data.lyrics.PaxSenix.setApiKey(paxSenixApiKey.value)
+        // PaxSenix was removed upstream (1.10.1): drop any credential an older build saved.
+        if (prefs.contains(KEY_PAXSENIX_API_KEY) || secret(KEY_PAXSENIX_API_KEY).isNotBlank()) {
+            prefs.edit().remove(KEY_PAXSENIX_API_KEY).apply()
+            putSecret(KEY_PAXSENIX_API_KEY, "")
+        }
         audioCacheLimitBytes.value = clampCacheLimit(prefs.getLong(KEY_CACHE_LIMIT, DEFAULT_CACHE_LIMIT_BYTES))
         showCacheFolder.value = prefs.getBoolean(KEY_SHOW_CACHE_FOLDER, false)
         lastfmEnabled.value = prefs.getBoolean(KEY_LASTFM_ENABLED, false)
@@ -1962,12 +1963,10 @@ object AppSettings {
      */
     private val LEGACY_SOURCES = setOf(
         LyricsSource.LYRICS_PLUS,
-        LyricsSource.PAXSENIX,
         LyricsSource.BETTER_LYRICS,
         LyricsSource.SIMP_MUSIC,
         LyricsSource.KUGOU,
         LyricsSource.LRCLIB,
-        LyricsSource.MUSIXMATCH,
         LyricsSource.GENIUS,
     )
 
@@ -1989,13 +1988,6 @@ object AppSettings {
         val saved = stored.split(",")
             .mapNotNull { name -> LyricsSource.entries.firstOrNull { it.name == name } }
         return LyricsSource.ordered(saved)
-    }
-
-    fun setPaxSenixApiKey(value: String) {
-        val normalized = com.music.bitchord.data.lyrics.normalizePaxSenixApiKey(value)
-        paxSenixApiKey.value = normalized
-        putSecret(KEY_PAXSENIX_API_KEY, normalized)
-        com.music.bitchord.data.lyrics.PaxSenix.setApiKey(normalized)
     }
 
     /**
@@ -2198,6 +2190,10 @@ object AppSettings {
     fun setLastfmSessionKey(value: String) {
         lastfmSessionKey.value = value
         putSecret(KEY_LASTFM_SESSION_KEY, value)
+        // Disconnecting is a sign-out: the listens waiting to be delivered
+        // belong to the account that just left and must not be sent under the
+        // next one, nor left on disk for it to find.
+        if (value.isBlank()) ScrobbleRetry.clearLastFm()
     }
 
     fun setLastfmApiKey(value: String) {
@@ -2339,6 +2335,7 @@ object AppSettings {
     fun setListenBrainzToken(value: String) {
         listenBrainzToken.value = value
         putSecret(KEY_LISTENBRAINZ_TOKEN, value)
+        if (value.isBlank()) ScrobbleRetry.clearListenBrainz()
     }
 
     fun setListenBrainzPrimaryArtistOnly(value: Boolean) {
@@ -2857,7 +2854,6 @@ object AppSettings {
         KEY_LASTFM_SECRET,
         KEY_LISTENBRAINZ_TOKEN,
         KEY_SPOTIFY_SPDC_TOKEN,
-        KEY_PAXSENIX_API_KEY,
     )
 
     /**
@@ -2875,6 +2871,7 @@ object AppSettings {
         "downloaded_tracks",
         "downloaded_tracks_metadata",
         "downloaded_collections",
+        "pending_download_jobs_v1",
         KEY_LOCAL_MUSIC_FOLDER_URI,
         KEY_LOCAL_MUSIC_SCAN_MODE,
         KEY_LOCAL_MUSIC_FOLDERS,

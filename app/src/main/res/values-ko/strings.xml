@@ -613,9 +613,6 @@
     <string name="listenbrainz_token_description">스크로블을 켜려면 ListenBrainz 사용자 토큰을 붙여넣으세요.</string>
     <string name="listening_history">청취 기록</string>
     <string name="lyrics_sources_order">소스를 드래그하여 순서를 변경하세요. 적합도가 같은 가사는 이 순서로 선택됩니다.</string>
-    <string name="paxsenix_api_key">PaxSenix API 키</string>
-    <string name="paxsenix_api_key_configured">PaxSenix API 키 — 설정됨</string>
-    <string name="paxsenix_api_key_missing">PaxSenix API key — 선택, 설정되지 않음</string>
     <string name="max_delay">최대 지연</string>
     <string name="max_delay_subtitle">초 단위로 최대 스크로블 지연을 설정합니다</string>
     <string name="min_song_duration">최소 곡 길이</string>
@@ -1331,8 +1328,8 @@
     <string name="usb_volume_fixed">고정 볼륨</string>
     <string name="usb_volume_waiting">직접 USB 대기 중 · 대체 출력에는 Android 미디어 볼륨 사용</string>
     <string name="usb_volume_android">Android 미디어 볼륨</string>
-    <string name="usb_software_volume">USB 소프트웨어 볼륨</string>
-    <string name="usb_software_volume_subtitle">하드웨어 볼륨을 사용할 수 없으면 앱에서 볼륨 조절</string>
+    <string name="usb_software_volume">직접 USB 앱 볼륨</string>
+    <string name="usb_software_volume_subtitle">켜짐: 직접 USB를 유지하고, 자체 볼륨 조절이 없는 DAC는 ReChord가 볼륨을 설정합니다.\n꺼짐: 해당 DAC는 대신 Android USB 오디오로 재생합니다.</string>
     <string name="usb_volume_fixed_permission">대체 방식으로 고정 볼륨 허용</string>
     <string name="bit_perfect_standard_output">표준 오디오 출력</string>
     <string name="local_album_artists">앨범 아티스트</string>
@@ -1352,8 +1349,6 @@
     <string name="home_recently_played">최근 재생</string>
     <string name="home_trending">인기 급상승</string>
     <string name="diagnostics">진단</string>
-    <string name="send_diagnostic_report">진단 보고서 보내기</string>
-    <string name="diagnostic_report_github">민감한 정보를 제거한 보고서를 GitHub에 게시합니다.</string>
     <string name="export_diagnostic_log">진단 로그 내보내기</string>
     <string name="diagnostic_report_error">진단 보고서를 열거나 내보낼 수 없습니다.</string>
     <string name="now_playing_layout">재생 화면 레이아웃</string>

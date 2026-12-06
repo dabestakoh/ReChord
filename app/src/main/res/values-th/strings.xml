@@ -1062,12 +1062,6 @@
     </plurals>
     <string name="party_queue_full">คิวเต็มแล้ว (ปาร์ตี้มีได้สูงสุด %d เพลง)</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
-
     <string name="addon_url_description">Paste the addon’s URL — either its root or its manifest.json. ReChord reads what it can search and stream, then asks it for tracks over plain HTTP.</string>
 
     <string name="sort_date_added_oldest">Date added (oldest first)</string>
@@ -1464,8 +1458,8 @@
     <string name="usb_volume_fixed">ระดับเสียงคงที่</string>
     <string name="usb_volume_waiting">กำลังรอ USB โดยตรง · ใช้ระดับเสียงสื่อของ Android ระหว่างนี้</string>
     <string name="usb_volume_android">ระดับเสียงสื่อของ Android</string>
-    <string name="usb_software_volume">ระดับเสียง USB แบบซอฟต์แวร์</string>
-    <string name="usb_software_volume_subtitle">ใช้ระดับเสียงของแอปเมื่อควบคุมเสียงผ่านฮาร์ดแวร์ไม่ได้</string>
+    <string name="usb_software_volume">ระดับเสียงแอปผ่าน USB ตรง</string>
+    <string name="usb_software_volume_subtitle">เปิด: USB ตรงยังทำงานอยู่ และ ReChord จะตั้งระดับเสียงให้ DAC ที่ไม่มีตัวควบคุมระดับเสียงของตัวเอง\nปิด: DAC เหล่านั้นจะเล่นผ่านเสียง USB ของ Android แทน</string>
     <string name="usb_volume_fixed_permission">อนุญาตให้ใช้ระดับเสียงคงที่เป็นทางเลือก</string>
     <string name="bit_perfect_standard_output">เอาต์พุตเสียงมาตรฐาน</string>
     <string name="local_album_artists">ศิลปินอัลบั้ม</string>
@@ -1485,8 +1479,6 @@
     <string name="home_recently_played">เล่นล่าสุด</string>
     <string name="home_trending">กำลังมาแรง</string>
     <string name="diagnostics">การวินิจฉัย</string>
-    <string name="send_diagnostic_report">ส่งรายงานการวินิจฉัย</string>
-    <string name="diagnostic_report_github">เผยแพร่รายงานที่ตัดข้อมูลส่วนตัวออกแล้วบน GitHub</string>
     <string name="export_diagnostic_log">ส่งออกบันทึกการวินิจฉัย</string>
     <string name="diagnostic_report_error">ไม่สามารถเปิดหรือส่งออกรายงานการวินิจฉัยได้</string>
     <string name="now_playing_layout">รูปแบบหน้ากำลังเล่น</string>

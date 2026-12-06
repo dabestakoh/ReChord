@@ -1271,12 +1271,6 @@
     </plurals>
     <string name="party_queue_full">A fila está cheia (máximo de %d músicas na festa)</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
-
 
 
 
@@ -1486,8 +1480,8 @@
     <string name="usb_volume_fixed">Volume fixo</string>
     <string name="usb_volume_waiting">Aguardando USB direto · Enquanto isso, volume de mídia do Android</string>
     <string name="usb_volume_android">Volume de mídia do Android</string>
-    <string name="usb_software_volume">Volume USB por software</string>
-    <string name="usb_software_volume_subtitle">Usar o volume do app se o controle de hardware estiver indisponível</string>
+    <string name="usb_software_volume">Volume do app em USB direto</string>
+    <string name="usb_software_volume_subtitle">Ativado: o USB direto continua ativo e o ReChord define o volume dos DACs que não têm controle de volume próprio.\nDesativado: esses DACs tocam pelo áudio USB do Android.</string>
     <string name="usb_volume_fixed_permission">Permitir volume fixo como alternativa</string>
     <string name="bit_perfect_standard_output">Saída de áudio padrão</string>
     <string name="local_album_artists">Artistas dos álbuns</string>
@@ -1507,8 +1501,6 @@
     <string name="home_recently_played">Reproduzidas recentemente</string>
     <string name="home_trending">Em alta</string>
     <string name="diagnostics">Diagnóstico</string>
-    <string name="send_diagnostic_report">Enviar relatório de diagnóstico</string>
-    <string name="diagnostic_report_github">Publica um relatório sem dados confidenciais no GitHub.</string>
     <string name="export_diagnostic_log">Exportar registro de diagnóstico</string>
     <string name="diagnostic_report_error">Não foi possível abrir ou exportar o relatório de diagnóstico.</string>
     <string name="now_playing_layout">Layout do leitor</string>

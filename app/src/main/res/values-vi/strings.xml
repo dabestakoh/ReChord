@@ -1021,12 +1021,6 @@
 
     <string name="song_added_to_queue">Song added to queue</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
-
 
 
 
@@ -1398,8 +1392,8 @@
     <string name="usb_volume_fixed">Âm lượng cố định</string>
     <string name="usb_volume_waiting">Đang chờ USB trực tiếp · Tạm dùng âm lượng đa phương tiện Android</string>
     <string name="usb_volume_android">Âm lượng đa phương tiện Android</string>
-    <string name="usb_software_volume">Âm lượng USB bằng phần mềm</string>
-    <string name="usb_software_volume_subtitle">Dùng âm lượng ứng dụng khi không thể điều chỉnh bằng phần cứng</string>
+    <string name="usb_software_volume">Âm lượng ứng dụng qua USB trực tiếp</string>
+    <string name="usb_software_volume_subtitle">Bật: USB trực tiếp vẫn hoạt động và ReChord đặt âm lượng cho các DAC không có điều khiển âm lượng riêng.\nTắt: các DAC đó phát qua âm thanh USB của Android.</string>
     <string name="usb_volume_fixed_permission">Cho phép dùng âm lượng cố định thay thế</string>
     <string name="bit_perfect_standard_output">Đầu ra âm thanh tiêu chuẩn</string>
     <string name="local_album_artists">Nghệ sĩ album</string>
@@ -1419,8 +1413,6 @@
     <string name="home_recently_played">Đã phát gần đây</string>
     <string name="home_trending">Thịnh hành</string>
     <string name="diagnostics">Chẩn đoán</string>
-    <string name="send_diagnostic_report">Gửi báo cáo chẩn đoán</string>
-    <string name="diagnostic_report_github">Đăng báo cáo đã loại bỏ thông tin nhạy cảm lên GitHub.</string>
     <string name="export_diagnostic_log">Xuất nhật ký chẩn đoán</string>
     <string name="diagnostic_report_error">Không thể mở hoặc xuất báo cáo chẩn đoán.</string>
     <string name="now_playing_layout">Bố cục trình phát</string>

@@ -1271,12 +1271,6 @@
     </plurals>
     <string name="party_queue_full">התור מלא (עד %d שירים במסיבה)</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
-
 
 
 
@@ -1486,8 +1480,8 @@
     <string name="usb_volume_fixed">עוצמת קול קבועה</string>
     <string name="usb_volume_waiting">ממתין ל־USB ישיר · בינתיים עוצמת המדיה של Android</string>
     <string name="usb_volume_android">עוצמת המדיה של Android</string>
-    <string name="usb_software_volume">עוצמת USB בתוכנה</string>
-    <string name="usb_software_volume_subtitle">שימוש בעוצמת האפליקציה כשבקרת החומרה אינה זמינה</string>
+    <string name="usb_software_volume">עוצמת האפליקציה ב-USB ישיר</string>
+    <string name="usb_software_volume_subtitle">פעיל: USB ישיר נשאר פעיל, וReChord קובעת את העוצמה ל-DAC שאין להם בקרת עוצמה משלהם.\nכבוי: ה-DAC האלה מנגנים דרך שמע ה-USB של Android במקום זאת.</string>
     <string name="usb_volume_fixed_permission">אפשר עוצמת קול קבועה כגיבוי</string>
     <string name="bit_perfect_standard_output">פלט שמע רגיל</string>
     <string name="local_album_artists">אמני אלבומים</string>
@@ -1507,8 +1501,6 @@
     <string name="home_recently_played">הושמעו לאחרונה</string>
     <string name="home_trending">פופולרי עכשיו</string>
     <string name="diagnostics">אבחון</string>
-    <string name="send_diagnostic_report">שליחת דוח אבחון</string>
-    <string name="diagnostic_report_github">פרסום דוח ללא מידע רגיש ב-GitHub.</string>
     <string name="export_diagnostic_log">ייצוא יומן אבחון</string>
     <string name="diagnostic_report_error">לא ניתן לפתוח או לייצא את דוח האבחון.</string>
     <string name="now_playing_layout">פריסת הנגן</string>

@@ -1,6 +1,7 @@
 package com.music.bitchord.playback.queue
 
 import androidx.media3.common.Player
+import com.music.bitchord.playback.safeCurrentIndex
 import androidx.media3.exoplayer.ExoPlayer
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.model.QueueTier
@@ -68,7 +69,7 @@ internal fun SessionQueue.saveBoundedContextSnapshot(player: ExoPlayer, immediat
     val context = boundedContextRegistry.snapshot() ?: return
     val source = boundedContextSource ?: return
     if (context.contextToken != boundedContextToken || context.songs.isEmpty()) return
-    val currentIndex = player.currentMediaItemIndex.coerceIn(0, player.mediaItemCount - 1)
+    val currentIndex = safeCurrentIndex(player.currentMediaItemIndex, player.mediaItemCount)
     val range = LastPlayed.window(player.mediaItemCount, currentIndex)
     if (range.isEmpty()) return
     val entries = range.map { index ->

@@ -98,3 +98,5 @@ Why an output was passed over is written to the log, never to the screen. The Au
 ## Screen wording
 
 Route and output texts stay positive; an ordinary fallback uses the existing labels. Say something negative only when it is really bad, such as nothing being able to play or muted output.
+
+> Part of the ReChord docs: see the [Documentation Map](../AGENTS.md#documentation-map).

@@ -77,3 +77,5 @@ This list is automatically generated from GitHub repository contributor data.
 - [@bazilbycom](https://github.com/bazilbycom)
 - [@Aimar-18](https://github.com/Aimar-18)
 <!-- END CONTRIBUTORS -->
+
+> Project rules and the full doc index: see [AGENTS.md](AGENTS.md#documentation-map).

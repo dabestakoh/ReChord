@@ -73,3 +73,5 @@ All pull requests require review and approval by repository maintainers before m
 ReChord and its upstream project BitChord are licensed under the **GNU General Public License v3.0 (GPLv3)**.
 
 All contributed code and dependencies must be strictly compatible with GPLv3. Avoid introducing external dependencies unless strictly necessary; any new dependency must be evaluated for necessity, binary size, and license compliance.
+
+> Project rules and the full doc index: see [AGENTS.md](AGENTS.md#documentation-map).

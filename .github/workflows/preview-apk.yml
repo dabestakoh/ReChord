@@ -100,11 +100,11 @@ jobs:
 
       - name: Assemble signed ARM64 Preview APK
         env:
-          RECHORD_DIAGNOSTICS_SERVER: ${{ vars.RECHORD_DIAGNOSTICS_SERVER }}
           UNLOCK_LIST_URL: ${{ vars.UNLOCK_LIST_URL }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDevDebug -PbitchordArm64Only=true -Pbitchord.bundleWear=false \
+            -Pbitchord.buildNumber="${GITHUB_RUN_NUMBER}" \
             --build-cache --parallel --max-workers=3 --stacktrace
 
       - name: Verify Preview signature, package and version
@@ -145,7 +145,7 @@ jobs:
           [ -n "$branch_slug" ] || branch_slug="preview"
           build_date=$(date -u +%Y%m%d)
           mkdir -p preview-assets
-          apk_out="preview-assets/ReChord-Preview-v${expected_version}-${branch_slug}-${build_date}-b${GITHUB_RUN_NUMBER}-arm64.apk"
+          apk_out="preview-assets/ReChord-Preview-v${expected_version}-b${GITHUB_RUN_NUMBER}-${branch_slug}-${build_date}-arm64.apk"
           cp "${apks[0]}" "$apk_out"
           echo "apk_path=$apk_out" >> "$GITHUB_OUTPUT"
           echo "Preview signer, package and version verified: $(basename "$apk_out")"

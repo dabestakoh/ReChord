@@ -1243,12 +1243,6 @@
     </plurals>
     <string name="party_queue_full">Antrean penuh (maksimal %d lagu di pesta)</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
-
 
 
 
@@ -1458,8 +1452,8 @@
     <string name="usb_volume_fixed">Volume tetap</string>
     <string name="usb_volume_waiting">Menunggu USB langsung · Sementara memakai volume media Android</string>
     <string name="usb_volume_android">Volume media Android</string>
-    <string name="usb_software_volume">Volume USB perangkat lunak</string>
-    <string name="usb_software_volume_subtitle">Gunakan volume aplikasi jika kontrol perangkat keras tidak tersedia</string>
+    <string name="usb_software_volume">Volume aplikasi USB langsung</string>
+    <string name="usb_software_volume_subtitle">Aktif: USB langsung tetap aktif dan ReChord mengatur volume untuk DAC yang tidak punya kontrol volume sendiri.\nNonaktif: DAC tersebut memutar audio melalui audio USB Android.</string>
     <string name="usb_volume_fixed_permission">Izinkan volume tetap sebagai cadangan</string>
     <string name="bit_perfect_standard_output">Output audio standar</string>
     <string name="local_album_artists">Artis album</string>
@@ -1479,8 +1473,6 @@
     <string name="home_recently_played">Baru diputar</string>
     <string name="home_trending">Sedang tren</string>
     <string name="diagnostics">Diagnostik</string>
-    <string name="send_diagnostic_report">Kirim laporan diagnostik</string>
-    <string name="diagnostic_report_github">Menerbitkan laporan tanpa data sensitif di GitHub.</string>
     <string name="export_diagnostic_log">Ekspor log diagnostik</string>
     <string name="diagnostic_report_error">Laporan diagnostik tidak dapat dibuka atau diekspor.</string>
     <string name="now_playing_layout">Tata letak pemutar</string>

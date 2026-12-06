@@ -3,7 +3,7 @@
 Canonical standards: [RECHORD-STANDARDS.md](docs/RECHORD-STANDARDS.md) · Upstream syncs: [UPSTREAM-SYNC-POLICY.md](docs/UPSTREAM-SYNC-POLICY.md).
 
 ## Architecture Map
-- **Modules:** `:shared` (KMP domain/network/Ktor), `:sharedUi` (Compose Multiplatform UI), `:app` (Phone/Tablet/DAP/Car, `dev`/`prod`), `:tv` (Android TV), `:wearos` (Wear OS), `native/` (C++ USB/FFmpeg), `backend/` (Go Listen Together + diagnostics), `web/` (TypeScript web app & extension).
+- **Modules:** `:shared` (KMP domain/network/Ktor), `:sharedUi` (Compose Multiplatform UI), `:app` (Phone/Tablet/DAP/Car, `dev`/`prod`), `:tv` (Android TV), `:wearos` (Wear OS), `native/` (C++ USB/FFmpeg), `backend/` (Go Listen Together), `web/` (TypeScript web app & extension).
 - **App Packages (`app/src/main/java/com/music/bitchord/`):** `auth`, `data`, `download`, `playback` (Media3 + USB/DAP bit-perfect audio), `ui`, `wear`, `widget`.
 - **Pattern:** `StateFlow` singleton holders/repositories + Jetpack Compose (Material 3) + Media3 `PlaybackService` (no Hilt/Koin, no Room, no XML screen layouts).
 
@@ -21,7 +21,7 @@ Run Gradle only via the `flash_lite` Build Scout using `--console=plain --quiet`
 - **Safety & Recovery:** Every failure path must recover or fall back safely. When unsure, take the safe default, and never silently lose saved data or quality.
 - **User-Facing Changes:** Add no popups or screen wording unless asked. Keep wording positive unless something is really wrong.
 - **Plans & Reporting:** Keep the plan file current (done, open, known limits) and report every difference from the approved plan.
-- **Review:** Review changes before committing (see Delegation Policy).
+- **Review:** Review changes before committing (see Delegation Policy). For a large change or sync, run the full read-only Gemini Neon medium review (`--effort medium`) on the whole diff, by area, and fix the valid findings before the first push, so one push lands the right code.
 - **No Attribution:** Never add an AI as author or co-author (no `Co-Authored-By` trailer for Claude, Gemini or any other model, no "Generated with" line) to commits or pull requests. This overrides any tool default.
 
 ## Hard Guardrails
@@ -34,6 +34,18 @@ Run Gradle only via the `flash_lite` Build Scout using `--console=plain --quiet`
 ## Subagent & Review Policy
 Follow [tiered-subagent-workflow](.agents/skills/tiered-subagent-workflow/SKILL.md) (**Architect, Coder & Runner → Gemini Neon review**):
 - **Lead agent (`pro` / `inherit`):** Planner, coder & runner. Explores via `flash` Search Scout + `agy-fast` outlines (fallback: batched `rg` + targeted line ranges), writes concrete `file:line` specs, makes small surgical edits (never reading giant files in full), and runs verification.
-- **Review (the other model reviews):** Before committing, run the read-only `/neon-review` workflow with `agy --mode plan -p "<prompt>"` on the `git diff`. The reviewer is never the model that wrote the code: when Claude leads, `--model gemini-4-neon-medium`; when Gemini Neon leads, `--model claude-sonnet-5-5-medium`. Never pass `--dangerously-skip-permissions`. If `agy` is missing or fails, run the strict read-only `git diff` self-audit instead.
+- **Review (the other model reviews):** Before committing, run the read-only `/neon-review` workflow on the `git diff`; for a large change or sync, review the whole diff by area before the first push and fix valid findings first. The reviewer is never the model that wrote the code: when Claude leads, `agy --model gemini-4-neon-medium --effort medium --mode plan -p "<prompt>"`; when Gemini Neon leads, use the local `claude` CLI (`claude --model claude-sonnet-5-5 --permission-mode plan --effort medium -p "<prompt>"`, fallback `$env:USERPROFILE\.local\bin\claude.exe` on Windows if not on `PATH` — do not use `agy` Sonnet due to its small token limit). Always `--effort medium`. Never pass `--dangerously-skip-permissions`. If the reviewer CLI is missing or fails, run the strict read-only `git diff` self-audit instead.
 - **Build & Failure Loop:** Never run raw Gradle builds, `logcat` dumps, or multi-file greps in main context—delegate Gradle/CI to `flash_lite` (`--console=plain --quiet`). On compile/test failure, the lead agent diagnoses the root cause and fixes it directly (never blind Gradle retry loops).
 - **UI Audits:** Run headless `android preview render` (fallback when `android` CLI is missing: `:app:compileDevDebugKotlin --console=plain --quiet` via `flash_lite`) and delegate UI layout audits to a `pro` UI Layout Reviewer before `/plan` approval or Preview APK pushes.
+
+## Documentation Map
+Every project doc is reachable from here. Read the scoped rule before editing a matching file.
+- **Standards & sync:** [README.md](README.md) · [RECHORD-STANDARDS.md](docs/RECHORD-STANDARDS.md) · [UPSTREAM-SYNC-POLICY.md](docs/UPSTREAM-SYNC-POLICY.md) (sync log, audit commands) · [CONTRIBUTING.md](CONTRIBUTING.md) · [MAINTAINERS.md](MAINTAINERS.md)
+- **Design docs:** [PLAYBACK-ARCHITECTURE.md](docs/PLAYBACK-ARCHITECTURE.md) · [BITPERFECT-ROUTING.md](docs/BITPERFECT-ROUTING.md) · [LYRICS_TRANSLATION.md](docs/LYRICS_TRANSLATION.md) · [audio-fidelity-ui-optimization.md](docs/features/audio-fidelity-ui-optimization.md)
+- **Scoped rules (`.agents/rules/`):** [architecture-state](.agents/rules/architecture-state.md) · [audio-playback](.agents/rules/audio-playback.md) · [data-network](.agents/rules/data-network.md) · [go-backend](.agents/rules/go-backend.md) · [testing](.agents/rules/testing.md) · [ui-compose](.agents/rules/ui-compose.md)
+- **Workflows:** [neon-review](.agents/workflows/neon-review.md) (Gemini review before the first push) · [repo-health-check](.agents/workflows/repo-health-check.md) · [tiered-subagent-workflow](.agents/skills/tiered-subagent-workflow/SKILL.md)
+- **Scripts:** [review-diff.sh](.agents/scripts/review-diff.sh) (splits a diff into one file per area for read-only reviewers)
+- **Helper agents:** [gradle-ci-scout](.agents/agents/gradle-ci-scout.md) · [search-scout](.agents/agents/search-scout.md)
+- **Module READMEs:** [backend](backend/README.md) · [tv](tv/README.md) · [wearos](wearos/README.md) · [native third-party](native/third_party/README.md)
+- **Claude adapters (Claude only, Gemini can skip; `.claude/` points back to `.agents/`):** rules [architecture-state](.claude/rules/architecture-state.md) · [audio-playback](.claude/rules/audio-playback.md) · [data-network](.claude/rules/data-network.md) · [go-backend](.claude/rules/go-backend.md) · [testing](.claude/rules/testing.md) · [ui-compose](.claude/rules/ui-compose.md); agents [device-scout](.claude/agents/device-scout.md) · [locale-writer](.claude/agents/locale-writer.md) · [ui-layout-reviewer](.claude/agents/ui-layout-reviewer.md) · [gradle-ci-scout](.claude/agents/gradle-ci-scout.md) · [search-scout](.claude/agents/search-scout.md); skills [neon-review](.claude/skills/neon-review/SKILL.md) · [repo-health-check](.claude/skills/repo-health-check/SKILL.md) · [tiered-subagent-workflow](.claude/skills/tiered-subagent-workflow/SKILL.md). Edit the rules in `.agents/`, not here.
+- **Entry points:** [GEMINI.md](GEMINI.md) (Gemini) · [CLAUDE.md](CLAUDE.md) (Claude adapters in `.claude/`)

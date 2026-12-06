@@ -1238,12 +1238,6 @@
     </plurals>
     <string name="party_queue_full">La cola está llena (máximo %d canciones en la fiesta)</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
-
 
 
 
@@ -1453,8 +1447,8 @@
     <string name="usb_volume_fixed">Volumen fijo</string>
     <string name="usb_volume_waiting">Esperando USB directo · Mientras tanto, volumen multimedia de Android</string>
     <string name="usb_volume_android">Volumen multimedia de Android</string>
-    <string name="usb_software_volume">Volumen USB por software</string>
-    <string name="usb_software_volume_subtitle">Usar el volumen de la app si el control del DAC no está disponible</string>
+    <string name="usb_software_volume">USB directo: volumen de la app</string>
+    <string name="usb_software_volume_subtitle">Activado: el USB directo sigue activo y ReChord ajusta el volumen de los DAC que no tienen control de volumen propio.\nDesactivado: esos DAC reproducen a través del audio USB de Android.</string>
     <string name="usb_volume_fixed_permission">Permitir volumen fijo como alternativa</string>
     <string name="bit_perfect_standard_output">Salida de audio estándar</string>
     <string name="local_album_artists">Artistas del álbum</string>
@@ -1474,8 +1468,6 @@
     <string name="home_recently_played">Escuchado recientemente</string>
     <string name="home_trending">Tendencias</string>
     <string name="diagnostics">Diagnóstico</string>
-    <string name="send_diagnostic_report">Enviar informe de diagnóstico</string>
-    <string name="diagnostic_report_github">Publica un informe sin datos sensibles en GitHub.</string>
     <string name="export_diagnostic_log">Exportar registro de diagnóstico</string>
     <string name="diagnostic_report_error">No se pudo abrir ni exportar el informe de diagnóstico.</string>
     <string name="now_playing_layout">Diseño del reproductor</string>

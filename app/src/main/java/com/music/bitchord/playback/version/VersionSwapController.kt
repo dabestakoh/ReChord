@@ -1,6 +1,7 @@
 package com.music.bitchord.playback.version
 
 import android.content.Context
+import com.music.bitchord.playback.shouldDeferVersionSwap
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -84,6 +85,7 @@ internal interface VersionSwapControllerHost {
         var spare: ExoPlayer?
         val crossfade: CrossfadeController?
         val mediaSession: MediaLibrarySession?
+        val remoteSpeakerActive: Boolean
         val bitPerfectPlayerTokens: MutableMap<ExoPlayer, Any>
         var swappingMediaId: String?
         val playerRebuilder: PlayerRebuilder<ExoPlayer, MediaItem>
@@ -93,7 +95,7 @@ internal interface VersionSwapControllerHost {
         val playbackListener: Player.Listener
         val formatListener: AnalyticsListener
         fun updatePlayerBufferRoles(outgoing: ExoPlayer, incoming: ExoPlayer)
-        fun newSessionPlayer(player: Player, crossfade: CrossfadeController): SessionPlayer
+        fun switchSessionPlayer(player: Player, crossfade: CrossfadeController)
         fun refreshCustomLayouts()
         fun adoptFormatOf(incoming: ExoPlayer)
         fun adoptPlayer(outgoing: ExoPlayer, incoming: ExoPlayer)
@@ -146,6 +148,12 @@ internal class VersionSwapController(host: VersionSwapControllerHost) : VersionS
         // guarded symmetrically in [createCrossfadeController].
         if (crossfade?.isTransitioning() == true || upgrade.qualityUpgradeFadeActive || playerRebuilder.isBusy) {
             TrackLog.d("BitChord", "version swap deferred: audio transition is in progress", about = currentItem.mediaId)
+            return
+        }
+        // A receiver or watch owns the audio path; swapping the local player
+        // underneath it would restart/desync the remote stream.
+        if (shouldDeferVersionSwap(remoteSpeakerActive = remoteSpeakerActive)) {
+            TrackLog.d("BitChord", "version swap deferred: remote speaker is active", about = currentItem.mediaId)
             return
         }
 
@@ -538,7 +546,10 @@ internal class VersionSwapController(host: VersionSwapControllerHost) : VersionS
         incoming.addAnalyticsListener(formatListener)
         adoptFormatOf(incoming)
 
-        mediaSession?.player = newSessionPlayer(incoming, requireNotNull(crossfade))
+        switchSessionPlayer(incoming, requireNotNull(crossfade))
+        // The version swap installs a new live player; the controller must not
+        // keep listening to the retired one for seeks/errors/end-of-media.
+        crossfade?.listenTo(incoming)
 
         incoming.volume = 1f
         outgoing.stop()

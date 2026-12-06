@@ -195,8 +195,16 @@ object AudioCache {
     /** Spacing between queued resolves, so warming the queue never competes with the track actually playing. */
     private const val QUEUE_RESOLVE_STAGGER_MS = 500L
 
+    /**
+     * How many upcoming tracks get their lossless source looked up and pinned
+     * ahead of time, so they start in it rather than on the fallback. Only the
+     * lookup: it moves no audio and does not touch YouTube extraction, which is
+     * what [QUEUE_LOOKAHEAD] guards.
+     */
+    private const val SUBSTITUTE_LOOKAHEAD = 3
+
     /** How many upcoming tracks are worth gathering for [prefetchQueue] — the caller doesn't need to know why. */
-    const val QUEUE_DEPTH = QUEUE_LOOKAHEAD + 1
+    const val QUEUE_DEPTH = SUBSTITUTE_LOOKAHEAD
 
     private lateinit var cache: SimpleCache
 
@@ -1178,6 +1186,19 @@ object AudioCache {
     fun isReplayingCachedFlac(mediaId: String): Boolean =
         replayingFlac.containsKey(mediaId)
 
+    /**
+     * The display name of the source a replayed cached FLAC came from, or null
+     * when [mediaId] is not replaying one. A replay opens no resolver, so
+     * nothing else records which source the file was fetched from.
+     */
+    fun replayedFlacSourceName(mediaId: String): String? {
+        // The source id was read from the cache when the replay opened, on the
+        // loader thread; this runs on the main thread and must not take the
+        // cache's lock.
+        val sourceId = replayingFlac[mediaId]?.takeIf(String::isNotBlank) ?: return null
+        return SourceRegistry.config(sourceId)?.displayName?.takeIf(String::isNotBlank)
+    }
+
     internal fun hasReusableFlac(uri: Uri): Boolean = reusableFlacKey(uri) != null
 
     private fun reusableFlacKey(uri: Uri): String? {
@@ -1298,7 +1319,7 @@ object AudioCache {
                         diskOnlyDs.open(localSpec)
                     }
                     if (opened.isSuccess) {
-                        if (id != null) replayingFlac[id] = cachedFlac
+                        if (id != null) replayingFlac[id] = cachedFlacSource(cachedFlac).orEmpty()
                         TrackLog.d(TAG, "replaying verified FLAC from disk", about = id)
                         return opened.getOrThrow()
                     }
@@ -1486,7 +1507,12 @@ object AudioCache {
     }
 
     private var job: Job? = null
+    @Volatile
     private var pendingQueue: List<String> = emptyList()
+
+    /** The track [prefetchQueue] is reading ahead for: the first of the queue that is neither saved nor from a source. */
+    @Volatile
+    private var pendingHead: String? = null
 
     /**
      * Gets the queue ahead of the one playing warmed up, in play order.
@@ -1519,7 +1545,6 @@ object AudioCache {
         if (mediaIds == pendingQueue) return
         android.util.Log.d("BCFetchDebug", "prefetchQueue: head ${pendingQueue.firstOrNull()} -> ${mediaIds.firstOrNull()}")
         pendingQueue = mediaIds
-        job?.cancel()
         // Both halves of the read-ahead below go through [StreamResolver],
         // which speaks YouTube ids and nothing else. A source-backed track
         // handed to it resolves to a failure, so filtering here saves a dead
@@ -1551,7 +1576,13 @@ object AudioCache {
         // whenever the modules are slow, and warming it here is what makes the
         // race worth running at all.
         val substitutable = SourceResolver.canSubstituteForYouTube()
-        job = videoIds.firstOrNull()?.let { next ->
+        // Edits further down the queue must not restart the work already
+        // running for the next track to read ahead for.
+        val sameHead = videoIds.firstOrNull() != null &&
+            videoIds.firstOrNull() == pendingHead
+        pendingHead = videoIds.firstOrNull()
+        if (!sameHead) job?.cancel()
+        if (!sameHead) job = videoIds.firstOrNull()?.let { next ->
             val target = upcoming.firstOrNull { it.mediaId == next }?.target
             // A track the listener reverted plays from its own `#original`
             // rendition — see [OriginalVersion] — while read-ahead builds its
@@ -1592,7 +1623,18 @@ object AudioCache {
                         runCatching { StreamResolver.resolve(next) }
                     }
                 } else null
-                val warmed = if (substitutable && target != null && !pinnedToYouTube && !youTubeFilled) {
+                // Already pinned by the look-ahead below, when this track was
+                // still further down the queue: use it, so its bytes are read.
+                val pinnedAhead = StreamChoice.of(next)?.takeIf {
+                    substitutable && StreamChoice.isSubstitute(next) && !StreamChoice.substitutesRefused(next) &&
+                        SourceRegistry.permitsForPlayback(it.sourceConfigId)
+                }?.also {
+                    // Pinned some tracks ago: start its clock again from here.
+                    StreamChoice.remember(next, it, substituted = true)
+                }
+                val warmed = if (pinnedAhead != null && !pinnedToYouTube && !youTubeFilled) {
+                    pinnedAhead
+                } else if (substitutable && target != null && !pinnedToYouTube && !youTubeFilled) {
                     val candidate = try {
                         SourceResolver.prefetchSubstitute(target)
                     } catch (cancelled: CancellationException) {
@@ -1603,7 +1645,7 @@ object AudioCache {
                     }
                     ensureActive()
                     candidate?.takeIf {
-                        pendingQueue == mediaIds && !OriginalVersion.isPinned(next) &&
+                        pendingHead == next && !OriginalVersion.isPinned(next) &&
                             StreamChoice.of(next) == null &&
                             SourceRegistry.permitsForPlayback(it.sourceConfigId) &&
                             !heldByYouTube(cacheKeyOf(Uri.parse("bitchord://watch?v=$next")))
@@ -1636,6 +1678,47 @@ object AudioCache {
                         delay(QUEUE_RESOLVE_STAGGER_MS)
                     }
                 }
+            }
+        }
+        lookUpAhead(upcoming, videoIds, substitutable)
+    }
+
+    private var tailJob: Job? = null
+
+    /**
+     * Finds and pins the lossless source for the tracks after the next one, one
+     * at a time, so each is already decided when the queue reaches it. Nothing
+     * is read: a pinned source holds every later resolve for the track to that
+     * one stream, see [StreamChoice].
+     */
+    private fun lookUpAhead(upcoming: List<Upcoming>, videoIds: List<String>, substitutable: Boolean) {
+        tailJob?.cancel()
+        tailJob = null
+        if (!substitutable) return
+        val ids = videoIds.drop(1).filter { it != videoIds.first() }.distinct().take(SUBSTITUTE_LOOKAHEAD - 1)
+        if (ids.isEmpty()) return
+        tailJob = scope.launch {
+            delay(PREFETCH_DELAY_MS)
+            for (id in ids) {
+                val target = upcoming.firstOrNull { it.mediaId == id }?.target ?: continue
+                val watchKey = cacheKeyOf(Uri.parse("bitchord://watch?v=$id"))
+                if (StreamChoice.of(id) != null || StreamChoice.substitutesRefused(id) ||
+                    OriginalVersion.isPinned(id) || heldByYouTube(watchKey)
+                ) continue
+                val candidate = try {
+                    SourceResolver.prefetchSubstitute(target)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    TrackLog.d(TAG, "look-ahead substitute failed for $id: ${error.message}", about = id)
+                    null
+                }
+                ensureActive()
+                candidate?.takeIf {
+                    id in pendingQueue && StreamChoice.of(id) == null && !OriginalVersion.isPinned(id) &&
+                        SourceRegistry.permitsForPlayback(it.sourceConfigId) && !heldByYouTube(watchKey)
+                }?.also { StreamChoice.remember(id, it, substituted = true) }
+                delay(QUEUE_RESOLVE_STAGGER_MS)
             }
         }
     }
@@ -1726,8 +1809,11 @@ object AudioCache {
      */
     fun cancel() {
         pendingQueue = emptyList()
+        pendingHead = null
         job?.cancel()
         job = null
+        tailJob?.cancel()
+        tailJob = null
     }
 
     /**

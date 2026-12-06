@@ -16,3 +16,5 @@ globs: "app/src/main/java/com/music/bitchord/playback/**/*.kt, app/src/main/cpp/
 - **Shown Volume = Applied Volume:** The Now Playing and Settings volume sliders show the level actually in force: the DAC or mixer level, else the phone's media level, re-read on every output change, on Android volume changes and after a drag. When the in-app reduction holds playback below a requested level, the slider shows the played level. Never show a stale level from a previous output.
 - **Lead-in Silence:** A short per-DAC silence (default 0.5 s) is played only on USB outputs (Direct USB, Android 14+ USB, Direct PCM on a USB DAC) when the DAC, driver, rate or source bit depth differs from the last one heard. Never on wired or normal outputs, at a same-format track boundary, or on a same-format seek.
 - **Refused Media Volume:** When Android ignores a volume request for a DAC (remembered per DAC model), Direct USB releases that DAC at 60% instead of 100%.
+
+> Part of the ReChord docs: see the [Documentation Map](../../AGENTS.md#documentation-map).

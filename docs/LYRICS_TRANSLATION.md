@@ -146,3 +146,5 @@ settings.
 - Change tracks while a translation is loading and verify no stale text appears.
 - Enable **Reduce animations** and verify the particle transition is skipped.
 - Clear the app cache and verify original lyrics continue to work normally.
+
+> Part of the ReChord docs: see the [Documentation Map](../AGENTS.md#documentation-map).

@@ -202,6 +202,7 @@ internal class ManualUpgradeThrottle(private val cooldownMs: Long) {
 class PlaybackService : MediaLibraryService() {
 
     private var mediaSession: MediaLibrarySession? = null
+    private var sessionFacade: StableSessionPlayer? = null
     private val runtime = Runtime.getRuntime()
     private val memoryBudget by lazy {
         PlaybackMemoryBudget(runtime.maxMemory(), getSystemService(ActivityManager::class.java)?.isLowRamDevice == true)
@@ -374,6 +375,7 @@ class PlaybackService : MediaLibraryService() {
     /** The output failed, not the track: no cache, retry budget or skip is spent on it. */
     private fun recoverFromOutputError(failed: ExoPlayer) {
         val step = audioErrorRecovery.next()
+        TrackLog.w("BitChord", "audio output error ${failed.playerError?.errorCodeName}; recovery step $step")
         if (step == AudioErrorRecovery.Step.STOP) return
         val failedOn = outputRevision
         scope.launch {
@@ -469,6 +471,8 @@ class PlaybackService : MediaLibraryService() {
     private val progressHost: ProgressReporter.Host = object : ProgressReporter.Host {
         override val player: ExoPlayer?
             get() = this@PlaybackService.player
+        override val sessionPlayer: Player?
+            get() = this@PlaybackService.mediaSession?.player
         override var lastPositionSeconds: Long
             get() = this@PlaybackService.lastPositionSeconds
             set(value) {
@@ -635,8 +639,8 @@ class PlaybackService : MediaLibraryService() {
         override fun refreshRoute(): Unit =
             this@PlaybackService.refreshRoute()
 
-        override fun newSessionPlayer(player: Player, crossfade: CrossfadeController): SessionPlayer =
-            this@PlaybackService.newSessionPlayer(player, crossfade)
+        override fun switchSessionPlayer(player: Player, crossfade: CrossfadeController) =
+            this@PlaybackService.switchSessionPlayer(player, crossfade)
 
         override fun refreshCustomLayouts(): Unit =
             buttons.refreshCustomLayouts()
@@ -684,6 +688,9 @@ class PlaybackService : MediaLibraryService() {
         override val mediaSession: MediaLibrarySession?
             get() = this@PlaybackService.mediaSession
 
+        override val remoteSpeakerActive: Boolean
+            get() = this@PlaybackService.speakers.active
+
         override val bitPerfectPlayerTokens: MutableMap<ExoPlayer, Any>
             get() = this@PlaybackService.bitPerfectPlayerTokens
 
@@ -714,8 +721,8 @@ class PlaybackService : MediaLibraryService() {
         override fun updatePlayerBufferRoles(outgoing: ExoPlayer, incoming: ExoPlayer): Unit =
             this@PlaybackService.updatePlayerBufferRoles(outgoing, incoming)
 
-        override fun newSessionPlayer(player: Player, crossfade: CrossfadeController): SessionPlayer =
-            this@PlaybackService.newSessionPlayer(player, crossfade)
+        override fun switchSessionPlayer(player: Player, crossfade: CrossfadeController) =
+            this@PlaybackService.switchSessionPlayer(player, crossfade)
 
         override fun refreshCustomLayouts(): Unit =
             buttons.refreshCustomLayouts()
@@ -820,6 +827,8 @@ class PlaybackService : MediaLibraryService() {
 
         override val player: ExoPlayer?
             get() = this@PlaybackService.player
+        override val sessionPlayer: Player?
+            get() = this@PlaybackService.mediaSession?.player
 
         override val crossfade: CrossfadeController?
             get() = this@PlaybackService.crossfade
@@ -1245,7 +1254,17 @@ class PlaybackService : MediaLibraryService() {
             queue.checkQueueUndoValidity()
             // Whether or not it is playing: a held video buffers until this answers.
             readAhead.convertVideosAround(exoPlayer)
-            if (exoPlayer.isPlaying) readAhead.prefetchAround(exoPlayer)
+            // Also when about to play: a joiner's queue arrives while it is still
+            // starting, and the lookup is only useful ahead of time.
+            if (exoPlayer.isPlaying ||
+                (exoPlayer.playWhenReady && exoPlayer.playbackState != Player.STATE_IDLE &&
+                    exoPlayer.playbackState != Player.STATE_ENDED) ||
+                // A joiner still starting up is waiting for the party's clock; a
+                // paused party is not worth downloading for.
+                (ListenTogether.state.value.inParty && exoPlayer.playbackState == Player.STATE_BUFFERING)
+            ) {
+                readAhead.prefetchAround(exoPlayer)
+            }
             // A queue edit can change what follows gaplessly, and the loudness
             // stage switches to that track on its own at the boundary.
             dsp.followQueue(exoPlayer)
@@ -1388,7 +1407,7 @@ class PlaybackService : MediaLibraryService() {
                 .collectLatest { enabled ->
                     buttons.refreshCustomLayouts()
                     publishWidgetState()
-                    (mediaSession?.player as? SessionPlayer)?.onShuffleChanged(enabled)
+                    mediaSession?.player.asSessionPlayer()?.onShuffleChanged(enabled)
                 }
         }
         // While the watch is the speaker this process serves its audio, and a
@@ -1552,7 +1571,11 @@ class PlaybackService : MediaLibraryService() {
         exoPlayer.addListener(playbackListener)
         // After the player exists and before the session is built: the
         // session's wrapper reports the user's actions to it.
-        partySync = PartySync(scope) { player }.also { it.start() }
+        partySync = PartySync(
+            scope,
+            player = { player },
+            stoppedByOutput = { stoppedByOutput(it) && !audioErrorRecovery.retryPending },
+        ).also { it.start() }
         // AutoPlay has one shared supplier in a party. The host supplies it
         // while connected; if they disappear, the lowest stable connected member
         // ID takes over. That election is deterministic on every phone, so two
@@ -1598,7 +1621,7 @@ class PlaybackService : MediaLibraryService() {
 
         mediaSession = MediaLibrarySession.Builder(
             this,
-            newSessionPlayer(exoPlayer, controller),
+            StableSessionPlayer(newSessionPlayer(exoPlayer, controller)).also { sessionFacade = it },
             LibraryCallback(this, scope, songCache, catalog, queue, libraryHost),
         )
             .setId(SESSION_ID)
@@ -1632,6 +1655,12 @@ class PlaybackService : MediaLibraryService() {
     private fun transportSlotReservations() = Bundle().apply {
         putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_PREV, true)
         putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_NEXT, true)
+    }
+
+    /** Points the media session at the player that now owns playback. */
+    private fun switchSessionPlayer(player: Player, crossfade: CrossfadeController) {
+        val next = newSessionPlayer(player, crossfade)
+        sessionFacade?.switchTo(next) ?: StableSessionPlayer(next).also { sessionFacade = it; mediaSession?.player = it }
     }
 
     private fun newSessionPlayer(player: Player, crossfade: CrossfadeController) = SessionPlayer(
@@ -1835,7 +1864,7 @@ class PlaybackService : MediaLibraryService() {
             },
             syncedLines = ::loopMixLyrics,
             loudnessGain = dsp::loudnessGainFor,
-            onMixPositionJump = { wrapped -> (mediaSession?.player as? SessionPlayer)?.announceMixPosition(wrapped) },
+            onMixPositionJump = { wrapped -> mediaSession?.player.asSessionPlayer()?.announceMixPosition(wrapped) },
         )
 
     /**
@@ -1909,7 +1938,7 @@ class PlaybackService : MediaLibraryService() {
         incoming.addAnalyticsListener(formatListener)
         adoptFormatOf(incoming)
 
-        mediaSession?.player = newSessionPlayer(incoming, requireNotNull(crossfade))
+        switchSessionPlayer(incoming, requireNotNull(crossfade))
 
         // The queue moving on used to arrive here as an item transition on the
         // one player that owned the queue. It cannot any more — the incoming
@@ -1924,6 +1953,9 @@ class PlaybackService : MediaLibraryService() {
             reason = Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
             alreadyAudible = true,
         )
+        // A blended advance never reaches the listener-driven prune above: do
+        // it here so consumed USER_QUEUE rows cannot be replayed by repeat-all.
+        QueueCoordinator.consumePlayedUserQueue(incoming)
 
         // A crossfade starts the incoming item on the player that was idle, so
         // it never delivers onMediaItemTransition to playbackListener. Keep
@@ -2012,8 +2044,14 @@ class PlaybackService : MediaLibraryService() {
      * play right up to the moment it is released.
      */
     private fun publishWidgetState(playing: Boolean? = null) {
-        val exoPlayer = player ?: return
-        val song = exoPlayer.currentMediaItem?.toSong() ?: return
+        val exoPlayer = player
+        val song = exoPlayer?.currentMediaItem?.toSong()
+        if (song == null) {
+            // Clearing the queue is a real state: do not leave the launcher
+            // and the watch showing the last track's controls forever.
+            MediaWidgetSnapshot.save(this, MediaWidgetSnapshot.EMPTY)
+            return
+        }
         // LikeState only knows ratings this process has seen: a fresh service
         // started from the widget or a restart has none until something seeds
         // it. Unknown is not "not liked", so keep what was last published for
@@ -2180,7 +2218,7 @@ class PlaybackService : MediaLibraryService() {
             val newCrossfade = createCrossfadeController()
             crossfade = newCrossfade
             newCrossfade.start()
-            mediaSession?.player = newSessionPlayer(player, newCrossfade)
+            switchSessionPlayer(player, newCrossfade)
         }
 
         override fun applyRoute() = outputRouter.apply()
@@ -2258,7 +2296,7 @@ class PlaybackService : MediaLibraryService() {
             var available = false
             DacVolume.level.collect { level ->
                 val now = level != null
-                (mediaSession?.player as? SessionPlayer)?.onDacVolumeChanged(routeChanged = now != available)
+                mediaSession?.player.asSessionPlayer()?.onDacVolumeChanged(routeChanged = now != available)
                 available = now
             }
         }
@@ -2492,10 +2530,6 @@ class PlaybackService : MediaLibraryService() {
 
         /** The longest a rebuild waits for Android to list a released DAC again. */
         const val HANDBACK_WAIT_MS = UsbHandback.LIMIT_MS + 500L
-
-
-
-
     }
 }
 

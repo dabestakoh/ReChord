@@ -1,6 +1,9 @@
 package com.music.bitchord.playback.library
 
 import android.content.Context
+import com.music.bitchord.playback.LastPlayed
+import com.music.bitchord.playback.safeCurrentIndex
+import com.music.bitchord.playback.isControllerAllowed
 import android.os.Bundle
 import android.util.LruCache
 import androidx.media3.common.MediaItem
@@ -151,6 +154,16 @@ internal class LibraryCallback(
         session: MediaSession,
         controller: MediaSession.ControllerInfo,
     ): MediaSession.ConnectionResult {
+        if (!isControllerAllowed(
+                packageName = controller.packageName,
+                ownPackage = context.packageName,
+                trusted = controller.isTrusted,
+                automotive = session.isAutomotiveController(controller),
+                autoCompanion = session.isAutoCompanionController(controller),
+            )
+        ) {
+            return MediaSession.ConnectionResult.reject()
+        }
         val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
             .buildUpon()
             .add(SessionCommands.favoriteCommand)
@@ -668,8 +681,14 @@ internal class LibraryCallback(
         // 1. If player currently holds items in its queue, resume from it
         val activePlayer = player
         if (activePlayer != null && activePlayer.mediaItemCount > 0) {
-            val currentItems = (0 until activePlayer.mediaItemCount).map { activePlayer.getMediaItemAt(it) }
-            val startIndex = activePlayer.currentMediaItemIndex.coerceIn(0, currentItems.size - 1)
+            // A head unit gets the same bounded window used for queue
+            // restoration, not a multi-megabyte Binder payload of thousands
+            // of fully-described MediaItems.
+            val count = activePlayer.mediaItemCount
+            val currentIndex = safeCurrentIndex(activePlayer.currentMediaItemIndex, count)
+            val window = LastPlayed.window(count, currentIndex)
+            val currentItems = window.map { activePlayer.getMediaItemAt(it) }
+            val startIndex = currentIndex - window.first
             val startPositionMs = activePlayer.currentPosition.coerceAtLeast(0L)
             return@future MediaSession.MediaItemsWithStartPosition(
                 ImmutableList.copyOf(currentItems),

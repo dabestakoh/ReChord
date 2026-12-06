@@ -1533,7 +1533,7 @@ fun SettingsScreen(
                 val syncedLyricsTitle = stringResource(R.string.synced_lyrics)
                 // Carries the keywords of the rows that only appear once it is on,
                 // so searching "lrclib" or "translation" while off still finds the toggle.
-                row(syncedLyricsTitle, "lyrics", "translation", "lrclib", "musixmatch", "poster") {
+                row(syncedLyricsTitle, "lyrics", "translation", "lrclib", "poster") {
                     SettingsRow(
                         icon = SfIcons.Notes,
                         title = syncedLyricsTitle,
@@ -1595,7 +1595,7 @@ fun SettingsScreen(
                         )
                     }
                     val lyricsSourcesTitle = stringResource(R.string.lyrics_sources)
-                    row(lyricsSourcesTitle, "lyrics", "lrclib", "musixmatch") {
+                    row(lyricsSourcesTitle, "lyrics", "lrclib") {
                         SettingsRow(
                             icon = SfIcons.Language,
                             title = lyricsSourcesTitle,
@@ -2049,11 +2049,9 @@ fun SettingsScreen(
         }
 
         if (shows(SettingsCategory.DIAGNOSTICS)) {
-            val sendTitle = stringResource(R.string.send_diagnostic_report)
             val exportTitle = stringResource(R.string.export_diagnostic_log)
             val reportError = stringResource(R.string.diagnostic_report_error)
             val diagnosticsScope = rememberCoroutineScope()
-            var sendingReport by remember { mutableStateOf(false) }
             val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
                 if (uri != null) diagnosticsScope.launch {
                     val result = withContext(Dispatchers.IO) {
@@ -2067,34 +2065,6 @@ fun SettingsScreen(
                 }
             }
             SearchableSettingsGroup(search, header = stringResource(R.string.diagnostics)) {
-                row(sendTitle, "crash", "github") {
-                    SettingsRow(
-                        icon = SfIcons.Miscellaneous,
-                        title = sendTitle,
-                        subtitle = stringResource(R.string.diagnostic_report_github),
-                        enabled = AppDiagnostics.canSubmit && !sendingReport,
-                        onClick = {
-                            if (!sendingReport) {
-                                sendingReport = true
-                                diagnosticsScope.launch {
-                                    try {
-                                        val result = withContext(Dispatchers.IO) {
-                                            runCatching { AppDiagnostics.submit(context) }
-                                        }
-                                        val message = result.fold(
-                                            onSuccess = { "${context.getString(R.string.done)} · #$it" },
-                                            onFailure = { "$sendTitle · ${context.getString(R.string.failed)}" },
-                                        )
-                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                                    } finally {
-                                        sendingReport = false
-                                    }
-                                }
-                            }
-                        },
-                        trailing = if (sendingReport) ({ CircularProgressIndicator(Modifier.size(18.dp)) }) else null,
-                    )
-                }
                 row(exportTitle, "crash", "logs") {
                     SettingsRow(
                         icon = SfIcons.Download,
@@ -2277,7 +2247,7 @@ fun SettingsScreen(
         if (section == null && searchQuery.isBlank()) {
         Text(
             text = buildAnnotatedString {
-                append("ReChord $version  ")
+                append("ReChord $version${com.music.bitchord.BuildConfig.BUILD_NUMBER.let { if (it.isEmpty()) "" else " (b$it)" }}  ")
                 val linkStyles = TextLinkStyles(
                     style = SpanStyle(
                         color = MaterialTheme.colorScheme.primary,

@@ -14,6 +14,7 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
     private val failed = HashSet<RouteCandidate>()
     private var plan: RoutePlan? = null
     private var current: RouteCandidate? = null
+    private var routeLosses = 0
 
     /** The highest-priority output that was passed over, if any. */
     @Volatile var note: RouteSkip? = null
@@ -22,6 +23,7 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
     @Synchronized
     fun newStream() {
         failed.clear()
+        routeLosses = 0
         plan = null
         current = null
         note = null
@@ -77,10 +79,21 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
     fun recordFailure(kind: FailureKind): Boolean {
         val candidate = current ?: return false
         current = null
+        if (kind == FailureKind.ROUTE_CHANGED && routeLosses < MAX_ROUTE_LOSSES) {
+            // The output went away (a DAC re-enumerating); it did not misbehave, so
+            // it is neither condemned for this stream nor blocked for 30 seconds.
+            routeLosses++
+            return true
+        }
         failed += candidate
         memory.record(candidate, kind)
         note = note ?: skipOf(candidate, RouteMemory.reasonFor(kind))
         return plan?.let(::hasRemaining) == true
+    }
+
+    private companion object {
+        /** Route losses forgiven per stream; a route that keeps vanishing is a fault. */
+        const val MAX_ROUTE_LOSSES = 2
     }
 
     private fun hasRemaining(plan: RoutePlan) =

@@ -645,9 +645,6 @@
     <string name="listenbrainz_token_description">Paste your ListenBrainz user token to enable scrobbling.</string>
     <string name="listening_history">Listening history</string>
     <string name="lyrics_sources_order">Drag to reorder sources. Order breaks ties between equally suitable lyrics.</string>
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional, not configured</string>
     <string name="max_delay">Maximum delay</string>
     <string name="max_delay_subtitle">Maximum scrobble delay in seconds</string>
     <string name="min_song_duration">Minimum song duration</string>
@@ -1367,8 +1364,8 @@
     <string name="usb_volume_fixed">Fixed volume</string>
     <string name="usb_volume_waiting">Waiting for Direct USB · Android media volume during fallback</string>
     <string name="usb_volume_android">Android media volume</string>
-    <string name="usb_software_volume">USB software volume</string>
-    <string name="usb_software_volume_subtitle">Use app volume when hardware volume is unavailable</string>
+    <string name="usb_software_volume">Direct USB app volume</string>
+    <string name="usb_software_volume_subtitle">On: Direct USB stays active and ReChord sets the volume for DACs that have no volume control of their own.\nOff: those DACs play through Android\'s USB audio instead.</string>
     <string name="usb_volume_fixed_permission">Allow fixed-volume fallback</string>
     <string name="playlist_link_title" translatable="false">Import playlist from link</string>
     <string name="playlist_link_fetching" translatable="false">Reading playlist…</string>
@@ -1388,8 +1385,6 @@
     <string name="home_recently_played">Recently Played</string>
     <string name="home_trending">Trending</string>
     <string name="diagnostics">Diagnostics</string>
-    <string name="send_diagnostic_report">Send diagnostic report</string>
-    <string name="diagnostic_report_github">Publishes a redacted report on GitHub.</string>
     <string name="export_diagnostic_log">Export diagnostic log</string>
     <string name="diagnostic_report_error">Could not open or export the diagnostic report.</string>
     <string name="now_playing_layout">Now Playing layout</string>
@@ -1411,7 +1406,7 @@
     <string name="automix_mini_art_transition_subtitle">Shows artwork transitions in the mini-player during AutoMix on the Default layout.</string>
     <string name="show_best_part">Best Part button</string>
     <string name="show_best_part_subtitle">A button on the artwork that skips to the part of the song people replay most</string>
-    <string name="hide_lyrics_preview">Hide lyrics</string>
+    <string name="hide_lyrics_preview">Hide Lyrics Preview</string>
     <string name="unlock_extras">Unlock extra features</string>
     <string name="unlock_extras_off">Enter your access code</string>
     <string name="unlock_extras_on">Unlocked</string>

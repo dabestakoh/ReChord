@@ -2,6 +2,35 @@ package com.music.bitchord.playback
 
 import kotlin.math.abs
 
+/**
+ * The lead for the next start of the standby, in media ms. A positive drift
+ * (active minus standby) means it started late, so it starts earlier.
+ *
+ * The first correction is damped, because one millisecond of lead has been seen
+ * to move the drift by about two and a half. From the second, the two points
+ * measured so far give the slope, which is used when it points the expected way.
+ */
+internal fun nextStartLead(
+    lead: Long,
+    drift: Long,
+    previous: Pair<Long, Long>?,
+    minLead: Long,
+    maxLead: Long,
+    maxStep: Long,
+): Long {
+    var step = drift * 0.4
+    if (previous != null) {
+        val (previousLead, previousDrift) = previous
+        val leadChange = lead - previousLead
+        if (leadChange != 0L) {
+            val slope = (drift - previousDrift).toDouble() / leadChange
+            if (slope in -6.0..-0.3) step = -drift / slope
+        }
+    }
+    val bounded = step.coerceIn(-maxStep.toDouble(), maxStep.toDouble()).toLong()
+    return (lead + bounded).coerceIn(minLead, maxLead)
+}
+
 internal class SeamlessUpgradeAlignment {
     private val driftSamples = ArrayDeque<Pair<Long, Long>>()
 

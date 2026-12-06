@@ -1243,12 +1243,6 @@
     </plurals>
     <string name="party_queue_full">佇列已滿（派對最多 %d 首歌曲）</string>
 
-    <string name="paxsenix_api_key">PaxSenix API key</string>
-
-    <string name="paxsenix_api_key_configured">PaxSenix API key — configured</string>
-
-    <string name="paxsenix_api_key_missing">PaxSenix API key — optional， not configured</string>
-
 
 
 
@@ -1458,8 +1452,8 @@
     <string name="usb_volume_fixed">固定音量</string>
     <string name="usb_volume_waiting">等待直連 USB · 備援輸出使用 Android 媒體音量</string>
     <string name="usb_volume_android">Android 媒體音量</string>
-    <string name="usb_software_volume">USB 軟體音量</string>
-    <string name="usb_software_volume_subtitle">硬體音量無法使用時，改用應用程式音量</string>
+    <string name="usb_software_volume">直接 USB 應用程式音量</string>
+    <string name="usb_software_volume_subtitle">開啟：直接 USB 保持運作，ReChord 會為沒有自身音量控制的 DAC 設定音量。\n關閉：這些 DAC 改用 Android 的 USB 音訊播放。</string>
     <string name="usb_volume_fixed_permission">允許改用固定音量</string>
     <string name="bit_perfect_standard_output">標準音訊輸出</string>
     <string name="local_album_artists">專輯演出者</string>
@@ -1479,8 +1473,6 @@
     <string name="home_recently_played">最近播放</string>
     <string name="home_trending">熱門趨勢</string>
     <string name="diagnostics">診斷</string>
-    <string name="send_diagnostic_report">傳送診斷報告</string>
-    <string name="diagnostic_report_github">在 GitHub 發布已移除敏感資訊的報告。</string>
     <string name="export_diagnostic_log">匯出診斷記錄</string>
     <string name="diagnostic_report_error">無法開啟或匯出診斷報告。</string>
     <string name="now_playing_layout">現正播放版面</string>

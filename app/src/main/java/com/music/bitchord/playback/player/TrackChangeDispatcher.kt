@@ -1,6 +1,7 @@
 package com.music.bitchord.playback.player
 
 import android.content.Context
+import com.music.bitchord.playback.sleepPauseTarget
 import android.os.SystemClock
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -41,6 +42,7 @@ import kotlinx.coroutines.cancel
 internal interface TrackChangeDispatcherHost {
         val context: Context
         val player: ExoPlayer?
+        val sessionPlayer: Player?
         val crossfade: CrossfadeController?
         var currentAudioInputFormat: Format?
         var lastPositionSeconds: Long
@@ -285,7 +287,7 @@ internal class TrackChangeDispatcher(host: TrackChangeDispatcherHost) : TrackCha
         // moment the track the user meant has finished. REPEAT counts
         // too, or the timer would never fire with repeat-one on.
         if (ended && SleepTimer.afterTrack.value) {
-            exoPlayer.pause()
+            sleepPauseTarget(sessionPlayer, exoPlayer)?.pause()
             SleepTimer.cancel()
         }
         if (exoPlayer.isPlaying) registerCurrentPlay()

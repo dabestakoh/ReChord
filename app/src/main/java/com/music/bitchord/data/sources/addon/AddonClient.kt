@@ -354,14 +354,25 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
      */
     private suspend fun body(url: String): String = withContext(Dispatchers.IO) {
         var attempt = 0
+        var redirects = 0
+        var currentUrl = url
         while (true) {
             (quietUntilMs - System.currentTimeMillis()).takeIf { it > 0 }?.let { delay(it) }
-            val request = Request.Builder().url(url)
+            val request = Request.Builder().url(currentUrl)
                 .header("Accept", "application/json")
                 .header("User-Agent", USER_AGENT)
                 .build()
+            var redirect: String? = null
             val wait = client.newCall(request).execute().use { response ->
                 when {
+                    // Followed by hand: [client] does not follow redirects itself,
+                    // so each hop is validated before it is requested.
+                    response.code in 300..399 -> {
+                        redirect = response.header("Location")
+                            ?.let { addonRedirectTarget(currentUrl, it) }
+                            ?: throw AddonException("Addon redirect without a usable Location")
+                        RETRY_NOW
+                    }
                     response.isSuccessful ->
                         return@withContext response.body?.string()?.takeIf { it.isNotBlank() }
                             ?: throw AddonException("Empty response")
@@ -373,6 +384,15 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
                     attempt >= MAX_RETRIES -> throw AddonUnavailable("This addon is rate limiting ReChord")
                     else -> retryAfterMs(response.header("Retry-After"), attempt)
                 }
+            }
+            redirect?.let { next ->
+                redirects++
+                if (redirects > MAX_REDIRECTS) throw AddonException("Addon redirected too many times")
+                if (next.startsWith("http://", ignoreCase = true) && !com.music.bitchord.data.sources.cleartextPermitted(next)) {
+                    throw AddonException("Addon redirected to an insecure address")
+                }
+                currentUrl = next
+                continue
             }
             quietUntilMs = System.currentTimeMillis() + wait
             attempt++
@@ -507,6 +527,10 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
         const val STREAM_TTL_MS = 5 * 60 * 1000L
 
         private const val MAX_RETRIES = 2
+        private const val MAX_REDIRECTS = 3
+
+        /** [body]'s "send again now": a redirect hop, not back-pressure. */
+        private const val RETRY_NOW = -1L
 
         private const val BACKOFF_BASE_MS = 500L
         private const val BACKOFF_CAP_MS = 8_000L
@@ -522,30 +546,47 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
         private const val PROBE_QUERY = "music"
 
         /**
-         * The shared client, with a ceiling on the whole call.
+         * The shared transport, with a ceiling on the whole call.
          *
-         * Derived from [Http.client] rather than built beside it, so the
-         * connection pool, dispatcher and DNS stay shared with the rest of the
-         * app. What is added is [OkHttpClient.Builder.callTimeout]: the base
-         * client bounds each *read*, which a server dribbling a byte at a time
-         * never trips, and an addon doing that would otherwise hold a
-         * source-resolution slot indefinitely. The spec asks addons to answer
-         * search in under five seconds and streams in under three; the ceiling
-         * is wider than that because a TorBox-backed addon cold-caching a long
-         * FLAC spends twenty to thirty seconds before it can answer at all —
-         * thirty-two was the worst a real Nebula addon took, and 35 s left no
-         * room once the call itself is added to the wait. The read timeout is
-         * lifted above the ceiling for the same reason: that wait is silence,
-         * not a slow trickle, so an inherited read timeout would fire first and
-         * the ceiling here would never be reached.
+         * Derived from [Http.transportClient] rather than [Http.client]: an
+         * addon server must never receive the saved WebDAV credential, even
+         * when its hostname happens to match the configured WebDAV server.
+         * The transport still shares the connection pool, dispatcher and DNS
+         * with the rest of the app. What is added is [OkHttpClient.Builder.callTimeout]:
+         * the base client bounds each *read*, which a server dribbling a byte
+         * at a time never trips, and an addon doing that would otherwise hold
+         * a source-resolution slot indefinitely. The spec asks addons to
+         * answer search in under five seconds and streams in under three; the
+         * ceiling is wider than that because a TorBox-backed addon cold-caching
+         * a long FLAC spends twenty to thirty seconds before it can answer at
+         * all — thirty-two was the worst a real Nebula addon took, and 35 s
+         * left no room once the call itself is added to the wait. The read
+         * timeout is lifted above the ceiling for the same reason: that wait
+         * is silence, not a slow trickle, so an inherited read timeout would
+         * fire first and the ceiling here would never be reached.
          */
-        private val client: OkHttpClient by lazy {
-            Http.client.newBuilder()
+        internal val client: OkHttpClient by lazy {
+            Http.transportClient.newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .callTimeout(45, TimeUnit.SECONDS)
                 .build()
         }
     }
+}
+
+/** Resolve a redirect against the URL that produced it; null when unusable. */
+internal fun addonRedirectTarget(currentUrl: String, location: String): String? =
+    currentUrl.toHttpUrlOrNull()?.resolve(location)?.toString()
+
+/** Credentials may only follow a redirect that stays on the same host. */
+internal fun addonAuthStillAllowed(currentUrl: String, nextUrl: String): Boolean {
+    val current = currentUrl.toHttpUrlOrNull() ?: return false
+    val next = nextUrl.toHttpUrlOrNull() ?: return false
+    return current.scheme.equals(next.scheme, ignoreCase = true) &&
+        current.host.equals(next.host, ignoreCase = true) &&
+        current.port == next.port
 }
 
 /**

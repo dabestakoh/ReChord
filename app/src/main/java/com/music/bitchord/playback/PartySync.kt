@@ -1,6 +1,8 @@
 package com.music.bitchord.playback
 
 import android.os.SystemClock
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.listentogether.ListenTogether
@@ -88,6 +90,12 @@ class PartySync(
     private val scope: CoroutineScope,
     /** Read fresh every time: the service swaps players at a crossfade. */
     private val player: () -> Player?,
+    /**
+     * Whether an audio-output error left this player stopped. Such a player
+     * only plays again once it is prepared, and nothing here would do that:
+     * the party's own play and seek calls do nothing to an idle player.
+     */
+    private val stoppedByOutput: (Player) -> Boolean = { false },
 ) {
 
     private val jobs = mutableListOf<Job>()
@@ -136,6 +144,23 @@ class PartySync(
      * limit, so never corrected, and permanent.
      */
     private var alignedSeq = -1L
+
+    /**
+     * The party control this device last followed back into a track it had
+     * ended. One follow per control, so a party that sits at the end of the
+     * track cannot set off a replay loop whatever the two durations say.
+     */
+    private var endFollowSeq = -1L
+
+    /** The party control a stopped player was last prepared again for; one try per control. */
+    private var recoverSeq = -1L
+
+    /** Prepares [exo] again when an output error left it stopped, so the play that follows can start it. */
+    private fun recoverStopped(exo: Player) {
+        if (!stoppedByOutput(exo)) return
+        Log.i(TAG, "player stopped by an output error; preparing it again")
+        exo.prepare()
+    }
 
     /**
      * A resume this device has accepted but not yet performed.
@@ -373,6 +398,7 @@ class PartySync(
             // and pause again — which is what a listener saw as the music
             // starting and immediately stopping.
             if (!party.playback.isPlaying) return true
+            recoverStopped(exo)
             ListenTogether.partyPositionMs()
                 ?.takeIf { party.clockSynced }
                 ?.let(exo::seekTo)
@@ -462,6 +488,7 @@ class PartySync(
             val exo = player() ?: return@launch
             if (!exo.playWhenReady) {
                 Log.w(TAG, "party never acknowledged the resume; starting locally")
+                recoverStopped(exo)
                 exo.play()
             }
         }
@@ -484,6 +511,8 @@ class PartySync(
             lastPositionMs = 0L
             lastTrackId = null
             lastIsPlaying = false
+            recoverSeq = -1L
+            endFollowSeq = -1L
             return
         }
         // Before any of the early returns below, so a local pause cannot
@@ -546,6 +575,16 @@ class PartySync(
             return
         }
 
+        // The party is playing and this player was stopped by an output error:
+        // nothing below can start it, and the listener's own press may never
+        // reach it (a locked party handles that press itself). One try per party
+        // control, so a dead output is not retried every tick; the service's
+        // own error steps decide what a failed try falls back to.
+        if (shouldRecoverStopped(stoppedByOutput(exo), target.seq, recoverSeq)) {
+            recoverSeq = target.seq
+            recoverStopped(exo)
+        }
+
         // A playing party cannot be joined *in time* without a measured clock:
         // [PartyPlayback.positionMs] is the position at an anchor that may be
         // minutes old, so seeking to it unsynced would land this device wherever
@@ -574,6 +613,7 @@ class PartySync(
                 }
                 return
             }
+            recoverStopped(exo)
             if (want != null) exo.seekTo(want)
             deferredPlayPending = false
             startJob?.cancel()
@@ -590,6 +630,22 @@ class PartySync(
         deferredPlayPending = false
 
         if (want == null) return
+
+        // A player that played this track to its end is not READY, so the
+        // checks below would never run and it would stay put when the party
+        // goes back into the same track (a restart or a seek back). Follow the
+        // party there; a party that has ended too leaves it ended.
+        if (target.seq != endFollowSeq &&
+            shouldFollowAfterEnd(exo.playbackState, want, exo.duration, track.durationMs)
+        ) {
+            Log.i(TAG, "following the party back into this track from ${want}ms after it ended here")
+            endFollowSeq = target.seq
+            driftStrikes = 0
+            exo.seekTo(want)
+            exo.play()
+            alignedSeq = target.seq
+            return
+        }
 
         // Only a settled player can be measured. While it is buffering,
         // `currentPosition` is where it will resume rather than where it is, so
@@ -762,10 +818,10 @@ class PartySync(
         val localItems = if (rawTrackIndex >= 0) {
             val pastAndCurrent = rawLocalItems.subList(0, rawTrackIndex + 1)
             val upcoming = rawLocalItems.subList(rawTrackIndex + 1, rawLocalItems.size)
-                .filter { it.queueTier != QueueTier.CONTEXT }
+                .filter { it.isSharedInParty() }
             pastAndCurrent + upcoming
         } else {
-            rawLocalItems.filter { it.queueTier != QueueTier.CONTEXT }
+            rawLocalItems.filter { it.isSharedInParty() }
         }
 
         val localIds = localItems.map { it.mediaId }
@@ -900,7 +956,7 @@ class PartySync(
         if (currentIndex >= 0 && currentIndex + 1 < exo.mediaItemCount) {
             val toKeep = (currentIndex + 1 until exo.mediaItemCount)
                 .map { exo.getMediaItemAt(it) }
-                .filter { it.queueTier != QueueTier.CONTEXT }
+                .filter { it.isSharedInParty() }
             if (toKeep.size != exo.mediaItemCount - (currentIndex + 1)) {
                 exo.replaceMediaItems(currentIndex + 1, exo.mediaItemCount, toKeep)
             }
@@ -943,7 +999,11 @@ class PartySync(
         val partyIndex = partyQueueIndexOf(party.queue, party.playback, currentMediaId)
         if (partyIndex < 0) return
 
-        val desiredUpcoming = partyQueue.subList(partyIndex + 1, partyQueue.size).take(MAX_PARTY_UPCOMING_QUEUE)
+        // A party queue holds what people added on purpose. Suggested songs from
+        // an older client are not brought onto this device.
+        val desiredUpcoming = partyQueue.subList(partyIndex + 1, partyQueue.size)
+            .filterNot { it.fromAutoplay }
+            .take(MAX_PARTY_UPCOMING_QUEUE)
         val desiredUpcomingIds = desiredUpcoming.map { it.videoId }
 
         val localUpcomingIds = (currentIndex + 1 until exo.mediaItemCount).map {
@@ -1117,6 +1177,34 @@ class PartySync(
  * whose whole identity is a `content://` or `file://` URI is unshareable — that
  * URI names a row in this device's media store and nothing at all anywhere else.
  */
+/** Whether a stopped player gets another try for the party control [seq]; one try per control. */
+internal fun shouldRecoverStopped(stopped: Boolean, seq: Long, lastTriedSeq: Long): Boolean =
+    stopped && seq != lastTriedSeq
+
+/** How close to the end the party must be for an ended player to stay ended. */
+internal const val END_FOLLOW_MARGIN_MS = 2_000L
+
+/**
+ * Whether a player that has finished its track should be put back into the
+ * party: the party is at [wantMs], well before the end of the [durationMs]
+ * track. Unknown figures never follow, so a party that ended as well cannot
+ * set off a restart loop.
+ */
+internal fun shouldFollowAfterEnd(
+    playbackState: Int,
+    wantMs: Long,
+    durationMs: Long,
+    partyDurationMs: Long? = null,
+): Boolean =
+    playbackState == Player.STATE_ENDED &&
+        wantMs >= 0L &&
+        durationMs != C.TIME_UNSET &&
+        durationMs > 0L &&
+        wantMs < durationMs - END_FOLLOW_MARGIN_MS &&
+        // The party's own track length can be shorter than this device's copy;
+        // a party parked at its end is not "back in" the track.
+        (partyDurationMs == null || partyDurationMs <= 0L || wantMs < partyDurationMs - END_FOLLOW_MARGIN_MS)
+
 private fun Song.isDeviceFile(): Boolean =
     videoId.startsWith("content://") || videoId.startsWith("file://")
 
@@ -1183,3 +1271,13 @@ internal fun detectSingleMove(
     }
     return null
 }
+
+/**
+ * Only a song somebody queued on purpose goes to the party. The rest of the
+ * playlist or album being played, and AutoPlay's suggestions, are one
+ * device's guesses and stay out of the shared queue.
+ */
+private fun MediaItem.isSharedInParty(): Boolean = queueTier.isSharedInParty()
+
+internal fun QueueTier.isSharedInParty(): Boolean =
+    this != QueueTier.CONTEXT && this != QueueTier.AUTOPLAY

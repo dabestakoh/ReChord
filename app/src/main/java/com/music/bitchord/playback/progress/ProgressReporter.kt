@@ -1,6 +1,8 @@
 package com.music.bitchord.playback.progress
 
 import android.os.SystemClock
+import com.music.bitchord.playback.sleepPauseTarget
+import androidx.media3.common.Player
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import com.music.bitchord.data.innertube.PlaybackTracker
@@ -30,6 +32,9 @@ internal class ProgressReporter(
     /** What the loops need from the player's owner, on the main thread. */
     interface Host {
         val player: ExoPlayer?
+
+        /** The session's player, which routes pause to whichever speaker is sounding. */
+        val sessionPlayer: Player?
 
         /** The whole seconds last heard of the current track. */
         var lastPositionSeconds: Long
@@ -159,7 +164,7 @@ internal class ProgressReporter(
                         }
                     }
 
-                    player?.pause()
+                    sleepPauseTarget(host.sessionPlayer, player)?.pause()
                     SleepTimer.cancel()
                 } finally {
                     faded?.volume = 1f

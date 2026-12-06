@@ -645,6 +645,8 @@ internal object BitPerfectOutput {
                     DacVolume.onSoftwareLevel(null)
                 }
                 routeMemory.invalidateUsb()
+                // A DAC that is really gone has nothing to wait for.
+                handback.clear()
                 leadHeard = null
                 parked?.takeIf { it.usbDeviceId == deviceId }?.let {
                     it.markDetached()
@@ -911,7 +913,8 @@ internal object BitPerfectOutput {
         offerBlockedApproval(context, plan)
         if (plan.candidates.isNotEmpty()) return true
         // The DAC's Android outputs are only missing for a moment: [open] waits for them.
-        return plan.mode == BitPerfectMode.USB_DIRECT && channels in 1..2 && normalOutputPending(context)
+        return (plan.mode == BitPerfectMode.USB_DIRECT || plan.mode == BitPerfectMode.USB_ANDROID) &&
+            channels in 1..2 && normalOutputPending(context)
     }
 
     /** Opens the first output of the plan that will, for [requester], or throws with the reason. */
@@ -936,7 +939,8 @@ internal object BitPerfectOutput {
                 openCandidate(context, audio, inputs, candidate).also { chosen = candidate }
             }
         } catch (error: BitPerfectTransportException) {
-            if (!error.awaitsHandback && plan.mode == BitPerfectMode.USB_DIRECT &&
+            if (!error.awaitsHandback &&
+                (plan.mode == BitPerfectMode.USB_DIRECT || plan.mode == BitPerfectMode.USB_ANDROID) &&
                 inputs.device.androidUsb == null && normalOutputPending(context)
             ) {
                 throw BitPerfectTransportException(
@@ -990,6 +994,16 @@ internal object BitPerfectOutput {
         requester: Any,
     ): Boolean {
         if (owner !== requester || active !== transport) return false
+        if (reason.kind == FailureKind.ROUTE_CHANGED) {
+            val usbStillAttached = appContextForApprovals
+                ?.let(UsbDirectDevices::manager)
+                ?.let(UsbDirectDevices::audioDevice) != null
+            // A DAC that is re-enumerating comes back as an Android output shortly.
+            // Only for the DAC's own outputs: a wired jack's route loss has no wait.
+            if (usbStillAttached && leadTarget?.first === transport) {
+                handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
+            }
+        }
         return supervisor.recordFailure(reason.kind)
     }
 
@@ -1090,7 +1104,13 @@ internal object BitPerfectOutput {
                 useVolumeMemory(id, kind)
             }
         } catch (error: BitPerfectTransportException) {
-            if (error.awaitsHandback) {
+            if (error.awaitsHandback && error.message == UsbDirectTransport.CLOSING_MESSAGE) {
+                // Nothing was claimed: the stream before this one is still being
+                // released. Ask again shortly rather than on every tick. The wait
+                // is bounded by the release itself: after CLOSING_WAIT_MS the
+                // transport reports the DAC as busy and the ladder moves on.
+                handback.start(UsbHandback.CLOSING_RETRY_MS)
+            } else if (error.awaitsHandback) {
                 handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
                 // The claim may have reset what Android had set.
                 forgetMediaVolume()

@@ -132,6 +132,12 @@ internal class NerdStatsPublisher(
             }
         }
 
+        // A cached FLAC replayed from disk opened no resolver, so whatever was
+        // recorded for this id describes the lossy copy resolved earlier.
+        if (NerdStats.isLosslessMime(player?.audioFormat?.sampleMimeType)) {
+            AudioCache.replayedFlacSourceName(id)?.let { return it }
+        }
+
         // 2. Exact recorded source for this media item
         val exactRecorded = NerdStats.exactSourceFor(id)
         if (!exactRecorded.isNullOrBlank()) return exactRecorded
@@ -277,6 +283,10 @@ internal class NerdStatsPublisher(
                 Pair(localBitrateCache[mediaId], TelemetryProvenance.AUTHORITATIVE)
             dsd == null && isRawPcm && pcmDataRate != null ->
                 Pair(pcmDataRate, TelemetryProvenance.DERIVED)
+            // A replayed cached FLAC states no bitrate of its own; the figure
+            // left for this id is the lossy copy it replaced.
+            isLossless && mediaId != null && AudioCache.isReplayingCachedFlac(mediaId) ->
+                Pair(null, TelemetryProvenance.UNKNOWN)
             else ->
                 NerdStats.sourceBitrate(mediaId) { measuredStreamKbps(player) }
                     ?: Pair(null, TelemetryProvenance.UNKNOWN)
