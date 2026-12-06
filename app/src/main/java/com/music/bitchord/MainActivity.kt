@@ -7206,70 +7206,73 @@ private fun rememberDownloadStarter(
                 .show()
         }
     }
-    return { requested, from ->
-        val songs = com.music.bitchord.download.DownloadPathTemplate.prepareForDownload(
-            requested,
-            Downloads.savedCopies.value,
-            from,
-        )
-        val blocked = songs.isNotEmpty() && !AppSettings.downloadsAllowedNow &&
-            songs.none { Downloads.servableFromCache(it.videoId) }
-        if (songs.isNotEmpty() && !blocked) {
-            val needsStorage = AppSettings.downloadSaveMode.value == DownloadSaveMode.MUSIC &&
-                DownloadStore.needsLegacyPermission() &&
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                ) != PackageManager.PERMISSION_GRANTED
+    val onAddonLeftOutState by androidx.compose.runtime.rememberUpdatedState(onAddonLeftOut)
+    return remember(context, scope) {
+        { requested, from ->
+            val songs = com.music.bitchord.download.DownloadPathTemplate.prepareForDownload(
+                requested,
+                Downloads.savedCopies.value,
+                from,
+            )
+            val blocked = songs.isNotEmpty() && !AppSettings.downloadsAllowedNow &&
+                songs.none { Downloads.servableFromCache(it.videoId) }
+            if (songs.isNotEmpty() && !blocked) {
+                val needsStorage = AppSettings.downloadSaveMode.value == DownloadSaveMode.MUSIC &&
+                    DownloadStore.needsLegacyPermission() &&
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                    ) != PackageManager.PERMISSION_GRANTED
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-
-            if (needsStorage) {
-                downloadPending = songs
-                downloadPendingFrom = from
-                storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            } else {
-                Downloads.enqueueBatch(context, songs, from)
-            }
-            if (!songs.all { Downloads.servableFromCache(it.videoId) }) {
-                SourceRegistry.addonsLeftOutOfDownloads()
-                    .firstOrNull { (config, why) -> explainedDownloadExclusions.add("${config.id}:$why") }
-                    ?.let { (config, why) -> onAddonLeftOut(config.displayName to why) }
-            }
-        }
-        if (from != null && !blocked) {
-            Downloads.rememberCollection(from, requested)
-            if (!from.thumbnailUrl.isNullOrBlank()) {
-                scope.launch(Dispatchers.IO) {
-                    MediaTagger.cacheArtwork(context.applicationContext, from.thumbnailUrl)
-                        ?.let { Downloads.rememberCollectionArtwork(from.id, it) }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
-            }
-        }
-        when {
-            blocked -> Toast.makeText(
-                context,
-                context.getString(R.string.wifi_only_download_refusal),
-                Toast.LENGTH_LONG,
-            ).show()
-            requested.size > 1 -> {
-                val message = if (songs.isEmpty()) {
-                    context.getString(R.string.already_downloaded)
+
+                if (needsStorage) {
+                    downloadPending = songs
+                    downloadPendingFrom = from
+                    storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 } else {
-                    context.resources.getQuantityString(
-                        R.plurals.downloading_song_count,
-                        songs.size,
-                        songs.size,
-                    )
+                    Downloads.enqueueBatch(context, songs, from)
                 }
-                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                if (!songs.all { Downloads.servableFromCache(it.videoId) }) {
+                    SourceRegistry.addonsLeftOutOfDownloads()
+                        .firstOrNull { (config, why) -> explainedDownloadExclusions.add("${config.id}:$why") }
+                        ?.let { (config, why) -> onAddonLeftOutState(config.displayName to why) }
+                }
+            }
+            if (from != null && !blocked) {
+                Downloads.rememberCollection(from, requested)
+                if (!from.thumbnailUrl.isNullOrBlank()) {
+                    scope.launch(Dispatchers.IO) {
+                        MediaTagger.cacheArtwork(context.applicationContext, from.thumbnailUrl)
+                            ?.let { Downloads.rememberCollectionArtwork(from.id, it) }
+                    }
+                }
+            }
+            when {
+                blocked -> Toast.makeText(
+                    context,
+                    context.getString(R.string.wifi_only_download_refusal),
+                    Toast.LENGTH_LONG,
+                ).show()
+                requested.size > 1 -> {
+                    val message = if (songs.isEmpty()) {
+                        context.getString(R.string.already_downloaded)
+                    } else {
+                        context.resources.getQuantityString(
+                            R.plurals.downloading_song_count,
+                            songs.size,
+                            songs.size,
+                        )
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }

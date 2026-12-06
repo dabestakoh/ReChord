@@ -258,7 +258,7 @@ object DownloadPathTemplate {
                 trackNumber = song.trackNumber ?: (index + 1).takeIf { from != null },
             )
             val targetFolder = Downloads.targetFolderFor(enriched, origin)
-            if (Downloads.copyInFolder(enriched.videoId, targetFolder, savedCopies) != null) {
+            if (Downloads.copyInFolder(enriched.videoId, targetFolder, savedCopies) { !Downloads.isMissingLocalFile(it) } != null) {
                 return@mapIndexedNotNull null
             }
             enriched

@@ -1171,6 +1171,8 @@ object Downloads {
     internal suspend fun reclaimOrphanedPackages(context: Context) = withContext(Dispatchers.IO) {
         runCatching { DownloadStore.reclaimOrphanedPackages(context, referencedPackageNames()) }
             .onFailure { Log.w(TAG, "could not reclaim orphaned download packages: ${it.message}") }
+        runCatching { DownloadStore.reclaimStaleSafStaging(context) }
+            .onFailure { Log.w(TAG, "could not reclaim stale SAF download staging: ${it.message}") }
         Unit
     }
 

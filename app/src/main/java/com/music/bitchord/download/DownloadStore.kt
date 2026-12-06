@@ -81,6 +81,7 @@ object DownloadStore {
     fun needsLegacyPermission(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
 
     private val nameLock = Any()
+    private val safLock = Any()
     private val reservedNames = HashSet<String>()
 
     /** First `Name (n).ext` not already present in the target folder. */
@@ -301,13 +302,27 @@ object DownloadStore {
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun mediaStoreEntry(context: Context, name: String, relativeFolder: String): Uri? = runCatching {
         val exact = mediaStoreRelativePath(relativeFolder)
+        val selection: String
+        val args: Array<String>
+        if (relativeFolder.trim('/').isEmpty()) {
+            val legacyRel = "${Environment.DIRECTORY_MUSIC ?: "Music"}/BitChord"
+            selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND (" +
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?)"
+            args = arrayOf(name, exact, "$exact/", legacyRel, "$legacyRel/")
+        } else {
+            selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND (" +
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?)"
+            args = arrayOf(name, exact, "$exact/")
+        }
         context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.MediaColumns._ID),
-            "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND (" +
-                "${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
-                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?)",
-            arrayOf(name, exact, "$exact/"),
+            selection,
+            args,
             null,
         )?.use { cursor ->
             if (!cursor.moveToFirst()) return@use null
@@ -320,21 +335,45 @@ object DownloadStore {
     /**
      * Whether [uri] still names a file that is there.
      *
-     * A [SecurityException] means permission was revoked or an SD card was
-     * unmounted — treat the record as temporarily unavailable (return true)
-     * rather than permanently deleting it from the user's library.
+     * A [SecurityException] or an unmounted/unavailable SAF tree means the
+     * storage is temporarily inaccessible — return true so records are never
+     * permanently wiped when an SD card is removed or permission is paused.
      */
     fun exists(context: Context, uri: Uri): Boolean = try {
-        if (uri.scheme == "file") {
-            uri.path?.let { File(it).exists() } == true
-        } else {
-            context.contentResolver.openFileDescriptor(uri, "r")?.use { true } == true
+        when {
+            uri.scheme == "file" -> uri.path?.let { File(it).exists() } == true
+            DocumentsContract.isDocumentUri(context, uri) -> {
+                val openable = runCatching {
+                    context.contentResolver.openFileDescriptor(uri, "r")?.use { true } == true
+                }
+                if (openable.getOrNull() == true) {
+                    true
+                } else {
+                    // Only treat as genuinely deleted if the parent tree root is
+                    // currently mounted and readable; otherwise keep the record.
+                    val rootReachable = isSafTreeRootReachable(context, uri)
+                    !rootReachable
+                }
+            }
+            else -> context.contentResolver.openFileDescriptor(uri, "r")?.use { true } == true
         }
     } catch (_: SecurityException) {
         true
     } catch (_: Throwable) {
         false
     }
+
+    private fun isSafTreeRootReachable(context: Context, docUri: Uri): Boolean = runCatching {
+        val treeDocId = DocumentsContract.getTreeDocumentId(docUri)
+        val rootUri = DocumentsContract.buildDocumentUriUsingTree(docUri, treeDocId)
+        context.contentResolver.query(
+            rootUri,
+            arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+            null,
+            null,
+            null,
+        )?.use { it.moveToFirst() } == true
+    }.getOrDefault(false)
 
     fun delete(context: Context, uri: Uri): Boolean = runCatching {
         if (uri.scheme == "file") {
@@ -450,15 +489,19 @@ object DownloadStore {
         private fun commitSaf(cacheFile: File, treeUri: Uri): Uri {
             var createdUri: Uri? = null
             try {
-                val parentDocId = resolveSafFolder(context, treeUri, safRelativeFolder, create = true)
-                    ?: error("Picked download folder is unavailable")
-                val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
-                val docUri = DocumentsContract.createDocument(
-                    context.contentResolver,
-                    parentUri,
-                    safMimeType.ifBlank { "application/octet-stream" },
-                    name,
-                ) ?: error("Could not create $name in the chosen folder")
+                // Serialize folder creation and document creation so concurrent
+                // album workers never split tracks across `Album` and `Album (1)`.
+                val docUri = synchronized(safLock) {
+                    val parentDocId = resolveSafFolder(context, treeUri, safRelativeFolder, create = true)
+                        ?: error("Picked download folder is unavailable")
+                    val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+                    DocumentsContract.createDocument(
+                        context.contentResolver,
+                        parentUri,
+                        safMimeType.ifBlank { "application/octet-stream" },
+                        name,
+                    ) ?: error("Could not create $name in the chosen folder")
+                }
                 createdUri = docUri
                 context.contentResolver.openOutputStream(docUri, "w")?.use { out ->
                     cacheFile.inputStream().buffered().use { input ->
@@ -504,9 +547,12 @@ object DownloadStore {
     ): Pending {
         if (AppSettings.downloadSaveMode.value == DownloadSaveMode.CUSTOM) {
             val rawTree = AppSettings.downloadFolderUri.value
-            if (rawTree.isNullOrBlank() || !hasWritableSafPermission(context, rawTree)) {
+            if (rawTree.isNullOrBlank() || !hasPersistedSafGrant(context, rawTree)) {
                 AppSettings.setDownloadSaveMode(DownloadSaveMode.MUSIC)
-                error("Picked download folder is no longer available — switched back to Music/ReChord. Tap retry to download.")
+                error("Picked download folder permission was lost — switched back to Music/ReChord. Tap retry to download.")
+            }
+            if (!hasWritableSafPermission(context, rawTree)) {
+                error("Picked download folder is temporarily unavailable (check SD card or folder access) — tap retry when ready.")
             }
             val treeUri = Uri.parse(rawTree)
             // Cache-file tagging requires room on internal cache AND on the picked volume.
@@ -720,15 +766,22 @@ object DownloadStore {
         }
     }
 
-    /** True when the app holds a persisted read+write grant and the folder still exists. */
-    fun hasWritableSafPermission(context: Context, rawTreeUri: String?): Boolean {
+    /** True when the app still holds a persisted read+write URI grant for [rawTreeUri]. */
+    fun hasPersistedSafGrant(context: Context, rawTreeUri: String?): Boolean {
         if (rawTreeUri.isNullOrBlank()) return false
         return runCatching {
             val treeUri = Uri.parse(rawTreeUri)
-            val granted = context.contentResolver.persistedUriPermissions.any { perm ->
+            context.contentResolver.persistedUriPermissions.any { perm ->
                 perm.uri == treeUri && perm.isReadPermission && perm.isWritePermission
             }
-            if (!granted) return@runCatching false
+        }.getOrDefault(false)
+    }
+
+    /** True when the app holds a persisted read+write grant and the folder still exists. */
+    fun hasWritableSafPermission(context: Context, rawTreeUri: String?): Boolean {
+        if (!hasPersistedSafGrant(context, rawTreeUri)) return false
+        return runCatching {
+            val treeUri = Uri.parse(rawTreeUri!!)
             val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
             val rootUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
             context.contentResolver.query(
@@ -739,6 +792,23 @@ object DownloadStore {
                 null,
             )?.use { it.moveToFirst() } == true
         }.getOrDefault(false)
+    }
+
+    /** Clean up stale SAF cache staging files left behind by a killed process. */
+    fun reclaimStaleSafStaging(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis(),
+        minAgeMillis: Long = ORPHAN_MIN_AGE_MS,
+    ): Int {
+        val dir = File(context.cacheDir, "download-saf-staging")
+        val files = dir.listFiles() ?: return 0
+        var removed = 0
+        for (file in files) {
+            if (file.isFile && nowMillis - file.lastModified() >= minAgeMillis && file.delete()) {
+                removed++
+            }
+        }
+        return removed
     }
 
     /** Release [oldUri]'s persisted grant only if no Local Music setting still references it. */
@@ -830,26 +900,28 @@ object DownloadStore {
     }
 
     private fun cleanupEmptySafParents(context: Context, deletedDocUri: Uri) {
-        runCatching {
-            val rawTree = AppSettings.downloadFolderUri.value ?: return
-            val treeUri = Uri.parse(rawTree)
-            val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
-            val docId = DocumentsContract.getDocumentId(deletedDocUri)
-            if (!docId.startsWith(rootDocId) || docId == rootDocId) return
-            var parentId = docId.substringBeforeLast('/', missingDelimiterValue = "")
-            while (parentId.isNotEmpty() && parentId != rootDocId && parentId.startsWith(rootDocId)) {
-                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
-                val empty = context.contentResolver.query(
-                    childrenUri,
-                    arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
-                    null,
-                    null,
-                    null,
-                )?.use { !it.moveToFirst() } ?: false
-                if (!empty) break
-                val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentId)
-                if (!DocumentsContract.deleteDocument(context.contentResolver, parentUri)) break
-                parentId = parentId.substringBeforeLast('/', missingDelimiterValue = "")
+        synchronized(safLock) {
+            runCatching {
+                val rawTree = AppSettings.downloadFolderUri.value ?: return
+                val treeUri = Uri.parse(rawTree)
+                val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                val docId = DocumentsContract.getDocumentId(deletedDocUri)
+                if (!docId.startsWith(rootDocId) || docId == rootDocId) return
+                var parentId = docId.substringBeforeLast('/', missingDelimiterValue = "")
+                while (parentId.isNotEmpty() && parentId != rootDocId && parentId.startsWith(rootDocId)) {
+                    val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
+                    val empty = context.contentResolver.query(
+                        childrenUri,
+                        arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+                        null,
+                        null,
+                        null,
+                    )?.use { !it.moveToFirst() } ?: false
+                    if (!empty) break
+                    val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentId)
+                    if (!DocumentsContract.deleteDocument(context.contentResolver, parentUri)) break
+                    parentId = parentId.substringBeforeLast('/', missingDelimiterValue = "")
+                }
             }
         }
     }
