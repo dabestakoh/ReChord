@@ -1,6 +1,7 @@
 package com.music.bitchord.playback
 
 import android.os.SystemClock
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.music.bitchord.data.DebugLog as Log
@@ -137,6 +138,13 @@ class PartySync(
      * limit, so never corrected, and permanent.
      */
     private var alignedSeq = -1L
+
+    /**
+     * The party control this device last followed back into a track it had
+     * ended. One follow per control, so a party that sits at the end of the
+     * track cannot set off a replay loop whatever the two durations say.
+     */
+    private var endFollowSeq = -1L
 
     /**
      * A resume this device has accepted but not yet performed.
@@ -591,6 +599,22 @@ class PartySync(
         deferredPlayPending = false
 
         if (want == null) return
+
+        // A player that played this track to its end is not READY, so the
+        // checks below would never run and it would stay put when the party
+        // goes back into the same track (a restart or a seek back). Follow the
+        // party there; a party that has ended too leaves it ended.
+        if (target.seq != endFollowSeq &&
+            shouldFollowAfterEnd(exo.playbackState, want, exo.duration, track.durationMs)
+        ) {
+            Log.i(TAG, "following the party back into this track from ${want}ms after it ended here")
+            endFollowSeq = target.seq
+            driftStrikes = 0
+            exo.seekTo(want)
+            exo.play()
+            alignedSeq = target.seq
+            return
+        }
 
         // Only a settled player can be measured. While it is buffering,
         // `currentPosition` is where it will resume rather than where it is, so
@@ -1122,6 +1146,30 @@ class PartySync(
  * whose whole identity is a `content://` or `file://` URI is unshareable — that
  * URI names a row in this device's media store and nothing at all anywhere else.
  */
+/** How close to the end the party must be for an ended player to stay ended. */
+internal const val END_FOLLOW_MARGIN_MS = 2_000L
+
+/**
+ * Whether a player that has finished its track should be put back into the
+ * party: the party is at [wantMs], well before the end of the [durationMs]
+ * track. Unknown figures never follow, so a party that ended as well cannot
+ * set off a restart loop.
+ */
+internal fun shouldFollowAfterEnd(
+    playbackState: Int,
+    wantMs: Long,
+    durationMs: Long,
+    partyDurationMs: Long? = null,
+): Boolean =
+    playbackState == Player.STATE_ENDED &&
+        wantMs >= 0L &&
+        durationMs != C.TIME_UNSET &&
+        durationMs > 0L &&
+        wantMs < durationMs - END_FOLLOW_MARGIN_MS &&
+        // The party's own track length can be shorter than this device's copy;
+        // a party parked at its end is not "back in" the track.
+        (partyDurationMs == null || partyDurationMs <= 0L || wantMs < partyDurationMs - END_FOLLOW_MARGIN_MS)
+
 private fun Song.isDeviceFile(): Boolean =
     videoId.startsWith("content://") || videoId.startsWith("file://")
 

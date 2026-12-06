@@ -1186,6 +1186,19 @@ object AudioCache {
     fun isReplayingCachedFlac(mediaId: String): Boolean =
         replayingFlac.containsKey(mediaId)
 
+    /**
+     * The display name of the source a replayed cached FLAC came from, or null
+     * when [mediaId] is not replaying one. A replay opens no resolver, so
+     * nothing else records which source the file was fetched from.
+     */
+    fun replayedFlacSourceName(mediaId: String): String? {
+        // The source id was read from the cache when the replay opened, on the
+        // loader thread; this runs on the main thread and must not take the
+        // cache's lock.
+        val sourceId = replayingFlac[mediaId]?.takeIf(String::isNotBlank) ?: return null
+        return SourceRegistry.config(sourceId)?.displayName?.takeIf(String::isNotBlank)
+    }
+
     internal fun hasReusableFlac(uri: Uri): Boolean = reusableFlacKey(uri) != null
 
     private fun reusableFlacKey(uri: Uri): String? {
@@ -1306,7 +1319,7 @@ object AudioCache {
                         diskOnlyDs.open(localSpec)
                     }
                     if (opened.isSuccess) {
-                        if (id != null) replayingFlac[id] = cachedFlac
+                        if (id != null) replayingFlac[id] = cachedFlacSource(cachedFlac).orEmpty()
                         TrackLog.d(TAG, "replaying verified FLAC from disk", about = id)
                         return opened.getOrThrow()
                     }
