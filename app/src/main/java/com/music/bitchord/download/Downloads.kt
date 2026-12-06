@@ -1249,7 +1249,8 @@ object Downloads {
         // when nothing lossy beats YouTube (see [SourceResolver.forDownload]),
         // and a FLAC already on disk is the song whatever the setting.
         LOSSLESS_EXTENSIONS.firstNotNullOfOrNull { extension ->
-            DownloadStore.existing(context, DownloadStore.fileNameFor(track, extension))
+            val targetPath = DownloadStore.pathFor(track, extension)
+            DownloadStore.existing(context, targetPath.fileName, targetPath.relativeFolder)
         }?.takeIf { uri -> isOwnedDownload(song.videoId, uri.toString(), _saved.value) }?.let { uri ->
             return@withContext Prepared(song.videoId, track, route = null, alreadyAt = uri)
         }
@@ -1350,12 +1351,14 @@ object Downloads {
                     artwork = async { MediaTagger.artworkFor(context, track) }
                 }
 
-                val name = DownloadStore.fileNameFor(track, route.extension)
-                val alreadyThere = DownloadStore.existing(context, name)
+                val rendered = DownloadStore.pathFor(track, route.extension)
+                val name = rendered.fileName
+                val relativeFolder = rendered.relativeFolder
+                val alreadyThere = DownloadStore.existing(context, name, relativeFolder)
                 if (alreadyThere != null && isOwnedDownload(id, alreadyThere.toString(), _saved.value)) {
                     // Only this song's own earlier file may be adopted. Two
                     // different recordings can sanitise to the same name.
-                    Log.d(TAG, "$name is already in Music; adopting it")
+                    Log.d(TAG, "${rendered.relativePath} is already in Music; adopting it")
                     remember(song, track, alreadyThere)
                     DownloadSession.done(id)
                     clear(id)
@@ -1399,7 +1402,7 @@ object Downloads {
 
                 // Reservation and allocation happen together, so two workers
                 // finishing the same artist/title cannot choose one name.
-                val destination = DownloadStore.reserveAndBegin(context, name, route.mimeType)
+                val destination = DownloadStore.reserveAndBegin(context, name, route.mimeType, relativeFolder)
                 pending = destination
                 destination.openStream().use { sink ->
                     var checkedAt = 0L
@@ -1423,7 +1426,15 @@ object Downloads {
                 val cover = artwork?.await()
                 // Publish only after metadata is part of the file. This keeps
                 // concurrent album workers from exposing untagged tracks.
-                MediaTagger.embed(context, destination.tagUri, track, route.extension, words, cover)
+                MediaTagger.embed(
+                    context,
+                    destination.tagUri,
+                    track,
+                    route.extension,
+                    words,
+                    cover,
+                    albumArtist = DownloadPathTemplate.albumArtistFor(track),
+                )
                 val artworkUri = MediaTagger.persistArtwork(context, track.thumbnailUrl, cover)
                 val savedUri = destination.commit()
                 pending = null
@@ -1515,7 +1526,7 @@ object Downloads {
         // MediaStore.Audio refuses audio/webm on affected Android versions.
         // Keep Opus for app-private downloads, but pin exported downloads to
         // AAC-in-MP4 for both the initial resolve and any mid-transfer retry.
-        val requireM4a = AppSettings.exportDownloads.value
+        val requireM4a = AppSettings.downloadsUseVisibleStorage
         val stream = StreamResolver.resolveForDownload(track.videoId, quality.maxKbps, requireM4a)
         return Route(
             extension = stream.downloadExtension,
@@ -1576,7 +1587,7 @@ object Downloads {
                     )
                     // Only a codec the assembler can't file gets this far, and
                     // [keepable] has already kept it out of an export.
-                    AppSettings.exportDownloads.value -> {
+                    AppSettings.downloadsUseVisibleStorage -> {
                         Log.d(TAG, "can't export a ${stream.format.summary} manifest for ${track.videoId}")
                         null
                     }
@@ -1605,7 +1616,7 @@ object Downloads {
      * [routeFor] gives.
      */
     private fun cachedRoute(copy: AudioCache.CompleteCopy): Route? {
-        if (copy.extension == "webm" && AppSettings.exportDownloads.value) return null
+        if (copy.extension == "webm" && AppSettings.downloadsUseVisibleStorage) return null
         return Route(
             extension = copy.extension,
             mimeType = copy.mimeType,
@@ -1725,7 +1736,7 @@ object Downloads {
             Log.d(TAG, "${stream.format.summary}: not a file a download can keep; passing")
             return null
         }
-        val export = AppSettings.exportDownloads.value
+        val export = AppSettings.downloadsUseVisibleStorage
         return when (probe) {
             is Downloader.Probe.Manifest -> {
                 val assembles = DownloadStore.storable(stream.format.codec)?.extension in ManifestFile.EXTENSIONS

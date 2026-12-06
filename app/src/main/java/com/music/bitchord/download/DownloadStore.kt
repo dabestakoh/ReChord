@@ -59,7 +59,7 @@ object DownloadStore {
     /** The subfolder of Music that everything lands in. */
     const val FOLDER = "ReChord"
 
-    private val relativePath = "${Environment.DIRECTORY_MUSIC}/$FOLDER"
+    private val relativePath: String get() = "${Environment.DIRECTORY_MUSIC ?: "Music"}/$FOLDER"
 
     /**
      * Whether saving needs `WRITE_EXTERNAL_STORAGE` asked for at runtime.
@@ -79,8 +79,15 @@ object DownloadStore {
     private val nameLock = Any()
     private val reservedNames = HashSet<String>()
 
-    /** First `Name (n).ext` not already present in the download folder. */
-    fun nextAvailableName(context: Context, name: String): String = nextAvailableName(name) { existing(context, it) != null }
+    /** First `Name (n).ext` not already present in the target folder. */
+    fun nextAvailableName(context: Context, name: String, relativeFolder: String = ""): String =
+        nextAvailableName(name) { existing(context, it, relativeFolder) != null }
+
+    internal fun reservationKey(relativeFolder: String, name: String): String {
+        val folder = relativeFolder.trim('/').lowercase(Locale.ROOT)
+        val file = name.lowercase(Locale.ROOT)
+        return if (folder.isEmpty()) file else "$folder/$file"
+    }
 
     /**
      * Reserve a destination name and begin writing it, atomically.
@@ -90,22 +97,27 @@ object DownloadStore {
      * the other. The reservation closes the gap between choosing and writing,
      * and is released by [Pending.commit] or [Pending.abort].
      */
-    fun reserveAndBegin(context: Context, baseName: String, mimeType: String): Pending = synchronized(nameLock) {
-        val dot = baseName.lastIndexOf('.')
-        val stem = if (dot > 0) baseName.substring(0, dot) else baseName
-        val extension = if (dot > 0) baseName.substring(dot) else ""
+    fun reserveAndBegin(
+        context: Context,
+        baseName: String,
+        mimeType: String,
+        relativeFolder: String = "",
+    ): Pending = synchronized(nameLock) {
+        val cleanFolder = relativeFolder.trim('/')
         var candidate = baseName
-        var suffix = 2
-        while (candidate in reservedNames || existing(context, candidate) != null) {
-            candidate = "$stem (${suffix++})$extension"
+        if (reservationKey(cleanFolder, candidate) in reservedNames || existing(context, candidate, cleanFolder) != null) {
+            candidate = nextAvailableName(baseName) { next ->
+                reservationKey(cleanFolder, next) in reservedNames || existing(context, next, cleanFolder) != null
+            }
         }
-        reservedNames += candidate
+        val key = reservationKey(cleanFolder, candidate)
+        reservedNames += key
         try {
-            begin(context, candidate, mimeType).also { pending ->
-                pending.releaseReservation = { synchronized(nameLock) { reservedNames.remove(candidate) } }
+            begin(context, candidate, mimeType, cleanFolder).also { pending ->
+                pending.releaseReservation = { synchronized(nameLock) { reservedNames.remove(key) } }
             }
         } catch (t: Throwable) {
-            reservedNames.remove(candidate)
+            reservedNames.remove(key)
             throw t
         }
     }
@@ -170,51 +182,44 @@ object DownloadStore {
     // ---- Naming -------------------------------------------------------------
 
     /**
-     * What the file is called: `Artist - Title.ext`.
-     *
-     * Artist first because a Music folder is sorted by name and nothing
-     * else — no tags to group by — so leading with the artist is the only thing
-     * that puts an album back together in the listing.
+     * Render the folder and file name for [song] using the active path template.
      */
-    fun fileNameFor(song: Song, extension: String): String {
-        val artist = sanitise(song.artist)
-        val title = sanitise(song.title)
-        val stem = when {
-            artist.isEmpty() -> title
-            title.isEmpty() -> artist
-            else -> "$artist - $title"
-        }.ifEmpty { song.videoId }
-        return "${stem.take(MAX_STEM_CHARS).trimEnd()}.$extension"
+    fun pathFor(
+        song: Song,
+        extension: String,
+        explicitAlbumArtist: String? = null,
+        playlistTitle: String? = null,
+        trackNumber: Int? = null,
+        isPlaylist: Boolean = false,
+        templateOverride: String? = null,
+    ): DownloadPathTemplate.RenderedPath {
+        val template = templateOverride ?: if (isPlaylist) {
+            AppSettings.downloadPlaylistTemplate.value
+        } else {
+            AppSettings.downloadTemplate.value
+        }
+        return DownloadPathTemplate.render(
+            template = template,
+            meta = DownloadPathTemplate.metadataFor(
+                song = song,
+                explicitAlbumArtist = explicitAlbumArtist,
+                playlistTitle = playlistTitle,
+                trackNumberOverride = trackNumber,
+            ),
+            extension = extension,
+            isPlaylist = isPlaylist,
+        )
     }
 
     /**
-     * Everything a FAT32 volume, the media store or a shell would each object
-     * to for its own reasons, plus the whitespace that survives them.
+     * What the file is called according to the active song template.
      */
-    private fun sanitise(raw: String): String = raw
-        .replace(ILLEGAL, " ")
-        .replace(WHITESPACE, " ")
-        .trim()
-        .trim('.')
+    fun fileNameFor(song: Song, extension: String): String =
+        pathFor(song, extension).fileName
 
-    private val ILLEGAL = Regex("""[\\/:*?"<>|\x00-\x1F]""")
-    private val WHITESPACE = Regex("""\s+""")
-
-    /** Long enough for anything real, short of the 255-byte filename ceiling. */
-    private const val MAX_STEM_CHARS = 120
-
-    /** Name allocation that never overwrites an unrelated recording. */
-internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String {
-    val dot = name.lastIndexOf('.')
-    val stem = if (dot > 0) name.substring(0, dot) else name
-    val extension = if (dot > 0) name.substring(dot) else ""
-    var suffix = 2
-    while (true) {
-        val candidate = "$stem ($suffix)$extension"
-        if (!taken(candidate)) return candidate
-        suffix++
-    }
-}
+    /** Name allocation that never overwrites an unrelated recording, capped to 255 UTF-8 bytes. */
+    internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String =
+        DownloadPathTemplate.nextAvailableName(name, taken = taken)
 
 /** Free space required before starting a new download. */
     private const val MIN_FREE_BYTES = 64L * 1024 * 1024
@@ -263,24 +268,30 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
      * taps download twice gets two copies rather than being told they already
      * have one.
      */
-    fun existing(context: Context, name: String): Uri? =
-        if (!AppSettings.exportDownloads.value) {
-            privateFile(context, name).takeIf { it.exists() }?.let(Uri::fromFile)
+    internal fun mediaStoreRelativePath(relativeFolder: String): String {
+        val clean = relativeFolder.trim('/')
+        return if (clean.isEmpty()) relativePath else "$relativePath/$clean"
+    }
+
+    fun existing(context: Context, name: String, relativeFolder: String = ""): Uri? =
+        if (!AppSettings.downloadsUseVisibleStorage) {
+            privateFile(context, name, relativeFolder).takeIf { it.exists() }?.let(Uri::fromFile)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            mediaStoreEntry(context, name)
+            mediaStoreEntry(context, name, relativeFolder)
         } else {
-            legacyFile(name).takeIf { it.exists() }?.let(Uri::fromFile)
+            legacyFile(name, relativeFolder).takeIf { it.exists() }?.let(Uri::fromFile)
         }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun mediaStoreEntry(context: Context, name: String): Uri? = runCatching {
+    private fun mediaStoreEntry(context: Context, name: String, relativeFolder: String): Uri? = runCatching {
+        val exact = mediaStoreRelativePath(relativeFolder)
         context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.MediaColumns._ID),
             "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND (" +
-                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? OR " +
-                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?)",
-            arrayOf(name, "%$FOLDER%", "%BitChord%"),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?)",
+            arrayOf(name, exact, "$exact/"),
             null,
         )?.use { cursor ->
             if (!cursor.moveToFirst()) return@use null
@@ -293,29 +304,55 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
     /**
      * Whether [uri] still names a file that is there.
      *
-     * The record of what has been downloaded is kept by this app, but the files
-     * are not this app's to keep: they sit in a folder built for the user to
-     * manage, and one deleted from a file manager leaves the record behind
-     * claiming a download that no longer exists. Cheap to ask, and the answer
-     * is what stops the menu offering to delete nothing.
+     * A [SecurityException] means permission was revoked or an SD card was
+     * unmounted — treat the record as temporarily unavailable (return true)
+     * rather than permanently deleting it from the user's library.
      */
-    fun exists(context: Context, uri: Uri): Boolean = runCatching {
-        if (uri.scheme == "file") return uri.path?.let { File(it).exists() } == true
-        context.contentResolver.openFileDescriptor(uri, "r")?.use { true } == true
-    }.getOrDefault(false)
+    fun exists(context: Context, uri: Uri): Boolean = try {
+        if (uri.scheme == "file") {
+            uri.path?.let { File(it).exists() } == true
+        } else {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { true } == true
+        }
+    } catch (_: SecurityException) {
+        true
+    } catch (_: Throwable) {
+        false
+    }
 
     fun delete(context: Context, uri: Uri): Boolean = runCatching {
         if (uri.scheme == "file") {
             uri.path?.let { path ->
                 val file = File(path)
-                if (file.name == "playlist.m3u8" && file.parentFile?.parentFile?.name == "offline-hls") {
+                val deleted = if (file.name == "playlist.m3u8" && file.parentFile?.parentFile?.name == "offline-hls") {
                     file.parentFile?.deleteRecursively() == true
-                } else file.delete()
+                } else {
+                    file.delete()
+                }
+                if (deleted) {
+                    cleanupEmptyParents(file.parentFile, legacyRoot())
+                    cleanupEmptyParents(file.parentFile, File(context.filesDir, "downloads"))
+                }
+                deleted
             } == true
         } else {
             context.contentResolver.delete(uri, null, null) > 0
         }
     }.onFailure { Log.w(TAG, "could not delete $uri: ${it.message}") }.getOrDefault(false)
+
+    internal fun cleanupEmptyParents(start: File?, stopAt: File) {
+        val stopCanonical = runCatching { stopAt.canonicalFile }.getOrElse { stopAt }
+        var current = start
+        while (current != null) {
+            val currentCanonical = runCatching { current.canonicalFile }.getOrElse { current }
+            if (currentCanonical == stopCanonical) break
+            if (!currentCanonical.path.startsWith(stopCanonical.path + File.separator)) break
+            val children = current.listFiles()
+            if (children == null || children.isNotEmpty()) break
+            if (!current.delete()) break
+            current = current.parentFile
+        }
+    }
 
     // ---- Writing ------------------------------------------------------------
 
@@ -400,10 +437,15 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
      *   made — a failure worth surfacing, since every one of them means the
      *   download cannot start rather than that it might not finish.
      */
-    fun begin(context: Context, name: String, mimeType: String): Pending {
+    fun begin(
+        context: Context,
+        name: String,
+        mimeType: String,
+        relativeFolder: String = "",
+    ): Pending {
         requireFreeSpace(StatFs(freeSpacePath(context)).availableBytes, MIN_FREE_BYTES)
-        if (!AppSettings.exportDownloads.value) {
-            val target = privateFile(context, name)
+        if (!AppSettings.downloadsUseVisibleStorage) {
+            val target = privateFile(context, name, relativeFolder)
             val folder = target.parentFile ?: error("No download folder")
             if (!folder.exists() && !folder.mkdirs()) error("Could not create ${folder.path}")
             val part = File(folder, ".$name.part")
@@ -414,7 +456,7 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, mediaStoreRelativePath(relativeFolder))
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             // A MIME type the audio collection doesn't recognise is not a null
@@ -433,7 +475,7 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
             return Pending(context, uri, name, part = null, target = null)
         }
 
-        val target = legacyFile(name)
+        val target = legacyFile(name, relativeFolder)
         val folder = target.parentFile ?: error("No Music folder on this device")
         if (!folder.exists() && !folder.mkdirs()) error("Could not create ${folder.path}")
         val part = File(folder, "$name.part")
@@ -442,10 +484,16 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
     }
 
     @Suppress("DEPRECATION")
-    private fun legacyFile(name: String) = File(
-        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), FOLDER),
-        name,
+    private fun legacyRoot(): File = File(
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+        FOLDER,
     )
+
+    private fun legacyFile(name: String, relativeFolder: String = ""): File {
+        val base = legacyRoot()
+        val clean = relativeFolder.trim('/')
+        return if (clean.isEmpty()) File(base, name) else File(File(base, clean), name)
+    }
 
     /**
      * The volume a download is about to be written to.
@@ -532,13 +580,16 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
     }
 
     private fun freeSpacePath(context: Context): String =
-        if (AppSettings.exportDownloads.value) {
+        if (AppSettings.downloadsUseVisibleStorage) {
             @Suppress("DEPRECATION")
             Environment.getExternalStorageDirectory().path
         } else {
             context.filesDir.path
         }
 
-    private fun privateFile(context: Context, name: String) =
-        File(File(context.filesDir, "downloads"), name)
+    private fun privateFile(context: Context, name: String, relativeFolder: String = ""): File {
+        val base = File(context.filesDir, "downloads")
+        val clean = relativeFolder.trim('/')
+        return if (clean.isEmpty()) File(base, name) else File(File(base, clean), name)
+    }
 }

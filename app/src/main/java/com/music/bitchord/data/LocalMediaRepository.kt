@@ -177,7 +177,7 @@ object LocalMediaRepository {
                         folderName,
                     )
                     if (folder.exists() && folder.isDirectory) {
-                        folder.listFiles()?.forEach { file ->
+                        folder.walkTopDown().forEach { file ->
                             if (file.isFile && isAudioFileName(file.name)) {
                                 val uriStr = Uri.fromFile(file).toString()
                                 if (uriStr !in knownUris) {
