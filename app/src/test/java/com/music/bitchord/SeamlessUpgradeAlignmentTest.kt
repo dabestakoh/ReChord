@@ -1,6 +1,7 @@
 package com.music.bitchord
 
 import com.music.bitchord.playback.SeamlessUpgradeAlignment
+import com.music.bitchord.playback.nextStartLead
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
@@ -79,5 +80,30 @@ class SeamlessUpgradeAlignmentTest {
         assertFalse(alignment.sample(420, 1020, 0, ready = false))
         assertFalse(alignment.sample(440, 1040, 0, ready = true))
         assertTrue(alignment.sample(790, 1390, 0, ready = true))
+    }
+
+    @Test
+    fun `first start correction is damped and may go below zero`() {
+        assertEquals(52L, nextStartLead(150, -245, null, -1000, 700, 400))
+        assertEquals(-120L, nextStartLead(0, -300, null, -1000, 700, 400))
+        assertEquals(40L, nextStartLead(0, 100, null, -1000, 700, 400))
+    }
+
+    @Test
+    fun `second start correction uses the slope of the two tries`() {
+        // Field log: lead 0 gave +88, lead 88 gave -147, about -2.7 ms per ms.
+        assertEquals(33L, nextStartLead(88, -147, 0L to 88L, -1000, 700, 400))
+    }
+
+    @Test
+    fun `a slope that points the wrong way falls back to the damped step`() {
+        assertEquals(98L, nextStartLead(50, 120, 0L to 100L, -1000, 700, 400))
+    }
+
+    @Test
+    fun `start correction is limited by step and range`() {
+        assertEquals(400L, nextStartLead(0, 5000, null, -1000, 700, 400))
+        assertEquals(700L, nextStartLead(600, 900, null, -1000, 700, 400))
+        assertEquals(-1000L, nextStartLead(-900, -900, null, -1000, 700, 400))
     }
 }

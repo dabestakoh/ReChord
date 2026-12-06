@@ -1573,7 +1573,6 @@ class PlaybackService : MediaLibraryService() {
         partySync = PartySync(
             scope,
             player = { player },
-            isUpgrading = { upgrade.qualityUpgradeFadeActive },
         ).also { it.start() }
         // AutoPlay has one shared supplier in a party. The host supplies it
         // while connected; if they disappear, the lowest stable connected member

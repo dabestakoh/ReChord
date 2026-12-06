@@ -436,13 +436,6 @@ object AppSettings {
     /** Opt-in seamless mid-track rendition handoff; disabled for existing installs. */
     val seamlessQualityUpgrade = MutableStateFlow(false)
 
-    /**
-     * Listen Together fallback: when a song starts before its lossless copy is
-     * ready, upgrade it mid-song with the smooth blend. Separate from
-     * [seamlessQualityUpgrade] and off by default, so a party stays on the
-     * quality each song started with unless the listener opts in.
-     */
-    val partySeamlessQualityUpgrade = MutableStateFlow(false)
 
     /**
      * Widens stereo output via [com.music.bitchord.playback.SpatialAudioProcessor],
@@ -1182,7 +1175,6 @@ object AppSettings {
         if (savedSeamlessUpgrade && directSourceStream.value) {
             prefs.edit().putBoolean(KEY_SEAMLESS_QUALITY_UPGRADE, false).apply()
         }
-        partySeamlessQualityUpgrade.value = prefs.getBoolean(KEY_PARTY_SEAMLESS_QUALITY_UPGRADE, false)
         spatialAudio.value = prefs.getBoolean(KEY_SPATIAL_AUDIO, false)
         equalizerEnabled.value = prefs.getBoolean(KEY_EQ_ENABLED, false)
         equalizerMode.value = runCatching {
@@ -1634,11 +1626,6 @@ object AppSettings {
         }
         seamlessQualityUpgrade.value = value
         edit.apply()
-    }
-
-    fun setPartySeamlessQualityUpgrade(value: Boolean) {
-        prefs.edit().putBoolean(KEY_PARTY_SEAMLESS_QUALITY_UPGRADE, value).apply()
-        partySeamlessQualityUpgrade.value = value
     }
 
     fun setSpatialAudio(value: Boolean) {
@@ -2881,7 +2868,6 @@ object AppSettings {
      * Downloads page would read as empty while the space stayed used.
      */
     private val DEVICE_LOCAL = setOf(
-        KEY_PARTY_SEAMLESS_QUALITY_UPGRADE,
         "downloaded_tracks",
         "downloaded_tracks_metadata",
         "downloaded_collections",
@@ -2946,7 +2932,6 @@ object AppSettings {
     private const val KEY_DOLBY_ATMOS = "dolby_atmos"
     private const val KEY_DIRECT_SOURCE_STREAM = "direct_source_stream"
     private const val KEY_SEAMLESS_QUALITY_UPGRADE = "seamless_quality_upgrade"
-    private const val KEY_PARTY_SEAMLESS_QUALITY_UPGRADE = "party_seamless_quality_upgrade"
     private const val KEY_SPATIAL_AUDIO = "spatial_audio"
     private const val KEY_EQ_ENABLED = "equalizer_enabled"
     private const val KEY_EQ_MODE = "equalizer_mode"

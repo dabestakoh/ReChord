@@ -89,12 +89,6 @@ class PartySync(
     private val scope: CoroutineScope,
     /** Read fresh every time: the service swaps players at a crossfade. */
     private val player: () -> Player?,
-    /**
-     * True while a smooth quality upgrade is handing the song to another
-     * player. Its blend needs the playhead left alone, and the focus hand-over
-     * it makes is not another app taking the audio.
-     */
-    private val isUpgrading: () -> Boolean = { false },
 ) {
 
     private val jobs = mutableListOf<Job>()
@@ -330,7 +324,7 @@ class PartySync(
             return
         }
         if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS &&
-            ListenTogether.state.value.inParty && !isUpgrading()
+            ListenTogether.state.value.inParty
         ) {
             Log.i(TAG, "another app took the audio; dropping out of the party until asked back")
             focusLost = true
@@ -527,9 +521,7 @@ class PartySync(
             return
         }
         loadingVideoId = null
-        // Held while a quality upgrade runs: the second player was built from
-        // this queue, and the next tick after it lands puts any change right.
-        if (!isUpgrading()) reconcileQueue(party, exo)
+        reconcileQueue(party, exo)
 
         // Muted by its own listener while the party plays on. Everything above
         // this line still applies — the track the party moved to is loaded, the
@@ -607,10 +599,6 @@ class PartySync(
             driftStrikes = 0
             return
         }
-
-        // A seek here would break the blend the upgrade is making; the drift
-        // limit is wide enough to wait for it.
-        if (isUpgrading()) return
 
         val drift = exo.currentPosition - want
         // A control this device has not yet put itself on. Everyone is meant to
