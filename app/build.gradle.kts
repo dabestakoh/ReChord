@@ -198,7 +198,15 @@ android {
             )
             // Null without a keystore to sign with: the build then produces
             // app-release-unsigned.apk instead of failing outright.
+            // ARM64 CI Preview builds (-PbitchordArm64Only=true) sign devRelease
+            // with the persistent Preview keystore so updates install in-place
+            // with full R8 + non-debuggable release performance.
             signingConfig = signingConfigs.findByName("release")
+                ?: if (providers.gradleProperty("bitchordArm64Only").orNull == "true") {
+                    signingConfigs.getByName("debug")
+                } else {
+                    null
+                }
         }
         /*
          * The release build, installable next to the dev and prod apps: same R8,

@@ -103,7 +103,7 @@ jobs:
           UNLOCK_LIST_URL: ${{ vars.UNLOCK_LIST_URL }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDevDebug -PbitchordArm64Only=true -Pbitchord.bundleWear=false \
+          ./gradlew :app:assembleDevRelease -PbitchordArm64Only=true -Pbitchord.bundleWear=false \
             -Pbitchord.buildNumber="${GITHUB_RUN_NUMBER}" \
             --build-cache --parallel --max-workers=3 --stacktrace
 
@@ -114,7 +114,7 @@ jobs:
           set -euo pipefail
           TOOLS="$ANDROID_HOME/build-tools/$(ls -1 "$ANDROID_HOME/build-tools" | sort -V | tail -n1)"
           shopt -s nullglob
-          apks=(app/build/outputs/apk/dev/debug/*arm64-v8a*.apk)
+          apks=(app/build/outputs/apk/dev/release/*arm64-v8a*.apk)
           if [ "${#apks[@]}" -ne 1 ]; then
             echo "::error::Expected one ARM64 Preview APK, found ${#apks[@]}"
             exit 1
