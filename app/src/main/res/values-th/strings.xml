@@ -1741,7 +1741,7 @@
     <string name="download_template_title">เทมเพลตไฟล์และโฟลเดอร์</string>
     <string name="download_playlist_template_title">เทมเพลตเพลย์ลิสต์</string>
     <string name="download_template_input_label">เทมเพลตเส้นทาง</string>
-    <string name="download_template_track_hint">{track} คือตำแหน่งตัวเลขสองหลัก (01) สำหรับอัลบั้มและเพลย์ลิสต์ และจะว่างไว้สำหรับเพลงเดี่ยว</string>
+    <string name="download_template_track_hint">{tracknumber} คือตำแหน่งตัวเลขสองหลัก (01) สำหรับอัลบั้มและเพลย์ลิสต์ และจะว่างไว้สำหรับเพลงเดี่ยว</string>
     <string name="download_template_preview_label">ตัวอย่างแบบเรียลไทม์</string>
     <string name="download_template_preview_no_album">ไม่มีอัลบั้ม</string>
     <string name="download_template_presets">ค่าที่ตั้งไว้ล่วงหน้า</string>
@@ -1761,7 +1761,7 @@
     <string name="download_template_err_unknown_tag">ไม่รู้จักแท็ก {%1$s}</string>
     <string name="download_template_err_unknown_tag_suggest">ไม่รู้จักแท็ก {%1$s} คุณหมายถึง {%2$s} หรือไม่?</string>
     <string name="download_template_err_illegal_char">ไม่อนุญาตให้ใช้อักขระ %1$s ในชื่อไฟล์หรือโฟลเดอร์</string>
-    <string name="download_template_err_missing_unique">ส่วนชื่อไฟล์ต้องมี {title} หรือ {id}</string>
+    <string name="download_template_err_missing_unique">ส่วนชื่อไฟล์ต้องมี {title}</string>
     <string name="saved_to_custom_folder">บันทึกไปที่ %1$s แล้ว</string>
     <string name="saved_privately">บันทึกแบบส่วนตัวแล้ว</string>
 </resources>

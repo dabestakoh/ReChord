@@ -1735,7 +1735,7 @@
     <string name="download_template_title">文件和文件夹模板</string>
     <string name="download_playlist_template_title">播放列表模板</string>
     <string name="download_template_input_label">路径模板</string>
-    <string name="download_template_track_hint">{track} 为专辑和播放列表的两位数序号 (01)，单曲时为空。</string>
+    <string name="download_template_track_hint">{tracknumber} 为专辑和播放列表的两位数序号 (01)，单曲时为空。</string>
     <string name="download_template_preview_label">实时预览</string>
     <string name="download_template_preview_no_album">无专辑</string>
     <string name="download_template_presets">预设</string>
@@ -1755,7 +1755,7 @@
     <string name="download_template_err_unknown_tag">未知标签 {%1$s}。</string>
     <string name="download_template_err_unknown_tag_suggest">未知标签 {%1$s}。你是指 {%2$s} 吗？</string>
     <string name="download_template_err_illegal_char">文件或文件夹名称中不允许使用字符 %1$s。</string>
-    <string name="download_template_err_missing_unique">文件名部分必须包含 {title} 或 {id}。</string>
+    <string name="download_template_err_missing_unique">文件名部分必须包含 {title}。</string>
     <string name="saved_to_custom_folder">已保存到 %1$s</string>
     <string name="saved_privately">已私密保存</string>
 </resources>

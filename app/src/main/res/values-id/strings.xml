@@ -1735,7 +1735,7 @@
     <string name="download_template_title">Templat file dan folder</string>
     <string name="download_playlist_template_title">Templat playlist</string>
     <string name="download_template_input_label">Templat jalur</string>
-    <string name="download_template_track_hint">{track} adalah posisi dua digit (01) untuk album dan playlist, dan kosong untuk lagu tunggal.</string>
+    <string name="download_template_track_hint">{tracknumber} adalah posisi dua digit (01) untuk album dan playlist, dan kosong untuk lagu tunggal.</string>
     <string name="download_template_preview_label">Pratinjau langsung</string>
     <string name="download_template_preview_no_album">Tanpa album</string>
     <string name="download_template_presets">Prasetel</string>
@@ -1755,7 +1755,7 @@
     <string name="download_template_err_unknown_tag">Tag tidak dikenal {%1$s}.</string>
     <string name="download_template_err_unknown_tag_suggest">Tag tidak dikenal {%1$s}. Apakah maksud Anda {%2$s}?</string>
     <string name="download_template_err_illegal_char">Karakter %1$s tidak diizinkan dalam nama file atau folder.</string>
-    <string name="download_template_err_missing_unique">Bagian nama file harus menyertakan {title} atau {id}.</string>
+    <string name="download_template_err_missing_unique">Bagian nama file harus menyertakan {title}.</string>
     <string name="saved_to_custom_folder">Disimpan ke %1$s</string>
     <string name="saved_privately">Disimpan secara pribadi</string>
 </resources>

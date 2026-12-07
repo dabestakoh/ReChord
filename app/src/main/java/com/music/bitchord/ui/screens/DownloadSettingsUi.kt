@@ -53,8 +53,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -239,13 +241,15 @@ internal fun DownloadTemplateEditorPage(
 ) {
     val current by (if (isPlaylist) AppSettings.downloadPlaylistTemplate else AppSettings.downloadTemplate)
         .collectAsStateWithLifecycle()
-    var draft by rememberSaveable(isPlaylist) { mutableStateOf(current) }
-
-    val validation = remember(draft, isPlaylist) {
-        DownloadPathTemplate.validate(draft, isPlaylist)
+    var draft by rememberSaveable(isPlaylist, stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(text = current, selection = TextRange(current.length)))
     }
-    val previewPair = remember(draft, isPlaylist, validation.isValid) {
-        if (validation.isValid) DownloadPathTemplate.preview(draft, isPlaylist) else null
+
+    val validation = remember(draft.text, isPlaylist) {
+        DownloadPathTemplate.validate(draft.text, isPlaylist)
+    }
+    val previewPair = remember(draft.text, isPlaylist, validation.isValid) {
+        if (validation.isValid) DownloadPathTemplate.preview(draft.text, isPlaylist) else null
     }
     val presets = if (isPlaylist) DownloadPathTemplate.PLAYLIST_PRESETS else DownloadPathTemplate.SONG_PRESETS
     val defaultTemplate = if (isPlaylist) {
@@ -300,8 +304,16 @@ internal fun DownloadTemplateEditorPage(
             DownloadPathTemplate.ALLOWED_TAGS.forEach { tag ->
                 val token = "{$tag}"
                 FilterChip(
-                    selected = token in draft,
-                    onClick = { draft += token },
+                    selected = token in draft.text,
+                    onClick = {
+                        val (updated, cursor) = DownloadPathTemplate.insertTagAtCursor(
+                            text = draft.text,
+                            selectionStart = draft.selection.start,
+                            selectionEnd = draft.selection.end,
+                            token = token,
+                        )
+                        draft = TextFieldValue(text = updated, selection = TextRange(cursor))
+                    },
                     label = {
                         Text(
                             text = token,
@@ -354,12 +366,12 @@ internal fun DownloadTemplateEditorPage(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             presets.forEach { preset ->
-                val active = draft.trim() == preset
+                val active = draft.text.trim() == preset
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { draft = preset },
+                        .clickable { draft = TextFieldValue(text = preset, selection = TextRange(preset.length)) },
                     shape = RoundedCornerShape(10.dp),
                     color = if (active) {
                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
@@ -388,7 +400,9 @@ internal fun DownloadTemplateEditorPage(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             OutlinedButton(
-                onClick = { draft = defaultTemplate },
+                onClick = {
+                    draft = TextFieldValue(text = defaultTemplate, selection = TextRange(defaultTemplate.length))
+                },
                 modifier = Modifier.weight(1f),
             ) {
                 Text(stringResource(R.string.download_template_reset))
@@ -396,9 +410,9 @@ internal fun DownloadTemplateEditorPage(
             Button(
                 onClick = {
                     if (isPlaylist) {
-                        AppSettings.setDownloadPlaylistTemplate(draft.trim())
+                        AppSettings.setDownloadPlaylistTemplate(draft.text.trim())
                     } else {
-                        AppSettings.setDownloadTemplate(draft.trim())
+                        AppSettings.setDownloadTemplate(draft.text.trim())
                     }
                     onSaved()
                 },

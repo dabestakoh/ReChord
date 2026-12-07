@@ -34,17 +34,49 @@ class DownloadMultiCopyTest {
     }
 
     @Test
-    fun `copyInFolder matches case-insensitively and ignores other folders`() {
+    fun `copyInFolder matches case-insensitively and scopes to active storage location`() {
         val copies = mapOf(
             "v1" to listOf(
-                SavedCopy("content://1", "The Weeknd/After Hours", "MPREb1"),
-                SavedCopy("content://2", "Playlists/Gym Mix", "VLPL1"),
+                SavedCopy("content://media/external/audio/media/1", "The Weeknd/After Hours", "MPREb1"),
+                SavedCopy("content://media/external/audio/media/2", "Playlists/Gym Mix", "VLPL1"),
+                SavedCopy("file:///data/user/0/app/files/downloads/The Weeknd/After Hours/song.m4a", "The Weeknd/After Hours", null),
+                SavedCopy("content://com.android.externalstorage.documents/tree/1234-5678%3AMusic/document/1", "The Weeknd/After Hours", null),
             ),
         )
-        assertEquals("content://1", Downloads.copyInFolder("v1", "the weeknd/after hours/", copies)?.uri)
-        assertEquals("content://2", Downloads.copyInFolder("v1", "Playlists/Gym Mix", copies)?.uri)
-        assertNull(Downloads.copyInFolder("v1", "Playlists/Road Trip", copies))
-        assertNull(Downloads.copyInFolder("v1", "Playlists/Gym Mix", copies) { false })
+        assertEquals(
+            "content://media/external/audio/media/1",
+            Downloads.copyInFolder("v1", "the weeknd/after hours/", copies, mode = com.music.bitchord.data.settings.DownloadSaveMode.MUSIC)?.uri,
+        )
+        assertEquals(
+            "content://media/external/audio/media/2",
+            Downloads.copyInFolder("v1", "Playlists/Gym Mix", copies, mode = com.music.bitchord.data.settings.DownloadSaveMode.MUSIC)?.uri,
+        )
+        assertEquals(
+            "file:///data/user/0/app/files/downloads/The Weeknd/After Hours/song.m4a",
+            Downloads.copyInFolder("v1", "The Weeknd/After Hours", copies, mode = com.music.bitchord.data.settings.DownloadSaveMode.PRIVATE)?.uri,
+        )
+        assertEquals(
+            "content://com.android.externalstorage.documents/tree/1234-5678%3AMusic/document/1",
+            Downloads.copyInFolder(
+                "v1",
+                "The Weeknd/After Hours",
+                copies,
+                mode = com.music.bitchord.data.settings.DownloadSaveMode.CUSTOM,
+                customTreeUri = "content://com.android.externalstorage.documents/tree/1234-5678%3AMusic",
+            )?.uri,
+        )
+        // Different custom tree URI must NOT match as already downloaded.
+        assertNull(
+            Downloads.copyInFolder(
+                "v1",
+                "The Weeknd/After Hours",
+                copies,
+                mode = com.music.bitchord.data.settings.DownloadSaveMode.CUSTOM,
+                customTreeUri = "content://com.android.externalstorage.documents/tree/9999-9999%3AMusic",
+            ),
+        )
+        assertNull(Downloads.copyInFolder("v1", "Playlists/Road Trip", copies, mode = com.music.bitchord.data.settings.DownloadSaveMode.MUSIC))
+        assertNull(Downloads.copyInFolder("v1", "Playlists/Gym Mix", copies, mode = com.music.bitchord.data.settings.DownloadSaveMode.MUSIC) { false })
     }
 
     @Test

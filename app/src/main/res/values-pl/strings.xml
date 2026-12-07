@@ -1814,7 +1814,7 @@
     <string name="download_template_title">Szablon plików i folderów</string>
     <string name="download_playlist_template_title">Szablon playlisty</string>
     <string name="download_template_input_label">Szablon ścieżki</string>
-    <string name="download_template_track_hint">{track} to dwucyfrowa pozycja (01) dla albumów i playlist, pusta dla pojedynczych utworów.</string>
+    <string name="download_template_track_hint">{tracknumber} to dwucyfrowa pozycja (01) dla albumów i playlist, pusta dla pojedynczych utworów.</string>
     <string name="download_template_preview_label">Podgląd na żywo</string>
     <string name="download_template_preview_no_album">Bez albumu</string>
     <string name="download_template_presets">Gotowe szablony</string>
@@ -1834,7 +1834,7 @@
     <string name="download_template_err_unknown_tag">Nieznany znacznik {%1$s}.</string>
     <string name="download_template_err_unknown_tag_suggest">Nieznany znacznik {%1$s}. Czy chodziło o {%2$s}?</string>
     <string name="download_template_err_illegal_char">Znak %1$s jest niedozwolony w nazwach plików lub folderów.</string>
-    <string name="download_template_err_missing_unique">Nazwa pliku musi zawierać {title} lub {id}.</string>
+    <string name="download_template_err_missing_unique">Nazwa pliku musi zawierać {title}.</string>
     <string name="saved_to_custom_folder">Zapisano w %1$s</string>
     <string name="saved_privately">Zapisano prywatnie</string>
 </resources>

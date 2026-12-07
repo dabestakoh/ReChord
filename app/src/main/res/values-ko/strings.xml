@@ -1611,7 +1611,7 @@
     <string name="download_template_title">파일 및 폴더 템플릿</string>
     <string name="download_playlist_template_title">재생목록 템플릿</string>
     <string name="download_template_input_label">경로 템플릿</string>
-    <string name="download_template_track_hint">{track}은(는) 앨범 및 재생목록의 두 자리 위치(01)이며, 단일 곡에서는 비어 있습니다.</string>
+    <string name="download_template_track_hint">{tracknumber}은(는) 앨범 및 재생목록의 두 자리 위치(01)이며, 단일 곡에서는 비어 있습니다.</string>
     <string name="download_template_preview_label">실시간 미리보기</string>
     <string name="download_template_preview_no_album">앨범 없음</string>
     <string name="download_template_presets">프리셋</string>
@@ -1631,7 +1631,7 @@
     <string name="download_template_err_unknown_tag">알 수 없는 태그 {%1$s}.</string>
     <string name="download_template_err_unknown_tag_suggest">알 수 없는 태그 {%1$s}. {%2$s}을(를) 의도하셨나요?</string>
     <string name="download_template_err_illegal_char">파일 또는 폴더 이름에 %1$s 문자를 사용할 수 없습니다.</string>
-    <string name="download_template_err_missing_unique">파일 이름 부분에는 {title} 또는 {id}가 포함되어야 합니다.</string>
+    <string name="download_template_err_missing_unique">파일 이름 부분에는 {title}이(가) 포함되어야 합니다.</string>
     <string name="saved_to_custom_folder">%1$s에 저장됨</string>
     <string name="saved_privately">비공개로 저장됨</string>
 </resources>

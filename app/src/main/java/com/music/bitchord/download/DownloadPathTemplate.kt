@@ -23,7 +23,7 @@ import java.util.Locale
 object DownloadPathTemplate {
 
     const val DEFAULT_TEMPLATE = "{albumartist}/{album}/{artist} - {title}"
-    const val DEFAULT_PLAYLIST_TEMPLATE = "Playlists/{playlist}/{track} - {artist} - {title}"
+    const val DEFAULT_PLAYLIST_TEMPLATE = "Playlists/{playlist}/{tracknumber} - {artist} - {title}"
 
     val SONG_PRESETS: List<String> = listOf(
         DEFAULT_TEMPLATE,
@@ -42,9 +42,8 @@ object DownloadPathTemplate {
         "albumartist",
         "title",
         "album",
-        "track",
+        "tracknumber",
         "playlist",
-        "id",
     )
 
     private val ALLOWED_TAG_SET = ALLOWED_TAGS.toSet()
@@ -118,7 +117,7 @@ object DownloadPathTemplate {
                 "Unknown tag {$found}."
             }
             is IllegalCharacter -> "Character '$char' is not allowed in file or folder names."
-            MissingUniqueTag -> "The file name part must include {title} or {id}."
+            MissingUniqueTag -> "The file name part must include {title}."
         }
     }
 
@@ -179,7 +178,7 @@ object DownloadPathTemplate {
                             )
                         }
                         if (token.name == "playlist") usesPlaylistTag = true
-                        if (index == segments.lastIndex && (token.name == "title" || token.name == "id")) {
+                        if (index == segments.lastIndex && token.name == "title") {
                             lastSegmentHasUniqueTag = true
                         }
                     }
@@ -201,7 +200,7 @@ object DownloadPathTemplate {
 
     /** Returns [rawTemplate] when valid, otherwise the default for [isPlaylist]. */
     fun effective(rawTemplate: String?, isPlaylist: Boolean = false): String {
-        val candidate = rawTemplate?.trim().orEmpty()
+        val candidate = rawTemplate?.trim()?.replace("{track}", "{tracknumber}").orEmpty()
         return if (candidate.isNotEmpty() && validate(candidate, isPlaylist).isValid) {
             candidate
         } else if (isPlaylist) {
@@ -209,6 +208,22 @@ object DownloadPathTemplate {
         } else {
             DEFAULT_TEMPLATE
         }
+    }
+
+    /**
+     * Insert [token] at the active cursor/selection range in [text], returning
+     * the updated string and the new cursor offset right after [token].
+     */
+    fun insertTagAtCursor(
+        text: String,
+        selectionStart: Int,
+        selectionEnd: Int,
+        token: String,
+    ): Pair<String, Int> {
+        val start = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        val end = maxOf(selectionStart, selectionEnd).coerceIn(start, text.length)
+        val updated = text.substring(0, start) + token + text.substring(end)
+        return updated to (start + token.length)
     }
 
     /**
@@ -461,9 +476,8 @@ object DownloadPathTemplate {
         "albumartist" -> meta.albumArtist.orEmpty()
         "title" -> meta.title
         "album" -> meta.album.orEmpty()
-        "track" -> meta.trackNumber?.takeIf { it > 0 }?.let { String.format(Locale.ROOT, "%02d", it) }.orEmpty()
+        "tracknumber" -> meta.trackNumber?.takeIf { it > 0 }?.let { String.format(Locale.ROOT, "%02d", it) }.orEmpty()
         "playlist" -> meta.playlist.orEmpty()
-        "id" -> meta.id
         else -> ""
     }
 
@@ -509,6 +523,7 @@ object DownloadPathTemplate {
 
     private fun suggestTag(found: String): String? {
         val lower = found.lowercase(Locale.ROOT)
+        if (lower == "track" || lower == "trackno" || lower == "tracknum") return "tracknumber"
         ALLOWED_TAGS.firstOrNull { it == lower }?.let { return it }
         var best: String? = null
         var bestDist = Int.MAX_VALUE

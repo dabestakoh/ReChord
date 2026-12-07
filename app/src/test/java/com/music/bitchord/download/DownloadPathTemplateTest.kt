@@ -40,6 +40,28 @@ class DownloadPathTemplateTest {
         val far = DownloadPathTemplate.validate("{zzzzz} - {title}")
         val err3 = far.error as DownloadPathTemplate.ValidationError.UnknownTag
         assertNull(err3.suggestion)
+
+        val oldTrack = DownloadPathTemplate.validate("{track} - {title}")
+        val err4 = oldTrack.error as DownloadPathTemplate.ValidationError.UnknownTag
+        assertEquals("tracknumber", err4.suggestion)
+
+        val removedId = DownloadPathTemplate.validate("{artist} - {id}")
+        assertTrue(removedId.error is DownloadPathTemplate.ValidationError.UnknownTag)
+    }
+
+    @Test
+    fun `insertTagAtCursor inserts at end, middle, or replaces selection`() {
+        val (endText, endCur) = DownloadPathTemplate.insertTagAtCursor("{artist} - ", 11, 11, "{title}")
+        assertEquals("{artist} - {title}", endText)
+        assertEquals(18, endCur)
+
+        val (midText, midCur) = DownloadPathTemplate.insertTagAtCursor("{artist}/{title}", 8, 8, "/{album}")
+        assertEquals("{artist}/{album}/{title}", midText)
+        assertEquals(16, midCur)
+
+        val (repText, repCur) = DownloadPathTemplate.insertTagAtCursor("{artist} - {album}", 11, 18, "{title}")
+        assertEquals("{artist} - {title}", repText)
+        assertEquals(18, repCur)
     }
 
     @Test
@@ -101,7 +123,7 @@ class DownloadPathTemplateTest {
         assertEquals("The Weeknd", singleSongPath.relativeFolder)
         assertEquals("The Weeknd - Blinding Lights.m4a", singleSongPath.fileName)
 
-        val singleWithTrackTemplate = DownloadPathTemplate.render("{track} - {artist} - {title}", single, "m4a")
+        val singleWithTrackTemplate = DownloadPathTemplate.render("{tracknumber} - {artist} - {title}", single, "m4a")
         assertEquals("", singleWithTrackTemplate.relativeFolder)
         assertEquals("The Weeknd - Blinding Lights.m4a", singleWithTrackTemplate.fileName)
     }

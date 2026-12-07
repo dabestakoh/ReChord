@@ -1769,7 +1769,7 @@
     <string name="download_template_title">תבנית קבצים ותיקיות</string>
     <string name="download_playlist_template_title">תבנית פלייליסט</string>
     <string name="download_template_input_label">תבנית נתיב</string>
-    <string name="download_template_track_hint">{track} הוא מיקום דו-ספרתי (01) עבור אלבומים ופלייליסטים, וריק עבור שירים בודדים.</string>
+    <string name="download_template_track_hint">{tracknumber} הוא מיקום דו-ספרתי (01) עבור אלבומים ופלייליסטים, וריק עבור שירים בודדים.</string>
     <string name="download_template_preview_label">תצוגה מקדימה חיה</string>
     <string name="download_template_preview_no_album">ללא אלבום</string>
     <string name="download_template_presets">תבניות מוכנות</string>
@@ -1789,7 +1789,7 @@
     <string name="download_template_err_unknown_tag">תגית לא מוכרת {%1$s}.</string>
     <string name="download_template_err_unknown_tag_suggest">תגית לא מוכרת {%1$s}. האם התכוונת ל-{%2$s}?</string>
     <string name="download_template_err_illegal_char">התו %1$s אינו מותר בשמות קבצים או תיקיות.</string>
-    <string name="download_template_err_missing_unique">חלק שם הקובץ חייב לכלול {title} או {id}.</string>
+    <string name="download_template_err_missing_unique">חלק שם הקובץ חייב לכלול {title}.</string>
     <string name="saved_to_custom_folder">נשמר אל %1$s</string>
     <string name="saved_privately">נשמר באופן פרטי</string>
 </resources>

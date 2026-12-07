@@ -1721,7 +1721,7 @@
     <string name="download_template_title">Dosya ve klasör şablonu</string>
     <string name="download_playlist_template_title">Çalma listesi şablonu</string>
     <string name="download_template_input_label">Yol şablonu</string>
-    <string name="download_template_track_hint">{track}, albümler ve çalma listeleri için iki basamaklı konumdur (01), tekli şarkılar için boştur.</string>
+    <string name="download_template_track_hint">{tracknumber}, albümler ve çalma listeleri için iki basamaklı konumdur (01), tekli şarkılar için boştur.</string>
     <string name="download_template_preview_label">Canlı önizleme</string>
     <string name="download_template_preview_no_album">Albüm olmadan</string>
     <string name="download_template_presets">Hazır şablonlar</string>
@@ -1741,7 +1741,7 @@
     <string name="download_template_err_unknown_tag">Bilinmeyen etiket {%1$s}.</string>
     <string name="download_template_err_unknown_tag_suggest">Bilinmeyen etiket {%1$s}. {%2$s} demek mi istediniz?</string>
     <string name="download_template_err_illegal_char">%1$s karakterine dosya veya klasör adlarında izin verilmez.</string>
-    <string name="download_template_err_missing_unique">Dosya adı bölümü {title} veya {id} içermelidir.</string>
+    <string name="download_template_err_missing_unique">Dosya adı bölümü {title} içermelidir.</string>
     <string name="saved_to_custom_folder">%1$s konumuna kaydedildi</string>
     <string name="saved_privately">Özel olarak kaydedildi</string>
 </resources>

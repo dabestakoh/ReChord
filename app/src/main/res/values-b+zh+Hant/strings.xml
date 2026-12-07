@@ -1730,7 +1730,7 @@
     <string name="download_template_title">檔案與資料夾範本</string>
     <string name="download_playlist_template_title">播放列表範本</string>
     <string name="download_template_input_label">路徑範本</string>
-    <string name="download_template_track_hint">{track} 為專輯與播放列表的兩位數序號 (01)，單曲時為空。</string>
+    <string name="download_template_track_hint">{tracknumber} 為專輯與播放列表的兩位數序號 (01)，單曲時為空。</string>
     <string name="download_template_preview_label">即時預覽</string>
     <string name="download_template_preview_no_album">無專輯</string>
     <string name="download_template_presets">預設範本</string>
@@ -1750,7 +1750,7 @@
     <string name="download_template_err_unknown_tag">未知標籤 {%1$s}。</string>
     <string name="download_template_err_unknown_tag_suggest">未知標籤 {%1$s}。你是指 {%2$s} 嗎？</string>
     <string name="download_template_err_illegal_char">檔案或資料夾名稱中不可使用字元 %1$s。</string>
-    <string name="download_template_err_missing_unique">檔案名稱部分必須包含 {title} 或 {id}。</string>
+    <string name="download_template_err_missing_unique">檔案名稱部分必須包含 {title}。</string>
     <string name="saved_to_custom_folder">已儲存至 %1$s</string>
     <string name="saved_privately">已私密儲存</string>
 </resources>

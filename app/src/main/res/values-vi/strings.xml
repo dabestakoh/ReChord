@@ -1675,7 +1675,7 @@
     <string name="download_template_title">Mẫu tệp và thư mục</string>
     <string name="download_playlist_template_title">Mẫu danh sách phát</string>
     <string name="download_template_input_label">Mẫu đường dẫn</string>
-    <string name="download_template_track_hint">{track} là vị trí gồm hai chữ số (01) cho album và danh sách phát, và để trống cho bài hát đơn lẻ.</string>
+    <string name="download_template_track_hint">{tracknumber} là vị trí gồm hai chữ số (01) cho album và danh sách phát, và để trống cho bài hát đơn lẻ.</string>
     <string name="download_template_preview_label">Xem trước trực tiếp</string>
     <string name="download_template_preview_no_album">Không có album</string>
     <string name="download_template_presets">Mẫu có sẵn</string>
@@ -1695,7 +1695,7 @@
     <string name="download_template_err_unknown_tag">Thẻ không xác định {%1$s}.</string>
     <string name="download_template_err_unknown_tag_suggest">Thẻ không xác định {%1$s}. Ý bạn là {%2$s}?</string>
     <string name="download_template_err_illegal_char">Ký tự %1$s không được phép trong tên tệp hoặc thư mục.</string>
-    <string name="download_template_err_missing_unique">Phần tên tệp phải bao gồm {title} hoặc {id}.</string>
+    <string name="download_template_err_missing_unique">Phần tên tệp phải bao gồm {title}.</string>
     <string name="saved_to_custom_folder">Đã lưu vào %1$s</string>
     <string name="saved_privately">Đã lưu ở chế độ riêng tư</string>
 </resources>

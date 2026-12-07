@@ -1703,7 +1703,7 @@
     <string name="download_template_title">Modello di file e cartelle</string>
     <string name="download_playlist_template_title">Modello di playlist</string>
     <string name="download_template_input_label">Modello di percorso</string>
-    <string name="download_template_track_hint">{track} è una posizione a due cifre (01) per album e playlist, ed è vuoto per i brani singoli.</string>
+    <string name="download_template_track_hint">{tracknumber} è una posizione a due cifre (01) per album e playlist, ed è vuoto per i brani singoli.</string>
     <string name="download_template_preview_label">Anteprima in tempo reale</string>
     <string name="download_template_preview_no_album">Senza album</string>
     <string name="download_template_presets">Predefiniti</string>
@@ -1723,7 +1723,7 @@
     <string name="download_template_err_unknown_tag">Tag sconosciuto {%1$s}.</string>
     <string name="download_template_err_unknown_tag_suggest">Tag sconosciuto {%1$s}. Intendevi {%2$s}?</string>
     <string name="download_template_err_illegal_char">Il carattere %1$s non è consentito nei nomi di file o cartelle.</string>
-    <string name="download_template_err_missing_unique">La parte del nome file deve includere {title} o {id}.</string>
+    <string name="download_template_err_missing_unique">La parte del nome file deve includere {title}.</string>
     <string name="saved_to_custom_folder">Salvato in %1$s</string>
     <string name="saved_privately">Salvato privatamente</string>
 </resources>

@@ -1736,7 +1736,7 @@
     <string name="download_template_title">Plantilla de archivos y carpetas</string>
     <string name="download_playlist_template_title">Plantilla de lista de reproducción</string>
     <string name="download_template_input_label">Plantilla de ruta</string>
-    <string name="download_template_track_hint">{track} es una posición de dos dígitos (01) para álbumes y listas, y queda vacío para canciones sueltas.</string>
+    <string name="download_template_track_hint">{tracknumber} es una posición de dos dígitos (01) para álbumes y listas, y queda vacío para canciones sueltas.</string>
     <string name="download_template_preview_label">Vista previa en vivo</string>
     <string name="download_template_preview_no_album">Sin álbum</string>
     <string name="download_template_presets">Preajustes</string>
@@ -1756,7 +1756,7 @@
     <string name="download_template_err_unknown_tag">Etiqueta desconocida {%1$s}.</string>
     <string name="download_template_err_unknown_tag_suggest">Etiqueta desconocida {%1$s}. ¿Quisiste decir {%2$s}?</string>
     <string name="download_template_err_illegal_char">El carácter %1$s no está permitido en nombres de archivo o carpeta.</string>
-    <string name="download_template_err_missing_unique">La parte del nombre de archivo debe incluir {title} o {id}.</string>
+    <string name="download_template_err_missing_unique">La parte del nombre de archivo debe incluir {title}.</string>
     <string name="saved_to_custom_folder">Guardado en %1$s</string>
     <string name="saved_privately">Guardado de forma privada</string>
 </resources>

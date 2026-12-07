@@ -1764,7 +1764,7 @@
     <string name="download_template_title">Datei- und Ordnervorlage</string>
     <string name="download_playlist_template_title">Playlist-Vorlage</string>
     <string name="download_template_input_label">Pfadvorlage</string>
-    <string name="download_template_track_hint">{track} ist eine zweistellige Position (01) für Alben und Playlists und bei einzelnen Titeln leer.</string>
+    <string name="download_template_track_hint">{tracknumber} ist eine zweistellige Position (01) für Alben und Playlists und bei einzelnen Titeln leer.</string>
     <string name="download_template_preview_label">Live-Vorschau</string>
     <string name="download_template_preview_no_album">Ohne Album</string>
     <string name="download_template_presets">Vorlagen</string>
@@ -1784,7 +1784,7 @@
     <string name="download_template_err_unknown_tag">Unbekanntes Tag {%1$s}.</string>
     <string name="download_template_err_unknown_tag_suggest">Unbekanntes Tag {%1$s}. Meintest du {%2$s}?</string>
     <string name="download_template_err_illegal_char">Das Zeichen %1$s ist in Datei- oder Ordnernamen nicht erlaubt.</string>
-    <string name="download_template_err_missing_unique">Der Dateiname muss {title} oder {id} enthalten.</string>
+    <string name="download_template_err_missing_unique">Der Dateiname muss {title} enthalten.</string>
     <string name="saved_to_custom_folder">Gespeichert unter %1$s</string>
     <string name="saved_privately">Privat gespeichert</string>
 </resources>

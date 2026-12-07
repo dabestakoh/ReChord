@@ -1765,7 +1765,7 @@
     <string name="download_template_title">Modèle de fichiers et dossiers</string>
     <string name="download_playlist_template_title">Modèle de playlist</string>
     <string name="download_template_input_label">Modèle de chemin</string>
-    <string name="download_template_track_hint">{track} est une position à deux chiffres (01) pour les albums et playlists, et reste vide pour les titres isolés.</string>
+    <string name="download_template_track_hint">{tracknumber} est une position à deux chiffres (01) pour les albums et playlists, et reste vide pour les titres isolés.</string>
     <string name="download_template_preview_label">Aperçu en direct</string>
     <string name="download_template_preview_no_album">Sans album</string>
     <string name="download_template_presets">Préréglages</string>
@@ -1785,7 +1785,7 @@
     <string name="download_template_err_unknown_tag">Balise inconnue {%1$s}.</string>
     <string name="download_template_err_unknown_tag_suggest">Balise inconnue {%1$s}. Vouliez-vous dire {%2$s} ?</string>
     <string name="download_template_err_illegal_char">Le caractère %1$s n\'est pas autorisé dans les noms de fichiers ou de dossiers.</string>
-    <string name="download_template_err_missing_unique">La partie du nom de fichier doit inclure {title} ou {id}.</string>
+    <string name="download_template_err_missing_unique">La partie du nom de fichier doit inclure {title}.</string>
     <string name="saved_to_custom_folder">Enregistré dans %1$s</string>
     <string name="saved_privately">Enregistré en privé</string>
 </resources>

@@ -1639,7 +1639,7 @@
     <string name="download_template_title">File and folder template</string>
     <string name="download_playlist_template_title">Playlist template</string>
     <string name="download_template_input_label">Path template</string>
-    <string name="download_template_track_hint">{track} is a two-digit position (01) for albums and playlists, and empty for single songs.</string>
+    <string name="download_template_track_hint">{tracknumber} is a two-digit position (01) for albums and playlists, and empty for single songs.</string>
     <string name="download_template_preview_label">Live preview</string>
     <string name="download_template_preview_no_album">Without album</string>
     <string name="download_template_presets">Presets</string>
@@ -1659,7 +1659,7 @@
     <string name="download_template_err_unknown_tag">Unknown tag {%1$s}.</string>
     <string name="download_template_err_unknown_tag_suggest">Unknown tag {%1$s}. Did you mean {%2$s}?</string>
     <string name="download_template_err_illegal_char">Character %1$s is not allowed in file or folder names.</string>
-    <string name="download_template_err_missing_unique">The file name part must include {title} or {id}.</string>
+    <string name="download_template_err_missing_unique">The file name part must include {title}.</string>
     <string name="saved_to_custom_folder">Saved to %1$s</string>
     <string name="saved_privately">Saved privately</string>
 </resources>

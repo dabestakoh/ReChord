@@ -1769,7 +1769,7 @@
     <string name="download_template_title">Modelo de arquivos e pastas</string>
     <string name="download_playlist_template_title">Modelo de playlist</string>
     <string name="download_template_input_label">Modelo de caminho</string>
-    <string name="download_template_track_hint">{track} é uma posição de dois dígitos (01) para álbuns e playlists, e fica vazio para músicas avulsas.</string>
+    <string name="download_template_track_hint">{tracknumber} é uma posição de dois dígitos (01) para álbuns e playlists, e fica vazio para músicas avulsas.</string>
     <string name="download_template_preview_label">Pré-visualização ao vivo</string>
     <string name="download_template_preview_no_album">Sem álbum</string>
     <string name="download_template_presets">Predefinições</string>
@@ -1789,7 +1789,7 @@
     <string name="download_template_err_unknown_tag">Tag desconhecida {%1$s}.</string>
     <string name="download_template_err_unknown_tag_suggest">Tag desconhecida {%1$s}. Você quis dizer {%2$s}?</string>
     <string name="download_template_err_illegal_char">O caractere %1$s não é permitido em nomes de arquivo ou pasta.</string>
-    <string name="download_template_err_missing_unique">A parte do nome do arquivo deve incluir {title} ou {id}.</string>
+    <string name="download_template_err_missing_unique">A parte do nome do arquivo deve incluir {title}.</string>
     <string name="saved_to_custom_folder">Salvo em %1$s</string>
     <string name="saved_privately">Salvo de forma privada</string>
 </resources>

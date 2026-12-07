@@ -1764,7 +1764,7 @@
     <string name="download_template_title">फ़ाइल और फ़ोल्डर टेम्पलेट</string>
     <string name="download_playlist_template_title">प्लेलिस्ट टेम्पलेट</string>
     <string name="download_template_input_label">पथ टेम्पलेट</string>
-    <string name="download_template_track_hint">{track} एल्बम और प्लेलिस्ट के लिए दो अंकों की स्थिति (01) है, और एकल गानों के लिए खाली रहता है।</string>
+    <string name="download_template_track_hint">{tracknumber} एल्बम और प्लेलिस्ट के लिए दो अंकों की स्थिति (01) है, और एकल गानों के लिए खाली रहता है।</string>
     <string name="download_template_preview_label">लाइव पूर्वावलोकन</string>
     <string name="download_template_preview_no_album">एल्बम के बिना</string>
     <string name="download_template_presets">प्रीसेट</string>
@@ -1784,7 +1784,7 @@
     <string name="download_template_err_unknown_tag">अज्ञात टैग {%1$s}।</string>
     <string name="download_template_err_unknown_tag_suggest">अज्ञात टैग {%1$s}। क्या आपका मतलब {%2$s} था?</string>
     <string name="download_template_err_illegal_char">फ़ाइल या फ़ोल्डर नामों में %1$s वर्ण की अनुमति नहीं है।</string>
-    <string name="download_template_err_missing_unique">फ़ाइल नाम वाले भाग में {title} या {id} शामिल होना चाहिए।</string>
+    <string name="download_template_err_missing_unique">फ़ाइल नाम वाले भाग में {title} शामिल होना चाहिए।</string>
     <string name="saved_to_custom_folder">%1$s में सहेजा गया</string>
     <string name="saved_privately">निजी रूप से सहेजा गया</string>
 </resources>

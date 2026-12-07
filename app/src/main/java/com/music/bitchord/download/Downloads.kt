@@ -354,16 +354,41 @@ object Downloads {
             isPlaylist = origin?.isPlaylist == true,
         ).relativeFolder
 
-    /** Return an existing saved copy for [videoId] in [relativeFolder], or null. */
+    /** Whether [uri] belongs to the requested storage mode / custom tree root. */
+    internal fun matchesStorageLocation(
+        uri: String,
+        mode: com.music.bitchord.data.settings.DownloadSaveMode = AppSettings.downloadSaveMode.value,
+        customTreeUri: String? = AppSettings.downloadFolderUri.value,
+    ): Boolean = when (mode) {
+        com.music.bitchord.data.settings.DownloadSaveMode.PRIVATE ->
+            uri.startsWith("file:") && (uri.contains("/downloads/") || uri.contains("/offline-hls/"))
+        com.music.bitchord.data.settings.DownloadSaveMode.MUSIC ->
+            uri.startsWith("content://media/") ||
+                (uri.startsWith("file:") && (uri.contains("/Music/ReChord") || uri.contains("/Music/BitChord")))
+        com.music.bitchord.data.settings.DownloadSaveMode.CUSTOM -> {
+            val treePrefix = customTreeUri?.trimEnd('/')
+            if (treePrefix.isNullOrBlank() || !uri.startsWith("content://") || uri.startsWith("content://media/")) {
+                false
+            } else {
+                uri == treePrefix || uri.startsWith("$treePrefix/")
+            }
+        }
+    }
+
+    /** Return an existing saved copy for [videoId] in [relativeFolder] under the active storage location, or null. */
     fun copyInFolder(
         videoId: String,
         relativeFolder: String,
         copies: Map<String, List<SavedCopy>> = _savedCopies.value,
+        mode: com.music.bitchord.data.settings.DownloadSaveMode = AppSettings.downloadSaveMode.value,
+        customTreeUri: String? = AppSettings.downloadFolderUri.value,
         exists: (String) -> Boolean = { true },
     ): SavedCopy? {
         val want = relativeFolder.trim('/').lowercase(java.util.Locale.ROOT)
         return copies[videoId].orEmpty().firstOrNull { copy ->
-            copy.relativeFolder.trim('/').lowercase(java.util.Locale.ROOT) == want && exists(copy.uri)
+            copy.relativeFolder.trim('/').lowercase(java.util.Locale.ROOT) == want &&
+                matchesStorageLocation(copy.uri, mode, customTreeUri) &&
+                exists(copy.uri)
         }
     }
 

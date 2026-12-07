@@ -1808,7 +1808,7 @@
     <string name="download_template_title">Шаблон файлов и папок</string>
     <string name="download_playlist_template_title">Шаблон плейлиста</string>
     <string name="download_template_input_label">Шаблон пути</string>
-    <string name="download_template_track_hint">{track} — двузначный номер позиции (01) для альбомов и плейлистов; для отдельных треков остаётся пустым.</string>
+    <string name="download_template_track_hint">{tracknumber} — двузначный номер позиции (01) для альбомов и плейлистов; для отдельных треков остаётся пустым.</string>
     <string name="download_template_preview_label">Предпросмотр</string>
     <string name="download_template_preview_no_album">Без альбома</string>
     <string name="download_template_presets">Готовые шаблоны</string>
@@ -1828,7 +1828,7 @@
     <string name="download_template_err_unknown_tag">Неизвестный тег {%1$s}.</string>
     <string name="download_template_err_unknown_tag_suggest">Неизвестный тег {%1$s}. Возможно, вы имели в виду {%2$s}?</string>
     <string name="download_template_err_illegal_char">Символ %1$s недопустим в именах файлов и папок.</string>
-    <string name="download_template_err_missing_unique">Имя файла должно содержать {title} или {id}.</string>
+    <string name="download_template_err_missing_unique">Имя файла должно содержать {title}.</string>
     <string name="saved_to_custom_folder">Сохранено в %1$s</string>
     <string name="saved_privately">Сохранено приватно</string>
 </resources>
