@@ -84,29 +84,32 @@ ReChord is not affiliated with or endorsed by YouTube, Google, Spotify, Apple, Q
 
 ---
 
-## Highlights
+## How ReChord Differs from BitChord
 
-| Area | Details |
+ReChord is synced with upstream **BitChord 1.10.1** and builds on it with dedicated audiophile playback, custom downloads, redesigned Now Playing skins, and DAP/car head-unit optimizations.
+
+| Area | ReChord Improvements &amp; Additions |
 | --- | --- |
-| **Now Playing Skins** | **Default**, **Vinyl** (16 finishes + machined tonearm), and **Poster** (word-by-word lyrics + rim visualizer) with dedicated Portrait &amp; Landscape layouts. |
-| **Discovery &amp; Queue** | **Familiar vs. Discovery** Autoplay, **Rediscover** picks, per-account durable taste memory, and queue add/remove learning with Undo. |
-| **Lyrics &amp; Auto-Sync** | Per-song saved lyrics offset, one-tap Auto-sync with Undo, and multi-provider timing/language matching. |
-| **Audio Pipeline &amp; DACs** | **Fidelity Score**, live Source → Decoder → DSP → Output view, Seamless Quality Upgrade (OPUS → FLAC), and **Direct USB (`libusb 1.0.30`)** with PCM Preserved reporting. |
-| **Open Custom Add-Ons** | Compatible third-party add-on servers with no device attestation gate, bulk URL import, and Search Add-ons radio. |
-| **Audio-First Video** | Watch synchronized music videos in the Default skin without downgrading lossless FLAC audio. |
-| **Local Music &amp; Playlists** | Background-indexed Local Music (Hi-Res filter, A–Z jump rail), Apple Music / Spotify / YouTube Music link import, real-time playlist sync, and Liked Music reordering. |
-| **Themes &amp; Performance** | True-black AMOLED &amp; Light themes, **Reduce Liquid Glass** and **Reduce Motion** support, and opt-in redacted Diagnostics export. |
+| **Bit-Perfect Audio &amp; USB DACs** | Automatic bit-perfect path planning across built-in hi-res jacks, DAP Direct Hi-Res PCM, HDMI eARC / Digital Line Out, Android 14+ USB, and **Direct USB (`libusb 1.0.30`)** up to 32-bit/384 kHz (with optional software volume for DACs without hardware volume). Gapless bit-perfect &amp; sample-rate switching with configurable **Lead-in silence**, per-DAC volume memory with safe caps, fast DAC release for other apps, **Fidelity Score** &amp; live Source → Decoder → DSP → Output pipeline badges (**Bit-Perfect** / **Original Quality**), 3-track lossless look-ahead, verified cached FLAC replay, and **Seamless Quality Upgrade** (OPUS → FLAC). |
+| **Downloads &amp; Path Templates** | Saves to public `Music/ReChord` by default, or pick any internal/SD card folder (SAF) or **Private (hidden)**. Customize song/album and playlist folder/file templates with tap-to-insert tag chips and live previews, per-playlist folders and storage-scoped copies, Album Artist tagging (M4A/FLAC/WebM), and SD unmount safety. |
+| **Now Playing Skins &amp; Touch** | **Default**, **Vinyl** (16 finishes, machined tonearm with headshell-only seeking across phones/DAPs/car/foldables, landscape cropped vs. full-disc toggle), and **Poster** (word-by-word lyrics, 60 fps curved rim visualizer, multi-line lyrics preview without Extras unlocked). Redesigned portrait &amp; landscape layout picker, pre-warmed zero-flash cover/gradient transitions, smooth Vinyl record drop on DAPs, and real-time floating volume bar. |
+| **Lyrics &amp; Romanization** | **Auto-romanize lyrics** (Japanese, Korean, Chinese, Hindi, Thai, Russian, Arabic, etc.), 4 Expanded Lyrics animation styles (*Rise and glow*, *Shimmer sweep*, *Word lift*, *Plain sweep*), per-song saved lyrics offset, one-tap **Auto-sync** with Undo, and multi-provider timing/language matching. |
+| **Discovery &amp; Queue** | **Familiar vs. Discovery** Autoplay, **Rediscover** picks, **Search Add-ons Radio**, durable per-account taste memory, queue add/remove learning with Undo, **Play keeps shuffle** by default, and **Best Part** off by default. |
+| **Local Music &amp; Playlists** | Multi-folder Local Music indexing (internal, SD, USB drives) with **Album Artists**, **Folders**, **Recently Added**, Hi-Res filter, embedded tag editor, hide/restore/delete, accent-insensitive &amp; filename search with inline Play/Shuffle, aligned A–Z jump rail, Invert selection, full-resolution art, Apple Music / Spotify / YouTube Music link import, real-time playlist sync, and Liked Music reordering. |
+| **Audio-First Video, Parties &amp; Cast** | Watch synchronized music videos in the Default skin without downgrading lossless FLAC audio. Cleaner manual-only Listen Together party queues, automatic joiner recovery after output errors or track end, Direct USB mid-track protection in parties, and hardened Cast/media session handling. |
+| **DAP, Car &amp; Performance** | Adaptive car head-unit &amp; compact DAP layouts (side-by-side nav + mini-player, height-capped dialogs, quick **Rotate** toggle). Faster cold start, shared shimmer skeletons, fade/slide navigation, smoother Home/Explore/Library scrolling, true-black AMOLED &amp; Light themes, **Disable Blend Effects**, **Reduce Dynamic Blur**, and **Reduce Animation**. |
+| **Open Add-Ons &amp; Privacy** | Compatible third-party add-on servers with **no device attestation gate**, structured title/artist matching (Qobuz &amp; MusicBrainz), and bulk URL import. **Intentional omissions vs. BitChord:** local-only diagnostic log export (no report uploads), local backups (no Google Drive sync), offline-bundled AutoMix models, 4 clean bottom tabs (no Radio tab), and no seasonal overlays. |
 
 ---
 
 ## Installation
 
-Download a signed build from [Releases](https://github.com/dabestakoh/ReChord/releases), or grab a testing build from the [Develop Preview workflow](https://github.com/dabestakoh/ReChord/actions/workflows/preview-apk.yml).
+Download a signed build from [Releases](https://github.com/dabestakoh/ReChord/releases), or grab an R8-optimized testing build from the [Develop Preview workflow](https://github.com/dabestakoh/ReChord/actions/workflows/preview-apk.yml).
 
 | Build | Android Package | Purpose |
 | --- | --- | --- |
-| **Release** (`prod` flavor) | `com.music.rechord` | Daily listening (signed production builds) |
-| **Preview** (`dev` flavor) | `com.rechord.preview` | Testing upcoming changes; installs side-by-side with Release |
+| **Release** (`prodRelease`) | `com.music.rechord` | Daily listening (signed production builds) |
+| **Preview** (`devRelease`) | `com.rechord.preview` | R8-optimized testing builds with CI build numbers and persistent signing key; installs side-by-side with Release |
 
 Preview and Release use separate app data. In-place updates require a matching signing certificate.
 
@@ -116,7 +119,7 @@ Preview and Release use separate app data. In-place updates require a matching s
 
 1. Clone this repository and open it in Android Studio (Android SDK, NDK 27, JDK 17).
 2. Configure signing in `keystore.properties` (see `keystore.properties.example`) for release builds.
-3. Build `:app:assembleDevDebug` for Preview or `:app:assembleProdRelease` for Release.
+3. Build `:app:assembleDevRelease` (or `:app:assembleDevDebug`) for Preview, or `:app:assembleProdRelease` for Release.
 
 See [ReChord Engineering Standards](docs/RECHORD-STANDARDS.md) and [Contributing Guide](CONTRIBUTING.md).
 
