@@ -2092,7 +2092,7 @@ fun NowPlayingScreen(
                     bandBottom = dismissBandBottom
                 }
                 if (y >= bandTop && y <= bandBottom) {
-                    if (!panelUp) {
+                    if (!panelUp && !down.isConsumed) {
                         dragQueueIn(
                             down = down,
                             travel = bandBottom - bandTop -

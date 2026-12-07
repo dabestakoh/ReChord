@@ -1073,15 +1073,15 @@ internal fun VinylTonearm(
             val g = RecordGeometry(bounds, mountTopInset, maxDiscBottom, landscape, wholeDisc)
             val tip = g.tip(fraction)
             val armDir = tip - g.pivot
-            // Cover the lower 55% of the tonearm shaft + headshell + stylus tip
-            // with a radius scaled to the disc so phones get ~48dp while compact
-            // 560x360dp DAPs stay clear of the pivot hub and disc track-swipe zone.
-            val headStart = g.pivot + armDir * 0.45f
+            // Cover the playable 72% of the tonearm shaft + headshell + stylus tip
+            // with a generous >=48dp radius so portrait DAPs (360x640dp) grab it
+            // reliably without conflicting with the button rail (higher Z-order).
+            val headStart = g.pivot + armDir * 0.28f
             val head = tip - headStart
             val delta = down - headStart
             val headLenSq = (head.x * head.x + head.y * head.y).coerceAtLeast(1f)
             val projection = ((head.x * delta.x + head.y * delta.y) / headLenSq).coerceIn(0f, 1f)
-            val hitRadius = minOf(tolerance * 2.1f, g.radius * 0.38f).coerceAtLeast(tolerance * 1.6f)
+            val hitRadius = maxOf(tolerance * 2.1f, g.radius * 0.44f)
             (delta - head * projection).getDistance() <= hitRadius
         },
         along = { _, _, _ -> true },

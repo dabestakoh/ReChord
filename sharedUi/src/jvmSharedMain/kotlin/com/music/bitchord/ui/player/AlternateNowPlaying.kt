@@ -1990,7 +1990,10 @@ internal fun Modifier.seekArtwork(
                     }
                     if (!dragging) {
                         val delta = change.position - down.position
-                        if (delta.getDistance() < viewConfiguration.touchSlop) continue
+                        if (delta.getDistance() < viewConfiguration.touchSlop) {
+                            if (claimDown) change.consume()
+                            continue
+                        }
                         if (!currentAlong(bounds, down.position, delta)) break
                         dragging = true
                         reportDragging(true)

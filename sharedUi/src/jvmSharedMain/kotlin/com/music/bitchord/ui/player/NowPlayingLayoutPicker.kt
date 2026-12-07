@@ -95,43 +95,14 @@ fun NowPlayingLayoutPicker(
     val pages = rememberPagerState(initialPage = initialPage.ordinal) { layouts.size }
     val scope = rememberCoroutineScope()
 
+    val layoutLabels = layouts.map { nowPlayingLayoutLabel(it) }
     val layoutTabs: @Composable (Modifier) -> Unit = { tabModifier ->
-        val pillShape = RoundedCornerShape(999.dp)
-        Row(
-            modifier = tabModifier
-                .clip(pillShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            layouts.forEach { layout ->
-                val focused = pages.currentPage == layout.ordinal
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(pillShape)
-                        .background(
-                            if (focused) MaterialTheme.colorScheme.primaryContainer
-                            else androidx.compose.ui.graphics.Color.Transparent,
-                        )
-                        .clickable { scope.launch { pages.animateScrollToPage(layout.ordinal) } }
-                        .semantics { this.selected = focused }
-                        .padding(horizontal = 8.dp, vertical = 7.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = nowPlayingLayoutLabel(layout),
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (focused) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
+        com.music.bitchord.ui.components.PillSegmentedControl(
+            options = layoutLabels,
+            selectedIndex = pages.currentPage,
+            onSelect = { index -> scope.launch { pages.animateScrollToPage(index) } },
+            modifier = tabModifier,
+        )
     }
 
     val actionButtons: @Composable (Modifier) -> Unit = { rowModifier ->
