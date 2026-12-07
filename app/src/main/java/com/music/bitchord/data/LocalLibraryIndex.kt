@@ -848,7 +848,7 @@ internal object LocalLibraryIndex {
         }
 
         val firstLibraryScan = mutableSongs.value.isEmpty()
-        val videoIdByUri = Downloads.saved.value.entries.associate { (id, uri) -> uri to id }
+        val videoIdByUri = Downloads.videoIdByUri()
         val filterNonMusic = AppSettings.filterNonMusicAudio.value
         val minDurationMs = if (filterNonMusic) AppSettings.localMusicMinDurationSec.value * 1_000L else 0L
         val nowSec = System.currentTimeMillis() / 1_000L

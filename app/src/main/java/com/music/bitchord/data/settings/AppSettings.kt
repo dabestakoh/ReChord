@@ -16,6 +16,7 @@ import com.music.bitchord.data.canvas.SpotifyToken
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.sources.SourceKind
+import com.music.bitchord.download.DownloadPathTemplate
 import com.music.bitchord.playback.AutoMixVisualFeed
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
@@ -56,6 +57,12 @@ fun AudioQuality.permits(kind: SourceKind): Boolean = when (this) {
     // transcode JioSaavn already has at 320.
     AudioQuality.HIGH -> !kind.canServeLossless
     AudioQuality.MEDIUM, AudioQuality.LOW -> kind == SourceKind.YOUTUBE
+}
+
+enum class DownloadSaveMode {
+    MUSIC,
+    CUSTOM,
+    PRIVATE,
 }
 
 /**
@@ -300,12 +307,30 @@ object AppSettings {
     val wifiOnlyDownloads = MutableStateFlow(true)
 
     /**
-     * Keep ordinary downloads in Music/BitChord where other music apps can see
-     * them. Off (the default) keeps downloads in this app's private storage.
-     * HLS downloads always stay private because they are a playlist package,
-     * not one portable audio file.
+     * Where new downloads are stored: Music/ReChord (default), a user-picked
+     * SAF folder, or app-private storage. Offline HLS/DASH packages always stay
+     * private regardless of this setting.
      */
-    val exportDownloads = MutableStateFlow(false)
+    val downloadSaveMode = MutableStateFlow(DownloadSaveMode.MUSIC)
+
+    /** Persisted SAF tree URI when [downloadSaveMode] is [DownloadSaveMode.CUSTOM]. */
+    val downloadFolderUri = MutableStateFlow<String?>(null)
+
+    /** Path template for single songs, albums, and artist downloads. */
+    val downloadTemplate = MutableStateFlow(DownloadPathTemplate.DEFAULT_TEMPLATE)
+
+    /** Path template for playlist downloads. */
+    val downloadPlaylistTemplate = MutableStateFlow(DownloadPathTemplate.DEFAULT_PLAYLIST_TEMPLATE)
+
+    /** Whether downloads go to visible user storage (Music/ReChord or custom folder). */
+    val downloadsUseVisibleStorage: Boolean
+        get() = downloadSaveMode.value != DownloadSaveMode.PRIVATE
+
+    /**
+     * Legacy compatibility mirror of [downloadsUseVisibleStorage].
+     * Kept in sync so existing callers and tests keep working.
+     */
+    val exportDownloads = MutableStateFlow(true)
 
     /**
      * Check the playlists downloaded whole for newly added songs and download
@@ -1131,7 +1156,24 @@ object AppSettings {
         migrateDownloadQuality()
         downloadQuality.value = readDownloadQuality()
         wifiOnlyDownloads.value = prefs.getBoolean(KEY_WIFI_ONLY_DOWNLOADS, true)
-        exportDownloads.value = prefs.getBoolean(KEY_EXPORT_DOWNLOADS, false)
+        val folderUri = prefs.getString(KEY_DOWNLOAD_FOLDER_URI, null)?.takeIf { it.isNotBlank() }
+        downloadFolderUri.value = folderUri
+        val resolvedMode = resolveDownloadSaveMode(
+            storedMode = prefs.getString(KEY_DOWNLOAD_SAVE_MODE, null),
+            hasLegacyExportKey = prefs.contains(KEY_EXPORT_DOWNLOADS),
+            legacyExportValue = prefs.getBoolean(KEY_EXPORT_DOWNLOADS, false),
+            folderUri = folderUri,
+        )
+        downloadSaveMode.value = resolvedMode
+        exportDownloads.value = resolvedMode != DownloadSaveMode.PRIVATE
+        downloadTemplate.value = DownloadPathTemplate.effective(
+            prefs.getString(KEY_DOWNLOAD_TEMPLATE, null),
+            isPlaylist = false,
+        )
+        downloadPlaylistTemplate.value = DownloadPathTemplate.effective(
+            prefs.getString(KEY_DOWNLOAD_PLAYLIST_TEMPLATE, null),
+            isPlaylist = true,
+        )
         syncDownloadedPlaylists.value = prefs.getBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, false)
         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
@@ -2293,8 +2335,65 @@ object AppSettings {
     }
 
     fun setExportDownloads(value: Boolean) {
-        exportDownloads.value = value
-        prefs.edit().putBoolean(KEY_EXPORT_DOWNLOADS, value).apply()
+        setDownloadSaveMode(if (value) DownloadSaveMode.MUSIC else DownloadSaveMode.PRIVATE)
+    }
+
+    fun setDownloadSaveMode(mode: DownloadSaveMode) {
+        val effective = if (mode == DownloadSaveMode.CUSTOM && downloadFolderUri.value.isNullOrBlank()) {
+            DownloadSaveMode.MUSIC
+        } else {
+            mode
+        }
+        downloadSaveMode.value = effective
+        exportDownloads.value = effective != DownloadSaveMode.PRIVATE
+        prefs.edit()
+            .putString(KEY_DOWNLOAD_SAVE_MODE, effective.name)
+            .putBoolean(KEY_EXPORT_DOWNLOADS, effective != DownloadSaveMode.PRIVATE)
+            .apply()
+    }
+
+    fun setDownloadFolderUri(uri: String?) {
+        val cleaned = uri?.takeIf { it.isNotBlank() }
+        downloadFolderUri.value = cleaned
+        prefs.edit().apply {
+            if (cleaned == null) remove(KEY_DOWNLOAD_FOLDER_URI) else putString(KEY_DOWNLOAD_FOLDER_URI, cleaned)
+        }.apply()
+        if (cleaned == null && downloadSaveMode.value == DownloadSaveMode.CUSTOM) {
+            setDownloadSaveMode(DownloadSaveMode.MUSIC)
+        }
+    }
+
+    fun setDownloadTemplate(template: String) {
+        val valid = DownloadPathTemplate.effective(template, isPlaylist = false)
+        downloadTemplate.value = valid
+        prefs.edit().putString(KEY_DOWNLOAD_TEMPLATE, valid).apply()
+    }
+
+    fun setDownloadPlaylistTemplate(template: String) {
+        val valid = DownloadPathTemplate.effective(template, isPlaylist = true)
+        downloadPlaylistTemplate.value = valid
+        prefs.edit().putString(KEY_DOWNLOAD_PLAYLIST_TEMPLATE, valid).apply()
+    }
+
+    internal fun resolveDownloadSaveMode(
+        storedMode: String?,
+        hasLegacyExportKey: Boolean,
+        legacyExportValue: Boolean,
+        folderUri: String?,
+    ): DownloadSaveMode {
+        val parsed = storedMode?.let { raw ->
+            runCatching { DownloadSaveMode.valueOf(raw) }.getOrNull()
+        }
+        val mode = when {
+            parsed != null -> parsed
+            hasLegacyExportKey -> if (legacyExportValue) DownloadSaveMode.MUSIC else DownloadSaveMode.PRIVATE
+            else -> DownloadSaveMode.MUSIC
+        }
+        return if (mode == DownloadSaveMode.CUSTOM && folderUri.isNullOrBlank()) {
+            DownloadSaveMode.MUSIC
+        } else {
+            mode
+        }
     }
 
     fun setSyncDownloadedPlaylists(value: Boolean) {
@@ -2870,8 +2969,10 @@ object AppSettings {
     private val DEVICE_LOCAL = setOf(
         "downloaded_tracks",
         "downloaded_tracks_metadata",
+        "downloaded_track_copies",
         "downloaded_collections",
         "pending_download_jobs_v1",
+        KEY_DOWNLOAD_FOLDER_URI,
         KEY_LOCAL_MUSIC_FOLDER_URI,
         KEY_LOCAL_MUSIC_SCAN_MODE,
         KEY_LOCAL_MUSIC_FOLDERS,
@@ -2912,6 +3013,10 @@ object AppSettings {
     private const val KEY_QUALITY_DOWNLOAD = "audio_quality_download"
     private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
     private const val KEY_EXPORT_DOWNLOADS = "export_downloads"
+    private const val KEY_DOWNLOAD_SAVE_MODE = "download_save_mode"
+    private const val KEY_DOWNLOAD_FOLDER_URI = "download_folder_uri"
+    private const val KEY_DOWNLOAD_TEMPLATE = "download_template"
+    private const val KEY_DOWNLOAD_PLAYLIST_TEMPLATE = "download_playlist_template"
     private const val KEY_SYNC_DOWNLOADED_PLAYLISTS = "sync_downloaded_playlists"
     private const val KEY_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
     private const val KEY_CROSSFADE = "crossfade_seconds"

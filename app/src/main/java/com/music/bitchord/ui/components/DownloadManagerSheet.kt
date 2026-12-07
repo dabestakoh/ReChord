@@ -287,7 +287,7 @@ fun DownloadManagerPage(
             DownloadManagerRow(
                 item = item,
                 onCancel = { Downloads.cancel(item.videoId) },
-                onRetry = { Downloads.enqueue(context, item.song, item.from) },
+                onRetry = { Downloads.enqueue(context, item.song, item.from, item.origin) },
             )
         }
     }
@@ -393,7 +393,25 @@ private fun DownloadManagerRow(
                         },
                     )
                 }
-                is DownloadProgress.Done -> RowStatus(stringResource(R.string.saved_to_bitchord_folder))
+                is DownloadProgress.Done -> {
+                    val doneText = when (com.music.bitchord.data.settings.AppSettings.downloadSaveMode.value) {
+                        com.music.bitchord.data.settings.DownloadSaveMode.MUSIC ->
+                            stringResource(R.string.saved_to_bitchord_folder)
+                        com.music.bitchord.data.settings.DownloadSaveMode.CUSTOM -> {
+                            val label = com.music.bitchord.download.DownloadStore.displayNameForTreeUri(
+                                com.music.bitchord.data.settings.AppSettings.downloadFolderUri.value,
+                            )
+                            if (label != null) {
+                                stringResource(R.string.saved_to_custom_folder, label)
+                            } else {
+                                stringResource(R.string.saved_to_bitchord_folder)
+                            }
+                        }
+                        com.music.bitchord.data.settings.DownloadSaveMode.PRIVATE ->
+                            stringResource(R.string.saved_privately)
+                    }
+                    RowStatus(doneText)
+                }
                 is DownloadProgress.Failed ->
                     RowStatus(progress.reason, MaterialTheme.colorScheme.error)
             }

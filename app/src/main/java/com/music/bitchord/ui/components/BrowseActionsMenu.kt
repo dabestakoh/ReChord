@@ -216,23 +216,47 @@ fun BrowseActionsMenu(
                 // track that is saved, queued or running alone.
                 val active by Downloads.active.collectAsStateWithLifecycle()
                 val requested by Downloads.requested.collectAsStateWithLifecycle()
-                val saved by Downloads.saved.collectAsStateWithLifecycle()
-                // Only the tracks *this release* asked for — two releases can share
-                // a track, and reading the whole queue would show this release
-                // waiting on a download some other one started. Failed entries stay
-                // in [Downloads.active] until dismissed, and a failure is not a wait.
+                val savedCopies by Downloads.savedCopies.collectAsStateWithLifecycle()
+                val saveMode by com.music.bitchord.data.settings.AppSettings.downloadSaveMode.collectAsStateWithLifecycle()
+                val folderUri by com.music.bitchord.data.settings.AppSettings.downloadFolderUri.collectAsStateWithLifecycle()
+                val songTemplate by com.music.bitchord.data.settings.AppSettings.downloadTemplate.collectAsStateWithLifecycle()
+                val playlistTemplate by com.music.bitchord.data.settings.AppSettings.downloadPlaylistTemplate.collectAsStateWithLifecycle()
                 val waiting = target.browseId?.let { requested[it] }.orEmpty().any { id ->
                     when (active[id]) {
                         is DownloadState.Queued, is DownloadState.Running -> true
                         else -> false
                     }
                 }
-                // The same reading [DownloadedBadge] does per row: a release counts
-                // as downloaded once every one of its tracks is in the saved set,
-                // not from any record of the release itself. Empty for a card whose
-                // page was never opened, which is not an answer either way.
-                val ids = remember(target.songs) { target.songs.mapTo(HashSet()) { it.videoId } }
-                val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
+                val origin = remember(target.browseId, target.title, target.type) {
+                    target.browseId?.takeIf { target.type != BrowseType.ARTIST }?.let { id ->
+                        com.music.bitchord.download.DownloadOrigin(
+                            collectionId = id,
+                            title = target.title,
+                            isPlaylist = target.type == BrowseType.PLAYLIST,
+                        )
+                    }
+                }
+                val downloaded = remember(
+                    waiting,
+                    target.songs,
+                    origin,
+                    savedCopies,
+                    saveMode,
+                    folderUri,
+                    songTemplate,
+                    playlistTemplate,
+                ) {
+                    !waiting && target.songs.isNotEmpty() && target.songs.all { song ->
+                        val folder = Downloads.targetFolderFor(song, origin)
+                        Downloads.copyInFolder(
+                            videoId = song.videoId,
+                            relativeFolder = folder,
+                            copies = savedCopies,
+                            mode = saveMode,
+                            customTreeUri = folderUri,
+                        ) != null
+                    }
+                }
                 ActionRow(
                     icon = when {
                         waiting -> SfIcons.Clock

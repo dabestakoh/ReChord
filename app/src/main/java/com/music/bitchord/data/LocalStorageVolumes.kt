@@ -190,11 +190,12 @@ object LocalStorageVolumes {
         }
     }.getOrDefault(false)
 
-    /** Releases persisted read grants for removed/cleared SAF tree URIs. */
+    /** Releases persisted read grants for removed/cleared SAF tree URIs unless used by Downloads. */
     fun releaseSafPermissions(context: Context, treeUris: Collection<String>) {
         val resolver = context.contentResolver
+        val downloadFolder = com.music.bitchord.data.settings.AppSettings.downloadFolderUri.value
         for (raw in treeUris) {
-            if (raw.isBlank()) continue
+            if (raw.isBlank() || raw == downloadFolder) continue
             runCatching {
                 resolver.releasePersistableUriPermission(
                     Uri.parse(raw),

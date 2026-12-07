@@ -393,7 +393,7 @@ internal class PlaybackErrorRecovery(host: PlaybackErrorRecoveryHost) : Playback
         if (scheme != "file" && scheme != "content") return false
         val mediaId = item.mediaId
 
-        Downloads.forgetMissing(mediaId)
+        Downloads.forgetMissing(mediaId, uri.toString())
         val restreamed = item.toSong().copy(localUri = null, localPath = null).toMediaItem()
         if (restreamed.localConfiguration?.uri == uri) {
             TrackLog.w(
