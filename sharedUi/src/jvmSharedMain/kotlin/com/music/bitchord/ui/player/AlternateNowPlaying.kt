@@ -139,7 +139,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.request.crossfade
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.sharedui.resources.*
 import com.music.bitchord.ui.components.menuAnchor
@@ -251,10 +253,12 @@ internal fun AlternateNowPlaying(
     onToggleRotate: (() -> Unit)? = null,
     video: (@Composable () -> Unit)? = null,
     videoAspect: Float = 16f / 9f,
+    artPx: Int = ART_PX,
 ) {
     val vinyl = layout == NowPlayingLayout.VINYL
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
+    val platformContext = coil3.compose.LocalPlatformContext.current
     val topHold = Modifier.openLayoutOnHold(onOpenPicker)
     val artHold = Modifier.openLayoutOnHold(onOpenPicker)
     val accent = LocalPlayerAccent.current
@@ -264,10 +268,23 @@ internal fun AlternateNowPlaying(
     )
     val prevArt = rememberRemoteArtworkUrl(previousSong)
     val nextArt = rememberRemoteArtworkUrl(nextSong)
-    val prevAnalysis = rememberArtworkPlayerAnalysis(prevArt)
-    val nextAnalysis = rememberArtworkPlayerAnalysis(nextArt)
+    val prevAnalysis = rememberArtworkPlayerAnalysis(prevArt, artPx)
+    val nextAnalysis = rememberArtworkPlayerAnalysis(nextArt, artPx)
     val prevColor = prevAnalysis.accent ?: Color.Unspecified
     val nextColor = nextAnalysis.accent ?: Color.Unspecified
+    fun coverModel(rawUrl: String?, fallback: Any? = null): Any? {
+        val sized = rawUrl?.artworkAt(artPx) ?: return fallback
+        val preloaded = PreloadedCoverKeys.getIfCached(platformContext, sized, artPx)
+        return playerCoverRequest(platformContext, sized, artPx)
+            .apply { if (preloaded != null) placeholderMemoryCacheKey(preloaded) }
+            .crossfade(false)
+            .build()
+    }
+    val currentCoverModel = remember(platformContext, artworkUrl, artwork, artPx) {
+        coverModel(artworkUrl, artwork)
+    }
+    val prevCoverModel = remember(platformContext, prevArt, artPx) { coverModel(prevArt) }
+    val nextCoverModel = remember(platformContext, nextArt, artPx) { coverModel(nextArt) }
     // Remember recently resolved neighbor colors by track identity so committing a swipe
     // or track skip transitions straight to the incoming track's real accent on frame 0
     // instead of snapping back to the previous track's color while analysis resolves.
@@ -296,11 +313,17 @@ internal fun AlternateNowPlaying(
         stalePrevAccent -> knownTrackAccents[song.swipeIdentity] ?: resolvedCurrentAccent ?: Color(0xFF3E4147)
         else -> resolvedCurrentAccent ?: knownTrackAccents[song.swipeIdentity] ?: Color(0xFF3E4147)
     }
-    val smoothBackdrop by animateColorAsState(
-        targetValue = backdropTarget,
-        animationSpec = if (reduceAnimation) snap() else tween(260, easing = FastOutSlowInEasing),
-        label = "alternateBackdropTone",
-    )
+    val backdropAnim = remember { androidx.compose.animation.Animatable(backdropTarget) }
+    LaunchedEffect(backdropTarget, song.swipeIdentity, reduceAnimation) {
+        // When a swipe just committed, drawRect(toward) already blended to the incoming
+        // track's color: snap directly so releasing the drag never flashes back to the old track.
+        if (reduceAnimation || swipe.consumeLastTrackSwipeCommitted(song.swipeIdentity)) {
+            backdropAnim.snapTo(backdropTarget)
+        } else {
+            backdropAnim.animateTo(backdropTarget, tween(260, easing = FastOutSlowInEasing))
+        }
+    }
+    val smoothBackdrop by backdropAnim.asState()
     val vinylStyle by PlayerSettings.vinylAppearance.collectAsStateWithLifecycle()
     val vinylLandscapeFullDisc by PlayerSettings.vinylLandscapeFullDisc.collectAsStateWithLifecycle()
     val lessBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -437,20 +460,24 @@ internal fun AlternateNowPlaying(
             if (!vinyl) {
                 // Keep slot 0's ArtworkMeshBackdrop mounted and unkeyed so track changes
                 // crossfade directly from the previous mesh to the new mesh without unmounting.
-                val currentMesh = rememberArtworkMesh(artworkUrl)
+                val currentMesh = rememberArtworkMesh(artworkUrl, artPx = artPx)
+                var hadPosterMesh by remember { mutableStateOf(false) }
+                if (currentMesh != null) hadPosterMesh = true
                 ArtworkMeshBackdrop(
                     currentMesh,
                     Modifier.graphicsLayer {
-                        alpha = if (currentMesh != null) {
+                        alpha = if (hadPosterMesh || currentMesh != null) {
                             0.36f * (1f - abs(swipe.artworkOffset(song))).coerceIn(0f, 1f)
                         } else 0f
                     },
+                    fallback = Color.Transparent,
+                    hasArtwork = isArtworkMeshLoading(artworkUrl),
                 )
                 if (swipingNow) {
                     for ((slot, track) in tracks) {
                         if (slot == 0) continue
                         key(track.swipeIdentity) {
-                            val mesh = rememberArtworkMesh(if (slot == -1) prevArt else nextArt)
+                            val mesh = rememberArtworkMesh(if (slot == -1) prevArt else nextArt, artPx = artPx)
                             if (mesh != null) {
                                 ArtworkMeshBackdrop(
                                     mesh,
@@ -623,9 +650,9 @@ internal fun AlternateNowPlaying(
                                                 if (!current && !swipingNow) continue
                                                 key(track.swipeIdentity) {
                                                     val request = when (slot) {
-                                                        -1 -> prevArt
-                                                        1 -> nextArt
-                                                        else -> artworkUrl ?: artwork
+                                                        -1 -> prevCoverModel
+                                                        1 -> nextCoverModel
+                                                        else -> currentCoverModel
                                                     }
                                                     val color = when (slot) {
                                                         -1 -> prevColor
@@ -702,9 +729,9 @@ internal fun AlternateNowPlaying(
                                                     if (slot != 0 && !swipingNow) continue
                                                     key(track.swipeIdentity) {
                                                         val art = when (slot) {
-                                                            -1 -> prevArt
-                                                            1 -> nextArt
-                                                            else -> artworkUrl ?: artwork
+                                                            -1 -> prevCoverModel
+                                                            1 -> nextCoverModel
+                                                            else -> currentCoverModel
                                                         }
                                                         LayoutArtwork(art, Modifier.fillMaxSize().graphicsLayer {
                                                             translationX = (slot + swipe.artworkOffset(song)) * size.width
@@ -893,9 +920,9 @@ internal fun AlternateNowPlaying(
                                             if (!current && !swipingNow) continue
                                             key(track.swipeIdentity) {
                                                 val request = when (slot) {
-                                                    -1 -> prevArt
-                                                    1 -> nextArt
-                                                    else -> artworkUrl ?: artwork
+                                                    -1 -> prevCoverModel
+                                                    1 -> nextCoverModel
+                                                    else -> currentCoverModel
                                                 }
                                                 val color = when (slot) {
                                                     -1 -> prevColor
@@ -1068,9 +1095,9 @@ internal fun AlternateNowPlaying(
                                                                                 if (slot != 0 && !swipingNow) continue
                                                                                 key(track.swipeIdentity) {
                                                                                     val art = when (slot) {
-                                                                                        -1 -> prevArt
-                                                                                        1 -> nextArt
-                                                                                        else -> artworkUrl ?: artwork
+                                                                                        -1 -> prevCoverModel
+                                                                                        1 -> nextCoverModel
+                                                                                        else -> currentCoverModel
                                                                                     }
                                                                                     LayoutArtwork(art, Modifier.fillMaxSize().graphicsLayer {
                                                                                         translationX = (slot + swipe.artworkOffset(song)) * size.width

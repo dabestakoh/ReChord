@@ -123,9 +123,19 @@ internal fun rememberFullArtworkBlurImage(
     var loaded by remember { mutableStateOf(imageUrl to (seed ?: cachedFullArtworkBlur(imageUrl))) }
 
     LaunchedEffect(imageUrl, artPx, prepare, seed) {
-        val image = seed ?: cachedFullArtworkBlur(imageUrl) ?: if (prepare && imageUrl != null) {
-            loadFullArtworkBlur(context, imageUrl, artPx)
-        } else null
+        val cached = seed ?: cachedFullArtworkBlur(imageUrl)
+        if (cached != null) {
+            loaded = imageUrl to cached
+            return@LaunchedEffect
+        }
+        if (imageUrl == null) {
+            loaded = null to null
+            return@LaunchedEffect
+        }
+        // While deferred (prepare == false), hold the previous blur instead of flashing #121212.
+        if (!prepare) return@LaunchedEffect
+        val image = loadFullArtworkBlur(context, imageUrl, artPx)
+        // Update even on null after all retries so a permanently missing/failed cover clears.
         loaded = imageUrl to image
     }
     return if (currentSelectionOnly && loaded.first != imageUrl) cachedFullArtworkBlur(imageUrl) else loaded.second
@@ -142,6 +152,63 @@ private suspend fun loadFullArtworkBlur(context: PlatformContext, imageUrl: Stri
         return ready
     }
     return null
+}
+
+/**
+ * Pre-warms palette [seedCache], [meshCache], and optionally [fullBlurCache] for an upcoming
+ * track using a single 120px software decode on [Dispatchers.Default], so gradients start
+ * transitioning on frame 0 of a swipe or Next/Previous skip instead of arriving last.
+ */
+internal suspend fun prewarmTrackBackdrop(
+    context: PlatformContext,
+    imageUrl: String?,
+    artPx: Int,
+    includeFullBlur: Boolean = true,
+) {
+    if (imageUrl == null) return
+    val hasSeed = com.music.bitchord.ui.theme.hasCachedPlayerAnalysis(imageUrl)
+    val hasMesh = meshCache.containsKey(imageUrl)
+    val hasBlur = !includeFullBlur || fullBlurCache.containsKey(imageUrl)
+    if (hasSeed && hasMesh && hasBlur) return
+    val request = artworkPixelsRequest(context, imageUrl, artPx, MESH_PX)
+    val result = try {
+        SingletonImageLoader.get(context).execute(request)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+    val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return
+    if (!hasSeed) {
+        com.music.bitchord.ui.theme.seedPlayerAnalysisFromBitmap(imageUrl, bitmap)
+    }
+    if (!hasMesh) {
+        cacheStillMesh(imageUrl, bitmap)
+    }
+    if (includeFullBlur && !fullBlurCache.containsKey(imageUrl)) {
+        val ready = withContext(Dispatchers.Default) {
+            bitmap.downsampleForBlur(FULL_BLUR_SOURCE_PX).boxBlurred(FULL_BLUR_PASSES)
+        }
+        fullBlurCache[imageUrl] = ready
+    }
+}
+
+private fun ImageBitmap.downsampleForBlur(maxSide: Int): ImageBitmap {
+    if (width <= maxSide && height <= maxSide) return this
+    val scale = maxSide.toFloat() / maxOf(width, height).coerceAtLeast(1)
+    val dstW = (width * scale).roundToInt().coerceAtLeast(2)
+    val dstH = (height * scale).roundToInt().coerceAtLeast(2)
+    val src = argbPixels()
+    val dst = IntArray(dstW * dstH)
+    for (y in 0 until dstH) {
+        val sy = (y * height / dstH).coerceIn(0, height - 1) * width
+        val dy = y * dstW
+        for (x in 0 until dstW) {
+            val sx = (x * width / dstW).coerceIn(0, width - 1)
+            dst[dy + x] = src[sy + sx]
+        }
+    }
+    return imageBitmapOf(dst, dstW, dstH)
 }
 
 // Read the same artwork URL as the sleeve, so small pixel reads can share its disk entry.
@@ -358,12 +425,17 @@ internal fun rememberArtworkMesh(
             val bitmap = (result as? SuccessResult)?.image?.toImageBitmap()
             if (bitmap != null) {
                 val found = cacheStillMesh(imageUrl, bitmap)
-                if (found != null) mesh = found
+                if (found != null) {
+                    mesh = found
+                } else {
+                    unavailableMeshUrls.add(imageUrl)
+                }
                 // A cover that decoded but had no mesh in it — see [meshOf] —
                 // is an answer, not a failure. Asking again gets the same one.
                 return@LaunchedEffect
             }
         }
+        unavailableMeshUrls.add(imageUrl)
     }
 
     LaunchedEffect(imageUrl, clipKey, canvasFrame) {
@@ -416,8 +488,10 @@ fun ArtworkMeshBackdrop(
     seam: () -> Dp = { 0.dp },
     /** What the surface is before any artwork has been read. */
     fallback: Color = FallbackBackdrop,
+    /** When true, holds the previous mesh while [mesh] is temporarily null (loading). */
+    hasArtwork: Boolean = mesh != null,
 ) {
-    ArtworkMeshBackdrop(mesh, modifier, seam, fallback, mix = null)
+    ArtworkMeshBackdrop(mesh, modifier, seam, fallback, mix = null, hasArtwork = hasArtwork)
 }
 
 @Composable
@@ -425,6 +499,7 @@ internal fun ArtworkMeshBackdrop(
     mesh: ArtworkMesh?, modifier: Modifier, seam: () -> Dp, fallback: Color = FallbackBackdrop,
     mix: AutoMixAmbientMix?, currentIsOutgoing: Boolean = false,
     directSelection: Pair<Long, QueueEntryIdentity>? = null, directStill: Boolean = false,
+    hasArtwork: Boolean = mesh != null,
 ) {
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
 
@@ -458,6 +533,9 @@ internal fun ArtworkMeshBackdrop(
         fadingToFallback = false
         val current = shown
         if (next === current) return@LaunchedEffect
+        // Never fade to #121212 while a non-null artwork URL is still loading its mesh;
+        // hold the previous mesh steady so it crossfades directly old -> new on arrival.
+        if (next == null && hasArtwork && current != null) return@LaunchedEffect
 
         // Nothing to fade *from* on the first read, and nothing to fade at all
         // when the user has asked for less motion.
@@ -575,10 +653,10 @@ private val FullArtworkScrim = Brush.verticalGradient(
 private val FallbackBackdrop = Color(0xFF121212)
 
 /** A screen cannot recover detail discarded here; small is the performance feature. */
-private const val FULL_BLUR_SOURCE_PX = 128
+private const val FULL_BLUR_SOURCE_PX = 64
 private const val FULL_BLUR_PASSES = 3
 
-/** A handful of recent covers; each entry is only 64 KiB at 128x128 ARGB. */
+/** A handful of recent covers; each entry is only 16 KiB at 64x64 ARGB. */
 internal fun cachedFullArtworkBlur(imageUrl: String?): ImageBitmap? = imageUrl?.let(fullBlurCache::get)
 
 private val fullBlurCache = object : LinkedHashMap<String, ImageBitmap>(0, 0.75f, true) {
@@ -656,9 +734,17 @@ private val meshCache = object : LinkedHashMap<String, ArtworkMesh>(0, 0.75f, tr
     override fun removeEldestEntry(eldest: Map.Entry<String, ArtworkMesh>) = size > MESH_CACHE_ENTRIES
 }
 
+private val unavailableMeshUrls = mutableSetOf<String>()
+
+internal fun isArtworkMeshLoading(imageUrl: String?): Boolean =
+    imageUrl != null && !meshCache.containsKey(imageUrl) && imageUrl !in unavailableMeshUrls
+
 private suspend fun cacheStillMesh(imageUrl: String, bitmap: ImageBitmap): ArtworkMesh? {
     val found = withContext(Dispatchers.Default) { meshOf(bitmap, imageUrl.hashCode()) }
-    if (found != null) meshCache[imageUrl] = found
+    if (found != null) {
+        unavailableMeshUrls.remove(imageUrl)
+        meshCache[imageUrl] = found
+    }
     return found
 }
 

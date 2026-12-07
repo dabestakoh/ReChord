@@ -441,6 +441,7 @@ private fun PlayerMeshBackdrop(
             currentIsOutgoing = entry == mix?.outgoing,
             directSelection = ambient.direct,
             directStill = ambient.direct != null && frame == null,
+            hasArtwork = isArtworkMeshLoading(url),
         )
     }
 }
@@ -1971,8 +1972,25 @@ fun NowPlayingScreen(
         hasNext = hasNext,
         animate = !reduceAnimation && !videoPresentation,
         artPx = artPx,
-        prefetch = !layoutPreview && layout == NowPlayingLayout.DEFAULT && !videoPresentation,
+        prefetch = !layoutPreview && !videoPresentation,
     )
+    // Pre-warm palette accent, mesh, and 64px full-blur backdrops for next & previous tracks
+    // in a single 120px software decode so all 3 skins crossfade gradients on frame 0.
+    val prewarmNextRawUrl = rememberRemoteArtworkUrl(defaultCoverSwipe.nextSong)
+    val prewarmPrevRawUrl = rememberRemoteArtworkUrl(defaultCoverSwipe.previousSong)
+    val prewarmContext = coil3.compose.LocalPlatformContext.current
+    LaunchedEffect(prewarmContext, prewarmNextRawUrl, prewarmPrevRawUrl, artPx, layoutPreview, videoPresentation, layout) {
+        if (layoutPreview || videoPresentation) return@LaunchedEffect
+        // Let the current track's transition animation finish before using CPU for neighbor prewarm.
+        delay(350L)
+        val needFullBlur = layout == NowPlayingLayout.DEFAULT
+        if (prewarmNextRawUrl != null) {
+            prewarmTrackBackdrop(prewarmContext, prewarmNextRawUrl, artPx, includeFullBlur = needFullBlur)
+        }
+        if (prewarmPrevRawUrl != null) {
+            prewarmTrackBackdrop(prewarmContext, prewarmPrevRawUrl, artPx, includeFullBlur = needFullBlur)
+        }
+    }
 
     val startInfoDrag by rememberUpdatedState {
         infoTransition.beginDrag(
@@ -2699,6 +2717,7 @@ fun NowPlayingScreen(
                     durationMs = durationMs,
                     artwork = art.request.takeIf { remoteArt != null },
                     artworkUrl = remoteArt,
+                    artPx = artPx,
                     isPlaying = isPlaying,
                     isLoading = isLoading || audioVersionSwitching,
                     liked = likeStatus == LikeStatus.LIKE,

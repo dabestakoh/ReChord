@@ -56,6 +56,13 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
     private var awaitingId by mutableStateOf<String?>(null)
     private var requestedTrack by mutableStateOf<String?>(null)
     private var requestedDirection by mutableFloatStateOf(0f)
+    private var lastCommittedSwipeId by mutableStateOf<String?>(null)
+
+    fun consumeLastTrackSwipeCommitted(trackId: String): Boolean {
+        if (lastCommittedSwipeId != trackId) return false
+        lastCommittedSwipeId = null
+        return true
+    }
 
     // The promoted cover may already be composed before the swipe's SideEffect settles the offset.
     fun artworkOffset(currentTrack: Song): Float = when {
@@ -139,6 +146,7 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
     fun update(song: Song, direction: Float, animate: Boolean, record: Boolean) {
         job?.cancel()
         val committed = awaitingId == song.swipeIdentity
+        lastCommittedSwipeId = if (committed) song.swipeIdentity else null
         val motionDirection = if (requestedTrack == song.swipeIdentity) requestedDirection else direction
         awaitingId = null
         requestedTrack = null

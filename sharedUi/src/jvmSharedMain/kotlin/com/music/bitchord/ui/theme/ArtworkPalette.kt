@@ -177,6 +177,18 @@ fun rememberArtworkTopBandLuminance(
     artPx: Int = CARD_ART_PX,
 ): Float? = rememberArtworkSeed(imageUrl, artPx)?.topBandLuminance
 
+/**
+ * Populates [seedCache] from an already-decoded software [bitmap] on [Dispatchers.Default]
+ * so neighbor backdrop pre-warming shares a single image decode across palette, mesh, and blur.
+ */
+internal suspend fun seedPlayerAnalysisFromBitmap(imageUrl: String, bitmap: ImageBitmap) {
+    if (seedCache.containsKey(imageUrl)) return
+    val found = withContext(Dispatchers.Default) { seedOf(bitmap) }
+    if (found != null) seedCache[imageUrl] = found
+}
+
+internal fun hasCachedPlayerAnalysis(imageUrl: String): Boolean = seedCache.containsKey(imageUrl)
+
 private data class SeedResolution(val seed: Seed?, val finished: Boolean)
 
 @Composable
