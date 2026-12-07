@@ -423,7 +423,7 @@ internal fun AlternateNowPlaying(
                 ),
             ) {
                 BoxWithConstraints(Modifier.fillMaxSize().then(panelGestures)) {
-                    val compact = maxHeight < 465.dp
+                    val compact = maxHeight < 465.dp || (vinyl && maxHeight < 700.dp)
                     val transportHeight = if (compact) 144.dp else 240.dp
                     val posterTransport = !vinyl && !compact
                     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
