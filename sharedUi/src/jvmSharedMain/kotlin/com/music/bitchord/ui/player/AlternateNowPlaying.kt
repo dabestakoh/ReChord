@@ -473,6 +473,7 @@ internal fun AlternateNowPlaying(
                     },
                     fallback = Color.Transparent,
                     hasArtwork = isArtworkMeshLoading(artworkUrl),
+                    snapImmediate = swipe.isSwipeCommittedPending(song.swipeIdentity),
                 )
                 if (swipingNow) {
                     for ((slot, track) in tracks) {

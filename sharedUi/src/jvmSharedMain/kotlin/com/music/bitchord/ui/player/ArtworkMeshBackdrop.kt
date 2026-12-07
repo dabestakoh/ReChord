@@ -490,8 +490,10 @@ fun ArtworkMeshBackdrop(
     fallback: Color = FallbackBackdrop,
     /** When true, holds the previous mesh while [mesh] is temporarily null (loading). */
     hasArtwork: Boolean = mesh != null,
+    /** When true, snaps directly to [mesh] without crossfading (e.g. after a swipe already blended). */
+    snapImmediate: Boolean = false,
 ) {
-    ArtworkMeshBackdrop(mesh, modifier, seam, fallback, mix = null, hasArtwork = hasArtwork)
+    ArtworkMeshBackdrop(mesh, modifier, seam, fallback, mix = null, hasArtwork = hasArtwork, snapImmediate = snapImmediate)
 }
 
 @Composable
@@ -500,6 +502,7 @@ internal fun ArtworkMeshBackdrop(
     mix: AutoMixAmbientMix?, currentIsOutgoing: Boolean = false,
     directSelection: Pair<Long, QueueEntryIdentity>? = null, directStill: Boolean = false,
     hasArtwork: Boolean = mesh != null,
+    snapImmediate: Boolean = false,
 ) {
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
 
@@ -512,16 +515,17 @@ internal fun ArtworkMeshBackdrop(
     var fadingToFallback by remember { mutableStateOf(false) }
     val fade = remember { Animatable(0f) }
     var appliedDirect by remember { mutableStateOf<Pair<Long, QueueEntryIdentity>?>(null) }
-    val immediate = directSelection != null && (appliedDirect != directSelection || directStill)
+    val immediate = (snapImmediate && mesh != null) ||
+        (directSelection != null && (appliedDirect != directSelection || directStill))
 
-    LaunchedEffect(mesh, mix, reduceAnimation, directSelection, directStill) {
+    LaunchedEffect(mesh, mix, reduceAnimation, directSelection, directStill, snapImmediate) {
         if (mix != null) return@LaunchedEffect
         val next = mesh
         if (immediate) {
             shown = next
             incoming = null
             fadingToFallback = false
-            appliedDirect = directSelection
+            if (directSelection != null) appliedDirect = directSelection
             return@LaunchedEffect
         }
         // A change arriving mid-fade. Whatever was fading in has been on screen
