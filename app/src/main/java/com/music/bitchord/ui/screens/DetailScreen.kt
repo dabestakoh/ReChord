@@ -961,6 +961,9 @@ fun DetailScreen(
                 } else {
                     val playlistPullState = rememberPullToRefreshState()
                     val listContent: @Composable () -> Unit = {
+                        com.music.bitchord.ui.components.ProvideShimmerClock(
+                            active = page.songs is UiState.Loading && page.browseId != "local:all",
+                        ) {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
@@ -1336,6 +1339,7 @@ fun DetailScreen(
                 }
             }
             if (isArtist) aboutItem()
+                        }
                         }
                     }
                     if (onRefreshPlaylist != null) {

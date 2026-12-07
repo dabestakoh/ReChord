@@ -123,6 +123,7 @@ fun LibraryScreen(
 ) {
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val onDevice = stringResource(Res.string.on_device)
+    com.music.bitchord.ui.components.ProvideShimmerClock(active = signedIn && state is UiState.Loading) {
     PullToRefresh(
         refreshing = refreshing,
         onRefresh = onRefresh,
@@ -230,6 +231,7 @@ fun LibraryScreen(
                 }
             }
         }
+    }
     }
 }
 

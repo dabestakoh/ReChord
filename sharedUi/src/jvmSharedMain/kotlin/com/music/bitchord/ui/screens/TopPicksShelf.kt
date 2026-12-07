@@ -153,6 +153,7 @@ internal fun TopPicksShelf(
     /** The card, and the title it was showing — the station's name for the queue. */
     onClick: (TopPick, String) -> Unit,
     onLongPress: ((TopPick) -> Unit)?,
+    viewportWidth: Dp = Dp.Unspecified,
 ) {
     val rowState = rememberLazyListState()
     var visibleLimit by remember { mutableIntStateOf(8) }
@@ -173,8 +174,9 @@ internal fun TopPicksShelf(
     }
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(stringResource(Res.string.home_featured))
-        BoxWithConstraints {
-            val cardWidth = topPickWidth(maxWidth)
+        val renderShelf: @Composable (Dp) -> Unit = { availableWidth ->
+            val cardWidth = topPickWidth(availableWidth)
+            val cardHeight = featuredHeight(cardWidth, heightLimit)
             PausedWhileScrolling(rowState) {
                 ShelfRow(
                     contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
@@ -191,16 +193,21 @@ internal fun TopPicksShelf(
                             TopPickCard(
                                 pick = pick,
                                 isPlaying = isPlaying,
-                                compact = featuredHeight(cardWidth, heightLimit) < 210.dp,
+                                compact = cardHeight < 210.dp,
                                 listenerName = listenerName,
                                 onClick = onClick,
                                 onLongPress = onLongPress,
-                                modifier = Modifier.width(cardWidth).height(featuredHeight(cardWidth, heightLimit)),
+                                modifier = Modifier.width(cardWidth).height(cardHeight),
                             )
                         }
                     }
                 }
             }
+        }
+        if (viewportWidth != Dp.Unspecified) {
+            renderShelf(viewportWidth)
+        } else {
+            BoxWithConstraints { renderShelf(maxWidth) }
         }
     }
 }

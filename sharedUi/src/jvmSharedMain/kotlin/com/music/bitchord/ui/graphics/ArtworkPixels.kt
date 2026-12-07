@@ -1,13 +1,17 @@
 package com.music.bitchord.ui.graphics
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.PlatformContext
 import coil3.compose.LocalPlatformContext
 import coil3.size.Scale
 import coil3.Image
 import coil3.request.ImageRequest
+import coil3.request.crossfade
+import com.music.bitchord.ui.player.PlayerSettings
 
 /**
  * Pixel access to artwork, for the backdrops and palettes that read covers back
@@ -48,16 +52,20 @@ internal fun browseArtworkRequest(
     url: String,
     width: Int,
     height: Int = width,
+    crossfadeMs: Int = if (PlayerSettings.reduceAnimation.value) 0 else 200,
 ): ImageRequest = ImageRequest.Builder(context)
     .data(url)
     .size(width, height)
     .scale(Scale.FILL)
+    .crossfade(crossfadeMs)
     .build()
 
 @Composable
 internal fun rememberBrowseArtworkRequest(url: String?, width: Int, height: Int = width): ImageRequest? {
     val context = LocalPlatformContext.current
-    return remember(context, url, width, height) {
-        url?.let { browseArtworkRequest(context, it, width, height) }
+    val reduceMotion by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val crossfadeMs = if (reduceMotion) 0 else 200
+    return remember(context, url, width, height, crossfadeMs) {
+        url?.let { browseArtworkRequest(context, it, width, height, crossfadeMs) }
     }
 }

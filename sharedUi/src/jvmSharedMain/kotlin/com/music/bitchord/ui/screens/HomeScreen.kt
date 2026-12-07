@@ -296,6 +296,8 @@ fun HomeScreen(
         state = pullState,
         modifier = modifier,
     ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewportWidth = maxWidth
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -338,6 +340,7 @@ fun HomeScreen(
                             listenerName = listenerName,
                             onClick = onTopPickClick,
                             onLongPress = onTopPickLongPress,
+                            viewportWidth = viewportWidth,
                         )
                     }
                     !feedReady || carouselLoading -> topPicksSkeleton(featuredHeightLimit)
@@ -376,10 +379,12 @@ fun HomeScreen(
                         onItemLongPress = onItemLongPress,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
+                        viewportWidth = viewportWidth,
                     )
                     if (loadingMore) feedMoreSkeleton()
                 }
             }
+        }
         }
     }
 
@@ -414,6 +419,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     onItemLongPress: ((ShelfItem) -> Unit)?,
     currentSong: Song?,
     isPlaying: Boolean,
+    viewportWidth: Dp = Dp.Unspecified,
     onMoodClick: ((TopPickMood, String) -> Unit)? = null,
     onMoodsShowAll: () -> Unit = {},
 ) {
@@ -437,6 +443,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     onItemLongPress = onItemLongPress,
                     currentSong = currentSong,
                     isPlaying = isPlaying,
+                    viewportWidth = viewportWidth,
                 )
             } else {
                 Shelf(
@@ -462,6 +469,7 @@ private fun RecentShelf(
     onItemLongPress: ((ShelfItem) -> Unit)?,
     currentSong: Song?,
     isPlaying: Boolean,
+    viewportWidth: Dp = Dp.Unspecified,
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
         RecentSectionHeader(title = localizeShelfTitle(shelf.title), subtitle = localizeShelfSubtitle(shelf.subtitle))
@@ -472,8 +480,8 @@ private fun RecentShelf(
                 column.firstOrNull()?.let { it.videoId ?: it.browseId ?: it.title }.orEmpty()
             }
         }
-        BoxWithConstraints {
-            val columnWidth = trackColumnWidth(maxWidth)
+        val renderRow: @Composable (Dp) -> Unit = { availableWidth ->
+            val columnWidth = trackColumnWidth(availableWidth)
             ShelfRow(
                 contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -496,6 +504,11 @@ private fun RecentShelf(
                     }
                 }
             }
+        }
+        if (viewportWidth != Dp.Unspecified) {
+            renderRow(viewportWidth)
+        } else {
+            BoxWithConstraints { renderRow(maxWidth) }
         }
     }
 }

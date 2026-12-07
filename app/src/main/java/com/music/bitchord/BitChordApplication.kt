@@ -309,10 +309,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                     .maxSizeBytes(100L * 1024 * 1024)
                     .build()
             }
-            // Covers arriving with a hard cut read as the list flickering as
-            // it scrolls; skip crossfade when reduceAnimation is enabled to
-            // avoid per-cover alpha blending on DAPs / car head units.
-            .crossfade(if (AppSettings.reduceAnimation.value) 0 else 200)
+            // Default cover crossfade; browseArtworkRequest overrides this live
+            // per-request when reduceAnimation is toggled (no restart needed).
+            .crossfade(200)
             .allowHardware(!emulatedGpu)
             .build()
 
