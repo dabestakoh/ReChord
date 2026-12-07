@@ -46,6 +46,7 @@ import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.MoodGenreSection
+import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.MessageState
@@ -79,6 +80,13 @@ fun ExploreScreen(
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val columns = moodColumns(maxWidth)
+            val moodRows = remember(state, columns) {
+                (state as? UiState.Success)?.data
+                    ?.flatMap(MoodGenreSection::items)
+                    ?.distinctBy { it.browseId to it.params }
+                    ?.chunked(columns)
+                    .orEmpty()
+            }
             LazyColumn(
                 state = listState,
                 contentPadding = contentPadding,
@@ -119,12 +127,11 @@ fun ExploreScreen(
                         MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                     }
                     is UiState.Success -> {
-                        // Moods and genres read as one grid; the server's
-                        // grouping only decides the order.
-                        val rows = state.data.flatMap(MoodGenreSection::items)
-                            .distinctBy { it.browseId to it.params }
-                            .chunked(columns)
-                        items(rows, key = { row -> row.first().let { "${it.browseId}|${it.params}" } }) { row ->
+                        items(
+                            items = moodRows,
+                            key = { row -> row.first().let { "${it.browseId}|${it.params}" } },
+                            contentType = { "mood-row" },
+                        ) { row ->
                             MoodGenreRow(row = row, columns = columns, onCategoryClick = onCategoryClick)
                         }
                     }
@@ -198,7 +205,10 @@ fun MoodGenreSleeve(
         ) {
             item.thumbnailUrl?.let { artwork ->
                 AsyncImage(
-                    model = artwork,
+                    model = com.music.bitchord.ui.graphics.rememberBrowseArtworkRequest(
+                        artwork.artworkAt(320),
+                        320,
+                    ),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     colorFilter = tone.duotone,
@@ -211,13 +221,11 @@ fun MoodGenreSleeve(
         Box(
             Modifier
                 .matchParentSize()
-                .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .24f), .62f to Color.Transparent)),
+                .background(MoodScrimBrush),
         )
         Text(
             text = item.title,
-            style = titleStyle.copy(
-                shadow = Shadow(Color.Black.copy(alpha = .35f), offset = Offset(0f, 1f), blurRadius = 6f),
-            ),
+            style = titleStyle,
             fontWeight = FontWeight.Bold,
             color = Color.White,
             maxLines = 2,
@@ -228,6 +236,11 @@ fun MoodGenreSleeve(
         )
     }
 }
+
+private val MoodScrimBrush = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = .28f),
+    .62f to Color.Transparent,
+)
 
 private class MoodTone(val stripe: Color, val placeholder: Color, val duotone: ColorFilter)
 

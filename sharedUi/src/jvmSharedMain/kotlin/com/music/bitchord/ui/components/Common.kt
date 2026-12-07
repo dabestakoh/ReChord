@@ -15,6 +15,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import com.music.bitchord.ui.player.MESH_CYCLE_MILLIS
 import com.music.bitchord.ui.player.MeshGradientBackground
@@ -60,6 +61,8 @@ import com.music.bitchord.ui.haptics.rememberHaptics
 import kotlin.math.abs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -368,11 +371,11 @@ fun SongRow(
 }
 
 /**
- * Wraps content with a swipe gesture revealing [QueueSwipeBackground] that
- * triggers [onSwipeToQueue] when swiped past 45% of width and snaps back.
- * If [onSwipeToQueue] is null, renders [content] directly.
+ * Lightweight swipe-to-queue wrapper: avoids Material 3 [SwipeToDismissBox],
+ * per-row [LaunchedEffect]s, and [snapshotFlow] collectors so scrolling through
+ * long song lists (Local Library, Library, Search, Detail) stays light on the
+ * UI thread.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SwipeToQueueBox(
     onSwipeToQueue: (() -> Unit)?,
@@ -385,77 +388,64 @@ fun SwipeToQueueBox(
     }
 
     val haptics = rememberHaptics()
-    val swipeStateHolder = remember { mutableStateOf<SwipeToDismissBoxState?>(null) }
-    var boxWidth by remember { mutableFloatStateOf(0f) }
-
     val currentOnSwipeToQueue by rememberUpdatedState(onSwipeToQueue)
+    val offsetX = remember { mutableFloatStateOf(0f) }
 
-    val swipeState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value != SwipeToDismissBoxValue.Settled && currentOnSwipeToQueue != null) {
-                val offset = try { swipeStateHolder.value?.requireOffset() ?: 0f } catch (e: Exception) { 0f }
-                // Only queue if the physical drag reached half the box width, ignoring short accidental flings.
-                if (abs(offset) >= boxWidth * 0.45f) {
-                    haptics.play(Haptic.Select)
-                    currentOnSwipeToQueue?.invoke()
-                }
-            }
-            false // never actually dismiss; snap back
-        },
-        positionalThreshold = { distance -> distance * 0.5f },
-    )
-    swipeStateHolder.value = swipeState
-
-    // The row reveals "Queue" from the first pixel of the drag, but it only
-    // *commits* past 45% of the width — so without this the label is a promise
-    // the finger can't check. One light tick at the crossing is the whole point:
-    // let go now and it queues.
-    LaunchedEffect(swipeState, boxWidth, swipeState.targetValue) {
-        if (boxWidth <= 0f || swipeState.targetValue == SwipeToDismissBoxValue.Settled) return@LaunchedEffect
-        val armAt = boxWidth * 0.45f
-        var armed = false
-        snapshotFlow { try { swipeState.requireOffset() } catch (e: Exception) { 0f } }
-            .collect { offset ->
-                val travelled = abs(offset)
-                when {
-                    !armed && travelled >= armAt -> {
+    Box(
+        modifier = modifier.pointerInput(Unit) {
+            var armed = false
+            detectHorizontalDragGestures(
+                onDragStart = { armed = false },
+                onHorizontalDrag = { _, dragAmount ->
+                    val maxDrag = size.width.toFloat().coerceAtLeast(1f)
+                    val next = (offsetX.floatValue + dragAmount).coerceIn(-maxDrag, maxDrag)
+                    offsetX.floatValue = next
+                    val armAt = maxDrag * 0.45f
+                    val travelled = abs(next)
+                    if (!armed && travelled >= armAt) {
                         armed = true
                         haptics.play(Haptic.Tick)
+                    } else if (armed && travelled < armAt * 0.8f) {
+                        armed = false
                     }
-                    // Silent, and with hysteresis: dragging back under the line
-                    // re-arms, but so does the spring-back after a successful
-                    // queue, and that must not buzz the same gesture twice.
-                    armed && travelled < armAt * 0.8f -> armed = false
-                }
-            }
-    }
-
-    SwipeToDismissBox(
-        state = swipeState,
-        modifier = modifier.onSizeChanged { boxWidth = it.width.toFloat() },
-        backgroundContent = { QueueSwipeBackground(swipeState) },
+                },
+                onDragEnd = {
+                    val threshold = size.width * 0.45f
+                    if (abs(offsetX.floatValue) >= threshold) {
+                        haptics.play(Haptic.Select)
+                        currentOnSwipeToQueue?.invoke()
+                    }
+                    offsetX.floatValue = 0f
+                    armed = false
+                },
+                onDragCancel = {
+                    offsetX.floatValue = 0f
+                    armed = false
+                },
+            )
+        },
     ) {
-        content()
+        if (offsetX.floatValue != 0f) {
+            QueueSwipeBackground(offsetProvider = { offsetX.floatValue })
+        }
+        Box(
+            Modifier.graphicsLayer {
+                translationX = offsetX.floatValue
+            },
+        ) {
+            content()
+        }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QueueSwipeBackground(swipeState: SwipeToDismissBoxState) {
-    // Only compose the 2 Icons + 2 Texts + StateFlow collector while a row is actively being swiped.
-    val isSwiping by remember(swipeState) {
-        androidx.compose.runtime.derivedStateOf {
-            swipeState.targetValue != SwipeToDismissBoxValue.Settled ||
-                swipeState.currentValue != SwipeToDismissBoxValue.Settled
-        }
-    }
-    if (!isSwiping) return
+private fun BoxScope.QueueSwipeBackground(offsetProvider: () -> Float) {
     val playNext by AppUi.host.swipeToPlayNext.collectAsStateWithLifecycle()
     Row(
         modifier = Modifier
-            .fillMaxSize()
+            .matchParentSize()
             .drawWithContent {
-                val offset = try { swipeState.requireOffset() } catch (e: Exception) { 0f }
+                val offset = offsetProvider()
                 if (offset > 0f) {
                     clipRect(left = 0f, top = 0f, right = offset, bottom = size.height) {
                         this@drawWithContent.drawContent()

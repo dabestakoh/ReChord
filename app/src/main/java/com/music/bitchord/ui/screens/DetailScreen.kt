@@ -742,18 +742,31 @@ fun DetailScreen(
     AnimatedContent(
         targetState = activeShelf,
         transitionSpec = {
+            val isPush = targetState != null
             if (reduceAnimation) {
-                EnterTransition.None togetherWith ExitTransition.None
-            } else if (targetState != null) {
+                if (isPush) {
+                    ContentTransform(
+                        targetContentEnter = slideInHorizontally(tween(160, easing = FastOutSlowInEasing)) { it },
+                        initialContentExit = slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { -it / 4 },
+                        targetContentZIndex = 1f,
+                    )
+                } else {
+                    ContentTransform(
+                        targetContentEnter = slideInHorizontally(tween(160, easing = FastOutSlowInEasing)) { -it / 4 },
+                        initialContentExit = slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { it },
+                        targetContentZIndex = 0f,
+                    )
+                }
+            } else if (isPush) {
                 ContentTransform(
-                    targetContentEnter = slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it },
-                    initialContentExit = slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 4 },
+                    targetContentEnter = fadeIn(tween(150, easing = FastOutSlowInEasing)),
+                    initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
                     targetContentZIndex = 1f,
                 )
             } else {
                 ContentTransform(
-                    targetContentEnter = slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 4 },
-                    initialContentExit = slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it },
+                    targetContentEnter = EnterTransition.None,
+                    initialContentExit = fadeOut(tween(140, easing = FastOutSlowInEasing)),
                     targetContentZIndex = 0f,
                 )
             }

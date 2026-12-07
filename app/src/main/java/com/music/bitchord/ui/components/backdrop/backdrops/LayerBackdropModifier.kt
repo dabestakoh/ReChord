@@ -19,23 +19,31 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
 import com.music.bitchord.ui.components.backdrop.internal.recordLayer
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-fun Modifier.layerBackdrop(backdrop: LayerBackdrop): Modifier =
-    this then LayerBackdropElement(backdrop)
+fun Modifier.layerBackdrop(
+    backdrop: LayerBackdrop,
+    frozen: () -> Boolean = { false },
+): Modifier = this then LayerBackdropElement(backdrop, frozen)
 
 private class LayerBackdropElement(
-    val backdrop: LayerBackdrop
+    val backdrop: LayerBackdrop,
+    val frozen: () -> Boolean,
 ) : ModifierNodeElement<LayerBackdropNode>() {
 
     override fun create(): LayerBackdropNode {
-        return LayerBackdropNode(backdrop)
+        return LayerBackdropNode(backdrop, frozen)
     }
 
     override fun update(node: LayerBackdropNode) {
         if (node.backdrop != backdrop) {
             node.backdrop.layerCoordinates = null
             node.backdrop = backdrop
+            node.hasRecorded = false
         }
+        node.frozen = frozen
         node.invalidateDraw()
     }
 
@@ -49,41 +57,48 @@ private class LayerBackdropElement(
         if (other !is LayerBackdropElement) return false
 
         if (backdrop != other.backdrop) return false
+        if (frozen != other.frozen) return false
 
         return true
     }
 
     override fun hashCode(): Int {
-        return backdrop.hashCode()
+        var result = backdrop.hashCode()
+        result = 31 * result + frozen.hashCode()
+        return result
     }
 }
 
 private class LayerBackdropNode(
-    var backdrop: LayerBackdrop
+    var backdrop: LayerBackdrop,
+    var frozen: () -> Boolean,
 ) : DrawModifierNode, GlobalPositionAwareModifierNode, Modifier.Node() {
 
+    var hasRecorded = false
+    private var thawJob: Job? = null
+
+    private fun scheduleThawRedraw() {
+        if (thawJob?.isActive == true) return
+        thawJob = coroutineScope.launch {
+            while (frozen()) delay(48L)
+            if (isAttached) invalidateDraw()
+        }
+    }
+
     override fun ContentDrawScope.draw() {
-        // Vendored change: record once and composite, rather than upstream's
-        // draw-then-record.
-        //
-        // Upstream draws the content to the screen and then draws all of it a
-        // second time into the layer, which puts the entire app through the draw
-        // pass twice on every frame the glass is switched on — and this node
-        // wraps the whole page, so "the entire app" is what that is. Recording
-        // first and then blitting the finished layer to the screen produces the
-        // same pixels off one pass.
-        //
-        // The layer is the node's own size, so this does clip anything a child
-        // paints outside its bounds. Nothing here does — the pages are lists
-        // inside a full-screen container — but a child that grew a shadow past
-        // the edge would lose it, which upstream would not.
-        // A degenerate size would record an empty layer, and unlike upstream there
-        // is no direct draw left to fall back on — the page would simply vanish.
         if (size.width < 1f || size.height < 1f) {
             drawContent()
             return
         }
+        // Skip whole-page offscreen recording while scrolling or navigating:
+        // glass consumers already hold their frozen capture until thaw.
+        if (hasRecorded && frozen()) {
+            scheduleThawRedraw()
+            drawContent()
+            return
+        }
         recordLayer(this@LayerBackdropNode, backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }
+        hasRecorded = true
         drawLayer(backdrop.graphicsLayer)
     }
 
@@ -94,6 +109,8 @@ private class LayerBackdropNode(
     }
 
     override fun onDetach() {
+        thawJob?.cancel()
+        thawJob = null
         backdrop.layerCoordinates = null
     }
 }
