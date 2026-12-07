@@ -106,9 +106,9 @@ private val LANDSCAPE_GUTTER_COMPACT = 20.dp
  * queue. The left column never moves, so a crossfade is the whole transition —
  * the same page being turned, not a panel being opened.
  */
-private const val LANDSCAPE_PANE_FADE_IN_MS = 220
-private const val LANDSCAPE_PANE_FADE_IN_DELAY_MS = 90
-private const val LANDSCAPE_PANE_FADE_OUT_MS = 140
+private const val LANDSCAPE_PANE_FADE_IN_MS = 150
+private const val LANDSCAPE_PANE_FADE_IN_DELAY_MS = 40
+private const val LANDSCAPE_PANE_FADE_OUT_MS = 90
 
 /** Which of its three things the player's content column is showing. */
 internal enum class PlayerPane { Main, Lyrics, Queue }

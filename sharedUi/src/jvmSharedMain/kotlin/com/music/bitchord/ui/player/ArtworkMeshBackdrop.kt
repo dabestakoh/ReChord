@@ -285,7 +285,7 @@ private fun FullBlurTrackFade(image: ImageBitmap?, history: BlurLayers, draw: Bo
     if (fade.targetState !in visible) visible.add(fade.targetState)
     val layers = visible.mapNotNull { bitmap ->
         key(bitmap) {
-            val alpha = fade.animateFloat(transitionSpec = { if (immediate) snap() else tween(320, easing = FastOutSlowInEasing) }) {
+            val alpha = fade.animateFloat(transitionSpec = { if (immediate) snap() else tween(220, easing = FastOutSlowInEasing) }) {
                 if (it == bitmap) 1f else 0f
             }
             bitmap?.let {
@@ -738,7 +738,7 @@ private const val MESH_BLUR_PASSES = 3
  * lands, or every fade is cut off partway and the backdrop never settles where
  * a frame actually put it.
  */
-private const val MESH_FADE_MS = 900
+private const val MESH_FADE_MS = 320
 
 /**
  * The most rows and columns of [source] that are actually looked at.

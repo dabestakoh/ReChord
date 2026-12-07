@@ -21,7 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val SONG_INFO_SLIDE_MS = 280
+private const val SONG_INFO_SLIDE_MS = 220
 private const val SONG_INFO_CONFIRM_MS = 1_000L
 
 /** Queue occurrences, not just recordings: the same recording can appear twice. */

@@ -53,9 +53,9 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
         private set
 
     private var job: Job? = null
-    private var awaitingId: String? = null
-    private var requestedTrack: String? = null
-    private var requestedDirection = 0f
+    private var awaitingId by mutableStateOf<String?>(null)
+    private var requestedTrack by mutableStateOf<String?>(null)
+    private var requestedDirection by mutableFloatStateOf(0f)
 
     // The promoted cover may already be composed before the swipe's SideEffect settles the offset.
     fun artworkOffset(currentTrack: Song): Float = when {
@@ -173,7 +173,7 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
             incomingDrop = 1f
             recordLanded = false
             job = scope.launch {
-                Animatable(1f).animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 210f)) {
+                Animatable(1f).animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 360f)) {
                     incomingDrop = value
                 }
                 incomingDrop = 0f
@@ -190,8 +190,8 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
             incomingDrop = 1f
             recordLanded = false
             job = scope.launch {
-                delay(110L)
-                Animatable(1f).animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 210f)) {
+                delay(70L)
+                Animatable(1f).animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 360f)) {
                     incomingDrop = value
                 }
                 incomingDrop = 0f
@@ -208,20 +208,20 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
         incomingDrop = 1f
         recordLanded = false
         job = scope.launch {
-            // Beat 1: tonearm clears to edge (110ms) while outgoing disc lifts smoothly off platter.
-            Animatable(0f).animateTo(1f, tween(120, easing = FastOutSlowInEasing)) {
+            // Beat 1: tonearm clears to edge while outgoing disc lifts smoothly off platter.
+            Animatable(0f).animateTo(1f, tween(90, easing = FastOutSlowInEasing)) {
                 outgoingLift = value
             }
             outgoingLift = 1f
             // Beat 2: horizontal swap at lifted height (both discs stay at elev = 1f).
-            Animatable(offset).animateTo(0f, tween(340, easing = FastOutSlowInEasing)) {
+            Animatable(offset).animateTo(0f, tween(230, easing = FastOutSlowInEasing)) {
                 offset = value
             }
             offset = 0f
             isButtonSwapping = false
             outgoingLift = 0f
             // Beat 3: now centered over the spindle, drop straight down onto the platter.
-            Animatable(1f).animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 210f)) {
+            Animatable(1f).animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 360f)) {
                 incomingDrop = value
             }
             incomingDrop = 0f
@@ -233,7 +233,7 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
     private suspend fun settle(target: Float, velocity: Float) {
         Animatable(offset).animateTo(
             target,
-            spring(dampingRatio = 0.94f, stiffness = 330f, visibilityThreshold = 0.001f),
+            spring(dampingRatio = 0.92f, stiffness = 460f, visibilityThreshold = 0.001f),
             initialVelocity = velocity.coerceIn(-4f, 4f),
         ) { offset = value }
         offset = target

@@ -258,7 +258,7 @@ private val BANNER_FOOT_DROP = 26.dp
  * way up has a fifth of the journey left and gets a fifth of the time for it.
  * Only the toggle, which travels end to end, ever spends all of it.
  */
-private const val QUEUE_TRAVEL_MS = 420
+private const val QUEUE_TRAVEL_MS = 280
 /**
  * How far up the sleeve has to have been dragged for a release to carry on
  * opening the queue rather than falling back, as a share of the sleeve's travel.
@@ -381,7 +381,7 @@ private const val SUBVIEW_STATUS_SCRIM_MIN_ALPHA = 0.40f
 private const val MESH_REFRESH_MS = 3_000L
 
 /** How long the mesh's seam takes to reach a clip's edge, in step with the clip's own fade. */
-private const val MESH_SEAM_MOVE_MS = 320
+private const val MESH_SEAM_MOVE_MS = 220
 
 /**
  * The widest portrait clip that still gets [PortraitClipScrim]. Narrower than a
@@ -468,6 +468,7 @@ private fun LegacyMeshBackdrop(
         palette = palette,
         trackKey = trackKey,
         modifier = modifier,
+        colorFadeMillis = 420,
         mix = mix,
         snapKey = snapKey,
         settled = requestedSnap != null,
@@ -575,7 +576,7 @@ private const val ARTWORK_DRAG_SHRINK_SCALE = 0.94f
  * bounce is the signature.
  */
 private val ArtworkScaleEasing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
-private const val ARTWORK_SCALE_DURATION_MS = 500
+private const val ARTWORK_SCALE_DURATION_MS = 250
 
 /**
  * How far a tall screen is allowed to push the transport from the blocks either
@@ -784,9 +785,9 @@ private const val LYRICS_CONTROLS_IDLE_MS = 5_000L
 /** Default Spotify Canvas delay before its optional automatic collapse. */
 private const val SPOTIFY_CANVAS_CONTROLS_IDLE_MS = 5_000L
 /** One shared travel time keeps the deck, credits and stats moving as a unit. */
-private const val SPOTIFY_CANVAS_CONTROLS_ANIMATION_MS = 420
+private const val SPOTIFY_CANVAS_CONTROLS_ANIMATION_MS = 280
 /** The deck's fade back in on returning from lyrics or the queue. */
-private const val PLAYER_DECK_FADE_IN_MS = 700
+private const val PLAYER_DECK_FADE_IN_MS = 320
 /** Shared top-only scrim transition for the Canvas lower deck. */
 private const val SPOTIFY_DECK_TOP_FADE_FRACTION = 0.28f
 
@@ -1108,7 +1109,7 @@ fun NowPlayingScreen(
     }
     val trackAccent by animateColorAsState(
         targetValue = accentTarget,
-        animationSpec = tween(durationMillis = 380),
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "trackArtworkAccent",
     )
     LaunchedEffect(accentTarget, artworkAnalysis.unavailable, resolvedAccent) {
@@ -1632,7 +1633,7 @@ fun NowPlayingScreen(
         targetValue = if (isPlaying) 1f else PAUSED_ART_SCALE,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessLow,
+            stiffness = 420f,
         ),
         label = "artScale",
     )
@@ -2899,8 +2900,11 @@ fun NowPlayingScreen(
                         fullArtworkBlurContent(
                             backgroundModifier
                                 .recordBackdrop(backdropLayer)
-                                .hazeSource(playerHaze)
-                                .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = -1f) else Modifier),
+                                .then(
+                                    if (frostOff) Modifier else Modifier
+                                        .hazeSource(playerHaze)
+                                        .hazeSource(queueHaze, zIndex = -1f),
+                                ),
                         )
                     },
                     artwork = { artworkModifier ->
@@ -3161,14 +3165,14 @@ fun NowPlayingScreen(
                         (!spotifyCanvasPresentation || lyricsOpen || queueOpen) &&
                         (!artworkMeshBackdrop || lyricsOpen || queueOpen)
                     ) 1f else 0f,
-                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                     label = "fullArtworkBackdropCrossfade",
                 )
                 Box(
                     Modifier
                         .fillMaxSize()
                         .recordBackdrop(backdropLayer)
-                        .hazeSource(playerHaze, zIndex = -1f),
+                        .then(if (frostOff) Modifier else Modifier.hazeSource(playerHaze, zIndex = -1f)),
                 ) {
                     if (legacyMeshBackdrop) {
                         LegacyMeshBackdrop(

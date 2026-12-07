@@ -30,6 +30,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animateFloatAsState
@@ -258,11 +259,6 @@ internal fun AlternateNowPlaying(
     val artHold = Modifier.openLayoutOnHold(onOpenPicker)
     val accent = LocalPlayerAccent.current
     val base = Color(0xFF141417)
-    val smoothBackdrop by animateColorAsState(
-        targetValue = artworkBackdrop.takeUnless { it == Color.Unspecified || it == Color.White } ?: Color(0xFF3E4147),
-        animationSpec = if (reduceAnimation) snap() else tween(650),
-        label = "alternateBackdropTone",
-    )
     val swipe = rememberAlternateTrackSwipe(
         song, previousSong, nextSong, pane == PlayerPane.Main && !reduceAnimation, record = vinyl && vinylDropAnimation,
     )
@@ -272,6 +268,39 @@ internal fun AlternateNowPlaying(
     val nextAnalysis = rememberArtworkPlayerAnalysis(nextArt)
     val prevColor = prevAnalysis.accent ?: Color.Unspecified
     val nextColor = nextAnalysis.accent ?: Color.Unspecified
+    // Remember recently resolved neighbor colors by track identity so committing a swipe
+    // or track skip transitions straight to the incoming track's real accent on frame 0
+    // instead of snapping back to the previous track's color while analysis resolves.
+    val knownTrackAccents = remember { LinkedHashMap<String, Color>(8) }
+    var lastCommittedTrackId by remember { mutableStateOf<String?>(null) }
+    var lastCommittedAccent by remember { mutableStateOf<Color?>(null) }
+    val resolvedCurrentAccent = artworkBackdrop.takeUnless { it == Color.Unspecified || it == Color.White }
+    val trackJustChanged = lastCommittedTrackId != null && lastCommittedTrackId != song.swipeIdentity
+    val stalePrevAccent = trackJustChanged && resolvedCurrentAccent == lastCommittedAccent
+    SideEffect {
+        previousSong?.swipeIdentity?.let { id ->
+            prevColor.takeUnless { it == Color.Unspecified || it == Color.White }?.let { knownTrackAccents[id] = it }
+        }
+        nextSong?.swipeIdentity?.let { id ->
+            nextColor.takeUnless { it == Color.Unspecified || it == Color.White }?.let { knownTrackAccents[id] = it }
+        }
+        if (knownTrackAccents.size > 8) {
+            knownTrackAccents.iterator().let { if (it.hasNext()) { it.next(); it.remove() } }
+        }
+        if (!stalePrevAccent && resolvedCurrentAccent != null) {
+            lastCommittedTrackId = song.swipeIdentity
+            lastCommittedAccent = resolvedCurrentAccent
+        }
+    }
+    val backdropTarget = when {
+        stalePrevAccent -> knownTrackAccents[song.swipeIdentity] ?: resolvedCurrentAccent ?: Color(0xFF3E4147)
+        else -> resolvedCurrentAccent ?: knownTrackAccents[song.swipeIdentity] ?: Color(0xFF3E4147)
+    }
+    val smoothBackdrop by animateColorAsState(
+        targetValue = backdropTarget,
+        animationSpec = if (reduceAnimation) snap() else tween(260, easing = FastOutSlowInEasing),
+        label = "alternateBackdropTone",
+    )
     val vinylStyle by PlayerSettings.vinylAppearance.collectAsStateWithLifecycle()
     val vinylLandscapeFullDisc by PlayerSettings.vinylLandscapeFullDisc.collectAsStateWithLifecycle()
     val lessBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -318,7 +347,15 @@ internal fun AlternateNowPlaying(
     }
     var seekingArm by remember { mutableStateOf(false) }
     var tonearmSeated by remember { mutableStateOf(true) }
-    val vinylRecordLanded = if (!vinyl || reduceAnimation || !vinylDropAnimation) true else swipe.isRecordLanded(song)
+    // Derived booleans prevent AlternateNowPlaying from recomposing on every 16ms drag/drop frame.
+    val vinylRecordLanded by remember(vinyl, reduceAnimation, vinylDropAnimation, swipe, song) {
+        androidx.compose.runtime.derivedStateOf {
+            if (!vinyl || reduceAnimation || !vinylDropAnimation) true else swipe.isRecordLanded(song)
+        }
+    }
+    val swipingNow by remember(swipe, song) {
+        androidx.compose.runtime.derivedStateOf { abs(swipe.artworkOffset(song)) > 0.001f }
+    }
     LaunchedEffect(vinyl, vinylStyle, previousSong?.swipeIdentity, nextSong?.swipeIdentity, prevColor, nextColor, prevArt, nextArt) {
         if (!vinyl) return@LaunchedEffect
         val prev = previousSong
@@ -337,11 +374,9 @@ internal fun AlternateNowPlaying(
         swipe, previousSong, nextSong, artworkStride, reduceAnimation, onSwipePrevious, onNext,
         controlsLocked, onBlockedControl,
     )
-    val textOpacity by animateFloatAsState(
-        (1f - abs(swipe.artworkOffset(song)) * 3.5f).coerceIn(0f, 1f),
-        animationSpec = if (reduceAnimation) snap() else tween(130),
-        label = "alternateTrackText",
-    )
+    val textOpacity: () -> Float = {
+        (1f - abs(swipe.artworkOffset(song)) * 3.5f).coerceIn(0f, 1f)
+    }
     val tracks = remember(song, previousSong, nextSong) {
         listOfNotNull(previousSong?.let { -1 to it }, 0 to song, nextSong?.let { 1 to it })
     }
@@ -400,19 +435,30 @@ internal fun AlternateNowPlaying(
             }
         }) {
             if (!vinyl) {
-                val swipingBackdrop = abs(swipe.artworkOffset(song)) > 0.001f
-                for ((slot, track) in tracks) {
-                    if (slot != 0 && !swipingBackdrop) continue
-                    key(track.swipeIdentity) {
-                        val mesh = rememberArtworkMesh(when (slot) {
-                            -1 -> prevArt
-                            1 -> nextArt
-                            else -> artworkUrl
-                        })
-                        if (mesh != null) {
-                            ArtworkMeshBackdrop(mesh, Modifier.graphicsLayer {
-                                alpha = 0.36f * (1f - abs(slot + swipe.artworkOffset(song))).coerceIn(0f, 1f)
-                            })
+                // Keep slot 0's ArtworkMeshBackdrop mounted and unkeyed so track changes
+                // crossfade directly from the previous mesh to the new mesh without unmounting.
+                val currentMesh = rememberArtworkMesh(artworkUrl)
+                ArtworkMeshBackdrop(
+                    currentMesh,
+                    Modifier.graphicsLayer {
+                        alpha = if (currentMesh != null) {
+                            0.36f * (1f - abs(swipe.artworkOffset(song))).coerceIn(0f, 1f)
+                        } else 0f
+                    },
+                )
+                if (swipingNow) {
+                    for ((slot, track) in tracks) {
+                        if (slot == 0) continue
+                        key(track.swipeIdentity) {
+                            val mesh = rememberArtworkMesh(if (slot == -1) prevArt else nextArt)
+                            if (mesh != null) {
+                                ArtworkMeshBackdrop(
+                                    mesh,
+                                    Modifier.graphicsLayer {
+                                        alpha = 0.36f * (1f - abs(slot + swipe.artworkOffset(song))).coerceIn(0f, 1f)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -569,7 +615,7 @@ internal fun AlternateNowPlaying(
                                         }
                                     } else if (vinyl) {
                                         val drag = onScrub.takeIf { canSeek && pane == PlayerPane.Main }
-                                        val swipingNow = abs(swipe.artworkOffset(song)) > 0.001f
+                                        
                                         val landscapeVinylTravelPx = with(density) { (stageMaxWidth * 1.06f).toPx() }
                                         Box(Modifier.fillMaxSize().then(gesture).then(artHold)) {
                                             for ((slot, track) in tracks) {
@@ -651,7 +697,7 @@ internal fun AlternateNowPlaying(
                                                 visualizerLevels = { visualizerLevels },
                                                 visualizerTick = { visualizerTick.longValue },
                                             ) {
-                                                val swipingNow = abs(swipe.artworkOffset(song)) > 0.001f
+                                                
                                                 for ((slot, track) in tracks) {
                                                     if (slot != 0 && !swipingNow) continue
                                                     key(track.swipeIdentity) {
@@ -699,7 +745,7 @@ internal fun AlternateNowPlaying(
                                                 if (reduceAnimation) {
                                                     fadeIn(snap()) togetherWith fadeOut(snap())
                                                 } else {
-                                                    fadeIn(tween(180, delayMillis = 80)) togetherWith fadeOut(tween(110))
+                                                    fadeIn(tween(150, delayMillis = 40)) togetherWith fadeOut(tween(90))
                                                 }
                                             },
                                             label = "alternateLandscapePane",
@@ -717,7 +763,7 @@ internal fun AlternateNowPlaying(
                                                                 Modifier
                                                                     .fillMaxWidth()
                                                                     .onGloballyPositioned { creditsTitleCoords = it }
-                                                                    .graphicsLayer { alpha = textOpacity },
+                                                                    .graphicsLayer { alpha = textOpacity() },
                                                             ) {
                                                                 PlayerLayoutCredits(song, onOpenAlbum, onOpenArtist)
                                                             }
@@ -761,7 +807,7 @@ internal fun AlternateNowPlaying(
                                                                 Box(
                                                                     Modifier
                                                                         .fillMaxWidth()
-                                                                        .graphicsLayer { alpha = textOpacity },
+                                                                        .graphicsLayer { alpha = textOpacity() },
                                                                     contentAlignment = Alignment.CenterStart,
                                                                 ) {
                                                                     if (active) key(song.swipeIdentity) { lyrics() }
@@ -781,7 +827,7 @@ internal fun AlternateNowPlaying(
                                                                     .weight(1f)
                                                                     .clipToBounds()
                                                                     .graphicsLayer {
-                                                                        alpha = textOpacity
+                                                                        alpha = textOpacity()
                                                                         val maxShift = if (narrowLandscape) 6.dp else 10.dp
                                                                         translationX = posterSidewaysSeekExpand * maxShift.toPx()
                                                                     },
@@ -810,8 +856,8 @@ internal fun AlternateNowPlaying(
                                 if (vinylMain) 1f else 0f,
                                 animationSpec = when {
                                     reduceAnimation -> snap()
-                                    vinylMain -> tween(durationMillis = 145, delayMillis = 105)
-                                    else -> tween(durationMillis = 100)
+                                    vinylMain -> tween(durationMillis = 120, delayMillis = 45)
+                                    else -> tween(durationMillis = 85)
                                 },
                                 label = "vinylPaneAlpha",
                             )
@@ -819,8 +865,8 @@ internal fun AlternateNowPlaying(
                                 if (vinylMain) 0f else 1f,
                                 animationSpec = when {
                                     reduceAnimation -> snap()
-                                    vinylMain -> spring(dampingRatio = 0.86f, stiffness = 285f)
-                                    else -> spring(dampingRatio = 0.90f, stiffness = 420f)
+                                    vinylMain -> spring(dampingRatio = 0.88f, stiffness = 460f)
+                                    else -> spring(dampingRatio = 0.90f, stiffness = 520f)
                                 },
                                 label = "vinylPaneSlide",
                             )
@@ -841,7 +887,7 @@ internal fun AlternateNowPlaying(
                                             translationY = -vinylSlide * (size.height / 12f)
                                         }
                                     Box(vinylStageModifier) {
-                                        val swipingNow = abs(swipe.artworkOffset(song)) > 0.001f
+                                        
                                         for ((slot, track) in tracks) {
                                             val current = slot == 0
                                             if (!current && !swipingNow) continue
@@ -916,12 +962,12 @@ internal fun AlternateNowPlaying(
                                                 fadeIn(snap()) togetherWith fadeOut(snap())
                                             } else {
                                                 val forward = targetState != PlayerPane.Main
-                                                val enter = slideInVertically(spring(dampingRatio = 0.86f, stiffness = 285f)) {
+                                                val enter = slideInVertically(spring(dampingRatio = 0.88f, stiffness = 460f)) {
                                                     if (forward) min(it / 4, 132) else -it / 12
-                                                } + fadeIn(tween(durationMillis = 145, delayMillis = 105))
-                                                val exit = slideOutVertically(spring(dampingRatio = 0.90f, stiffness = 420f)) {
+                                                } + fadeIn(tween(durationMillis = 120, delayMillis = 45))
+                                                val exit = slideOutVertically(spring(dampingRatio = 0.90f, stiffness = 520f)) {
                                                     if (forward) -it / 12 else min(it / 4, 132)
-                                                } + fadeOut(tween(durationMillis = 100))
+                                                } + fadeOut(tween(durationMillis = 85))
                                                 enter togetherWith exit
                                             }
                                         },
@@ -1017,7 +1063,7 @@ internal fun AlternateNowPlaying(
                                                                             visualizerLevels = { visualizerLevels },
                                                                             visualizerTick = { visualizerTick.longValue },
                                                                         ) {
-                                                                            val swipingNow = abs(swipe.artworkOffset(song)) > 0.001f
+                                                                            
                                                                             for ((slot, track) in tracks) {
                                                                                 if (slot != 0 && !swipingNow) continue
                                                                                 key(track.swipeIdentity) {
@@ -1038,7 +1084,7 @@ internal fun AlternateNowPlaying(
                                                                         Modifier.fillMaxWidth().weight(1f)
                                                                             .padding(start = 20.dp, end = if (compact) 20.dp else 72.dp)
                                                                             .graphicsLayer {
-                                                                                alpha = textOpacity
+                                                                                alpha = textOpacity()
                                                                                 translationY = posterSeekExpand * 14.dp.toPx()
                                                                             },
                                                                     ) { if (active) key(song.swipeIdentity) { lyrics() } }
@@ -1135,7 +1181,7 @@ internal fun AlternateNowPlaying(
                                                                 .fillMaxWidth()
                                                                 .onGloballyPositioned { creditsTitleCoords = it }
                                                                 .graphicsLayer {
-                                                                    alpha = if (pane == PlayerPane.Main) textOpacity else 1f
+                                                                    alpha = if (pane == PlayerPane.Main) textOpacity() else 1f
                                                                 },
                                                         ) {
                                                             PlayerLayoutCredits(song, onOpenAlbum, onOpenArtist)
@@ -1149,7 +1195,7 @@ internal fun AlternateNowPlaying(
                                                             // Reserve the same placement for the credits across all three panes.
                                                             Box(
                                                                 Modifier.fillMaxWidth().height(32.dp).clipToBounds().graphicsLayer {
-                                                                    alpha = textOpacity
+                                                                    alpha = textOpacity()
                                                                 },
                                                                 contentAlignment = Alignment.CenterStart,
                                                             ) {
@@ -1484,7 +1530,7 @@ private fun rememberPosterRimExpand(
                 expand.snapTo(0f)
             } else {
                 delay(POSTER_RELEASE_HOLD_MS)
-                expand.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 170f))
+                expand.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 420f))
             }
         }
     }
@@ -1501,7 +1547,7 @@ private fun rememberPosterRimExpand(
             expand.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 340f))
             delay(POSTER_START_PEEK_MS)
             if (!seeking) {
-                expand.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 170f))
+                expand.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 420f))
             }
         }
     }

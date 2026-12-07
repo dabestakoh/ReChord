@@ -991,7 +991,7 @@ internal fun VinylTonearm(
     )
     val pauseLift by animateFloatAsState(
         if (!isPlaying && !seeking) 0.42f else 0f,
-        animationSpec = if (reduced) snap() else spring(dampingRatio = 0.82f, stiffness = 240f),
+        animationSpec = if (reduced) snap() else spring(dampingRatio = 0.84f, stiffness = 420f),
         label = "tonearmPauseLift",
     )
     val seekArcAlpha by animateFloatAsState(
@@ -1027,19 +1027,19 @@ internal fun VinylTonearm(
                 trip.snapTo(0f)
                 traveling = true
                 // Lift needle and clear to outer resting edge immediately.
-                trip.animateTo(0.2f, tween(110, easing = LinearEasing))
+                trip.animateTo(0.2f, tween(80, easing = LinearEasing))
             } else {
                 traveling = true
             }
         } else if (traveling || trip.value < 1f) {
             // Record just landed on the platter: finish clearing if mid-lift, then glide to groove & lower needle.
             if (trip.value < 0.2f) {
-                val remMs = (((0.2f - trip.value) / 0.2f) * 90f).roundToInt().coerceAtLeast(16)
+                val remMs = (((0.2f - trip.value) / 0.2f) * 70f).roundToInt().coerceAtLeast(16)
                 trip.animateTo(0.2f, tween(remMs, easing = LinearEasing))
             }
-            withTimeoutOrNull(350) { snapshotFlow { duration }.first { it > 0L } }
-            trip.animateTo(0.8f, tween(250, easing = FastOutSlowInEasing))
-            trip.animateTo(1f, tween(120, easing = LinearEasing))
+            withTimeoutOrNull(250) { snapshotFlow { duration }.first { it > 0L } }
+            trip.animateTo(0.8f, tween(180, easing = FastOutSlowInEasing))
+            trip.animateTo(1f, tween(85, easing = LinearEasing))
             traveling = false
             reportSeated(true)
         } else {
