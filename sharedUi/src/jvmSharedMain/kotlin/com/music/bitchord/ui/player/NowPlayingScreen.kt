@@ -1969,6 +1969,8 @@ fun NowPlayingScreen(
         hasPrevious = hasPrevious,
         hasNext = hasNext,
         animate = !reduceAnimation && !videoPresentation,
+        artPx = artPx,
+        prefetch = !layoutPreview && layout == NowPlayingLayout.DEFAULT && !videoPresentation,
     )
 
     val startInfoDrag by rememberUpdatedState {
@@ -2967,8 +2969,8 @@ fun NowPlayingScreen(
                                 }
                             } else null,
                             coverOffsetFraction = if (!videoPresentation) ({ if (docking()) 0f else defaultCoverSwipe.swipe.artworkOffset(song) }) else null,
-                            prevCover = defaultCoverSwipe.previousArt,
-                            nextCover = defaultCoverSwipe.nextArt,
+                            prevCover = defaultCoverSwipe.previousRequest ?: defaultCoverSwipe.previousArt,
+                            nextCover = defaultCoverSwipe.nextRequest ?: defaultCoverSwipe.nextArt,
                             prevKey = defaultCoverSwipe.previousSong?.swipeIdentity,
                             nextKey = defaultCoverSwipe.nextSong?.swipeIdentity,
                             modifier = artworkModifier

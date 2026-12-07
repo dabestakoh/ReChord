@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellati
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -27,6 +28,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import kotlin.math.abs
@@ -352,6 +354,8 @@ internal class DefaultCoverSwipeState(
     var nextSong: Song? by mutableStateOf(null)
     var previousArt: String? by mutableStateOf(null)
     var nextArt: String? by mutableStateOf(null)
+    var previousRequest: coil3.request.ImageRequest? by mutableStateOf(null)
+    var nextRequest: coil3.request.ImageRequest? by mutableStateOf(null)
     var artworkWidthPx: Float by mutableFloatStateOf(0f)
 }
 
@@ -363,11 +367,25 @@ internal fun rememberDefaultCoverSwipeState(
     hasPrevious: Boolean,
     hasNext: Boolean,
     animate: Boolean,
+    artPx: Int = ART_PX,
+    prefetch: Boolean = true,
 ): DefaultCoverSwipeState {
+    val context = coil3.compose.LocalPlatformContext.current
     val prev = queue.getOrNull(queueIndex - 1).takeIf { queueIndex > 0 && hasPrevious }
     val next = queue.getOrNull(queueIndex + 1).takeIf { queueIndex >= 0 && hasNext }
-    val prevCoverUrl = rememberRemoteArtworkUrl(prev)
-    val nextCoverUrl = rememberRemoteArtworkUrl(next)
+    val prevCoverUrl = rememberRemoteArtworkUrl(prev)?.artworkAt(artPx)
+    val nextCoverUrl = rememberRemoteArtworkUrl(next)?.artworkAt(artPx)
+    val prevReq = remember(context, prevCoverUrl, artPx) {
+        prevCoverUrl?.let { playerCoverRequest(context, it, artPx).build() }
+    }
+    val nextReq = remember(context, nextCoverUrl, artPx) {
+        nextCoverUrl?.let { playerCoverRequest(context, it, artPx).build() }
+    }
+    LaunchedEffect(context, prefetch, prev?.swipeIdentity, next?.swipeIdentity, prevCoverUrl, nextCoverUrl, artPx) {
+        if (!prefetch) return@LaunchedEffect
+        if (nextCoverUrl != null) launch { predecodePlayerCover(context, nextCoverUrl, artPx) }
+        if (prevCoverUrl != null) launch { predecodePlayerCover(context, prevCoverUrl, artPx) }
+    }
     val swipe = rememberAlternateTrackSwipe(
         song = song,
         previous = prev,
@@ -380,6 +398,8 @@ internal fun rememberDefaultCoverSwipeState(
         nextSong = next
         previousArt = prevCoverUrl
         nextArt = nextCoverUrl
+        previousRequest = prevReq
+        nextRequest = nextReq
     }
 }
 
@@ -392,7 +412,7 @@ internal fun DefaultSwipeNeighborCovers(
     state.previousSong?.let { prev ->
         key(prev.swipeIdentity) {
             LayoutArtwork(
-                state.previousArt,
+                state.previousRequest ?: state.previousArt,
                 Modifier.fillMaxSize().graphicsLayer {
                     translationX = (-1f + offsetFraction) * size.width
                 },
@@ -402,7 +422,7 @@ internal fun DefaultSwipeNeighborCovers(
     state.nextSong?.let { next ->
         key(next.swipeIdentity) {
             LayoutArtwork(
-                state.nextArt,
+                state.nextRequest ?: state.nextArt,
                 Modifier.fillMaxSize().graphicsLayer {
                     translationX = (1f + offsetFraction) * size.width
                 },

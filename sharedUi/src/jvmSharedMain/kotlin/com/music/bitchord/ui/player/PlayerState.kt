@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImagePainter
 import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasSource
 import com.music.bitchord.data.model.PLAYER_ART_MEMORY_CACHE_KEY_EXTRA
@@ -120,6 +121,47 @@ internal fun playerCoverRequest(
         .memoryCacheKeyExtra(PLAYER_ART_MEMORY_CACHE_KEY_EXTRA, artPx.toString())
 
 /**
+ * Tracks Coil [MemoryCache.Key]s for recently pre-decoded adjacent player covers so
+ * [rememberPlayerArtwork] can use the incoming track's own cached bitmap on frame 0
+ * instead of flashing the previous track's [holdOver] placeholder during swipe/skip.
+ */
+internal object PreloadedCoverKeys {
+    private val keys = object : LinkedHashMap<Pair<String, Int>, MemoryCache.Key>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, Int>, MemoryCache.Key>?): Boolean =
+            size > 8
+    }
+
+    @Synchronized
+    fun record(artUrl: String, artPx: Int, key: MemoryCache.Key?) {
+        if (key != null) keys[artUrl to artPx] = key
+    }
+
+    @Synchronized
+    fun getIfCached(context: PlatformContext, artUrl: String, artPx: Int): MemoryCache.Key? {
+        val key = keys[artUrl to artPx] ?: return null
+        val present = SingletonImageLoader.get(context).memoryCache?.get(key) != null
+        if (!present) {
+            keys.remove(artUrl to artPx)
+            return null
+        }
+        return key
+    }
+}
+
+internal suspend fun predecodePlayerCover(
+    context: PlatformContext,
+    artUrl: String?,
+    artPx: Int,
+) {
+    if (artUrl == null) return
+    val request = playerCoverRequest(context, artUrl, artPx).build()
+    val result = SingletonImageLoader.get(context).execute(request)
+    if (result is SuccessResult) {
+        PreloadedCoverKeys.record(artUrl, artPx, result.memoryCacheKey)
+    }
+}
+
+/**
  * The player's cover: the one request every surface draws it from, whether it
  * has loaded, and the bounded retries after a failure.
  *
@@ -204,7 +246,8 @@ internal fun rememberPlayerArtwork(remoteArt: String?, artPx: Int = ART_PX): Pla
     val artUrl = remoteArt?.artworkAt(artPx)
     val last = remember(artPx) { arrayOfNulls<PlayerArtwork>(1) }
     val art = remember(artUrl, artPx) {
-        PlayerArtwork(artUrl, context, holdOver = last[0]?.lastCover, artPx = artPx).also { last[0] = it }
+        val preloaded = artUrl?.let { PreloadedCoverKeys.getIfCached(context, it, artPx) }
+        PlayerArtwork(artUrl, context, holdOver = preloaded ?: last[0]?.lastCover, artPx = artPx).also { last[0] = it }
     }
     LaunchedEffect(artUrl, art.failed) {
         // A track with no artwork at all fails immediately and would fail

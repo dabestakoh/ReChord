@@ -316,8 +316,8 @@ internal fun LandscapeArtwork(
     videoRendered: Boolean = false,
     video: (@Composable BoxScope.() -> Unit)? = null,
     coverOffsetFraction: (() -> Float)? = null,
-    prevCover: String? = null,
-    nextCover: String? = null,
+    prevCover: Any? = null,
+    nextCover: Any? = null,
     prevKey: String? = null,
     nextKey: String? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
@@ -349,27 +349,12 @@ internal fun LandscapeArtwork(
                     modifier = Modifier.fillMaxSize(0.36f),
                 )
             }
-            val swipeContext = coil3.compose.LocalPlatformContext.current
-            val prevRequest = remember(swipeContext, prevCover) {
-                if (prevCover is String) playerCoverRequest(swipeContext, prevCover).build() else prevCover
-            }
-            val nextRequest = remember(swipeContext, nextCover) {
-                if (nextCover is String) playerCoverRequest(swipeContext, nextCover).build() else nextCover
-            }
-            // Pre-decode adjacent covers under the exact playerCoverRequest cache key
-            // so snapping to next/previous hits Coil's memory cache on frame 0 without
-            // flashing the old cover's holdOver placeholder.
-            androidx.compose.runtime.LaunchedEffect(swipeContext, prevKey, nextKey, prevRequest, nextRequest) {
-                val loader = coil3.SingletonImageLoader.get(swipeContext)
-                (nextRequest as? coil3.request.ImageRequest)?.let { loader.enqueue(it) }
-                (prevRequest as? coil3.request.ImageRequest)?.let { loader.enqueue(it) }
-            }
             val swipeOffset = if (!videoRendered) coverOffsetFraction?.invoke() ?: 0f else 0f
             if (kotlin.math.abs(swipeOffset) > 0.001f) {
                 if (prevKey != null) {
                     key(prevKey) {
                         LayoutArtwork(
-                            prevRequest,
+                            prevCover,
                             Modifier.fillMaxSize().graphicsLayer {
                                 translationX = (-1f + swipeOffset) * size.width
                             },
@@ -379,7 +364,7 @@ internal fun LandscapeArtwork(
                 if (nextKey != null) {
                     key(nextKey) {
                         LayoutArtwork(
-                            nextRequest,
+                            nextCover,
                             Modifier.fillMaxSize().graphicsLayer {
                                 translationX = (1f + swipeOffset) * size.width
                             },
