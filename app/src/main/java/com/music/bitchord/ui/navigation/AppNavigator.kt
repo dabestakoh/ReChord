@@ -164,12 +164,8 @@ sealed interface AppDestination {
     /** Combined stack depth used to distinguish push vs pop slide directions. */
     val depth: Int
 
-    /**
-     * Single shared slot for all top-level tabs so switching between visited
-     * tabs never disposes and cold-recomposes an entire screen.
-     */
-    data object Tabs : AppDestination {
-        override val key: String get() = "tabs"
+    data class Tab(val index: Int) : AppDestination {
+        override val key: String get() = "tab:$index"
         override val depth: Int get() = 0
     }
 

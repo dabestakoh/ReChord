@@ -124,7 +124,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
@@ -1354,10 +1353,10 @@ private fun BitChordApp(
         }
     }
 
-    val homeListState = rememberPrefetchedListState(3)
-    val exploreListState = rememberPrefetchedListState(2)
+    val homeListState = rememberLazyListState()
+    val exploreListState = rememberLazyListState()
     val moodGenreListState = rememberLazyListState()
-    val libraryListState = rememberPrefetchedListState(3)
+    val libraryListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
     val libraryShowAllGridState = rememberLazyGridState()
     val moodsGridState = rememberLazyGridState()
@@ -3010,14 +3009,13 @@ private fun BitChordApp(
                 LaunchedEffect(visibleEntry?.id, detail?.browseId, selectedTab) {
                     GlassMotion.nav.moved()
                 }
-                val visitedTabs = rememberVisitedTabs(selectedTab)
                 val stackDepth = navigator.entries.size + detailStack.size
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
                     targetState = when {
                         visibleEntry != null -> AppDestination.Route(visibleEntry, depth = stackDepth)
                         detail != null -> AppDestination.Release(detail.browseId, depth = stackDepth)
-                        else -> AppDestination.Tabs
+                        else -> AppDestination.Tab(selectedTab)
                     },
                     // A route's entry is copied when the release pages under it
                     // change, which is not a different page.
@@ -3597,8 +3595,7 @@ private fun BitChordApp(
                                     null
                                 },
                             )
-                        } else WarmTabsHost(visitedTabs, selectedTab) { tabIndex ->
-                            when (tabIndex) {
+                        } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
                             TAB_HOME -> HomeScreen(
                                 state = visibleHomeState,
                                 listState = homeListState,
@@ -3655,7 +3652,7 @@ private fun BitChordApp(
                                 onMoodClick = playMood.takeIf { HomeSections.visible(HomeSections.MOODS, homeSections) },
                                 onMoodsShowAll = { navigator.push(AppRoute.Moods) },
                                 // Nothing on Home is seen while the greeting covers it.
-                                artworkMotion = artworkMotion && selectedTab == TAB_HOME,
+                                artworkMotion = artworkMotion,
                                 replayYear = replayYearBadge,
                                 onTopPickLongPress = { pick ->
                                     handleTopPickLongPress(pick, player.song, openSongMenu, openBrowseMenu)
@@ -3930,7 +3927,6 @@ private fun BitChordApp(
                                 links = libraryLinks(),
                                 deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems,
                             )
-                            }
                         }
                     }
                     // A pushed page keeps its saved state — a scroll position,
@@ -7239,13 +7235,6 @@ private fun rememberDownloadStarter(
     }
 }
 
-@Composable
-private fun rememberVisitedTabs(selectedTab: Int): List<Int> {
-    val visited = remember { mutableStateListOf(TAB_HOME) }
-    if (selectedTab !in visited) visited += selectedTab
-    return visited
-}
-
 private fun mainContentModifier(
     artworkScroll: androidx.compose.ui.input.nestedscroll.NestedScrollConnection,
     reduceDynamicBlur: Boolean,
@@ -7288,7 +7277,7 @@ private fun PageDestinationSlot(
     pageContent: @Composable () -> Unit,
 ) {
     CompositionLocalProvider(LocalPlayingBarsMotion provides barsMotion) {
-        if (destination is AppDestination.Tabs) {
+        if (destination is AppDestination.Tab) {
             pageContent()
         } else if (pageRoute is AppRoute.LibraryShowAll) {
             pageKeysSeen += key
@@ -7306,53 +7295,6 @@ private val GLASS_BACKDROP_FROZEN: () -> Boolean = {
     GlassMotion.nav.frozen() || GlassMotion.scroll.frozen()
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-private fun rememberPrefetchedListState(nestedPrefetchItemCount: Int): LazyListState =
-    rememberLazyListState(
-        prefetchStrategy = remember(nestedPrefetchItemCount) {
-            androidx.compose.foundation.lazy.LazyListPrefetchStrategy(nestedPrefetchItemCount)
-        },
-    )
-
-@Composable
-private fun WarmTabsHost(
-    visitedTabs: List<Int>,
-    selectedTab: Int,
-    renderTab: @Composable (Int) -> Unit,
-) {
-    val parentBarsMotion = LocalPlayingBarsMotion.current
-    Box(Modifier.fillMaxSize()) {
-        visitedTabs.forEach { tabIndex ->
-            androidx.compose.runtime.key(tabIndex) {
-                val tabActive = selectedTab == tabIndex
-                CompositionLocalProvider(
-                    LocalPlayingBarsMotion provides (parentBarsMotion && tabActive),
-                ) {
-                    Box(Modifier.fillMaxSize().activeTabSlot(tabActive)) {
-                        renderTab(tabIndex)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Keeps a visited top-level tab alive in composition while skipping measure,
- * layout, draw, and hit-testing whenever another tab is active.
- */
-private fun Modifier.activeTabSlot(active: Boolean): Modifier = layout { measurable, constraints ->
-    if (!active) {
-        layout(0, 0) {}
-    } else {
-        val placeable = measurable.measure(constraints)
-        layout(placeable.width, placeable.height) {
-            placeable.place(0, 0)
-        }
-    }
-}
-
 /**
  * Normal mode: single-layer fade (only the top page alpha-blends over the
  * static page underneath — half the GPU cost of a dual-layer crossfade, no
@@ -7365,11 +7307,13 @@ private fun AnimatedContentTransitionScope<AppDestination>.pageTransitionSpec(
 ): ContentTransform {
     val initial = initialState
     val target = targetState
+    val tabSwap = initial is AppDestination.Tab && target is AppDestination.Tab
+    val libraryTab = AppDestination.Tab(TAB_LIBRARY)
     fun AppDestination.isShowAll() =
         (this as? AppDestination.Route)?.entry?.route is AppRoute.LibraryShowAll
-    val libraryShowAllSwap = (initial.isShowAll() && target is AppDestination.Tabs) ||
-        (target.isShowAll() && initial is AppDestination.Tabs)
-    if (libraryShowAllSwap) {
+    val libraryShowAllSwap = (initial.isShowAll() && target is AppDestination.Tab) ||
+        (target.isShowAll() && initial == libraryTab)
+    if (tabSwap || libraryShowAllSwap) {
         return EnterTransition.None togetherWith ExitTransition.None
     }
     val isPush = target.depth >= initial.depth
