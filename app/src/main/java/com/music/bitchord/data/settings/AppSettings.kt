@@ -566,6 +566,7 @@ object AppSettings {
     val hideVinylVolumeBar = MutableStateFlow(false)
     val hidePosterVolumeBar = MutableStateFlow(false)
     val posterVisualizer = MutableStateFlow(false)
+    val vinylLandscapeFullDisc = MutableStateFlow(false)
     /** Per-song lyrics timing offsets in milliseconds, keyed by song videoId. */
     val perSongLyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
 
@@ -1264,6 +1265,7 @@ object AppSettings {
         hideVinylVolumeBar.value = prefs.getBoolean(KEY_HIDE_VINYL_VOLUME_BAR, false)
         hidePosterVolumeBar.value = prefs.getBoolean(KEY_HIDE_POSTER_VOLUME_BAR, false)
         posterVisualizer.value = prefs.getBoolean(KEY_POSTER_VISUALIZER, false)
+        vinylLandscapeFullDisc.value = prefs.getBoolean(KEY_VINYL_LANDSCAPE_FULL_DISC, false)
         perSongLyricsOffsets.value = parsePerSongOffsets(prefs.getString(KEY_PER_SONG_LYRICS_OFFSETS, null))
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
@@ -2137,6 +2139,12 @@ object AppSettings {
         if (posterVisualizer.value == enabled) return
         posterVisualizer.value = enabled
         prefs.edit().putBoolean(KEY_POSTER_VISUALIZER, enabled).apply()
+    }
+
+    fun setVinylLandscapeFullDisc(enabled: Boolean) {
+        if (vinylLandscapeFullDisc.value == enabled) return
+        vinylLandscapeFullDisc.value = enabled
+        prefs.edit().putBoolean(KEY_VINYL_LANDSCAPE_FULL_DISC, enabled).apply()
     }
 
     fun setLyricsOffsetFor(songId: String, offsetMs: Int) {
@@ -3071,6 +3079,7 @@ object AppSettings {
     private const val KEY_HIDE_VINYL_VOLUME_BAR = "hide_vinyl_volume_bar"
     private const val KEY_HIDE_POSTER_VOLUME_BAR = "hide_poster_volume_bar"
     private const val KEY_POSTER_VISUALIZER = "poster_visualizer"
+    private const val KEY_VINYL_LANDSCAPE_FULL_DISC = "vinyl_landscape_full_disc"
     private const val KEY_PER_SONG_LYRICS_OFFSETS = "per_song_lyrics_offsets"
     private const val KEY_HIDE_STATUS_BAR_IN_PLAYER = "hide_status_bar_in_player"
     private const val KEY_HIDE_SONG_STATUS = "hide_song_status"

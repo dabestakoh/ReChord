@@ -65,6 +65,7 @@ fun VinylAppearanceEditor(
     artwork: String?,
     modifier: Modifier = Modifier,
     availableHeight: androidx.compose.ui.unit.Dp? = null,
+    bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val palette = rememberArtworkPlayerAnalysis(artwork).accent
     val sample = MaterialTheme.colorScheme.primary
@@ -320,6 +321,7 @@ fun VinylAppearanceEditor(
                 showcaseCard(Modifier.weight(0.44f).fillMaxHeight())
                 Column(Modifier.weight(0.56f).fillMaxHeight().verticalScroll(rememberScrollState())) {
                     controlsContent(rightCols)
+                    if (bottomContentPadding > 0.dp) Spacer(Modifier.height(bottomContentPadding))
                 }
             }
         } else {
@@ -329,6 +331,7 @@ fun VinylAppearanceEditor(
                 showcaseCard(Modifier.fillMaxWidth().height(previewHeight))
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
                     controlsContent(cols)
+                    if (bottomContentPadding > 0.dp) Spacer(Modifier.height(bottomContentPadding))
                 }
             }
         }

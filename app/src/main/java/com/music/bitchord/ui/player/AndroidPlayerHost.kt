@@ -149,6 +149,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val vinylAppearance get() = effectiveVinylAppearance
         override val extrasUnlocked get() = FeatureLock.unlocked
         override val posterVisualizer get() = AppSettings.posterVisualizer
+        override val vinylLandscapeFullDisc get() = AppSettings.vinylLandscapeFullDisc
         override val playerTheme get() = AppSettings.playerTheme
         override val lyricsBlur get() = AppSettings.lyricsBlur
         override val lyricsOffsetMs get() = AppSettings.lyricsOffsetMs

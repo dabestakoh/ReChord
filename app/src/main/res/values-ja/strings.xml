@@ -1759,4 +1759,6 @@
     <string name="download_template_err_missing_unique">ファイル名部分には {title} を含める必要があります。</string>
     <string name="saved_to_custom_folder">%1$s に保存しました</string>
     <string name="saved_privately">プライベートに保存しました</string>
+    <string name="vinyl_landscape_full_disc">横向きでレコード全体を表示</string>
+    <string name="vinyl_landscape_full_disc_subtitle">縦向きのトリミング表示ではなく、横向きでレコード全体を表示します</string>
 </resources>

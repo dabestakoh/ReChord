@@ -36,6 +36,7 @@ import com.music.bitchord.playback.PlaybackPosition
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -85,7 +86,7 @@ fun NowPlayingLayoutPicker(
     showTitle: Boolean = true,
     initialPage: NowPlayingLayout = selected,
     hideVolumeFor: ((NowPlayingLayout) -> Boolean)? = null,
-    options: @Composable (NowPlayingLayout) -> Unit = {},
+    options: (@Composable (NowPlayingLayout) -> Unit)? = null,
     defaultArtworkFullBleed: Boolean? = null,
     defaultPlayerTheme: PlayerTheme? = null,
     availableHeight: androidx.compose.ui.unit.Dp? = null,
@@ -94,19 +95,38 @@ fun NowPlayingLayoutPicker(
     val pages = rememberPagerState(initialPage = initialPage.ordinal) { layouts.size }
     val scope = rememberCoroutineScope()
 
-    val layoutTabs: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+    val layoutTabs: @Composable (Modifier) -> Unit = { tabModifier ->
+        val pillShape = RoundedCornerShape(999.dp)
+        Row(
+            modifier = tabModifier
+                .clip(pillShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             layouts.forEach { layout ->
                 val focused = pages.currentPage == layout.ordinal
-                TextButton(
-                    onClick = { scope.launch { pages.animateScrollToPage(layout.ordinal) } },
-                    modifier = Modifier.weight(1f).semantics { this.selected = focused },
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(pillShape)
+                        .background(
+                            if (focused) MaterialTheme.colorScheme.primaryContainer
+                            else androidx.compose.ui.graphics.Color.Transparent,
+                        )
+                        .clickable { scope.launch { pages.animateScrollToPage(layout.ordinal) } }
+                        .semantics { this.selected = focused }
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        nowPlayingLayoutLabel(layout),
-                        maxLines = 2,
+                        text = nowPlayingLayoutLabel(layout),
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
-                        color = if (focused) MaterialTheme.colorScheme.primary
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (focused) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -117,7 +137,8 @@ fun NowPlayingLayoutPicker(
     val actionButtons: @Composable (Modifier) -> Unit = { rowModifier ->
         Row(
             modifier = rowModifier,
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(onClick = onDismiss) { Text(stringResource(Res.string.cancel)) }
             Button(
@@ -129,12 +150,58 @@ fun NowPlayingLayoutPicker(
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val viewportHeight = availableHeight ?: if (maxHeight != androidx.compose.ui.unit.Dp.Infinity) maxHeight else null
-        val useWideLandscape = maxWidth >= 520.dp && (viewportHeight == null || maxWidth > viewportHeight || viewportHeight < 520.dp)
+        val minWideWidth = if (options == null) 460.dp else 520.dp
+        val useWideLandscape = maxWidth >= minWideWidth && (viewportHeight == null || maxWidth > viewportHeight || viewportHeight < 520.dp)
 
-        if (useWideLandscape) {
-            // Two panes in a fixed height: only the skin list and the options move.
-            // A scrolling host gives no bound, and its window height still
-            // counts the system bars, so leave room for them.
+        if (useWideLandscape && options == null) {
+            // In-player landscape picker (no per-layout options): full-width centered
+            // horizontal pager + compact bottom bar (pill tabs + Cancel/Apply), zero wasted space.
+            val paneHeight = if (maxHeight != androidx.compose.ui.unit.Dp.Infinity) maxHeight
+            else ((viewportHeight ?: 360.dp) - 32.dp).coerceAtLeast(220.dp)
+            Column(
+                Modifier.fillMaxWidth().height(paneHeight).padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    val cardHeight = minOf(maxHeight, (maxWidth * 0.76f) / LANDSCAPE_PREVIEW_RATIO).coerceAtLeast(120.dp)
+                    val cardWidth = (cardHeight * LANDSCAPE_PREVIEW_RATIO).coerceAtMost((maxWidth - 24.dp).coerceAtLeast(180.dp))
+                    HorizontalPager(
+                        state = pages,
+                        pageSize = PageSize.Fixed(cardWidth),
+                        contentPadding = PaddingValues(horizontal = ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)),
+                        pageSpacing = 14.dp,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { page ->
+                        Box(
+                            Modifier.size(cardWidth, cardHeight)
+                                .clickable { scope.launch { pages.animateScrollToPage(page) } },
+                        ) {
+                            LayoutPreview(
+                                layout = layouts[page],
+                                artwork = artwork,
+                                hideVolume = hideVolumeFor?.invoke(layouts[page]),
+                                fullBleed = defaultArtworkFullBleed,
+                                playerTheme = defaultPlayerTheme,
+                                modifier = Modifier.fillMaxSize(),
+                                landscape = true,
+                                highlighted = pages.currentPage == page,
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    layoutTabs(Modifier.weight(1f))
+                    actionButtons(Modifier)
+                }
+            }
+        } else if (useWideLandscape) {
+            // Settings landscape picker (with per-layout options): balanced 2-pane layout.
             val paneHeight = if (maxHeight != androidx.compose.ui.unit.Dp.Infinity) maxHeight
             else ((viewportHeight ?: 360.dp) - 40.dp).coerceAtLeast(220.dp)
             Column(
@@ -152,7 +219,7 @@ fun NowPlayingLayoutPicker(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    BoxWithConstraints(Modifier.weight(0.56f).fillMaxHeight()) {
+                    BoxWithConstraints(Modifier.weight(0.54f).fillMaxHeight()) {
                         // Short of the full height, so the neighbouring skins peek in.
                         val cardHeight = minOf(maxWidth / LANDSCAPE_PREVIEW_RATIO, maxHeight * 0.78f)
                         val cardWidth = cardHeight * LANDSCAPE_PREVIEW_RATIO
@@ -181,12 +248,15 @@ fun NowPlayingLayoutPicker(
                             }
                         }
                     }
-                    Column(Modifier.weight(0.44f).fillMaxHeight()) {
-                        layoutTabs()
+                    Column(
+                        Modifier.weight(0.46f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        layoutTabs(Modifier.fillMaxWidth())
                         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-                            options(layouts[pages.currentPage])
+                            options?.invoke(layouts[pages.currentPage])
                         }
-                        actionButtons(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp))
+                        actionButtons(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp))
                     }
                 }
             }
@@ -203,17 +273,17 @@ fun NowPlayingLayoutPicker(
                     Text(
                         stringResource(Res.string.now_playing_layout),
                         style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(top = 20.dp, bottom = 12.dp),
+                        modifier = Modifier.padding(top = 18.dp, bottom = 12.dp),
                     )
                 }
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val widthBasedHeight = (maxWidth * 0.87f).coerceIn(200.dp, 355.dp)
+                    val widthBasedHeight = (maxWidth * 0.90f).coerceIn(200.dp, 370.dp)
                     val cardHeight = if (viewportHeight != null) {
-                        minOf(widthBasedHeight, (viewportHeight * 0.44f).coerceAtLeast(180.dp))
+                        minOf(widthBasedHeight, (viewportHeight * 0.48f).coerceAtLeast(180.dp))
                     } else {
                         widthBasedHeight
                     }
-                    val cardWidth = (cardHeight * 0.56f).coerceAtMost((maxWidth - 24.dp).coerceAtLeast(120.dp))
+                    val cardWidth = (cardHeight * PORTRAIT_PREVIEW_RATIO).coerceAtMost((maxWidth - 24.dp).coerceAtLeast(120.dp))
                     HorizontalPager(
                         state = pages,
                         pageSize = PageSize.Fixed(cardWidth),
@@ -228,11 +298,12 @@ fun NowPlayingLayoutPicker(
                             fullBleed = defaultArtworkFullBleed,
                             playerTheme = defaultPlayerTheme,
                             modifier = Modifier.fillMaxWidth().height(cardHeight),
+                            highlighted = pages.currentPage == page,
                         )
                     }
                 }
-                layoutTabs()
-                options(layouts[pages.currentPage])
+                layoutTabs(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp))
+                options?.invoke(layouts[pages.currentPage])
                 actionButtons(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp))
             }
         }
@@ -242,6 +313,7 @@ fun NowPlayingLayoutPicker(
 /** The phone-sized screen a preview draws before scaling it into its card. */
 private val STAGE_SHORT_SIDE = 408.dp
 private val STAGE_LONG_SIDE = 776.dp
+private val PORTRAIT_PREVIEW_RATIO = STAGE_SHORT_SIDE / STAGE_LONG_SIDE
 private val LANDSCAPE_PREVIEW_RATIO = STAGE_LONG_SIDE / STAGE_SHORT_SIDE
 
 @Composable
@@ -266,7 +338,7 @@ private fun LayoutPreview(
                 shape,
             ).clearAndSetSemantics {},
         content = {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
+            BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
                 if (layout == NowPlayingLayout.DEFAULT) {
                     val position = remember { PlaybackPosition().apply { report(85_500L) } }
                     NowPlayingScreen(

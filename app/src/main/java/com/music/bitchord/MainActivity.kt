@@ -5039,6 +5039,7 @@ private fun BitChordApp(
                     val dialogMaxHeight = (windowHeight - 24.dp).coerceAtLeast(240.dp)
                     Surface(
                         modifier = Modifier
+                            .windowInsetsPadding(com.music.bitchord.ui.components.horizontalSafeInsets)
                             .padding(horizontal = 16.dp, vertical = 12.dp)
                             .widthIn(max = dialogMaxWidth)
                             .heightIn(max = dialogMaxHeight),
@@ -5051,7 +5052,6 @@ private fun BitChordApp(
                                 showPlayerLayouts = false
                             },
                             onDismiss = { showPlayerLayouts = false },
-                            modifier = Modifier.verticalScroll(rememberScrollState()),
                             artwork = player.song?.thumbnailUrl,
                             availableHeight = dialogMaxHeight,
                         )

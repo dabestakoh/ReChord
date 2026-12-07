@@ -268,6 +268,7 @@ internal fun AlternateNowPlaying(
     val prevColor = prevAnalysis.accent ?: Color.Unspecified
     val nextColor = nextAnalysis.accent ?: Color.Unspecified
     val vinylStyle by PlayerSettings.vinylAppearance.collectAsStateWithLifecycle()
+    val vinylLandscapeFullDisc by PlayerSettings.vinylLandscapeFullDisc.collectAsStateWithLifecycle()
     val lessBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val foreground = com.music.bitchord.ui.rememberIsForeground()
     val posterVisualizerEnabled by PlayerSettings.posterVisualizer.collectAsStateWithLifecycle()
@@ -276,9 +277,11 @@ internal fun AlternateNowPlaying(
     val visualizerRaw = remember { FloatArray(24) }
     val visualizerTick = remember { mutableLongStateOf(0L) }
     val captureVisualizer = visualizerActive && isPlaying && !reduceAnimation
-    DisposableEffect(captureVisualizer) {
-        PlayerPlatform.host.setVisualizerActive(captureVisualizer)
-        onDispose { PlayerPlatform.host.setVisualizerActive(false) }
+    if (captureVisualizer) {
+        DisposableEffect(Unit) {
+            PlayerPlatform.host.setVisualizerActive(true)
+            onDispose { PlayerPlatform.host.setVisualizerActive(false) }
+        }
     }
     LaunchedEffect(visualizerActive, isPlaying, reduceAnimation) {
         if (!visualizerActive || reduceAnimation) {
@@ -287,16 +290,16 @@ internal fun AlternateNowPlaying(
             return@LaunchedEffect
         }
         var lastNs = 0L
-        val minStepNs = 28_000_000L // ~35 FPS: smooth visualizer motion without pegging 90/120Hz displays.
+        val minStepNs = 14_000_000L // ~60 FPS on 60Hz (avoids 16ms/90Hz aliasing) without pegging 120Hz displays.
         while (true) {
             val now = withFrameNanos { it }
             if (lastNs != 0L && now - lastNs < minStepNs) continue
-            val dt = if (lastNs == 0L) 0.032f else ((now - lastNs) / 1e9f).coerceIn(0.001f, 0.08f)
+            val dt = if (lastNs == 0L) 0.016f else ((now - lastNs) / 1e9f).coerceIn(0.001f, 0.08f)
             lastNs = now
             val heard = isPlaying && PlayerPlatform.host.readVisualizerSpectrum(visualizerRaw)
             var maxLevel = 0f
-            val attack = (dt * 22f).coerceIn(0f, 1f)
-            val decay = (dt * 8.5f).coerceIn(0f, 1f)
+            val attack = 1f - kotlin.math.exp(-dt * 28f)
+            val decay = 1f - kotlin.math.exp(-dt * 11f)
             for (i in visualizerLevels.indices) {
                 val target = if (heard) visualizerRaw[i] else 0f
                 val cur = visualizerLevels[i]
@@ -595,6 +598,7 @@ internal fun AlternateNowPlaying(
                                                         coverAlpha = { if (pane == PlayerPane.Main && current) liveCoverAlpha() else 1f },
                                                         mountTopInset = 0,
                                                         landscape = true,
+                                                        wholeDisc = vinylLandscapeFullDisc,
                                                         dropElevation = if (current) {
                                                             { swipe.currentDropElevation(song) }
                                                         } else {
@@ -611,6 +615,7 @@ internal fun AlternateNowPlaying(
                                                 mountTopInset = 0,
                                                 isPlaying = isPlaying,
                                                 landscape = true,
+                                                wholeDisc = vinylLandscapeFullDisc,
                                                 recordLanded = vinylRecordLanded,
                                                 onNeedleSeated = { tonearmSeated = it },
                                             )
@@ -857,7 +862,7 @@ internal fun AlternateNowPlaying(
                                                     coverAlpha = { if (vinylMain && current) liveCoverAlpha() else 1f },
                                                     mountTopInset = mountTopInset,
                                                     maxDiscBottom = vinylMaxDiscBottom,
-                                                    wholeDisc = preview,
+                                                    wholeDisc = false,
                                                     dropElevation = if (current) {
                                                         { swipe.currentDropElevation(song) }
                                                     } else {
@@ -873,7 +878,7 @@ internal fun AlternateNowPlaying(
                                             trackKey = song.swipeIdentity,
                                             mountTopInset = mountTopInset,
                                             maxDiscBottom = vinylMaxDiscBottom,
-                                            wholeDisc = preview,
+                                            wholeDisc = false,
                                             isPlaying = isPlaying,
                                             recordLanded = vinylRecordLanded,
                                             onNeedleSeated = { tonearmSeated = it },
@@ -1475,38 +1480,61 @@ private fun rememberPosterRimExpand(
     return expand.value
 }
 
+/**
+ * Pre-computed `(x, y, nx, ny)` anchors for every curved rim visualizer bar,
+ * built once per size inside `drawWithCache` so per-frame drawing makes zero
+ * native `PathMeasure` JNI calls and zero allocations.
+ */
+private class RimBarAnchors(val count: Int, val data: FloatArray)
+
+private fun buildRimBarAnchors(measure: PathMeasure, count: Int, outwardSign: Float): RimBarAnchors? {
+    val totalLen = measure.length
+    if (totalLen <= 1f || count <= 0) return null
+    val pad = totalLen * 0.03f
+    val span = (totalLen - pad * 2f).coerceAtLeast(1f)
+    val data = FloatArray(count * 4)
+    for (i in 0 until count) {
+        val dist = pad + span * (i + 0.5f) / count
+        val pt = measure.getPosition(dist)
+        val tan = measure.getTangent(dist)
+        val base = i * 4
+        data[base] = pt.x
+        data[base + 1] = pt.y
+        data[base + 2] = -tan.y * outwardSign
+        data[base + 3] = tan.x * outwardSign
+    }
+    return RimBarAnchors(count, data)
+}
+
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCurvedRimVisualizer(
-    measure: PathMeasure,
+    anchors: RimBarAnchors?,
     levels: FloatArray,
     color: Color,
     expandAmount: Float,
-    outwardSign: Float,
     maxBarPx: Float,
     baseOffsetPx: Float,
     barStrokePx: Float,
 ) {
-    val totalLen = measure.length
-    if (totalLen <= 1f || levels.isEmpty()) return
-    val count = levels.size
-    val pad = totalLen * 0.03f
-    val span = (totalLen - pad * 2f).coerceAtLeast(1f)
+    if (anchors == null || levels.isEmpty()) return
+    val count = minOf(anchors.count, levels.size)
+    val data = anchors.data
     val push = baseOffsetPx + expandAmount * 6.dp.toPx()
+    val minLen = 2.dp.toPx()
     for (i in 0 until count) {
         val level = levels[i].coerceIn(0f, 1f)
         if (level <= 0.005f) continue
-        val dist = pad + span * (i + 0.5f) / count
-        val pt = measure.getPosition(dist)
-        val tan = measure.getTangent(dist)
-        // Normal perpendicular to the arc tangent, oriented outward from the artwork.
-        val nx = -tan.y * outwardSign
-        val ny = tan.x * outwardSign
-        val len = (2.dp.toPx() + level * maxBarPx)
-        val start = Offset(pt.x + nx * push, pt.y + ny * push)
-        val end = Offset(start.x + nx * len, start.y + ny * len)
+        val base = i * 4
+        val px = data[base]
+        val py = data[base + 1]
+        val nx = data[base + 2]
+        val ny = data[base + 3]
+        val sx = px + nx * push
+        val sy = py + ny * push
+        val len = minLen + level * maxBarPx
         drawLine(
             color = color.copy(alpha = (0.28f + level * 0.44f).coerceIn(0f, 0.78f)),
-            start = start,
-            end = end,
+            start = Offset(sx, sy),
+            end = Offset(sx + nx * len, sy + ny * len),
             strokeWidth = barStrokePx,
             cap = StrokeCap.Round,
         )
@@ -1630,28 +1658,39 @@ internal fun PosterArtwork(
             },
             onDragging = { seeking = it },
         )
+        if (visualizer && visualizerLevels != null) {
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {}.drawWithCache {
+                    val arc = seekArc(size)
+                    val measure = PathMeasure().apply { setPath(arc.path, false) }
+                    val anchors = buildRimBarAnchors(measure, visualizerLevels().size, outwardSign = 1f)
+                    val maxBarPx = 18.dp.toPx()
+                    val baseOffsetPx = 5.dp.toPx()
+                    val barStrokePx = 3.dp.toPx()
+                    onDrawBehind {
+                        visualizerTick?.invoke()
+                        drawCurvedRimVisualizer(
+                            anchors = anchors,
+                            levels = visualizerLevels(),
+                            color = ink,
+                            expandAmount = expanded.coerceIn(0f, 1f),
+                            maxBarPx = maxBarPx,
+                            baseOffsetPx = baseOffsetPx,
+                            barStrokePx = barStrokePx,
+                        )
+                    }
+                },
+            )
+        }
         Box(Modifier.fillMaxSize().then(rimGesture)
             .artworkSeekControls(shown, durationMs, onScrub, onFinish).drawWithCache {
             val arc = seekArc(size)
             val measure = PathMeasure().apply { setPath(arc.path, false) }
             val played = Path()
             onDrawBehind {
-                visualizerTick?.invoke()
                 val amount = expanded.coerceIn(0f, 1f)
                 val progress = shown().coerceIn(0f, 1f)
                 val width = (2.1f + 2.6f * amount).dp.toPx()
-                if (visualizer && visualizerLevels != null) {
-                    drawCurvedRimVisualizer(
-                        measure = measure,
-                        levels = visualizerLevels(),
-                        color = ink,
-                        expandAmount = amount,
-                        outwardSign = 1f,
-                        maxBarPx = 18.dp.toPx(),
-                        baseOffsetPx = 5.dp.toPx(),
-                        barStrokePx = 3.dp.toPx(),
-                    )
-                }
                 drawPath(arc.path, ink.copy(alpha = 0.59f), style = Stroke(width, cap = StrokeCap.Round))
                 played.reset()
                 if (measure.getSegment(0f, measure.length * progress, played, true)) {
@@ -1802,6 +1841,30 @@ private fun PosterArtworkSideways(
             },
             onDragging = { seeking = it },
         )
+        if (visualizer && visualizerLevels != null) {
+            Box(
+                Modifier.fillMaxSize().clipToBounds().graphicsLayer {}.drawWithCache {
+                    val arc = seekArc(size)
+                    val measure = PathMeasure().apply { setPath(arc.path, false) }
+                    val anchors = buildRimBarAnchors(measure, visualizerLevels().size, outwardSign = 1f)
+                    val maxBarPx = 15.dp.toPx()
+                    val baseOffsetPx = 5.dp.toPx()
+                    val barStrokePx = 2.8.dp.toPx()
+                    onDrawBehind {
+                        visualizerTick?.invoke()
+                        drawCurvedRimVisualizer(
+                            anchors = anchors,
+                            levels = visualizerLevels(),
+                            color = ink,
+                            expandAmount = expanded.coerceIn(0f, 1f),
+                            maxBarPx = maxBarPx,
+                            baseOffsetPx = baseOffsetPx,
+                            barStrokePx = barStrokePx,
+                        )
+                    }
+                },
+            )
+        }
         Box(
             Modifier.fillMaxSize().clipToBounds().then(rimGesture)
                 .artworkSeekControls(shown, durationMs, onScrub, onFinish)
@@ -1810,22 +1873,9 @@ private fun PosterArtworkSideways(
                     val measure = PathMeasure().apply { setPath(arc.path, false) }
                     val played = Path()
                     onDrawBehind {
-                        visualizerTick?.invoke()
                         val amount = expanded.coerceIn(0f, 1f)
                         val progress = shown().coerceIn(0f, 1f)
                         val width = (2.1f + 2.6f * amount).dp.toPx()
-                        if (visualizer && visualizerLevels != null) {
-                            drawCurvedRimVisualizer(
-                                measure = measure,
-                                levels = visualizerLevels(),
-                                color = ink,
-                                expandAmount = amount,
-                                outwardSign = 1f,
-                                maxBarPx = 15.dp.toPx(),
-                                baseOffsetPx = 5.dp.toPx(),
-                                barStrokePx = 2.8.dp.toPx(),
-                            )
-                        }
                         drawPath(arc.path, ink.copy(alpha = 0.59f), style = Stroke(width, cap = StrokeCap.Round))
                         played.reset()
                         if (measure.getSegment(0f, measure.length * progress, played, true)) {

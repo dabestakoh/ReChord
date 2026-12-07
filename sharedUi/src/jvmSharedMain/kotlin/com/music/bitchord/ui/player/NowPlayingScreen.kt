@@ -2753,6 +2753,17 @@ fun NowPlayingScreen(
                                     titleTargetCoords = LocalPosterTitleTarget.current,
                                     landscape = sideways,
                                 )
+                            } else if (layout == NowPlayingLayout.POSTER && syncedLyricsEnabled && !hideLyricsPreview) {
+                                PosterLockedLyricsPreview(
+                                    lines = lyricsTranslation.displayedLyrics,
+                                    trackKey = song.videoId,
+                                    playhead = lyricsPlayhead,
+                                    isPlaying = isPlaying && position.advancing,
+                                    lyricsUnavailable = lyricsUnavailable,
+                                    loadingText = lyricsLoadingText,
+                                    onClick = openLyrics,
+                                    landscape = sideways,
+                                )
                             } else if (syncedLyricsEnabled && !hideLyricsPreview) {
                                 CurrentLyricStrip(
                                     lines = lyricsTranslation.displayedLyrics,

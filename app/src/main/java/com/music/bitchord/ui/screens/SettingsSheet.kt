@@ -3519,7 +3519,15 @@ fun SettingsChoicePage(
     val pageScroll = rememberScrollState()
     // In landscape the tabs and mini player share one row, so a fixed page
     // reserves only that much instead of the scrolling pages' deeper clearance.
-    val pagePadding = if (fixedPage && landscapeWindow) {
+    val pagePadding = if (choice == SettingsChoiceKind.VINYL_APPEARANCE && !landscapeWindow) {
+        val direction = LocalLayoutDirection.current
+        PaddingValues(
+            start = contentPadding.calculateStartPadding(direction),
+            top = contentPadding.calculateTopPadding(),
+            end = contentPadding.calculateEndPadding(direction),
+            bottom = 0.dp,
+        )
+    } else if (fixedPage && landscapeWindow) {
         val direction = LocalLayoutDirection.current
         val oneRow = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp
         PaddingValues(
@@ -3646,6 +3654,7 @@ fun SettingsChoicePage(
                 val coversEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
                 val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
                 val posterVisualizer by AppSettings.posterVisualizer.collectAsStateWithLifecycle()
+                val vinylLandscapeFullDisc by AppSettings.vinylLandscapeFullDisc.collectAsStateWithLifecycle()
                 val hideVolume: (NowPlayingLayout) -> Boolean = { skin ->
                     when (skin) {
                         NowPlayingLayout.DEFAULT -> defaultHide
@@ -3700,6 +3709,15 @@ fun SettingsChoicePage(
                                 trailing = { IosSwitch(checked = volumeHidden, onCheckedChange = setVolumeHidden) },
                                 onClick = { setVolumeHidden(!volumeHidden) },
                             )
+                            if (skin == NowPlayingLayout.VINYL) {
+                                SettingsRow(
+                                    icon = SfIcons.Album,
+                                    title = stringResource(R.string.vinyl_landscape_full_disc),
+                                    subtitle = stringResource(R.string.vinyl_landscape_full_disc_subtitle),
+                                    trailing = { IosSwitch(checked = vinylLandscapeFullDisc, onCheckedChange = AppSettings::setVinylLandscapeFullDisc) },
+                                    onClick = { AppSettings.setVinylLandscapeFullDisc(!vinylLandscapeFullDisc) },
+                                )
+                            }
                             if (skin == NowPlayingLayout.POSTER) {
                                 SettingsRow(
                                     icon = SfIcons.GraphicEq,
@@ -3784,10 +3802,12 @@ fun SettingsChoicePage(
             }
             SettingsChoiceKind.VINYL_APPEARANCE -> {
                 val appearance by AppSettings.vinylAppearance.collectAsStateWithLifecycle()
+                val bottomClearance = if (landscapeWindow) 0.dp else contentPadding.calculateBottomPadding()
                 VinylAppearanceEditor(
                     appearance, AppSettings::setVinylAppearance, currentArtwork,
                     Modifier.fillMaxWidth().weight(1f).padding(horizontal = ROW_INSET),
                     availableHeight = windowHeight,
+                    bottomContentPadding = bottomClearance,
                 )
             }
             SettingsChoiceKind.LYRICS_STYLE -> {

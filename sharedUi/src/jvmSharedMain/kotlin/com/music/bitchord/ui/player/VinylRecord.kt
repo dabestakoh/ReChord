@@ -99,16 +99,17 @@ internal class RecordGeometry(
     /** Keeps all of a portrait disc and its arm on screen, for previews. */
     wholeDisc: Boolean = false,
 ) {
-    private val beside = landscape || wholeDisc
+    private val beside = (landscape && wholeDisc) || (!landscape && wholeDisc)
     val radius = if (landscape) {
-        minOf(size.height * 0.48f, size.width * 0.405f)
+        if (wholeDisc) minOf(size.height * 0.48f, size.width * 0.405f)
+        else minOf(size.height * 0.56f, size.width * 0.62f)
     } else {
         val widthFraction = if (wholeDisc) 0.405f else RECORD_WIDTH_FRACTION
         val base = minOf(size.width * widthFraction, size.height * RECORD_HEIGHT_FRACTION)
         if (maxDiscBottom != null && maxDiscBottom > 0f) minOf(base, maxDiscBottom / 2f) else base
     }
     val unit = radius / RECORD_WIDTH_FRACTION
-    val reach = (radius * if (beside) 1.24f else 1.39f).coerceAtLeast(1f)
+    val reach = (radius * if (landscape || wholeDisc) 1.24f else 1.39f).coerceAtLeast(1f)
     val outer = radius * 0.952f
     val inner = radius * 0.565f
     val center: Offset
@@ -121,6 +122,18 @@ internal class RecordGeometry(
                 (center.x + radius * 1.11f).coerceAtMost(size.width - unit * 0.09f),
                 (center.y - radius * 0.62f).coerceAtLeast(unit * 0.13f),
             )
+        } else if (landscape) {
+            // Portrait-style cropped close-up disc in landscape with the natural
+            // 1.24x tonearm reach anchored in the top-right corner of the vinyl pane.
+            pivot = Offset(
+                size.width * 0.89f,
+                maxOf(size.height * 0.14f, mountTopInset + unit * 0.088f).coerceAtMost(size.height * 0.35f),
+            )
+            val centerY = size.height * 0.50f
+            val vertical = centerY - pivot.y
+            val maxDistance = (reach + inner - radius * 0.02f).coerceAtLeast(0f)
+            val maxHorizontal = sqrt((maxDistance * maxDistance - vertical * vertical).coerceAtLeast(0f))
+            center = Offset(maxOf(size.width * 0.16f, pivot.x - maxHorizontal), centerY)
         } else {
             pivot = Offset(
                 size.width * 0.895f,
@@ -171,6 +184,7 @@ internal fun VinylArtwork(
     moving: () -> Float = { 0f },
     showArm: Boolean = true,
     landscape: Boolean = false,
+    wholeDisc: Boolean = landscape,
 ) {
     val saved by PlayerSettings.vinylAppearance.collectAsStateWithLifecycle()
     val style = appearance ?: saved
@@ -181,12 +195,14 @@ internal fun VinylArtwork(
         VinylDisc(
             artwork, trackKey, style, palette, isPlaying && !reduced, shown, { seeking }, Modifier.fillMaxSize(),
             landscape = landscape,
+            wholeDisc = wholeDisc,
         )
         if (showArm) {
             VinylTonearm(
                 shown, onScrub, onFinish, onCancel, { seeking = it }, reduced, blurReduced, moving,
                 Modifier.fillMaxSize(),
                 landscape = landscape,
+                wholeDisc = wholeDisc,
             )
         }
     }
@@ -1057,14 +1073,16 @@ internal fun VinylTonearm(
             val g = RecordGeometry(bounds, mountTopInset, maxDiscBottom, landscape, wholeDisc)
             val tip = g.tip(fraction)
             val armDir = tip - g.pivot
-            // Restrict touch hitbox to the headshell and lower 40% of the arm
-            // plus a generous outer halo (~42.5dp) so DAPs can grab it easily while vinyl swipes stay clear.
-            val headStart = g.pivot + armDir * 0.60f
+            // Cover the lower 55% of the tonearm shaft + headshell + stylus tip
+            // with a radius scaled to the disc so phones get ~48dp while compact
+            // 560x360dp DAPs stay clear of the pivot hub and disc track-swipe zone.
+            val headStart = g.pivot + armDir * 0.45f
             val head = tip - headStart
             val delta = down - headStart
             val headLenSq = (head.x * head.x + head.y * head.y).coerceAtLeast(1f)
             val projection = ((head.x * delta.x + head.y * delta.y) / headLenSq).coerceIn(0f, 1f)
-            (delta - head * projection).getDistance() <= tolerance * 1.85f
+            val hitRadius = minOf(tolerance * 2.1f, g.radius * 0.38f).coerceAtLeast(tolerance * 1.6f)
+            (delta - head * projection).getDistance() <= hitRadius
         },
         along = { _, _, _ -> true },
         fraction = { bounds, down, current, initial ->

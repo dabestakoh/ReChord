@@ -18,7 +18,7 @@ object PosterSpectrumTap {
     const val BAND_COUNT = 24
     private const val FFT_SIZE = 512
     private const val STALE_MS = 400L
-    private const val MIN_FFT_INTERVAL_MS = 33L
+    private const val MIN_FFT_INTERVAL_MS = 25L
     private val INV_LN_19 = 1f / ln(19f)
 
     @Volatile

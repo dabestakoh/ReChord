@@ -612,6 +612,120 @@ internal fun adjustedLyricsSeekTarget(lineTimeMs: Long, offsetMs: Int): Long =
  * The current lyric, one line, directly above the scrubber — or the line
  * saying why there isn't one.
  */
+/**
+ * Multi-line plain synced lyrics window for the Poster layout when extras are
+ * locked, filling the Poster lyrics space cleanly while leaving the animated
+ * [PosterLyricSpotlight] untouched for unlocked users.
+ */
+@Composable
+internal fun PosterLockedLyricsPreview(
+    lines: List<LyricLine>,
+    trackKey: String,
+    playhead: LyricPlayhead,
+    isPlaying: Boolean,
+    lyricsUnavailable: Boolean,
+    loadingText: String,
+    onClick: () -> Unit,
+    landscape: Boolean = false,
+) {
+    val nonGap = remember(lines) { lines.filterNot { it.isGap || it.text.isBlank() } }
+    val isSynced = remember(nonGap) { nonGap.any { it.timeMs > 0L } }
+    if (nonGap.isEmpty() || !isSynced) {
+        if (nonGap.isEmpty()) {
+            CurrentLyricStrip(
+                lines = lines,
+                trackKey = trackKey,
+                playhead = playhead,
+                isPlaying = isPlaying,
+                lyricsUnavailable = lyricsUnavailable,
+                loadingText = loadingText,
+                onClick = onClick,
+                verticalNudge = 0.dp,
+            )
+            return
+        }
+        val previewLines = remember(nonGap, landscape) { nonGap.take(if (landscape) 5 else 4) }
+        val accent = LocalPlayerAccent.current
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(if (landscape) 10.dp else 8.dp),
+        ) {
+            previewLines.forEachIndexed { idx, line ->
+                Text(
+                    text = line.text,
+                    color = accent.copy(alpha = if (idx == 0) 0.90f else (0.58f - idx * 0.08f).coerceAtLeast(0.28f)),
+                    style = if (landscape) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                    fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        return
+    }
+    val activeIdx by remember(nonGap, playhead) {
+        derivedStateOf { nonGap.indexOfLast { it.timeMs <= playhead.positionMs } }
+    }
+    val anchor = activeIdx.coerceAtLeast(0)
+    val accent = LocalPlayerAccent.current
+    val rtl = isRtl(nonGap[anchor].text)
+    CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(vertical = 2.dp),
+        ) {
+            val boundedHeight = maxHeight != androidx.compose.ui.unit.Dp.Infinity
+            val compact = boundedHeight && maxHeight < 110.dp
+            val maxCount = when {
+                !boundedHeight -> if (landscape) 4 else 4
+                maxHeight < 92.dp -> 2
+                maxHeight < 148.dp -> 3
+                maxHeight < 210.dp -> 4
+                else -> 5
+            }
+            val startIdx = if (activeIdx > 0 && maxCount >= 3) anchor - 1 else anchor
+            val endIdx = (startIdx + maxCount).coerceAtMost(nonGap.size)
+            val lineStyle = if (landscape && !compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium
+            val spacing = if (compact) 4.dp else if (landscape) 10.dp else 8.dp
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(spacing),
+            ) {
+                for (i in startIdx until endIdx) {
+                    val isCurrent = i == activeIdx
+                    val alpha = when {
+                        isCurrent -> 0.96f
+                        activeIdx < 0 -> when (i - startIdx) {
+                            0 -> 0.56f
+                            1 -> 0.40f
+                            else -> 0.28f
+                        }
+                        i < activeIdx -> 0.34f
+                        else -> when (i - activeIdx) {
+                            1 -> 0.56f
+                            2 -> 0.40f
+                            else -> 0.28f
+                        }
+                    }
+                    Text(
+                        text = nonGap[i].text,
+                        color = accent.copy(alpha = alpha),
+                        style = lineStyle,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                        maxLines = if (isCurrent && !compact) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun CurrentLyricStrip(
     lines: List<LyricLine>,
