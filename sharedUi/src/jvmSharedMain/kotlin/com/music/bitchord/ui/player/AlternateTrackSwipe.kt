@@ -58,6 +58,9 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
     private var requestedDirection by mutableFloatStateOf(0f)
     private var lastCommittedSwipeId by mutableStateOf<String?>(null)
 
+    fun isSwipeCommittedPending(trackId: String): Boolean =
+        awaitingId == trackId || lastCommittedSwipeId == trackId
+
     fun consumeLastTrackSwipeCommitted(trackId: String): Boolean {
         if (lastCommittedSwipeId != trackId) return false
         lastCommittedSwipeId = null

@@ -446,9 +446,10 @@ internal fun AlternateNowPlaying(
                     )
                 }
             }
-            val current = colors(smoothBackdrop)
-            val previous = colors(if (prevColor == Color.Unspecified && !prevAnalysis.unavailable) smoothBackdrop else prevColor)
-            val next = colors(if (nextColor == Color.Unspecified && !nextAnalysis.unavailable) smoothBackdrop else nextColor)
+            val currentTone = if (swipe.isSwipeCommittedPending(song.swipeIdentity)) backdropTarget else smoothBackdrop
+            val current = colors(currentTone)
+            val previous = colors(if (prevColor == Color.Unspecified && !prevAnalysis.unavailable) currentTone else prevColor)
+            val next = colors(if (nextColor == Color.Unspecified && !nextAnalysis.unavailable) currentTone else nextColor)
             onDrawBehind {
                 drawRect(current)
                 val offset = swipe.artworkOffset(song)

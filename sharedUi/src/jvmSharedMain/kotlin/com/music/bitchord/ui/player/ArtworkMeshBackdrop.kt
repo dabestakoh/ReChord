@@ -543,9 +543,11 @@ internal fun ArtworkMeshBackdrop(
             shown = next
             return@LaunchedEffect
         }
+        // Reset fade to 0f BEFORE publishing `incoming` so a frame never renders
+        // `incoming` at the previous track's settled alpha (1f) then snaps back to `shown`.
+        fade.snapTo(0f)
         incoming = next
         fadingToFallback = next == null
-        fade.snapTo(0f)
         fade.animateTo(1f, tween(MESH_FADE_MS, easing = FastOutSlowInEasing))
         shown = next
         incoming = null
