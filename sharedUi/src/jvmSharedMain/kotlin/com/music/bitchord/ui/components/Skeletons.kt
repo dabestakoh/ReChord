@@ -5,11 +5,11 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -19,15 +19,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.ui.player.PlayerSettings
 import androidx.compose.ui.graphics.Color
@@ -35,10 +37,13 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,41 +64,89 @@ private val TitleWidths = listOf(0.68f, 0.46f, 0.58f, 0.74f, 0.52f)
 private val SubtitleWidths = listOf(0.34f, 0.44f, 0.27f, 0.38f, 0.31f)
 
 /**
+ * Shared shimmer clock for a loading subtree so a screenful of placeholders
+ * drives one [rememberInfiniteTransition] and one [PlayerSettings.reduceAnimation]
+ * collector instead of spawning 25–45+ independent animations.
+ */
+private val LocalShimmerSweep = staticCompositionLocalOf<State<Float>?> { null }
+private val LocalShimmerReduced = staticCompositionLocalOf<Boolean?> { null }
+
+/**
+ * Provides a single shared shimmer clock to all [ShimmerBox] descendants.
+ * Scope strictly to `UiState.Loading` branches so the clock stops completely
+ * once real content is displayed.
+ */
+@Composable
+fun ProvideShimmerClock(active: Boolean = true, content: @Composable () -> Unit) {
+    val reduceMotion by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val sweep: State<Float> = if (!active || reduceMotion) {
+        remember { mutableStateOf(0.5f) }
+    } else {
+        rememberInfiniteTransition(label = "skeleton_shared").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(SHIMMER_PERIOD_MS, easing = LinearEasing)),
+            label = "sweep",
+        )
+    }
+    CompositionLocalProvider(
+        LocalShimmerSweep provides sweep,
+        LocalShimmerReduced provides reduceMotion,
+        content = content,
+    )
+}
+
+/**
  * One placeholder block, with a highlight sweeping across it.
  *
- * The sweep is read inside the draw block rather than the composable body: a
- * screenful of these would otherwise recompose on every animation frame, and
- * all any of them needs per frame is a fresh gradient.
+ * The gradient [Brush] is cached once per size inside [drawWithCache] and
+ * translated inside `onDrawBehind`, keeping per-frame allocations at zero.
+ * Under `reduceAnimation`, draws a flat base rectangle with zero animation ticks.
  */
 @Composable
 fun ShimmerBox(modifier: Modifier = Modifier, shape: Shape = BlockShape) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val base = if (dark) Color(0xFF1C1C1E) else MaterialTheme.colorScheme.surfaceVariant
-    val reduceMotion by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val reduceMotion = LocalShimmerReduced.current
+        ?: PlayerSettings.reduceAnimation.collectAsStateWithLifecycle().value
+    if (reduceMotion) {
+        Box(
+            modifier
+                .clip(shape)
+                .drawWithCache {
+                    onDrawBehind { drawRect(base) }
+                },
+        )
+        return
+    }
     val highlight = MaterialTheme.colorScheme.onSurfaceVariant
         .copy(alpha = 0.16f)
         .compositeOver(base)
-    val sweep: State<Float> = if (reduceMotion) remember { mutableStateOf(0.5f) } else rememberInfiniteTransition(label = "skeleton").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(SHIMMER_PERIOD_MS, easing = LinearEasing)),
-        label = "sweep",
-    )
+    val sweep: State<Float> = LocalShimmerSweep.current
+        ?: rememberInfiniteTransition(label = "skeleton").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(SHIMMER_PERIOD_MS, easing = LinearEasing)),
+            label = "sweep",
+        )
     Box(
         modifier
             .clip(shape)
             .drawWithCache {
-                // The band travels from fully off one edge to fully off the
-                // other, which leaves a beat of flat grey between passes rather
-                // than a highlight permanently parked somewhere on the block.
-                val band = size.width * 0.5f
-                val startX = -band + sweep.value * (size.width + band * 2)
+                val band = (size.width * 0.5f).coerceAtLeast(1f)
                 val brush = Brush.horizontalGradient(
                     colors = listOf(base, highlight, base),
-                    startX = startX,
-                    endX = startX + band,
+                    startX = 0f,
+                    endX = band,
                 )
-                onDrawBehind { drawRect(brush) }
+                val bandSize = Size(band, size.height)
+                onDrawBehind {
+                    drawRect(base)
+                    val startX = -band + sweep.value * (size.width + band * 2f)
+                    translate(left = startX) {
+                        drawRect(brush = brush, size = bandSize)
+                    }
+                }
             },
     )
 }
@@ -147,7 +200,7 @@ fun LazyListScope.songListSkeleton(
     circular: Boolean = false,
     alpha: Float = 1f,
 ) {
-    items(count, key = { "$keyPrefix:$it" }) { index ->
+    items(count, key = { "$keyPrefix:$it" }, contentType = { "skeleton:song" }) { index ->
         Box(Modifier.graphicsLayer { this.alpha = alpha }) {
             SongRowSkeleton(index = index, circular = circular)
         }
@@ -156,20 +209,21 @@ fun LazyListScope.songListSkeleton(
 
 /** Reserved at the top of Play while Recents loads. */
 fun LazyListScope.recentlyPlayedSkeleton() {
-    item(key = "skeleton:recently-played") {
+    item(key = "skeleton:recently-played", contentType = "skeleton:recently-played") {
         Column(Modifier.padding(bottom = 26.dp)) {
             RecentsHeaderSkeleton()
             BoxWithConstraints {
                 val columnWidth = trackColumnWidth(maxWidth)
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clipToBounds()
+                        .horizontalScroll(rememberScrollState(), enabled = false)
+                        .padding(horizontal = PAGE_GUTTER),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    userScrollEnabled = false,
                 ) {
-                    item {
-                        Column(Modifier.width(columnWidth)) {
-                            repeat(4) { index -> CompactSongRowSkeleton(index) }
-                        }
+                    Column(Modifier.width(columnWidth)) {
+                        repeat(4) { index -> CompactSongRowSkeleton(index) }
                     }
                 }
             }
@@ -195,20 +249,24 @@ private fun RecentsHeaderSkeleton() {
 /**
  * The compact carousel of square cards.
  *
- * Built on a [LazyRow] with scrolling off rather than a plain [Row], so a card
- * running past the right edge is measured and clipped exactly as the real
- * shelf's is — which is the whole point of a skeleton.
+ * Built on a non-scrolling [horizontalScroll] [Row] with [clipToBounds] rather
+ * than a nested [LazyRow], eliminating subcomposition spikes on mount while
+ * still measuring cards at their true unbounded width and clipping flush at
+ * the right edge.
  */
 @Composable
 fun ShelfSkeleton(index: Int = 0, cardWidth: Dp = SHELF_CARD_WIDTH, cardCorner: Dp = 12.dp) {
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeaderSkeleton(index = index)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clipToBounds()
+                .horizontalScroll(rememberScrollState(), enabled = false)
+                .padding(horizontal = PAGE_GUTTER),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
-            userScrollEnabled = false,
         ) {
-            items(3) { card ->
+            repeat(3) { card ->
                 Column(Modifier.width(cardWidth)) {
                     ShimmerBox(
                         modifier = Modifier.width(cardWidth).aspectRatio(1f),
@@ -226,14 +284,14 @@ fun ShelfSkeleton(index: Int = 0, cardWidth: Dp = SHELF_CARD_WIDTH, cardCorner: 
 
 /** Home and Explore while the first page of shelves is still loading. */
 fun LazyListScope.feedSkeleton(shelves: Int = 3) {
-    items(shelves, key = { "skeleton:shelf:$it" }) { index ->
+    items(shelves, key = { "skeleton:shelf:$it" }, contentType = { "skeleton:shelf" }) { index ->
         ShelfSkeleton(index = index)
     }
 }
 
 /** Appended to the feed while a further page of shelves is on its way. */
 fun LazyListScope.feedMoreSkeleton() {
-    item(key = "skeleton:more") { ShelfSkeleton() }
+    item(key = "skeleton:more", contentType = "skeleton:shelf") { ShelfSkeleton() }
 }
 
 /**
@@ -243,13 +301,16 @@ fun LazyListScope.feedMoreSkeleton() {
  */
 @Composable
 fun ReplayCardRowSkeleton(modifier: Modifier = Modifier) {
-    LazyRow(
-        modifier = modifier.padding(vertical = 6.dp),
-        contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .clipToBounds()
+            .horizontalScroll(rememberScrollState(), enabled = false)
+            .padding(horizontal = PAGE_GUTTER),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        userScrollEnabled = false,
     ) {
-        items(2) {
+        repeat(2) {
             ShimmerBox(
                 modifier = Modifier.width(300.dp).aspectRatio(1.586f),
                 shape = RoundedCornerShape(20.dp),
@@ -260,8 +321,8 @@ fun ReplayCardRowSkeleton(modifier: Modifier = Modifier) {
 
 /** The signed-in library: saved collections, then the run of liked tracks. */
 fun LazyListScope.librarySkeleton() {
-    item(key = "skeleton:library:shelf") { ShelfSkeleton() }
-    item(key = "skeleton:library:header") { SectionHeaderSkeleton(index = 1) }
+    item(key = "skeleton:library:shelf", contentType = "skeleton:shelf") { ShelfSkeleton() }
+    item(key = "skeleton:library:header", contentType = "skeleton:header") { SectionHeaderSkeleton(index = 1) }
     songListSkeleton(count = 7, keyPrefix = "skeleton:library:song")
 }
 
@@ -290,41 +351,42 @@ private fun DetailActionsSkeleton(isArtist: Boolean) {
  */
 fun LazyListScope.detailSkeleton(isArtist: Boolean) {
     if (isArtist) {
-        item(key = "skeleton:detail:actions") {
+        item(key = "skeleton:detail:actions", contentType = "skeleton:detail:actions") {
             Column(Modifier.graphicsLayer { alpha = 0.4f }) {
                 DetailActionsSkeleton(isArtist = true)
                 Spacer(Modifier.height(22.dp))
             }
         }
-        item(key = "skeleton:detail:top") {
+        item(key = "skeleton:detail:top", contentType = "skeleton:detail:top") {
             Column(Modifier.graphicsLayer { alpha = 0.4f }) {
                 SectionHeaderSkeleton()
                 // Top songs page four at a time — see [trackColumnWidth] for how
                 // wide a page lands.
                 BoxWithConstraints {
                     val columnWidth = trackColumnWidth(maxWidth)
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clipToBounds()
+                            .horizontalScroll(rememberScrollState(), enabled = false)
+                            .padding(horizontal = PAGE_GUTTER),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        userScrollEnabled = false,
                     ) {
-                        item {
-                            Column(Modifier.width(columnWidth)) {
-                                repeat(4) { index -> CompactSongRowSkeleton(index) }
-                            }
+                        Column(Modifier.width(columnWidth)) {
+                            repeat(4) { index -> CompactSongRowSkeleton(index) }
                         }
                     }
                 }
             }
         }
-        item(key = "skeleton:detail:sections") {
+        item(key = "skeleton:detail:sections", contentType = "skeleton:shelf") {
             Box(Modifier.graphicsLayer { alpha = 0.4f }) {
                 ShelfSkeleton(index = 2, cardCorner = 10.dp)
             }
         }
         return
     }
-    item(key = "skeleton:detail:actions") {
+    item(key = "skeleton:detail:actions", contentType = "skeleton:detail:actions") {
         Column(Modifier.graphicsLayer { alpha = 0.4f }) {
             DetailActionsSkeleton(isArtist = false)
             Spacer(Modifier.height(20.dp))

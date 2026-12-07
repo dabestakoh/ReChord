@@ -260,7 +260,11 @@ fun HomeScreen(
                 }
             }
         }.distinct()
-        withTimeoutOrNull(2500) {
+        if (com.music.bitchord.ui.player.PlayerSettings.reduceAnimation.value) {
+            revealed = true
+            return@LaunchedEffect
+        }
+        withTimeoutOrNull(600) {
             coroutineScope {
                 requests.map { (url, width, height) -> async {
                     try {
@@ -276,6 +280,8 @@ fun HomeScreen(
     }
     val feedReady = revealed || state is UiState.Error
     val displayState = if (feedReady) state else UiState.Loading
+    val shimmerActive = displayState is UiState.Loading || carouselLoading || recentlyPlayedLoading || loadingMore
+    com.music.bitchord.ui.components.ProvideShimmerClock(active = shimmerActive) {
     CompositionLocalProvider(
         LocalArtworkMotion provides (artworkMotion && feedReady),
         LocalArtworkImages provides feedReady,
@@ -377,6 +383,7 @@ fun HomeScreen(
         }
     }
 
+    }
     }
     }
 

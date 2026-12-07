@@ -207,6 +207,15 @@ object AudioCache {
     const val QUEUE_DEPTH = SUBSTITUTE_LOOKAHEAD
 
     private lateinit var cache: SimpleCache
+    private val initLock = Any()
+    private val initLatch = java.util.concurrent.CountDownLatch(1)
+
+    /** Waits briefly (bounded) if an off-main caller races cold-start cache open. */
+    private fun awaitReady() {
+        if (!::cache.isInitialized) {
+            runCatching { initLatch.await(3, java.util.concurrent.TimeUnit.SECONDS) }
+        }
+    }
 
     private lateinit var appContext: Context
 
@@ -231,47 +240,37 @@ object AudioCache {
      * dropping the spans that named them.
      */
     fun init(context: Context) {
-        appContext = context.applicationContext
-        evictor.maxBytes = AppSettings.audioCacheLimitBytes.value
-        val dir = File(context.noBackupFilesDir, CACHE_DIR_NAME)
-        val databaseProvider = StandaloneDatabaseProvider(context)
-        migrateFromCacheDir(File(context.cacheDir, LEGACY_CACHE_DIR_NAME), dir, databaseProvider)
-        cache = SimpleCache(dir, evictor, databaseProvider)
-        // Builds before album/explicit/video-aware and credit-aware matching
-        // may have cached a completely different recording under a YouTube
-        // track's `#alt` key.
-        // Those bytes otherwise outlive the matcher fix: playback serves them
-        // without resolving, then refuses the correct 320kbps replacement as
-        // no quality gain. Drop only the substitution-capable entries once;
-        // ordinary YouTube cache entries remain warm.
-        val state = context.getSharedPreferences(CACHE_STATE_PREFS, Context.MODE_PRIVATE)
-        // Replaces wiping the whole cache on every app update, which emptied
-        // the Cached songs folder each time a new build was installed. Only a
-        // build that actually changes what a key means, or how its bytes are
-        // laid out, bumps [CACHE_FORMAT]. An install that has never recorded a
-        // format is taken to be current rather than wiped.
-        val format = state.getInt(KEY_CACHE_FORMAT, -1)
-        if (format in 0 until CACHE_FORMAT) {
-            cache.keys.toList().forEach { runCatching { cache.removeResource(it) } }
-            TrackLog.d(TAG, "cleared the song cache for cache format $CACHE_FORMAT")
-        }
-        if (format != CACHE_FORMAT) state.edit().putInt(KEY_CACHE_FORMAT, CACHE_FORMAT).apply()
-        if (state.getInt(KEY_MATCHING_SCHEMA, 0) < MATCHING_SCHEMA) {
-            val stale = cache.keys.filter { it.endsWith(ALT_SUFFIX) }
-            stale.forEach { runCatching { cache.removeResource(it) } }
-            state.edit().putInt(KEY_MATCHING_SCHEMA, MATCHING_SCHEMA).apply()
-            TrackLog.d(TAG, "invalidated ${stale.size} source cache entries after matcher upgrade")
-        }
-        // Nothing is playing yet, so a partial addon file has nobody to finish
-        // it — see [dropForeignEntries]. Whole ones stay.
-        dropForeignEntries(keep = emptySet())
-        // A SimpleCache can only be opened once per process, so the ceiling
-        // moves by mutating this evictor rather than reopening the cache —
-        // see [DynamicLruCacheEvictor].
-        scope.launch {
-            AppSettings.audioCacheLimitBytes.collect { maxBytes ->
-                evictor.maxBytes = maxBytes
-                evictor.applyNow(cache)
+        synchronized(initLock) {
+            if (::cache.isInitialized) return
+            try {
+                appContext = context.applicationContext
+                evictor.maxBytes = AppSettings.audioCacheLimitBytes.value
+                val dir = File(context.noBackupFilesDir, CACHE_DIR_NAME)
+                val databaseProvider = StandaloneDatabaseProvider(context)
+                migrateFromCacheDir(File(context.cacheDir, LEGACY_CACHE_DIR_NAME), dir, databaseProvider)
+                cache = SimpleCache(dir, evictor, databaseProvider)
+                val state = context.getSharedPreferences(CACHE_STATE_PREFS, Context.MODE_PRIVATE)
+                val format = state.getInt(KEY_CACHE_FORMAT, -1)
+                if (format in 0 until CACHE_FORMAT) {
+                    cache.keys.toList().forEach { runCatching { cache.removeResource(it) } }
+                    TrackLog.d(TAG, "cleared the song cache for cache format $CACHE_FORMAT")
+                }
+                if (format != CACHE_FORMAT) state.edit().putInt(KEY_CACHE_FORMAT, CACHE_FORMAT).apply()
+                if (state.getInt(KEY_MATCHING_SCHEMA, 0) < MATCHING_SCHEMA) {
+                    val stale = cache.keys.filter { it.endsWith(ALT_SUFFIX) }
+                    stale.forEach { runCatching { cache.removeResource(it) } }
+                    state.edit().putInt(KEY_MATCHING_SCHEMA, MATCHING_SCHEMA).apply()
+                    TrackLog.d(TAG, "invalidated ${stale.size} source cache entries after matcher upgrade")
+                }
+                dropForeignEntries(keep = emptySet())
+                scope.launch {
+                    AppSettings.audioCacheLimitBytes.collect { maxBytes ->
+                        evictor.maxBytes = maxBytes
+                        evictor.applyNow(cache)
+                    }
+                }
+            } finally {
+                initLatch.countDown()
             }
         }
     }
@@ -855,6 +854,7 @@ object AudioCache {
      * [SimpleCache], which goes on believing in them until it next reads one.
      */
     suspend fun cachedSongs(): List<CachedSong> = withContext(Dispatchers.IO) {
+        awaitReady()
         if (!::cache.isInitialized) return@withContext emptyList()
         class Entry(
             val origin: Origin,
@@ -1281,6 +1281,7 @@ object AudioCache {
      * Local file and content URIs bypass disk caching to prevent redundant writes.
      */
     fun playbackFactory(upstream: DataSource.Factory): DataSource.Factory = DataSource.Factory {
+        awaitReady()
         val cacheDs = cacheFactory(upstream).createDataSource()
         val upstreamDs = upstream.createDataSource()
         // Deliberately no upstream for a verified complete FLAC: an unexpected

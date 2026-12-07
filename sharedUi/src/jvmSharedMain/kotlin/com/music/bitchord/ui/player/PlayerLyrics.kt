@@ -101,6 +101,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
@@ -1966,7 +1967,8 @@ private fun Modifier.lyricParticles(
  */
 @Composable
 private fun LyricsSkeleton(modifier: Modifier = Modifier) {
-    val sweep = rememberInfiniteTransition(label = "lyricsSkeleton").animateFloat(
+    val reduceMotion by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val sweep: State<Float>? = if (reduceMotion) null else rememberInfiniteTransition(label = "lyricsSkeleton").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -1974,6 +1976,8 @@ private fun LyricsSkeleton(modifier: Modifier = Modifier) {
         ),
         label = "sweep",
     )
+    val baseColor = Color.White.copy(alpha = 0.10f)
+    val highlightColor = Color.White.copy(alpha = 0.26f)
     BoxWithConstraints(
         // No gutter of its own: the list this stands in for bleeds out to the
         // panel's full width and puts the gutter back as content padding, so
@@ -1994,24 +1998,26 @@ private fun LyricsSkeleton(modifier: Modifier = Modifier) {
                                 .fillMaxWidth(fraction)
                                 .height(SKELETON_BAR)
                                 .clip(RoundedCornerShape(4.dp))
-                                // Read in the draw block, not the body: a
-                                // pageful of these would otherwise recompose on
-                                // every frame, and all any of them needs per
-                                // frame is a fresh gradient.
                                 .drawWithCache {
-                                    val full = column.toPx()
-                                    val band = full * 0.45f
-                                    val startX = -band + sweep.value * (full + band * 2)
-                                    val brush = Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = 0.10f),
-                                            Color.White.copy(alpha = 0.26f),
-                                            Color.White.copy(alpha = 0.10f),
-                                        ),
-                                        startX = startX,
-                                        endX = startX + band,
-                                    )
-                                    onDrawBehind { drawRect(brush) }
+                                    if (sweep == null) {
+                                        onDrawBehind { drawRect(baseColor) }
+                                    } else {
+                                        val full = column.toPx()
+                                        val band = (full * 0.45f).coerceAtLeast(1f)
+                                        val brush = Brush.horizontalGradient(
+                                            colors = listOf(baseColor, highlightColor, baseColor),
+                                            startX = 0f,
+                                            endX = band,
+                                        )
+                                        val bandSize = androidx.compose.ui.geometry.Size(band, size.height)
+                                        onDrawBehind {
+                                            drawRect(baseColor)
+                                            val startX = -band + sweep.value * (full + band * 2f)
+                                            translate(left = startX) {
+                                                drawRect(brush = brush, size = bandSize)
+                                            }
+                                        }
+                                    }
                                 },
                         )
                     }

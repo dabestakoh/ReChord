@@ -205,7 +205,7 @@ fun LibraryScreen(
                         }
                     }
                     shelves.forEach { shelf ->
-                        item(key = "shelf:${shelf.title}") {
+                        item(key = "shelf:${shelf.title}", contentType = if (shelf.title == PLAYLISTS) "library:playlists" else "library:shelf") {
                             if (shelf.title == PLAYLISTS) {
                                 val pinnedFirst = shelf.pinnedFirst(pinnedPlaylists)
                                 PlaylistShelf(

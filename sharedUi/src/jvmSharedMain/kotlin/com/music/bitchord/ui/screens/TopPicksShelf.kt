@@ -4,11 +4,13 @@ import com.music.bitchord.ui.graphics.rememberBrowseArtworkRequest
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -58,6 +61,7 @@ import com.music.bitchord.ui.player.PlayerSettings
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -203,19 +207,23 @@ internal fun TopPicksShelf(
 
 /** Stands in for the row while it is being built, at the same size, so the feed doesn't jump. */
 fun LazyListScope.topPicksSkeleton(heightLimit: Dp) {
-    item(key = "skeleton:top-picks") {
+    item(key = "skeleton:top-picks", contentType = "skeleton:top-picks") {
         Column(Modifier.padding(bottom = 26.dp)) {
             SectionHeader(stringResource(Res.string.home_featured))
             BoxWithConstraints {
                 val cardWidth = topPickWidth(maxWidth)
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                val cardHeight = featuredHeight(cardWidth, heightLimit)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clipToBounds()
+                        .horizontalScroll(rememberScrollState(), enabled = false)
+                        .padding(horizontal = PAGE_GUTTER),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    userScrollEnabled = false,
                 ) {
-                    items(2) {
+                    repeat(2) {
                         ShimmerBox(
-                            modifier = Modifier.width(cardWidth).height(featuredHeight(cardWidth, heightLimit)),
+                            modifier = Modifier.width(cardWidth).height(cardHeight),
                             shape = TopPickShape,
                         )
                     }

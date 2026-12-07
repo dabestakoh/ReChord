@@ -53,12 +53,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeJoin
@@ -271,7 +272,8 @@ internal fun MixViewContent(view: MixTransitionView, progress: State<Float>, liv
 /** The skeletons' sweep, 0..1, running only while something on the card is still coming. */
 @Composable
 private fun rememberSkeletonSweep(active: Boolean): State<Float> {
-    if (!active) return remember { mutableFloatStateOf(0f) }
+    val reduceMotion by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    if (!active || reduceMotion) return remember { mutableFloatStateOf(0f) }
     return rememberInfiniteTransition(label = "mixSkeleton").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -286,10 +288,10 @@ private const val SKELETON_SWEEP_MS = 1400
 private val SkeletonBase = Color.White.copy(alpha = 0.08f)
 private val SkeletonHighlight = Color.White.copy(alpha = 0.18f)
 
-/** The highlight band across [width] at [sweep]: from fully off one edge to fully off the other. */
+/** The highlight band across [width] at [sweep]: used by waveform skeleton drawing. */
 private fun skeletonBrush(width: Float, sweep: Float): Brush {
-    val band = width * 0.5f
-    val startX = -band + sweep * (width + band * 2)
+    val band = (width * 0.5f).coerceAtLeast(1f)
+    val startX = -band + sweep * (width + band * 2f)
     return Brush.horizontalGradient(
         colors = listOf(SkeletonBase, SkeletonHighlight, SkeletonBase),
         startX = startX,
@@ -297,13 +299,28 @@ private fun skeletonBrush(width: Float, sweep: Float): Brush {
     )
 }
 
-/** A placeholder block, the sweep read in draw so it never recomposes the card. */
+/** A placeholder block, caching the gradient once per size and translating in draw. */
 @Composable
 private fun SkeletonBlock(sweep: State<Float>, modifier: Modifier, shape: Shape = RoundedCornerShape(4.dp)) {
     Box(
         modifier
             .clip(shape)
-            .drawBehind { drawRect(skeletonBrush(size.width, sweep.value)) },
+            .drawWithCache {
+                val band = (size.width * 0.5f).coerceAtLeast(1f)
+                val brush = Brush.horizontalGradient(
+                    colors = listOf(SkeletonBase, SkeletonHighlight, SkeletonBase),
+                    startX = 0f,
+                    endX = band,
+                )
+                val bandSize = Size(band, size.height)
+                onDrawBehind {
+                    drawRect(SkeletonBase)
+                    val startX = -band + sweep.value * (size.width + band * 2f)
+                    translate(left = startX) {
+                        drawRect(brush = brush, size = bandSize)
+                    }
+                }
+            },
     )
 }
 

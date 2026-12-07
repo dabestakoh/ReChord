@@ -219,10 +219,17 @@ fun FloatingTabBar(
 
     val isAccessoryShared = inlineAccessory != null && expandedAccessory != null
 
+    val reduceAnimation by com.music.bitchord.data.settings.AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     SharedTransitionLayout(modifier = modifier) {
         AnimatedContent(
             targetState = scrollConnection.isInline,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                if (reduceAnimation) {
+                    androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                } else {
+                    fadeIn() togetherWith fadeOut()
+                }
+            },
             contentAlignment = Alignment.BottomCenter
         ) { isInline ->
             if (isInline) {
@@ -1095,6 +1102,9 @@ private fun Modifier.animateEnterExitTab(
     animatedVisibilityScope: AnimatedVisibilityScope
 ): Modifier = with(sharedTransitionScope) {
     with(animatedVisibilityScope) {
+        val reduceAnimation by com.music.bitchord.data.settings.AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+        val reduceDynamicBlur by com.music.bitchord.data.settings.AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+        if (reduceAnimation) return@with this@animateEnterExitTab
         val enterStartFraction = 0.5f
         val enterEndFraction = 0.8f
         val durationMs = 150
@@ -1122,7 +1132,7 @@ private fun Modifier.animateEnterExitTab(
         // on a wider and wider sample of empty space. 12 reaches the same nothing
         // over a quarter of the area, and there are six of these running at once
         // in the middle of the fold, over glass that is sampling the screen.
-        val blurRadius = with(LocalDensity.current) { 12.dp.toPx() }
+        val blurRadius = if (reduceDynamicBlur) 0f else with(LocalDensity.current) { 12.dp.toPx() }
         val animatedBlur by transition.animateFloat(
             transitionSpec = {
                 keyframes {
@@ -1149,7 +1159,7 @@ private fun Modifier.animateEnterExitTab(
             // pay for a blur of nothing — on a bar that is on screen the whole
             // time the app is.
             renderEffect =
-                if (animatedBlur > 0f) BlurEffect(animatedBlur, animatedBlur) else null
+                if (!reduceDynamicBlur && animatedBlur > 0f) BlurEffect(animatedBlur, animatedBlur) else null
         }
     }
 }

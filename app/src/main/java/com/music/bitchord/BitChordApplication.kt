@@ -167,99 +167,55 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             CoroutineScope(Dispatchers.IO).launch { Innertube.ensureSessionScope() }
         }
         AppSettings.init(this, authStore)
-        // The durable scrobble queue: it has to be open before the first listen
-        // can be accepted, and delivery starts from the flush below.
+        if (!AppSettings.reduceDynamicBlur.value) {
+            com.music.bitchord.ui.components.backdrop.GlassShaderWarmup.warmUp()
+        }
+        // Run playback-critical I/O (AudioCache SQLite, Downloads JSON,
+        // LosslessOutput AudioManager) in parallel off the main thread while
+        // lightweight prefs/hooks initialize here.
+        val cacheInit = thread(name = "startup-cache") {
+            AudioCache.init(this)
+        }
+        val recordInit = thread(name = "startup-records") {
+            com.music.bitchord.playback.audio.LosslessOutput.init(this)
+            Downloads.init(this)
+        }
         ScrobbleRetry.install(this)
-        // Restores the addon token, so the first search after a process restart
-        // doesn't have to attest the device again.
-        // Before anything resolves a track: an addon with `checkValidLossless`
-        // is gated on this, and the gate reads "no" until it has looked.
-        com.music.bitchord.playback.audio.LosslessOutput.init(this)
         com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices.installForegroundPrompt(this)
-        // Restores a party this device is still a member of, so a process death
-        // mid-session is something the rest of the party never sees. The socket
-        // and the clock offset are not restored — both are re-established on
-        // the next connect, which is the only way to be sure they are current.
         ListenTogether.init(this)
-        SearchHistory.init(this)
         LastPlayed.init(this)
         BoundedContextPersistence.init(this)
         com.music.bitchord.playback.PartyPersonalQueueStash.init(this)
-        // Which tracks the listener has reverted to YouTube's own upload. Read
-        // by [Song.toMediaItem], so it has to be open before the restart
-        // snapshot below is turned back into queue items.
         OriginalVersion.init(this)
-        // What's already saved to Downloads, and the playlist sync that reads
-        // it. Both parsed on their own thread: [Downloads.init] decodes three
-        // JSON blobs whose size follows the size of someone's download library,
-        // and doing that between process start and the first frame is a cost
-        // that only grows with use.
-        //
-        // Started here rather than in [backgroundInit] because PlaylistSync
-        // reads a setting as well as the record, so it has to follow
-        // [AppSettings.init] above; joined below, so everything after startup —
-        // including the orphan reclamation, which treats the record as its list
-        // of live files — still sees a fully loaded one.
-        val recordInit = thread(name = "startup-records") {
-            Downloads.init(this)
-        }
-        // The device's own listening record. Opened here rather than in
-        // PlaybackService because the Replay page reads it from the UI side and
-        // both live in this process — one owner, one directory.
-        ListeningStats.init(this)
-        com.music.bitchord.data.stats.TimeOfDayTasteStore.init(this)
-        com.music.bitchord.data.stats.PersistentTasteStore.init(this)
-        // After AppSettings, whose switch decides whether half of it runs.
-        ArtistFacts.init(this)
-        // One cache directory can only be opened once per process, and
-        // PlaybackService shares this one — so it's opened here, not there.
-        AudioCache.init(this)
-        // The offscreen WebView that mints a Spotify access token from the
-        // listener's own session cookie needs a Context, and nothing in the
-        // suspend call chain that reaches it (a track's canvas lookup) has
-        // one to hand — see SpotifyToken's doc for why.
         SpotifyToken.init(this)
-        // A sideloaded update is just a new APK over the old one, so app data —
-        // including whatever the old build left in the image cache — survives
-        // it untouched. Wipe that on the first launch of a higher versionCode so
-        // a format change between builds can't serve stale bytes.
-        //
-        // The song cache is deliberately *not* wiped here any more. It is the
-        // Cached songs folder and what plays offline, and clearing it on every
-        // update is what made the whole folder disappear overnight whenever a
-        // new build was installed. A build that really does change its keys or
-        // its bytes says so through AudioCache's own cache format instead.
-        if (AppSettings.consumeVersionUpdate(BuildConfig.VERSION_CODE)) {
-            SingletonImageLoader.get(this).let { loader ->
-                loader.memoryCache?.clear()
-                loader.diskCache?.clear()
-            }
-        }
-        recordInit.join()
-        // Deliberately still on the main thread: init registers a lifecycle
-        // observer, and Android refuses addObserver off it. The join above is
-        // what lets it read a record that is already loaded rather than racing
-        // the decode.
-        PlaylistSync.init(this)
-        // Initialize LastFM with saved settings if available
         initLastfm()
-        // The public "apps open right now" count; see Presence.
         com.music.bitchord.data.presence.AndroidPresence.install(this)
+        val versionUpdated = AppSettings.consumeVersionUpdate(BuildConfig.VERSION_CODE)
+        // Join the 3 parallel critical workers so playback/resolution/offline
+        // queues never see half-open state.
+        recordInit.join()
+        PlaylistSync.init(this)
+        cacheInit.join()
         backgroundInit.join()
-        // Offline packages no record points at are reclaimed away from the
-        // startup path: a save interrupted by process death, or a re-download
-        // whose directory moved, leaves the whole package — segments, lyrics
-        // and cover — with nothing that will ever read it. Deliberately after
-        // [Downloads.init] (the record is the reference) and off the joined
-        // thread, because deleting files is not something the first frame should
-        // wait for, and the age guard means nothing in flight can match.
+        // Non-critical stats, search history, version-bump image cache clear,
+        // and orphan cleanup run completely off the startup critical path.
         CoroutineScope(Dispatchers.IO).launch {
+            SearchHistory.init(this@BitChordApplication)
+            ListeningStats.init(this@BitChordApplication)
+            com.music.bitchord.data.stats.TimeOfDayTasteStore.init(this@BitChordApplication)
+            com.music.bitchord.data.stats.PersistentTasteStore.init(this@BitChordApplication)
+            ArtistFacts.init(this@BitChordApplication)
+            if (versionUpdated) {
+                runCatching {
+                    SingletonImageLoader.get(this@BitChordApplication).let { loader ->
+                        loader.memoryCache?.clear()
+                        loader.diskCache?.clear()
+                    }
+                }
+            }
             Downloads.reclaimOrphanedPackages(this@BitChordApplication)
             Downloads.reclaimOrphanedArtwork(this@BitChordApplication)
         }
-        // Listens queued before the app was killed go out now rather than
-        // waiting for the next play to trigger a flush. Off the joined thread:
-        // a service that is slow to answer must not delay the first frame.
         ScrobbleRetry.flushAsync()
     }
 
@@ -354,8 +310,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                     .build()
             }
             // Covers arriving with a hard cut read as the list flickering as
-            // it scrolls; a short fade reads as them developing.
-            .crossfade(200)
+            // it scrolls; skip crossfade when reduceAnimation is enabled to
+            // avoid per-cover alpha blending on DAPs / car head units.
+            .crossfade(if (AppSettings.reduceAnimation.value) 0 else 200)
             .allowHardware(!emulatedGpu)
             .build()
 

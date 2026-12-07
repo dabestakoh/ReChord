@@ -1084,12 +1084,18 @@ object AppSettings {
         this.authStore = authStore
         FeatureLock.init(prefs)
         if (prefs.all.isEmpty()) {
-            prefs.edit()
+            val isCarMode = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
+                android.content.res.Configuration.UI_MODE_TYPE_CAR
+            val isLowRam = context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
+            val editor = prefs.edit()
                 .putBoolean(KEY_NERD_STATS, true)
                 .putBoolean(KEY_AUTO_ROMANIZE_LYRICS, true)
                 .putString(KEY_LOCAL_MUSIC_SCAN_MODE, LocalMusicScanMode.NOT_CONFIGURED.name)
                 .putInt(KEY_LOCAL_MUSIC_MIN_DURATION_SEC, DEFAULT_LOCAL_MIN_DURATION_SEC)
-                .apply()
+            if (isCarMode || isLowRam) {
+                editor.putBoolean(KEY_REDUCE_BLUR, true)
+            }
+            editor.apply()
         } else if (!prefs.contains(KEY_LOCAL_MUSIC_SCAN_MODE)) {
             migrateLegacyLocalMusicConfig(context)
         }

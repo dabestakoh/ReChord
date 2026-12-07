@@ -1918,7 +1918,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
-        PlaylistSnapshotCache.schedule(app)
         viewModelScope.launch {
             PlaylistSnapshotCache.updates.collect { update ->
                 if (update.listener != playlistCacheListener()) return@collect
@@ -1987,13 +1986,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         startSuggestPipeline()
         startTypeaheadMediaPipeline()
         loadHome()
-        // Explore waits for its tab (see [onExploreShown]): its category list
-        // and the dozen-odd artwork browses after it went out at launch with
-        // Home's own requests, to the same host, for a page not yet opened.
+        // Explore waits for its tab (see [onExploreShown]). Stagger secondary
+        // launch loads slightly after frame 1 so Home gets uncontested CPU and
+        // network sockets during cold start.
         if (_signedIn.value) {
-            loadLibrary()
             loadAccount()
-            loadPlaylists()
+        }
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(500)
+            PlaylistSnapshotCache.schedule(app)
+            if (_signedIn.value) {
+                loadLibrary()
+                loadPlaylists()
+            }
         }
         // Resume or roll back an account switch that died mid-flight.
         recoverPendingAccountTransition()
@@ -2012,6 +2017,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(500)
             if (AppSettings.localMusicScanMode.value != com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED) {
                 com.music.bitchord.data.LocalLibraryIndex.get(getApplication())
             }
@@ -2079,6 +2085,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .collect { reloadRemoteDetail(com.music.bitchord.data.smb.SmbConfig.BROWSE_ID) }
         }
         viewModelScope.launch {
+            kotlinx.coroutines.delay(1000)
             // A leftover APK only means "Install Now" for the session that
             // downloaded it — see AppUpdateChecker.clearCache.
             AppUpdateChecker.clearCache(getApplication())

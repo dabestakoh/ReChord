@@ -50,6 +50,7 @@ fun HistoryScreen(
 ) {
     val rows = (state as? UiState.Success)?.data.orEmpty()
     val keys = remember(rows) { uniqueKeys(rows) { it.videoId } }
+    com.music.bitchord.ui.components.ProvideShimmerClock(active = state is UiState.Loading) {
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
@@ -89,6 +90,7 @@ fun HistoryScreen(
                 }
             }
         }
+    }
     }
 }
 

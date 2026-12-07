@@ -161,16 +161,20 @@ sealed interface AppDestination {
     /** Also what the page's saved state is held under while it is on the stack. */
     val key: String
 
+    /** Combined stack depth used to distinguish push vs pop slide directions. */
+    val depth: Int
+
     data class Tab(val index: Int) : AppDestination {
         override val key: String get() = "tab:$index"
+        override val depth: Int get() = 0
     }
 
-    data class Route(val entry: RouteEntry) : AppDestination {
+    data class Route(val entry: RouteEntry, override val depth: Int = 1) : AppDestination {
         override val key: String get() = "route:${entry.id}"
     }
 
     /** Keyed by browse id alone, as the page's hoisted list state is. */
-    data class Release(val browseId: String) : AppDestination {
+    data class Release(val browseId: String, override val depth: Int = 1) : AppDestination {
         override val key: String get() = browseId
     }
 }

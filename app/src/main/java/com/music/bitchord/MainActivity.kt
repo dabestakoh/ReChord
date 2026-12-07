@@ -20,11 +20,15 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -119,6 +123,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
@@ -3004,53 +3009,22 @@ private fun BitChordApp(
                 LaunchedEffect(visibleEntry?.id, detail?.browseId, selectedTab) {
                     GlassMotion.nav.moved()
                 }
+                val stackDepth = navigator.entries.size + detailStack.size
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
                     targetState = when {
-                        visibleEntry != null -> AppDestination.Route(visibleEntry)
-                        detail != null -> AppDestination.Release(detail.browseId)
+                        visibleEntry != null -> AppDestination.Route(visibleEntry, depth = stackDepth)
+                        detail != null -> AppDestination.Release(detail.browseId, depth = stackDepth)
                         else -> AppDestination.Tab(selectedTab)
                     },
                     // A route's entry is copied when the release pages under it
                     // change, which is not a different page.
                     contentKey = { it.key },
-                    // Tabs swap outright; everything else crossfades.
-                    //
-                    // A tab is not a place you travel to — the bar is the whole
-                    // navigation and it carries its own movement — so a fade
-                    // between two of them only ever reads as a stutter. And it
-                    // cannot read as anything else: neither page paints a
-                    // background, so a crossfade dissolves both through to the
-                    // window and the switch dips through a dimmer frame in the
-                    // middle. Pushing a page or raising Settings is a real
-                    // change of context and keeps the fade.
-                    //
-                    // "Show all" swapping with the Library tab underneath it is
-                    // the same case as a tab swap, not a pushed page: it's still
-                    // that tab, just laid out as a grid instead of a row, sharing
-                    // its background rather than painting its own — so this one
-                    // pair gets the tab's no-fade swap too, in both directions, or
-                    // the dip through a dim frame shows up on every hold of a
-                    // card there. A card opened *from* the grid is a real page
-                    // and keeps the fade, same as one opened from the row.
-                    transitionSpec = {
-                        val initial = initialState
-                        val target = targetState
-                        val tabSwap = initial is AppDestination.Tab && target is AppDestination.Tab
-                        val libraryTab = AppDestination.Tab(TAB_LIBRARY)
-                        fun AppDestination.isShowAll() =
-                            (this as? AppDestination.Route)?.entry?.route is AppRoute.LibraryShowAll
-                        val libraryShowAllSwap = (initial.isShowAll() && target == libraryTab) ||
-                            (target.isShowAll() && initial == libraryTab)
-                        if (tabSwap || libraryShowAllSwap) {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else {
-                            fadeIn(tween(180)) togetherWith fadeOut(tween(180))
-                        }
-                    },
+                    transitionSpec = { pageTransitionSpec(reducePlayerMotion) },
                     modifier = Modifier
+                        .clipToBounds()
                         .nestedScroll(artworkScroll)
-                        .hazeSource(hazeState)
+                        .then(if (reduceDynamicBlur) Modifier else Modifier.hazeSource(hazeState))
                         .then(
                             if (glassActive) {
                                 Modifier
@@ -3984,9 +3958,14 @@ private fun BitChordApp(
                     CompositionLocalProvider(LocalPlayingBarsMotion provides barsMotion) {
                         if (destination is AppDestination.Tab) {
                             pageContent()
-                        } else {
+                        } else if (pageRoute is AppRoute.LibraryShowAll) {
                             pageKeysSeen += key
                             pageStates.SaveableStateProvider(key, pageContent)
+                        } else {
+                            pageKeysSeen += key
+                            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                                pageStates.SaveableStateProvider(key, pageContent)
+                            }
                         }
                     }
                 }
@@ -7275,6 +7254,42 @@ private fun rememberDownloadStarter(
                 }
             }
         }
+    }
+}
+
+/**
+ * Pure horizontal slide for pushed/popped pages — moves only the RenderNode
+ * translation matrix with zero full-screen `saveLayer` alpha blending so DAPs
+ * and car head units stay fluid. Tabs, Library "Show all", and `reduceAnimation`
+ * snap immediately.
+ */
+private fun AnimatedContentTransitionScope<AppDestination>.pageTransitionSpec(
+    reduceAnimation: Boolean,
+): ContentTransform {
+    val initial = initialState
+    val target = targetState
+    val tabSwap = initial is AppDestination.Tab && target is AppDestination.Tab
+    val libraryTab = AppDestination.Tab(TAB_LIBRARY)
+    fun AppDestination.isShowAll() =
+        (this as? AppDestination.Route)?.entry?.route is AppRoute.LibraryShowAll
+    val libraryShowAllSwap = (initial.isShowAll() && target is AppDestination.Tab) ||
+        (target.isShowAll() && initial == libraryTab)
+    if (reduceAnimation || tabSwap || libraryShowAllSwap) {
+        return EnterTransition.None togetherWith ExitTransition.None
+    }
+    val isPush = target.depth >= initial.depth
+    return if (isPush) {
+        ContentTransform(
+            targetContentEnter = slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it },
+            initialContentExit = slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 4 },
+            targetContentZIndex = 1f,
+        )
+    } else {
+        ContentTransform(
+            targetContentEnter = slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 4 },
+            initialContentExit = slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it },
+            targetContentZIndex = 0f,
+        )
     }
 }
 

@@ -7,6 +7,10 @@ import android.os.Build
 import com.music.bitchord.R
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
@@ -738,10 +742,24 @@ fun DetailScreen(
     AnimatedContent(
         targetState = activeShelf,
         transitionSpec = {
-            fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
+            if (reduceAnimation) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else if (targetState != null) {
+                ContentTransform(
+                    targetContentEnter = slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it },
+                    initialContentExit = slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 4 },
+                    targetContentZIndex = 1f,
+                )
+            } else {
+                ContentTransform(
+                    targetContentEnter = slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 4 },
+                    initialContentExit = slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it },
+                    targetContentZIndex = 0f,
+                )
+            }
         },
         label = "artist_shelf_transition",
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().clipToBounds(),
     ) { targetShelf ->
         if (targetShelf == null) {
             // An artist's photograph dissolves into [ArtworkPalette.wash]; a
