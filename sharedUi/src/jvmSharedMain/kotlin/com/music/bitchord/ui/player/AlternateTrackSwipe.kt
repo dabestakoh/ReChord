@@ -284,6 +284,7 @@ internal fun Modifier.alternateTrackGesture(
     onNext: () -> Unit,
     controlsLocked: Boolean = false,
     onBlockedControl: () -> Unit = {},
+    maxStartY: () -> Float = { Float.POSITIVE_INFINITY },
 ): Modifier {
     val haptics = rememberHaptics()
     val latestPrevious by rememberUpdatedState(previous)
@@ -292,9 +293,11 @@ internal fun Modifier.alternateTrackGesture(
     val latestNextAction by rememberUpdatedState(onNext)
     val locked by rememberUpdatedState(controlsLocked)
     val blocked by rememberUpdatedState(onBlockedControl)
+    val latestMaxStartY by rememberUpdatedState(maxStartY)
     return pointerInput(swipe, reduced, artworkStride) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = true)
+            if (down.position.y > latestMaxStartY()) return@awaitEachGesture
             val width = size.width.coerceAtLeast(1).toFloat()
             val stride = width * artworkStride
             val velocity = VelocityTracker()

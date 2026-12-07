@@ -834,6 +834,7 @@ internal fun SlidingPlayerDeck(
     modifier: Modifier = Modifier,
     fadeIn: () -> Boolean = { false },
     reduced: Boolean = false,
+    blockBehindTouches: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     var mounted by remember { mutableStateOf(visible) }
@@ -913,11 +914,17 @@ internal fun SlidingPlayerDeck(
                 // never consumed: the glyphs and sliders inside still take
                 // their own taps, and the player's tap and swipe handlers
                 // further up still see every gesture that starts here.
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) awaitPointerEvent()
-                    }
-                },
+                .then(
+                    if (blockBehindTouches) {
+                        Modifier.pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) awaitPointerEvent()
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             content()
         }

@@ -154,15 +154,20 @@ import kotlin.math.abs
 import kotlin.math.min
 
 @Composable
-internal fun Modifier.openLayoutOnHold(action: (() -> Unit)?): Modifier {
+internal fun Modifier.openLayoutOnHold(
+    action: (() -> Unit)?,
+    maxStartY: () -> Float = { Float.POSITIVE_INFINITY },
+): Modifier {
     if (action == null) return this
     val current by rememberUpdatedState(action)
+    val latestMaxStartY by rememberUpdatedState(maxStartY)
     val label = stringResource(Res.string.now_playing_layout)
     return semantics {
         onLongClick(label) { current(); true }
     }.pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown()
+            if (down.position.y > latestMaxStartY()) return@awaitEachGesture
             val held = awaitLongPressOrCancellation(down.id)
             if (held != null) {
                 held.consume()
@@ -822,9 +827,15 @@ internal fun AlternateNowPlaying(
                             Box(Modifier.fillMaxSize().onGloballyPositioned { stageCoords = it }) {
                                 if (vinyl && (vinylMain || vinylAlpha > 0.001f)) {
                                     val drag = onScrub.takeIf { canSeek && vinylMain }
+                                    val vinylMaxY: () -> Float = { vinylMaxDiscBottom ?: Float.POSITIVE_INFINITY }
+                                    val vinylGesture = if (preview) Modifier else Modifier.alternateTrackGesture(
+                                        swipe, previousSong, nextSong, artworkStride, reduceAnimation, onSwipePrevious, onNext,
+                                        controlsLocked, onBlockedControl, maxStartY = vinylMaxY,
+                                    )
+                                    val vinylHold = Modifier.openLayoutOnHold(onOpenPicker, maxStartY = vinylMaxY)
                                     val vinylStageModifier = Modifier
                                         .fillMaxSize()
-                                        .then(if (vinylMain) gesture.then(artHold) else Modifier.clearAndSetSemantics {})
+                                        .then(if (vinylMain) vinylGesture.then(vinylHold) else Modifier.clearAndSetSemantics {})
                                         .graphicsLayer {
                                             alpha = (vinylAlpha * (1f - (queuePreview?.invoke() ?: 0f))).coerceIn(0f, 1f)
                                             translationY = -vinylSlide * (size.height / 12f)
@@ -1065,7 +1076,11 @@ internal fun AlternateNowPlaying(
                                             }
                                         }
                                     }
-                                    SlidingPlayerDeck(visible = deckVisible, reveal = reveal, reduced = reduceAnimation,
+                                    SlidingPlayerDeck(
+                                        visible = deckVisible,
+                                        reveal = reveal,
+                                        reduced = reduceAnimation,
+                                        blockBehindTouches = !(vinylMain && queuePreview == null),
                                         modifier = Modifier.clipToBounds(),
                                     ) {
                                         val inlinePaneControls = !compact && pane != PlayerPane.Main
@@ -1154,7 +1169,21 @@ internal fun AlternateNowPlaying(
                                                     }
                                                 }
                                             }
-                                            Column(Modifier.fillMaxWidth().onSizeChanged { footerHeight = it.height }.padding(horizontal = 20.dp),
+                                            Column(
+                                                Modifier.fillMaxWidth()
+                                                    .onSizeChanged { footerHeight = it.height }
+                                                    .then(
+                                                        if (vinylMain && queuePreview == null) {
+                                                            Modifier.pointerInput(Unit) {
+                                                                awaitPointerEventScope {
+                                                                    while (true) awaitPointerEvent()
+                                                                }
+                                                            }
+                                                        } else {
+                                                            Modifier
+                                                        },
+                                                    )
+                                                    .padding(horizontal = 20.dp),
                                                 horizontalAlignment = Alignment.CenterHorizontally,
                                             ) {
                                                 if (!preview) SleeveNerdStats(song, Modifier.fillMaxWidth(), reserveSpace = true)
