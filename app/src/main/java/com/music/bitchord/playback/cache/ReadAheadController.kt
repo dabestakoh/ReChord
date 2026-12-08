@@ -410,6 +410,24 @@ internal class ReadAheadController(
         ))
     }
 
+    /**
+     * Re-judges upcoming queue items on a `preferMusicOnly` toggle while keeping
+     * any currently playing video untouched so flipping the setting does not
+     * interrupt or swap the track mid-song.
+     */
+    fun onPreferMusicOnlyToggled(exoPlayer: ExoPlayer?, on: Boolean) {
+        MusicOnlyPlayback.reset()
+        cancelPrefetch()
+        val live = exoPlayer ?: return
+        if (on) {
+            live.currentMediaItem?.toSong()?.takeIf { it.isVideo }?.let {
+                MusicOnlyPlayback.keep(it.videoId)
+            }
+        }
+        convertVideosAround(live)
+        if (live.isPlaying) prefetchAround(live)
+    }
+
     /** Stops both rendition selection and byte read-ahead, and makes resume retry. */
     fun cancelPrefetch() {
         preferredPrefetchRequest = null

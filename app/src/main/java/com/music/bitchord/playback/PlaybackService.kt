@@ -1569,9 +1569,7 @@ class PlaybackService : MediaLibraryService() {
         // playback starts and when the queue moves on while already playing.
         queue.lastRepeatMode = exoPlayer.repeatMode
         exoPlayer.addListener(playbackListener)
-        if (restored) {
-            readAhead.convertVideosAround(exoPlayer)
-        }
+        if (restored) readAhead.convertVideosAround(exoPlayer)
         // After the player exists and before the session is built: the
         // session's wrapper reports the user's actions to it.
         partySync = PartySync(
@@ -2283,22 +2281,7 @@ class PlaybackService : MediaLibraryService() {
             AppSettings.skipSilence.collect { on -> eachPlayer { it.skipSilenceEnabled = on } }
         }
         scope.launch {
-            // Re-judge upcoming queue items on toggle, while keeping any
-            // currently playing video untouched so flipping the setting does
-            // not interrupt or swap the track mid-song.
-            AppSettings.preferMusicOnly.drop(1).collect { on ->
-                MusicOnlyPlayback.reset()
-                readAhead.cancelPrefetch()
-                player?.let { live ->
-                    if (on) {
-                        live.currentMediaItem?.toSong()?.takeIf { it.isVideo }?.let {
-                            MusicOnlyPlayback.keep(it.videoId)
-                        }
-                    }
-                    readAhead.convertVideosAround(live)
-                    if (live.isPlaying) readAhead.prefetchAround(live)
-                }
-            }
+            AppSettings.preferMusicOnly.drop(1).collect { on -> readAhead.onPreferMusicOnlyToggled(player, on) }
         }
         outputTriggers.observe()
         scope.launch {
