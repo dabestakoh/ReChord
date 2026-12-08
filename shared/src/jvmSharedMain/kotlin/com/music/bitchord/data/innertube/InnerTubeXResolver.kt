@@ -304,6 +304,7 @@ object InnerTubeXResolver {
         maxHeight: Int,
         skipClients: Set<String> = emptySet(),
         ageRestricted: Boolean = false,
+        allowHls: Boolean = false,
     ): VideoStream? {
         innerTube.cookie = Innertube.cookie
         innerTube.visitorData = Innertube.ensureVisitorData()
@@ -314,20 +315,34 @@ object InnerTubeXResolver {
                 isAgeRestricted = true.takeIf { ageRestricted },
                 wantVideo = true,
                 maxVideoHeight = maxHeight,
-            ).withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
+            ).withStreamCapabilities(allowHls = allowHls, allowSabr = false, allowBoundedRange = true),
             excludedClients = excludedFor(videoId) + skipClients,
             audioQuality = AudioQuality.LOW,
             clientPlaybackNonce = generateClientPlaybackNonce(),
-        ) ?: return null
+        )
+        if (stream == null) {
+            TrackLog.d(TAG, "video: InnerTubeX returned null (allowHls=$allowHls, ageRestricted=$ageRestricted)", about = videoId)
+            return null
+        }
         // A live broadcast's video-only URL is a window that ends in seconds,
         // like its audio one; no picture beats a frozen one.
-        val url = stream.videoUrl?.takeUnless(StreamResolver::isLiveUrl) ?: return null
+        val url = stream.videoUrl?.takeUnless(StreamResolver::isLiveUrl)
+        if (url == null) {
+            TrackLog.d(
+                TAG,
+                "video: ${stream.profileId} had no usable picture (allowHls=$allowHls, hasVideoUrl=${stream.videoUrl != null})",
+                about = videoId,
+            )
+            return null
+        }
+        val isHls = isHlsStream(url, stream.videoMimeType)
         val width = stream.videoWidth ?: 0
         val height = stream.videoHeight ?: 0
-        val mime = stream.videoMimeType.orEmpty()
+        val mime = if (isHls) "application/x-mpegURL" else stream.videoMimeType.orEmpty()
         TrackLog.d(
             TAG,
             "video: ${width}x$height $mime ${stream.videoCodecs.orEmpty()} via ${stream.profileId}" +
+                (if (isHls) " (hls)" else "") +
                 if (ageRestricted) " (age-restricted)" else "",
             about = videoId,
         )
@@ -345,6 +360,11 @@ object InnerTubeXResolver {
             profileId = stream.profileId,
         )
     }
+
+    /** Whether [url] / [mimeType] points to an HLS playlist (`HlsMediaSource`). */
+    fun isHlsStream(url: String, mimeType: String?): Boolean =
+        mimeType.equals("application/x-mpegURL", ignoreCase = true) ||
+            url.contains(".m3u8", ignoreCase = true)
 
     /**
      * A picture's URL was refused mid-playback: the same signal [onRefused]

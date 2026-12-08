@@ -33,6 +33,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.metrolist.innertubex.extraction.StreamResolveException
 import com.music.bitchord.data.Http
@@ -43,6 +44,7 @@ import com.music.bitchord.data.lyrics.videoCaptionTimeMap
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.InnerTubeXResolver
+import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.AudioCache
@@ -386,7 +388,11 @@ object MusicVideoEngine {
         val session = InnerTubeXResolver.sessionGeneration.value
         val picture = async {
             cachedStream(target.videoId, cap) ?: try {
-                withTimeoutOrNull(15_000L) { resolve(target.videoId, cap) }?.also {
+                val timed = withTimeoutOrNull(25_000L) { Result.success(resolve(target.videoId, cap)) }
+                if (timed == null) {
+                    TrackLog.w(TAG, "companion picture resolve timed out", source.videoId)
+                }
+                timed?.getOrNull()?.also {
                     if (InnerTubeXResolver.sessionGeneration.value == session) {
                         streams[target.videoId] = Triple(it, cap, System.currentTimeMillis())
                         while (streams.size > 8) streams.remove(streams.keys.first())
@@ -586,21 +592,49 @@ object MusicVideoEngine {
      * [InnerTubeXResolver.extractVideo]. A video that needed it is asked that
      * way from the start next time.
      */
+    private suspend fun tryInnerTubeVideo(
+        videoId: String,
+        cap: Int,
+        skip: Set<String>,
+        ageRestricted: Boolean,
+        allowHls: Boolean,
+        onError: (StreamResolveException) -> Unit,
+    ): InnerTubeXResolver.VideoStream? = try {
+        withContext(Dispatchers.IO) {
+            InnerTubeXResolver.extractVideo(
+                videoId = videoId,
+                maxHeight = cap,
+                skipClients = skip,
+                ageRestricted = ageRestricted,
+                allowHls = allowHls,
+            )
+        }
+    } catch (e: StreamResolveException) {
+        onError(e)
+        null
+    }
+
     private suspend fun resolve(videoId: String, cap: Int): InnerTubeXResolver.VideoStream? {
         val skip = refused[videoId].orEmpty().toSet()
+        var lastError: StreamResolveException? = null
+        val recordError: (StreamResolveException) -> Unit = { e -> lastError = e }
         if (videoId !in ageGated) {
-            val plain = try {
-                withContext(Dispatchers.IO) { InnerTubeXResolver.extractVideo(videoId, cap, skip) }
-            } catch (e: StreamResolveException) {
-                if (e.reason !in ESCALATED_REASONS) throw e
-                null
-            }
-            if (plain != null) return plain
+            tryInnerTubeVideo(videoId, cap, skip, ageRestricted = false, allowHls = false, recordError)?.let { return it }
+            tryInnerTubeVideo(videoId, cap, skip, ageRestricted = false, allowHls = true, recordError)?.let { return it }
             TrackLog.d(TAG, "video: nothing asked plainly; asking as age-restricted", about = videoId)
         }
-        return withContext(Dispatchers.IO) {
-            InnerTubeXResolver.extractVideo(videoId, cap, skip, ageRestricted = true)
-        }?.also { ageGated += videoId }
+        tryInnerTubeVideo(videoId, cap, skip, ageRestricted = true, allowHls = false, recordError)
+            ?.also { ageGated += videoId }
+            ?.let { return it }
+        tryInnerTubeVideo(videoId, cap, skip, ageRestricted = true, allowHls = true, recordError)
+            ?.also { ageGated += videoId }
+            ?.let { return it }
+        if ("newpipe" !in skip) {
+            TrackLog.d(TAG, "video: InnerTubeX had no picture; trying NewPipe fallback", about = videoId)
+            StreamResolver.extractVideoFallback(videoId, cap)?.let { return it }
+        }
+        lastError?.takeIf { it.reason !in ESCALATED_REASONS }?.let { throw it }
+        return null
     }
 
     private fun load(videoId: String) {
@@ -635,6 +669,12 @@ object MusicVideoEngine {
             if (loadedId != videoId) return@launch
             // A catalogue track's "video" is its cover held still; nothing to show.
             if (stream == null || (activeCompanion() == null && stream.aspect < MIN_VIDEO_ASPECT)) {
+                TrackLog.w(
+                    TAG,
+                    if (stream == null) "video: no picture from any source"
+                    else "video: skipping narrow picture (${stream.width}x${stream.height})",
+                    about = videoId,
+                )
                 markNoPicture(videoId)
                 abandonPicture(videoId)
                 return@launch
@@ -642,8 +682,17 @@ object MusicVideoEngine {
             val exo = player ?: return@launch
             val upstream = OkHttpDataSource.Factory(Http.client)
                 .setDefaultRequestProperties(stream.headers)
-            val source = ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(upstream, CHUNK_BYTES))
-                .createMediaSource(MediaItem.Builder().setMediaId(videoId).setUri(stream.url).build())
+            val mediaItem = MediaItem.Builder().setMediaId(videoId).setUri(stream.url).build()
+            val isHls = InnerTubeXResolver.isHlsStream(stream.url, stream.mimeType)
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().apply {
+                if (isHls) setMaxVideoSize(Int.MAX_VALUE, cap) else clearVideoSizeConstraints()
+            }.build()
+            val source = if (isHls) {
+                HlsMediaSource.Factory(upstream).createMediaSource(mediaItem)
+            } else {
+                ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(upstream, CHUNK_BYTES))
+                    .createMediaSource(mediaItem)
+            }
             if (stream.aspect > 0f) _aspect.value = stream.aspect
             _quality.value = _quality.value.copy(heights = stream.heights, activeHeight = stream.height)
             loadedProfile = stream.profileId

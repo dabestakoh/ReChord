@@ -1091,14 +1091,140 @@ object StreamResolver {
         throw failure ?: IllegalStateException("Track unavailable: no audio streams")
     }
 
+    internal data class VideoCandidate(
+        val url: String,
+        val width: Int,
+        val height: Int,
+        val mimeType: String,
+        val bitrate: Int,
+        val isHls: Boolean = false,
+    )
+
+    internal fun parseVideoHeight(height: Int, resolution: String?): Int {
+        if (height > 0) return height
+        val raw = resolution ?: return 0
+        val digits = raw.takeWhile { it.isDigit() }
+        return digits.toIntOrNull() ?: 0
+    }
+
+    /**
+     * Picks the best picture stream up to [maxHeight]: prefers H.264/MP4 so
+     * low-end phones and DAPs stay on hardware decode, then any codec up to
+     * [maxHeight], then the lowest rung above [maxHeight].
+     */
+    internal fun selectVideoCandidate(
+        candidates: List<VideoCandidate>,
+        maxHeight: Int,
+    ): VideoCandidate? {
+        val usable = candidates.filter { it.url.isNotBlank() && !isLiveUrl(it.url) }
+        if (usable.isEmpty()) return null
+        val underCap = usable.filter { it.height in 1..maxHeight }
+        val pool = when {
+            underCap.any { it.mimeType.equals("video/mp4", ignoreCase = true) } ->
+                underCap.filter { it.mimeType.equals("video/mp4", ignoreCase = true) }
+            underCap.isNotEmpty() -> underCap
+            else -> usable
+        }
+        return if (underCap.isNotEmpty()) {
+            pool.maxWithOrNull(compareBy<VideoCandidate> { it.height }.thenBy { it.bitrate })
+        } else {
+            pool.minWithOrNull(
+                compareBy<VideoCandidate> { if (it.height > 0) it.height else Int.MAX_VALUE }
+                    .thenByDescending { it.mimeType.equals("video/mp4", ignoreCase = true) }
+                    .thenBy { it.bitrate },
+            )
+        }
+    }
+
+    /** Separate from [extractionGate] so a slow or abandoned video fetch never blocks audio. */
+    private val videoExtractionGate = Mutex()
+
+    /**
+     * Video picture failsafe via NewPipeExtractor when InnerTubeX cannot serve
+     * a video stream (for example, when YouTube rotates its player script faster
+     * than InnerTubeX's cipher parser).
+     */
+    suspend fun extractVideoFallback(
+        videoId: String,
+        maxHeight: Int,
+    ): InnerTubeXResolver.VideoStream? = try {
+        init
+        videoExtractionGate.withLock {
+            withContext(Dispatchers.IO) {
+                val waited = MonotonicClock.nowMs()
+                val extractor = ServiceList.YouTube.getStreamExtractor(
+                    "https://www.youtube.com/watch?v=$videoId",
+                )
+                extractor.fetchPage()
+                val live = extractor.streamType == StreamType.LIVE_STREAM ||
+                    extractor.streamType == StreamType.AUDIO_LIVE_STREAM
+                if (live) {
+                    TrackLog.d(TAG, "video: NewPipe skipped live broadcast", about = videoId)
+                    return@withContext null
+                }
+                fun mapStreams(list: List<org.schabi.newpipe.extractor.stream.VideoStream>): List<VideoCandidate> =
+                    list.mapNotNull { s ->
+                        val url = s.content?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        val isHls = s.deliveryMethod == DeliveryMethod.HLS ||
+                            InnerTubeXResolver.isHlsStream(url, s.format?.mimeType)
+                        if (s.deliveryMethod != DeliveryMethod.PROGRESSIVE_HTTP && !isHls) return@mapNotNull null
+                        val h = parseVideoHeight(s.height, s.resolution)
+                        val w = if (s.width > 0) s.width else if (h > 0) (h * 16 + 4) / 9 else 0
+                        VideoCandidate(
+                            url = url,
+                            width = w,
+                            height = h,
+                            mimeType = if (isHls) "application/x-mpegURL" else s.format?.mimeType.orEmpty(),
+                            bitrate = s.bitrate,
+                            isHls = isHls,
+                        )
+                    }
+                val videoOnly = mapStreams(extractor.videoOnlyStreams)
+                val candidates = videoOnly.ifEmpty { mapStreams(extractor.videoStreams) }
+                val chosen = selectVideoCandidate(candidates, maxHeight) ?: run {
+                    TrackLog.d(TAG, "video: NewPipe found no usable video streams", about = videoId)
+                    return@withContext null
+                }
+                val heights = candidates.map { it.height }.filter { it > 0 }.distinct().sortedDescending()
+                TrackLog.d(
+                    TAG,
+                    "video: ${chosen.width}x${chosen.height} ${chosen.mimeType} via newpipe (${MonotonicClock.nowMs() - waited}ms)",
+                    about = videoId,
+                )
+                InnerTubeXResolver.VideoStream(
+                    videoId = videoId,
+                    url = chosen.url,
+                    width = chosen.width,
+                    height = chosen.height,
+                    mimeType = chosen.mimeType,
+                    headers = emptyMap(),
+                    heights = heights,
+                    profileId = "newpipe",
+                )
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: LinkageError) {
+        TrackLog.w(TAG, "video: NewPipe cannot run on this device: $e", about = videoId)
+        null
+    } catch (e: Exception) {
+        TrackLog.w(TAG, "video: NewPipe fallback failed: ${e.message}", about = videoId)
+        null
+    }
+
     /**
      * Whether [url] is a window onto a live broadcast. googlevideo marks those
      * with `live=1` and `source=yt_live_broadcast`; a finished video has neither.
      */
     fun isLiveUrl(url: String): Boolean {
         val parsed = url.toHttpUrlOrNull() ?: return false
-        return parsed.queryParameter("live") == "1" ||
+        if (parsed.queryParameter("live") == "1" ||
             parsed.queryParameter("source") == "yt_live_broadcast"
+        ) return true
+        val path = parsed.encodedPath
+        return path.contains("/live/1/") || path.endsWith("/live/1") ||
+            path.contains("/source/yt_live_broadcast/") || path.endsWith("/source/yt_live_broadcast")
     }
 
     /**

@@ -218,7 +218,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
                 MusicOnlyPlayback.keptVideoIds,
                 MusicVideoEngine.noPictureIds,
             ) { _, _, _, _ -> Unit }.collect {
-                videoVisibilityVersion.intValue += 1
+                main.post { videoVisibilityVersion.intValue += 1 }
             }
         }
     }
