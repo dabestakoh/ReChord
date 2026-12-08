@@ -89,8 +89,6 @@ interface PlayerHost {
 
     /** Whether [videoId] shows its picture, rather than playing as audio by the listener's choice. */
     fun showsMusicVideoPicture(videoId: String): Boolean = true
-    /** Increments whenever video picture visibility policy changes, so Compose recomposes. */
-    val musicVideoVisibilityKey: StateFlow<Int> get() = DefaultZeroInt
 
     /** The playing music video's width over its height. */
     val musicVideoAspect: StateFlow<Float> get() = DefaultVideoAspect
@@ -377,7 +375,6 @@ sealed interface LyricsAutoSyncState {
 
 private val DefaultFalse = MutableStateFlow(false)
 private val DefaultTrue = MutableStateFlow(true)
-private val DefaultZeroInt = MutableStateFlow(0)
 private val DefaultLyricsStyle = MutableStateFlow(LyricsStyle.DEFAULT)
 private val DefaultVinylAppearance = MutableStateFlow(VinylAppearance())
 private val DefaultPosterVisualizer = MutableStateFlow(false)

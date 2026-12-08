@@ -2565,11 +2565,17 @@ private fun BitChordApp(
                         it.memberId == playback.startedBy
                     }?.displayName?.takeIf(String::isNotBlank)
             }
+        val activeCompanionId = companionVideoId?.takeIf { displayedSong.videoId == player.song?.videoId }
         NowPlayingScreen(
             song = displayedSong,
             wantsPlayback = controller?.playWhenReady ?: player.isPlaying,
-            companionVideoId = companionVideoId?.takeIf { displayedSong.videoId == player.song?.videoId },
-            layout = nowPlayingLayout,
+            companionVideoId = activeCompanionId,
+            layout = effectiveNowPlayingLayout(
+                savedLayout = nowPlayingLayout,
+                song = displayedSong,
+                companionVideoId = activeCompanionId,
+                fullVideoMode = fullVideoMode,
+            ),
             onOpenLayoutPicker = { showPlayerLayouts = true },
             onToggleRotate = if (hostActivity != null) {
                 {
@@ -7325,6 +7331,27 @@ private fun PlayerWindowEffects(
 
 private fun playbackVersionAction(song: Song, hasCompanion: Boolean): VersionDisplayAction =
     VersionDisplayAction.forPlayback(song.isVideo && MusicOnlyPlayback.showsPicture(song.videoId), hasCompanion)
+
+@Composable
+private fun effectiveNowPlayingLayout(
+    savedLayout: NowPlayingLayout,
+    song: Song,
+    companionVideoId: String?,
+    fullVideoMode: Boolean,
+): NowPlayingLayout {
+    val preferMusicOnly by AppSettings.preferMusicOnly.collectAsStateWithLifecycle()
+    val party by ListenTogether.state.collectAsStateWithLifecycle()
+    val kept by MusicOnlyPlayback.keptVideoIds.collectAsStateWithLifecycle()
+    val noPicture by MusicVideoEngine.noPictureIds.collectAsStateWithLifecycle()
+    val directVideo = song.isVideo &&
+        (!preferMusicOnly || party.inParty || song.videoId in kept) &&
+        song.videoId !in noPicture
+    return if (companionVideoId != null || fullVideoMode || directVideo) {
+        NowPlayingLayout.DEFAULT
+    } else {
+        savedLayout
+    }
+}
 
 private suspend fun resolveVideoPicture(song: Song, knownVideo: Song? = null): Song? = knownVideo ?: try {
     YtMusicRepository.resolveVideo(song)

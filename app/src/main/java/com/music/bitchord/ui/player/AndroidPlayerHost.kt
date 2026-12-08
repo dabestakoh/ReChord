@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -207,23 +208,27 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     override fun MusicVideo(videoId: String, fit: Boolean, onRenderedChanged: (Boolean) -> Unit, modifier: Modifier) =
         AndroidMusicVideo(videoId, fit, onRenderedChanged, modifier)
 
-    override fun showsMusicVideoPicture(videoId: String): Boolean =
-        MusicOnlyPlayback.showsPicture(videoId) && videoId !in MusicVideoEngine.noPictureIds.value
+    private val videoVisibilityVersion = androidx.compose.runtime.mutableIntStateOf(0)
 
-    private val videoVisibilityKey: StateFlow<Int> = combine(
-        AppSettings.preferMusicOnly,
-        ListenTogether.state,
-        MusicOnlyPlayback.keptVideoIds,
-        MusicVideoEngine.noPictureIds,
-    ) { preferOnly, party, kept, noPic ->
-        var h = if (preferOnly) 1 else 0
-        h = 31 * h + if (party.inParty) 1 else 0
-        h = 31 * h + kept.hashCode()
-        h = 31 * h + noPic.hashCode()
-        h
-    }.stateIn(scope, SharingStarted.Eagerly, 0)
+    init {
+        scope.launch {
+            combine(
+                AppSettings.preferMusicOnly,
+                ListenTogether.state,
+                MusicOnlyPlayback.keptVideoIds,
+                MusicVideoEngine.noPictureIds,
+            ) { _, _, _, _ -> Unit }.collect {
+                videoVisibilityVersion.intValue += 1
+            }
+        }
+    }
 
-    override val musicVideoVisibilityKey: StateFlow<Int> get() = videoVisibilityKey
+    override fun showsMusicVideoPicture(videoId: String): Boolean {
+        // Reading the Compose Snapshot state subscribes callers like NowPlayingScreen
+        // without adding any locals or state collectors to those composables.
+        videoVisibilityVersion.intValue
+        return MusicOnlyPlayback.showsPicture(videoId) && videoId !in MusicVideoEngine.noPictureIds.value
+    }
 
     override val musicVideoAspect: StateFlow<Float> get() = MusicVideoEngine.aspect
 

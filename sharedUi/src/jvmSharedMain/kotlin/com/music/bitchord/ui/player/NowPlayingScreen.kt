@@ -1170,16 +1170,7 @@ fun NowPlayingScreen(
     val seekToLyric: (Long) -> Unit = { lineTimeMs ->
         onSeek(adjustedLyricsSeekTarget(lineTimeMs, lyricsOffsetMs))
     }
-    val videoVisibilityKey by PlayerPlatform.host.musicVideoVisibilityKey.collectAsStateWithLifecycle()
-    val pictureId = companionVideoId ?: song.videoId
-    // Read videoVisibilityKey unconditionally so Compose subscribes to policy changes.
-    val directVideoVisible = videoVisibilityKey.let { !layoutPreview && showsMusicVideo(song) }
-    val hasActiveVideo = !layoutPreview && (companionVideoId != null || directVideoVisible || fullVideoMode)
-    // Temporarily render the Default video layout while a video is active so
-    // Vinyl/Poster users see the video and return right back to their saved
-    // skin the moment they convert to audio or play a regular music track.
-    val effectiveLayout = if (hasActiveVideo) NowPlayingLayout.DEFAULT else layout
-    val savedHideVolumeBar by PlayerSettings.hideVolumeBarFor(effectiveLayout).collectAsStateWithLifecycle()
+    val savedHideVolumeBar by PlayerSettings.hideVolumeBarFor(layout).collectAsStateWithLifecycle()
     val hideVolumeBar = previewHideVolume ?: savedHideVolumeBar
     val disableBlendEffects by PlayerSettings.disableBlendEffects.collectAsStateWithLifecycle()
     val extrasUnlocked by PlayerSettings.extrasUnlocked.collectAsStateWithLifecycle()
@@ -1210,9 +1201,10 @@ fun NowPlayingScreen(
         val lineHeight = MaterialTheme.typography.titleLarge.lineHeight
         maxOf(HEADER_HEIGHT, (lineHeight.takeIf { it.isSpecified }?.toDp() ?: 28.dp) * 2)
     }
-    val alternateLayout = effectiveLayout != NowPlayingLayout.DEFAULT
-    val videoAllowed = effectiveLayout == NowPlayingLayout.DEFAULT && !layoutPreview
-    val videoMode = videoAllowed && (companionVideoId != null || directVideoVisible)
+    val alternateLayout = layout != NowPlayingLayout.DEFAULT
+    val pictureId = companionVideoId ?: song.videoId
+    val videoAllowed = layout == NowPlayingLayout.DEFAULT && !layoutPreview
+    val videoMode = videoAllowed && (companionVideoId != null || showsMusicVideo(song))
     val videoPresentation = videoAllowed && (videoMode || fullVideoMode)
     // Square video thumbnails: the picture takes the sleeve's own slot, cropped
     // to it, in place of the full-width box at the video's shape.
@@ -2718,7 +2710,7 @@ fun NowPlayingScreen(
         } else if (alternateLayout) {
             Box(Modifier.fillMaxSize().then(dockHost)) {
                 AlternateNowPlaying(
-                    layout = effectiveLayout,
+                    layout = layout,
                     song = song,
                     previousSong = queue.getOrNull(queueIndex - 1).takeIf { queueIndex > 0 && hasPrevious },
                     nextSong = queue.getOrNull(queueIndex + 1).takeIf { queueIndex >= 0 && hasNext },
