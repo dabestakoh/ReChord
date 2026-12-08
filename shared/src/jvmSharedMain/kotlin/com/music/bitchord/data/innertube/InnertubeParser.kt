@@ -814,7 +814,7 @@ object InnertubeParser {
             // art where a catalogue track has square album cover art. Not an
             // episode, whose art is a widescreen still too: it is listened to,
             // and a "video" is dropped from the All tab's results.
-            isVideo = !episode && (rowType == "video" || thumbnails.isNotSquare()),
+            isVideo = !episode && (rowType == "video" || renderer.isMusicVideo() || thumbnails.isNotSquare()),
             isExplicit = renderer.hasExplicitBadge(),
             // Extract the "Remove from history" feedback token from the row's menu, if present.
             feedbackToken = extractFeedbackToken(renderer),
@@ -934,7 +934,7 @@ object InnertubeParser {
             artists = completeArtistCredits(artist.orEmpty(), credits.artists),
             albumId = credits.albumId,
             albumName = credits.albumName,
-            isVideo = rowType == "video" || thumbnails.isNotSquare(),
+            isVideo = rowType == "video" || renderer.isMusicVideo() || thumbnails.isNotSquare(),
             isExplicit = renderer["subtitleBadges"].hasExplicitBadge(),
         )
     }
@@ -1411,7 +1411,7 @@ object InnertubeParser {
             albumName = credits.albumName,
             // A catalogue track is credited "Artist • Album • Year"; the
             // matching music video is "Artist • 417M views • 2.4M likes".
-            isVideo = byline.any { it.contains("views", ignoreCase = true) },
+            isVideo = renderer.isMusicVideo() || byline.any { it.contains("views", ignoreCase = true) },
             isExplicit = renderer.hasExplicitBadge(),
         )
     }
@@ -1718,7 +1718,8 @@ object InnertubeParser {
         // music-video upload rather than the catalogue track, which the
         // player can now show — same test as parseResponsiveListItem's.
         val isVideo = resolvedBrowseId == null && videoId != null && (
-            thumbnails.isNotSquare() ||
+            renderer.isMusicVideo() ||
+                thumbnails.isNotSquare() ||
                 renderer.s("aspectRatio")?.contains("16_9") == true
             )
         // An album/playlist billed as a video chart/compilation — "N videos"
@@ -1857,6 +1858,14 @@ private fun JsonObject.isPodcastEpisode(): Boolean =
 private fun JsonObject.isPrivateUpload(): Boolean =
     hasKey("musicDeletePrivatelyOwnedEntityCommand") ||
         findString("musicVideoType")?.contains("PRIVATELY_OWNED", ignoreCase = true) == true
+
+/**
+ * Whether a row or card plays a music video or user-uploaded video (as opposed
+ * to a catalogue audio track `MUSIC_VIDEO_TYPE_ATV`), even when YouTube Music
+ * serves a square-cropped thumbnail for it on Home or History.
+ */
+private fun JsonObject.isMusicVideo(): Boolean =
+    findString("musicVideoType").let { it == "MUSIC_VIDEO_TYPE_OMV" || it == "MUSIC_VIDEO_TYPE_UGC" }
 
 private fun JsonElement?.runs(): String =
     this.a("runs")?.joinToString("") { it.s("text").orEmpty() }.orEmpty()
