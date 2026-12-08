@@ -2280,12 +2280,18 @@ class PlaybackService : MediaLibraryService() {
             AppSettings.skipSilence.collect { on -> eachPlayer { it.skipSilenceEnabled = on } }
         }
         scope.launch {
-            // The queue as it stands is re-judged at once, rather than at the
-            // next track, and read-ahead may have been warming a video.
-            AppSettings.preferMusicOnly.drop(1).collect {
+            // Re-judge upcoming queue items on toggle, while keeping any
+            // currently playing video untouched so flipping the setting does
+            // not interrupt or swap the track mid-song.
+            AppSettings.preferMusicOnly.drop(1).collect { on ->
                 MusicOnlyPlayback.reset()
                 readAhead.cancelPrefetch()
                 player?.let { live ->
+                    if (on) {
+                        live.currentMediaItem?.toSong()?.takeIf { it.isVideo }?.let {
+                            MusicOnlyPlayback.keep(it.videoId)
+                        }
+                    }
                     readAhead.convertVideosAround(live)
                     if (live.isPlaying) readAhead.prefetchAround(live)
                 }
