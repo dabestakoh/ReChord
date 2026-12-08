@@ -1604,7 +1604,7 @@ private fun BitChordApp(
         try {
             val video = resolveVideoPicture(song, knownVideo)
             if (!isCurrent()) return
-            if (video == null || video.videoId == song.videoId) {
+            if (video == null) {
                 showQueueNotice(versionContext.getString(R.string.no_video_version))
                 return
             }
@@ -1741,7 +1741,6 @@ private fun BitChordApp(
      * where the surrounding list *is* the thing the user asked for.
      */
     val playRadio: (Song, QueueSource) -> Unit = { song, source ->
-        if (song.isVideo) MusicOnlyPlayback.keep(song.videoId)
         playRequestGeneration++
         activeRadioSeed = null
         scope.launch {

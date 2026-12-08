@@ -142,6 +142,8 @@ object YtMusicRepository {
                     thumbnailUrl = it.thumbnailUrl,
                     videoId = it.videoId,
                     browseId = null,
+                    isVideo = it.isVideo,
+                    albumTitle = it.albumName,
                 )
             },
         )
