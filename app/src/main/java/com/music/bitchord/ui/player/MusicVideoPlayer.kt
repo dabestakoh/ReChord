@@ -109,6 +109,9 @@ object MusicVideoEngine {
     /** A googlevideo URL lives about six hours; a resolved stream is reused well inside that. */
     private const val STREAM_TTL_MS = 60 * 60 * 1000L
 
+    /** How long InnerTubeX video is skipped after failing over to NewPipe. */
+    private const val INNERTUBE_VIDEO_COOLDOWN_MS = 10 * 60 * 1000L
+
     private val scope = MainScope()
 
     private data class CompanionPicture(
@@ -169,6 +172,13 @@ object MusicVideoEngine {
     /** The client that minted the loaded picture, for [refused]. */
     private var loadedProfile: String? = null
 
+    /**
+     * Elapsed-realtime deadline while InnerTubeX video is bypassed in favor of
+     * NewPipe (e.g., when a rotated YouTube player breaks InnerTubeX's cipher).
+     */
+    @Volatile
+    private var innerTubeVideoCooldownUntilMs: Long = 0L
+
     init {
         // Signing in is what opens an age gate, so every "no picture" verdict
         // and every URL minted for the old session is owed a fresh ask.
@@ -177,6 +187,7 @@ object MusicVideoEngine {
                 _noPicture.value = emptySet()
                 streams.clear()
                 refused.clear()
+                innerTubeVideoCooldownUntilMs = 0L
                 refresh()
             }
         }
@@ -279,6 +290,7 @@ object MusicVideoEngine {
                 val skip = refused.getOrPut(id) { HashSet() }
                 if (skip.add(profile) && skip.size <= MAX_REFUSED_CLIENTS) {
                     TrackLog.w(TAG, "video: $profile refused; asking the next client", about = id)
+                    if (profile == "newpipe") innerTubeVideoCooldownUntilMs = 0L
                     InnerTubeXResolver.onVideoRefused()
                     load(id)
                     return
@@ -616,20 +628,41 @@ object MusicVideoEngine {
 
     private suspend fun resolve(videoId: String, cap: Int): InnerTubeXResolver.VideoStream? {
         val skip = refused[videoId].orEmpty().toSet()
+        val canUseNewPipe = "newpipe" !in skip
+        var triedNewPipe = false
+        val now = SystemClock.elapsedRealtime()
+        if (canUseNewPipe && videoId !in ageGated && now < innerTubeVideoCooldownUntilMs) {
+            triedNewPipe = true
+            StreamResolver.extractVideoFallback(videoId, cap)?.let { return it }
+        }
+
         var lastError: StreamResolveException? = null
         val recordError: (StreamResolveException) -> Unit = { e -> lastError = e }
         if (videoId !in ageGated) {
-            tryInnerTubeVideo(videoId, cap, skip, ageRestricted = false, allowHls = false, recordError)?.let { return it }
-            tryInnerTubeVideo(videoId, cap, skip, ageRestricted = false, allowHls = true, recordError)?.let { return it }
+            tryInnerTubeVideo(videoId, cap, skip, ageRestricted = false, allowHls = true, recordError)?.let {
+                innerTubeVideoCooldownUntilMs = 0L
+                return it
+            }
+            if (canUseNewPipe && !triedNewPipe && lastError?.reason != StreamResolveException.Reason.AGE_RESTRICTED) {
+                triedNewPipe = true
+                TrackLog.d(TAG, "video: InnerTubeX had no picture; trying NewPipe fallback", about = videoId)
+                StreamResolver.extractVideoFallback(videoId, cap)?.let {
+                    if (lastError?.reason == StreamResolveException.Reason.NO_PLAYABLE_STREAM &&
+                        it.aspect >= MIN_VIDEO_ASPECT
+                    ) {
+                        innerTubeVideoCooldownUntilMs = SystemClock.elapsedRealtime() + INNERTUBE_VIDEO_COOLDOWN_MS
+                    }
+                    return it
+                }
+            }
             TrackLog.d(TAG, "video: nothing asked plainly; asking as age-restricted", about = videoId)
         }
-        tryInnerTubeVideo(videoId, cap, skip, ageRestricted = true, allowHls = false, recordError)
-            ?.also { ageGated += videoId }
-            ?.let { return it }
-        tryInnerTubeVideo(videoId, cap, skip, ageRestricted = true, allowHls = true, recordError)
-            ?.also { ageGated += videoId }
-            ?.let { return it }
-        if ("newpipe" !in skip) {
+        tryInnerTubeVideo(videoId, cap, skip, ageRestricted = true, allowHls = true, recordError)?.let {
+            ageGated += videoId
+            innerTubeVideoCooldownUntilMs = 0L
+            return it
+        }
+        if (canUseNewPipe && !triedNewPipe) {
             TrackLog.d(TAG, "video: InnerTubeX had no picture; trying NewPipe fallback", about = videoId)
             StreamResolver.extractVideoFallback(videoId, cap)?.let { return it }
         }
