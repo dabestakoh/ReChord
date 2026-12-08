@@ -133,6 +133,7 @@ object MusicVideoEngine {
     /** The video loaded (or loading) into [player]. */
     private var loadedId: String? = null
     private var loadJob: Job? = null
+    private var alignmentJob: Job? = null
     private var syncJob: Job? = null
     private var releaseJob: Job? = null
     private var lastSeekAt = 0L
@@ -148,7 +149,14 @@ object MusicVideoEngine {
      * Tracks with no picture to show, so a track change back to one doesn't ask
      * again — until the session changes, which can open an age gate.
      */
-    private val noPicture = HashSet<String>()
+    private val _noPicture = MutableStateFlow<Set<String>>(emptySet())
+    val noPictureIds: StateFlow<Set<String>> = _noPicture.asStateFlow()
+    private fun markNoPicture(videoId: String) {
+        _noPicture.value = _noPicture.value + videoId
+    }
+    private fun clearNoPicture(videoId: String) {
+        if (videoId in _noPicture.value) _noPicture.value = _noPicture.value - videoId
+    }
 
     /** Videos the age gate stopped, asked as age-restricted from the start. */
     private val ageGated = HashSet<String>()
@@ -164,7 +172,7 @@ object MusicVideoEngine {
         // and every URL minted for the old session is owed a fresh ask.
         scope.launch {
             InnerTubeXResolver.sessionGeneration.drop(1).collect {
-                noPicture.clear()
+                _noPicture.value = emptySet()
                 streams.clear()
                 refused.clear()
                 refresh()
@@ -172,6 +180,9 @@ object MusicVideoEngine {
         }
         scope.launch {
             AppSettings.preferMusicOnly.drop(1).collect { refresh() }
+        }
+        scope.launch {
+            MusicOnlyPlayback.keptVideoIds.drop(1).collect { refresh() }
         }
     }
 
@@ -277,7 +288,7 @@ object MusicVideoEngine {
                 load(id)
                 return
             }
-            noPicture += id
+            markNoPicture(id)
             abandonPicture(id)
         }
     }
@@ -344,6 +355,8 @@ object MusicVideoEngine {
     }
 
     fun clearCompanion() {
+        alignmentJob?.cancel()
+        alignmentJob = null
         companion = null
         _companionVideoId.value = null
         refresh()
@@ -386,7 +399,7 @@ object MusicVideoEngine {
                 null
             }
         }
-        val alignment = async {
+        val alignment = if (allowApproximate) null else async {
             try {
                 companionTime(context, source, target, audioLyrics)?.also {
                     TrackLog.d(TAG, "companion alignment ready after ${SystemClock.elapsedRealtime() - tapAt}ms", source.videoId)
@@ -398,7 +411,7 @@ object MusicVideoEngine {
                 null
             }
         }
-        val requiredMapping = if (allowApproximate) null else alignment.await()
+        val requiredMapping = alignment?.await()
         if (!allowApproximate && requiredMapping == null) {
             picture.cancel()
             return@coroutineScope false
@@ -411,21 +424,34 @@ object MusicVideoEngine {
         if (current.videoId != source.videoId || current.queueEntryId != source.queueEntryId) {
             return@coroutineScope false
         }
-        val mapping = requiredMapping ?: if (alignment.isCompleted) alignment.await() else null
-        val shown = CompanionPicture(source.videoId, source.queueEntryId, target, mapping, tapAt)
-        noPicture.remove(target.videoId)
+        val shown = CompanionPicture(source.videoId, source.queueEntryId, target, requiredMapping, tapAt)
+        clearNoPicture(target.videoId)
         _aspect.value = stream.aspect.takeIf { it > 0f } ?: (16f / 9f)
+        alignmentJob?.cancel()
+        alignmentJob = null
         companion = shown
         _companionVideoId.value = target.videoId
         onShown()
         TrackLog.d(TAG, "companion picture ready after ${SystemClock.elapsedRealtime() - tapAt}ms", source.videoId)
         refresh()
-        if (mapping == null) {
-            val refined = alignment.await()
-            if (refined != null && companion === shown && isCurrent()) {
-                companion = shown.copy(videoTime = refined)
-                lastSeekAt = 0L
-                sync()
+        if (requiredMapping == null) {
+            // Refine sync once in the background so callers complete immediately
+            // when the video stream is ready, without duplicate head reads.
+            alignmentJob = scope.launch {
+                val refined = try {
+                    companionTime(context, source, target, audioLyrics)?.also {
+                        TrackLog.d(TAG, "companion alignment ready after ${SystemClock.elapsedRealtime() - tapAt}ms", source.videoId)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (refined != null && companion === shown && isCurrent()) {
+                    companion = shown.copy(videoTime = refined)
+                    lastSeekAt = 0L
+                    sync()
+                }
             }
         }
         true
@@ -469,12 +495,15 @@ object MusicVideoEngine {
             } else {
                 null
             }
-            val audioOffset = audioJob.await()
-            if (audioOffset != null) {
-                captionJob?.cancel()
-                return@coroutineScope { position: Long -> (position + audioOffset).coerceAtLeast(0L) }
+            // Fast captions first when available (4s cap) so sync doesn't stall
+            // for 20s waiting on audio head downloads when lyrics match cleanly.
+            val captionMap = captionJob?.await()
+            if (captionMap != null) {
+                audioJob.cancel()
+                return@coroutineScope captionMap::map
             }
-            captionJob?.await()?.let { it::map }
+            val audioOffset = audioJob.await()
+            audioOffset?.let { offset -> { position: Long -> (position + offset).coerceAtLeast(0L) } }
         }
     }
 
@@ -499,10 +528,10 @@ object MusicVideoEngine {
 
     /** The track the picture should be of: the controller's, when it is a music video. */
     private fun wanted(): Song? {
-        activeCompanion()?.let { return it.song.takeUnless { song -> song.videoId in noPicture } }
+        activeCompanion()?.let { return it.song.takeUnless { song -> song.videoId in _noPicture.value } }
         val song = controller?.currentMediaItem?.toSong() ?: return null
         return song.takeIf {
-            it.isVideo && it.videoId !in noPicture && MusicOnlyPlayback.showsPicture(it.videoId)
+            it.isVideo && it.videoId !in _noPicture.value && MusicOnlyPlayback.showsPicture(it.videoId)
         }
     }
 
@@ -592,7 +621,7 @@ object MusicVideoEngine {
                 // Settled until something changes it: the age gate by a sign-in
                 // (which clears [noPicture]), the rest not at all. A network
                 // failure is asked again on the next surface or track change.
-                if (e.reason != StreamResolveException.Reason.NETWORK) noPicture += videoId
+                if (e.reason != StreamResolveException.Reason.NETWORK) markNoPicture(videoId)
                 return@launch
             } catch (e: Exception) {
                 // Not remembered as pictureless: the next surface or track
@@ -606,7 +635,7 @@ object MusicVideoEngine {
             if (loadedId != videoId) return@launch
             // A catalogue track's "video" is its cover held still; nothing to show.
             if (stream == null || (activeCompanion() == null && stream.aspect < MIN_VIDEO_ASPECT)) {
-                noPicture += videoId
+                markNoPicture(videoId)
                 abandonPicture(videoId)
                 return@launch
             }

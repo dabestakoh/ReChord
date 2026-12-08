@@ -207,7 +207,23 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     override fun MusicVideo(videoId: String, fit: Boolean, onRenderedChanged: (Boolean) -> Unit, modifier: Modifier) =
         AndroidMusicVideo(videoId, fit, onRenderedChanged, modifier)
 
-    override fun showsMusicVideoPicture(videoId: String): Boolean = MusicOnlyPlayback.showsPicture(videoId)
+    override fun showsMusicVideoPicture(videoId: String): Boolean =
+        MusicOnlyPlayback.showsPicture(videoId) && videoId !in MusicVideoEngine.noPictureIds.value
+
+    private val videoVisibilityKey: StateFlow<Int> = combine(
+        AppSettings.preferMusicOnly,
+        ListenTogether.state,
+        MusicOnlyPlayback.keptVideoIds,
+        MusicVideoEngine.noPictureIds,
+    ) { preferOnly, party, kept, noPic ->
+        var h = if (preferOnly) 1 else 0
+        h = 31 * h + if (party.inParty) 1 else 0
+        h = 31 * h + kept.hashCode()
+        h = 31 * h + noPic.hashCode()
+        h
+    }.stateIn(scope, SharingStarted.Eagerly, 0)
+
+    override val musicVideoVisibilityKey: StateFlow<Int> get() = videoVisibilityKey
 
     override val musicVideoAspect: StateFlow<Float> get() = MusicVideoEngine.aspect
 

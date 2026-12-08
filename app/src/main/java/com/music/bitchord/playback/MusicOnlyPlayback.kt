@@ -49,6 +49,7 @@ object MusicOnlyPlayback {
 
     /** Videos the listener switched to by hand from the player, which stay videos. */
     private val kept = MutableStateFlow<Set<String>>(emptySet())
+    val keptVideoIds: kotlinx.coroutines.flow.StateFlow<Set<String>> get() = kept
 
     /** Videos playing as themselves for now, because no audio version was found. */
     private val settled = MutableStateFlow<Set<String>>(emptySet())

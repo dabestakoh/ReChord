@@ -645,29 +645,24 @@ private fun BitChordApp(
      * permanent pane.
      */
     var showNowPlaying by remember { mutableStateOf(false) }
-    var showPlayerLayouts by remember { mutableStateOf(false) }
-    var fullVideoMode by remember { mutableStateOf(false) }
-    var fullVideoSearching by remember { mutableStateOf(false) }
-    var playerOrientationOverride by remember { mutableIntStateOf(0) }
+    val showPlayerLayoutsState = remember { mutableStateOf(false) }
+    var showPlayerLayouts by showPlayerLayoutsState
+    val fullVideoModeState = remember { mutableStateOf(false) }
+    var fullVideoMode by fullVideoModeState
+    val fullVideoSearchingState = remember { mutableStateOf(false) }
+    var fullVideoSearching by fullVideoSearchingState
+    val playerOrientationOverrideState = remember { mutableIntStateOf(0) }
+    var playerOrientationOverride by playerOrientationOverrideState
     val hostActivity = LocalContext.current as? android.app.Activity
     val nowPlayingLayout by AppSettings.nowPlayingLayout.collectAsStateWithLifecycle()
-    LaunchedEffect(showNowPlaying, nowPlayingLayout, playerOrientationOverride) {
-        if (!showNowPlaying) {
-            showPlayerLayouts = false
-            fullVideoMode = false
-            playerOrientationOverride = 0
-        }
-        if (nowPlayingLayout != NowPlayingLayout.DEFAULT) {
-            fullVideoMode = false
-            MusicVideoEngine.clearCompanion()
-        }
-        val active = showNowPlaying && nowPlayingLayout != NowPlayingLayout.DEFAULT
-        hostActivity?.requestedOrientation = when {
-            !active || playerOrientationOverride == 0 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            playerOrientationOverride > 0 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        }
-    }
+    PlayerWindowEffects(
+        showNowPlaying = showNowPlaying,
+        nowPlayingLayout = nowPlayingLayout,
+        hostActivity = hostActivity,
+        showPlayerLayouts = showPlayerLayoutsState,
+        fullVideoMode = fullVideoModeState,
+        playerOrientationOverride = playerOrientationOverrideState,
+    )
     // The DAC's own volume while direct USB output owns it; the full player
     // has its own bar for that, so the HUD stays out of its way.
     androidx.compose.runtime.SideEffect { VolumeHud.suppressed = showNowPlaying }
@@ -1593,19 +1588,6 @@ private fun BitChordApp(
         }
     }
 
-    /**
-     * Resolve and apply the video version without replacing the audio row
-     * up front. This is the inverse of switchToMusicOnly.
-     */
-    suspend fun resolvePicture(song: Song, knownVideo: Song? = null): Song? = knownVideo ?: try {
-        YtMusicRepository.resolveVideo(song)
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        TrackLog.w("Player", "video lookup failed: ${e.javaClass.simpleName}", song.videoId)
-        null
-    }
-
     suspend fun switchToVideo(song: Song, knownVideo: Song? = null) {
         val c = controller ?: return
         val index = c.currentMediaItemIndex
@@ -1614,16 +1596,24 @@ private fun BitChordApp(
         if (index !in 0 until c.mediaItemCount || !isCurrent() || switchingAudioVersion) return
 
         val tapAt = android.os.SystemClock.elapsedRealtime()
+        if (song.isVideo && !MusicOnlyPlayback.showsPicture(song.videoId)) {
+            MusicOnlyPlayback.keep(song.videoId)
+            return
+        }
         switchingAudioVersion = true
         try {
-            val video = resolvePicture(song, knownVideo)
+            val video = resolveVideoPicture(song, knownVideo)
             if (!isCurrent()) return
             if (video == null || video.videoId == song.videoId) {
                 showQueueNotice(versionContext.getString(R.string.no_video_version))
                 return
             }
             TrackLog.d("Player", "video match after ${android.os.SystemClock.elapsedRealtime() - tapAt}ms", song.videoId)
-            val shown = MusicVideoEngine.showCompanion(versionContext, song, video, tapAt, ::isCurrent)
+            val shown = MusicVideoEngine.showCompanion(
+                versionContext, song, video, tapAt, ::isCurrent,
+                allowApproximate = true,
+                audioLyrics = viewModel.lyricsForVideoAlignment(song.videoId),
+            )
             if (!shown && isCurrent()) {
                 showQueueNotice(versionContext.getString(R.string.video_picture_unavailable))
             }
@@ -1632,66 +1622,21 @@ private fun BitChordApp(
         }
     }
 
-    val videoModeSong = player.song
-    LaunchedEffect(
-        fullVideoMode, showNowPlaying, appForeground, controller, switchingAudioVersion,
-        videoModeSong?.videoId, videoModeSong?.queueEntryId, player.queueIndex,
-    ) {
-        if (!fullVideoMode || !showNowPlaying || !appForeground) return@LaunchedEffect
-        if (switchingAudioVersion) {
-            fullVideoSearching = true
-            return@LaunchedEffect
-        }
-        val activeController = controller ?: return@LaunchedEffect
-        val current = activeController.currentMediaItem?.toSong() ?: return@LaunchedEffect
-        val index = activeController.currentMediaItemIndex
-        fun isCurrent(): Boolean {
-            val song = activeController.currentMediaItem?.toSong() ?: return false
-            return fullVideoMode && showNowPlaying && controller === activeController &&
-                activeController.currentMediaItemIndex == index && song.videoId == current.videoId && song.queueEntryId == current.queueEntryId
-        }
-        if ((current.isVideo && MusicOnlyPlayback.showsPicture(current.videoId)) ||
-            MusicVideoEngine.companionVideoId.value != null
-        ) {
-            fullVideoSearching = false
-            return@LaunchedEffect
-        }
-
-        var ownedPicture: String? = null
-        fullVideoSearching = true
-        try {
-            val tapAt = android.os.SystemClock.elapsedRealtime()
-            val video = if (current.isVideo) current else resolvePicture(
-                current, convertedFromVideo?.takeIf { convertedAudioId == current.videoId },
-            )
-            if (video == null) {
-                if (isCurrent()) {
-                    fullVideoMode = false
-                    showQueueNotice(versionContext.getString(R.string.no_video_version))
-                }
-                return@LaunchedEffect
-            }
-            if (!isCurrent()) return@LaunchedEffect
-            val shown = MusicVideoEngine.showCompanion(
-                versionContext, current, video, tapAt, ::isCurrent,
-                allowApproximate = true,
-                audioLyrics = viewModel.lyricsForVideoAlignment(current.videoId),
-                onShown = {
-                    ownedPicture = video.videoId
-                    fullVideoSearching = false
-                },
-            )
-            if (shown) {
-                awaitCancellation()
-            } else if (isCurrent()) {
-                fullVideoMode = false
-                showQueueNotice(versionContext.getString(R.string.no_video_version))
-            }
-        } finally {
-            ownedPicture?.let { MusicVideoEngine.clearCompanion(current, it) }
-            fullVideoSearching = false
-        }
-    }
+    FullVideoModeEffect(
+        fullVideoMode = fullVideoModeState,
+        fullVideoSearching = fullVideoSearchingState,
+        showNowPlaying = showNowPlaying,
+        appForeground = appForeground,
+        controller = controller,
+        switchingAudioVersion = switchingAudioVersion,
+        videoModeSong = player.song,
+        queueIndex = player.queueIndex,
+        convertedFromVideo = convertedFromVideo,
+        convertedAudioId = convertedAudioId,
+        versionContext = versionContext,
+        viewModel = viewModel,
+        showQueueNotice = showQueueNotice,
+    )
 
     fun playFrom(
         allSongs: List<Song>,
@@ -1796,6 +1741,7 @@ private fun BitChordApp(
      * where the surrounding list *is* the thing the user asked for.
      */
     val playRadio: (Song, QueueSource) -> Unit = { song, source ->
+        if (song.isVideo) MusicOnlyPlayback.keep(song.videoId)
         playRequestGeneration++
         activeRadioSeed = null
         scope.launch {
@@ -4648,9 +4594,7 @@ private fun BitChordApp(
             // During an audio-version handoff the optimistic artwork may
             // already describe a different recording.
             val versionMenuSong = player.song?.takeIf { it.videoId == song.videoId }
-            val versionMenuAction = versionMenuSong?.let {
-                VersionDisplayAction.forPlayback(it.isVideo, companionVideoId != null)
-            }
+            val versionMenuAction = versionMenuSong?.let { playbackVersionAction(it, companionVideoId != null) }
             val menuIsAudioVersion = versionMenuAction == VersionDisplayAction.SHOW_PICTURE
             val onToggleVersion: (() -> Unit)? = versionMenuAction?.let { action ->
                 toggle@{
@@ -4661,9 +4605,7 @@ private fun BitChordApp(
                     }
                     if (switchingAudioVersion) return@toggle
                     val current = controller?.currentMediaItem?.toSong() ?: return@toggle
-                    val currentAction = VersionDisplayAction.forPlayback(
-                        current.isVideo, MusicVideoEngine.companionVideoId.value != null,
-                    )
+                    val currentAction = playbackVersionAction(current, MusicVideoEngine.companionVideoId.value != null)
                     if (current.videoId != song.videoId ||
                         current.queueEntryId != versionMenuSong?.queueEntryId ||
                         currentAction != action
@@ -4927,14 +4869,11 @@ private fun BitChordApp(
                     null
                 },
                 upgradeQualityInProgress = fromPlayer && song.videoId in qualityUpgradesInFlight,
-                onToggleAudioVersion = onToggleVersion.takeUnless {
-                    fromPlayer && nowPlayingLayout != NowPlayingLayout.DEFAULT &&
-                        versionMenuAction != VersionDisplayAction.PLAY_AUDIO_VERSION
-                },
+                onToggleAudioVersion = onToggleVersion,
                 onNowPlayingLayout = if (fromPlayer) {
                     { songActions = null; showPlayerLayouts = true }
                 } else null,
-                onVideoMode = if (fromPlayer && !fullVideoMode && nowPlayingLayout == NowPlayingLayout.DEFAULT) {
+                onVideoMode = if (fromPlayer && !fullVideoMode) {
                     {
                         songActions = null
                         fullVideoSearching = true
@@ -7349,6 +7288,128 @@ private fun AnimatedContentTransitionScope<AppDestination>.pageTransitionSpec(
             initialContentExit = fadeOut(tween(140, easing = FastOutSlowInEasing)),
             targetContentZIndex = 0f,
         )
+    }
+}
+
+@Composable
+private fun PlayerWindowEffects(
+    showNowPlaying: Boolean,
+    nowPlayingLayout: NowPlayingLayout,
+    hostActivity: android.app.Activity?,
+    showPlayerLayouts: androidx.compose.runtime.MutableState<Boolean>,
+    fullVideoMode: androidx.compose.runtime.MutableState<Boolean>,
+    playerOrientationOverride: androidx.compose.runtime.MutableIntState,
+) {
+    var previousLayout by remember { mutableStateOf(nowPlayingLayout) }
+    LaunchedEffect(showNowPlaying, nowPlayingLayout, playerOrientationOverride.intValue) {
+        if (!showNowPlaying) {
+            showPlayerLayouts.value = false
+            fullVideoMode.value = false
+            playerOrientationOverride.intValue = 0
+        }
+        if (nowPlayingLayout != previousLayout) {
+            previousLayout = nowPlayingLayout
+            if (nowPlayingLayout != NowPlayingLayout.DEFAULT) {
+                fullVideoMode.value = false
+                MusicVideoEngine.clearCompanion()
+            }
+        }
+        val active = showNowPlaying && nowPlayingLayout != NowPlayingLayout.DEFAULT
+        hostActivity?.requestedOrientation = when {
+            !active || playerOrientationOverride.intValue == 0 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            playerOrientationOverride.intValue > 0 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+    }
+}
+
+private fun playbackVersionAction(song: Song, hasCompanion: Boolean): VersionDisplayAction =
+    VersionDisplayAction.forPlayback(song.isVideo && MusicOnlyPlayback.showsPicture(song.videoId), hasCompanion)
+
+private suspend fun resolveVideoPicture(song: Song, knownVideo: Song? = null): Song? = knownVideo ?: try {
+    YtMusicRepository.resolveVideo(song)
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    TrackLog.w("Player", "video lookup failed: ${e.javaClass.simpleName}", song.videoId)
+    null
+}
+
+@Composable
+private fun FullVideoModeEffect(
+    fullVideoMode: androidx.compose.runtime.MutableState<Boolean>,
+    fullVideoSearching: androidx.compose.runtime.MutableState<Boolean>,
+    showNowPlaying: Boolean,
+    appForeground: Boolean,
+    controller: androidx.media3.session.MediaController?,
+    switchingAudioVersion: Boolean,
+    videoModeSong: Song?,
+    queueIndex: Int,
+    convertedFromVideo: Song?,
+    convertedAudioId: String?,
+    versionContext: android.content.Context,
+    viewModel: MainViewModel,
+    showQueueNotice: (String) -> Unit,
+) {
+    val activeVideoMode = fullVideoMode.value
+    LaunchedEffect(
+        activeVideoMode, showNowPlaying, appForeground, controller, switchingAudioVersion,
+        videoModeSong?.videoId, videoModeSong?.queueEntryId, queueIndex,
+    ) {
+        if (!activeVideoMode || !showNowPlaying || !appForeground) return@LaunchedEffect
+        if (switchingAudioVersion) {
+            fullVideoSearching.value = true
+            return@LaunchedEffect
+        }
+        val activeController = controller ?: return@LaunchedEffect
+        val current = activeController.currentMediaItem?.toSong() ?: return@LaunchedEffect
+        val index = activeController.currentMediaItemIndex
+        fun isCurrent(): Boolean {
+            val song = activeController.currentMediaItem?.toSong() ?: return false
+            return fullVideoMode.value && showNowPlaying && controller === activeController &&
+                activeController.currentMediaItemIndex == index && song.videoId == current.videoId && song.queueEntryId == current.queueEntryId
+        }
+        if ((current.isVideo && MusicOnlyPlayback.showsPicture(current.videoId)) ||
+            MusicVideoEngine.companionVideoId.value != null
+        ) {
+            fullVideoSearching.value = false
+            return@LaunchedEffect
+        }
+
+        var ownedPicture: String? = null
+        fullVideoSearching.value = true
+        try {
+            val tapAt = android.os.SystemClock.elapsedRealtime()
+            val video = if (current.isVideo) current else resolveVideoPicture(
+                current, convertedFromVideo?.takeIf { convertedAudioId == current.videoId },
+            )
+            if (video == null) {
+                if (isCurrent()) {
+                    fullVideoMode.value = false
+                    showQueueNotice(versionContext.getString(R.string.no_video_version))
+                }
+                return@LaunchedEffect
+            }
+            if (!isCurrent()) return@LaunchedEffect
+            val shown = MusicVideoEngine.showCompanion(
+                versionContext, current, video, tapAt, ::isCurrent,
+                allowApproximate = true,
+                audioLyrics = viewModel.lyricsForVideoAlignment(current.videoId),
+                onShown = {
+                    ownedPicture = video.videoId
+                    fullVideoSearching.value = false
+                },
+            )
+            if (shown) {
+                awaitCancellation()
+            } else if (isCurrent()) {
+                fullVideoMode.value = false
+                showQueueNotice(versionContext.getString(R.string.no_video_version))
+            }
+        } finally {
+            ownedPicture?.let { MusicVideoEngine.clearCompanion(current, it) }
+            fullVideoSearching.value = false
+        }
     }
 }
 
