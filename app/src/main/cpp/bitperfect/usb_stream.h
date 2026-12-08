@@ -103,6 +103,16 @@ public:
     }
 };
 
+// What one feedback value says about the DAC's clock.
+enum class Feedback {
+    Good,        // Within 2% of the rate set: packets follow it.
+    WrongFamily, // Steady at the other rate family (44.1 kHz against 48 kHz): the clock did not move.
+    Unverified,  // Fits only after rescaling by a power of two, which a clock stuck at
+                 // twice or half the rate looks like too: not followed until the
+                 // clock's rate is read back right (trustLayout()).
+    Unusable,    // Unreadable, or too far off to act on.
+};
+
 // Frames per packet at the nominal rate, or at the rate the DAC's feedback
 // endpoint reports. Fractional rates (44.1 kHz in 1 ms packets) accumulate a
 // remainder so the long-run count is exact.
@@ -111,37 +121,78 @@ class PacketClock {
     double feedbackFrames = 0;
     bool hasFeedback = false;
     double remainder = 0;
+    int shift = 0;
+    bool shiftKnown = false;
+    bool shiftTrusted = false;
 
 public:
     PacketClock(uint32_t rate, uint32_t intervalUs)
         : nominal(static_cast<double>(rate) * intervalUs / 1000000.0) {}
 
-    // 10.14 (full speed, 3 bytes) or 16.16 (high speed, 4 bytes) frames per
-    // (micro)frame. A value more than 2% from nominal is ignored: a broken
-    // feedback endpoint must never push packets past the endpoint's capacity.
-    bool feedback(const uint8_t *bytes, size_t size, bool highSpeed, uint32_t intervalUs) {
-        double frames;
-        if (size == 3 && !highSpeed) {
-            const uint32_t value = bytes[0] | (bytes[1] << 8) | (bytes[2] << 16);
-            frames = value / 16384.0;
+    // Frames per packet as the value reads in the standard layout: 10.14 in
+    // three bytes, 16.16 in four, per frame (full speed) or microframe (high
+    // speed). 0 when it cannot be read.
+    static double decode(const uint8_t *bytes, size_t size, bool highSpeed, uint32_t intervalUs) {
+        uint32_t value = 0;
+        double scale;
+        if (size == 3) {
+            value = bytes[0] | (bytes[1] << 8) | (bytes[2] << 16);
+            scale = 16384.0;
         } else if (size == 4) {
-            uint32_t value;
             std::memcpy(&value, bytes, 4);
-            frames = value / 65536.0;
+            scale = 65536.0;
         } else {
-            return false;
+            return 0;
         }
-        frames = frames * intervalUs / (highSpeed ? 125.0 : 1000.0);
-        if (!std::isfinite(frames) || std::fabs(frames - nominal) > nominal * 0.02) return false;
-        feedbackFrames = frames;
-        hasFeedback = true;
-        return true;
+        return value / scale * intervalUs / (highSpeed ? 125.0 : 1000.0);
     }
 
-    size_t next() {
+    // Some DACs send the value in another fixed-point layout, which reads as
+    // the true value times a power of two (as Linux's snd-usb-audio allows).
+    // The first usable value fixes that factor for the stream; a factor other
+    // than 1 is followed only once trusted. A value more than 2% from nominal
+    // is never followed.
+    Feedback feedback(const uint8_t *bytes, size_t size, bool highSpeed, uint32_t intervalUs) {
+        const double frames = decode(bytes, size, highSpeed, intervalUs);
+        if (!std::isfinite(frames) || frames <= 0) return Feedback::Unusable;
+        // The other rate family stays visible whatever the layout.
+        double ratio = frames / nominal;
+        while (ratio >= 1.5) ratio /= 2;
+        while (ratio < 0.75) ratio *= 2;
+        if (std::fabs(ratio - 48000.0 / 44100.0) <= 0.005 || std::fabs(ratio - 44100.0 / 48000.0) <= 0.005) {
+            return Feedback::WrongFamily;
+        }
+        if (!shiftKnown) {
+            for (int candidate : {0, -1, 1, -2, 2, -3, 3}) {
+                if (std::fabs(std::ldexp(frames, candidate) - nominal) <= nominal * 0.02) {
+                    shift = candidate;
+                    shiftKnown = true;
+                    break;
+                }
+            }
+            if (!shiftKnown) return Feedback::Unusable;
+        }
+        const double shifted = std::ldexp(frames, shift);
+        if (std::fabs(shifted - nominal) > nominal * 0.02) return Feedback::Unusable;
+        if (shift != 0 && !shiftTrusted) return Feedback::Unverified;
+        feedbackFrames = shifted;
+        hasFeedback = true;
+        return Feedback::Good;
+    }
+
+    // Non-zero when the DAC's values only fit after rescaling.
+    int layoutShift() const { return shiftKnown ? shift : 0; }
+
+    // The clock read back at exactly the rate set: the rescaled values are its layout.
+    void trustLayout() { shiftTrusted = true; }
+
+    // Never more than [maxFrames]: what does not fit is carried to the next packet.
+    size_t next(size_t maxFrames = SIZE_MAX) {
         remainder += hasFeedback ? feedbackFrames : nominal;
-        const auto frames = static_cast<size_t>(std::floor(remainder));
+        auto frames = static_cast<size_t>(std::floor(remainder));
+        if (frames > maxFrames) frames = maxFrames;
         remainder -= static_cast<double>(frames);
+        if (remainder > static_cast<double>(maxFrames)) remainder = static_cast<double>(maxFrames);
         return frames;
     }
 };

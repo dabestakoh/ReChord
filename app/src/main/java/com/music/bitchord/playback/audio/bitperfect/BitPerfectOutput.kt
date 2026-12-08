@@ -72,6 +72,13 @@ internal interface BitPerfectOutputs {
     /** See [BitPerfectOutput.normalOutputPending]. */
     fun normalOutputPending(): Boolean
 
+    /**
+     * Whether the reopen after a failure must still wait. Direct USB tried again
+     * on the same DAC waits only a short settle; anything else waits for
+     * [normalOutputPending].
+     */
+    fun reopenPending(): Boolean = normalOutputPending()
+
     /** The volume the sink must apply to [transport]'s samples; null when it applies none. */
     fun softwareLevel(transport: BitPerfectTransport): Float? = null
 
@@ -82,7 +89,7 @@ internal interface BitPerfectOutputs {
     fun normalReductionGain(): Float = 1f
 
     /** Silence to play on [transport] before the music; 0 when none is due. */
-    fun leadInMs(transport: BitPerfectTransport, sourceBits: Int): Int = 0
+    fun leadInMs(transport: BitPerfectTransport): Int = 0
 
     /** The silence asked for on [transport] has been played through. */
     fun leadInPlayed(transport: BitPerfectTransport) = Unit
@@ -496,14 +503,21 @@ internal object BitPerfectOutput {
                 return pending
             }
 
+            override fun reopenPending(): Boolean =
+                if (supervisor.retrying) {
+                    android.os.SystemClock.elapsedRealtime() < directRetryAtMs
+                } else {
+                    normalOutputPending()
+                }
+
             override fun softwareLevel(transport: BitPerfectTransport) = sinkLevel(transport)
 
             override fun reductionGain(transport: BitPerfectTransport) = reductionOn(transport)
 
             override fun normalReductionGain() = mediaGuard.gain
 
-            override fun leadInMs(transport: BitPerfectTransport, sourceBits: Int) =
-                this@BitPerfectOutput.leadInMs(transport, sourceBits)
+            override fun leadInMs(transport: BitPerfectTransport) =
+                this@BitPerfectOutput.leadInMs(transport)
 
             override fun leadInPlayed(transport: BitPerfectTransport) =
                 this@BitPerfectOutput.leadInPlayed(transport)
@@ -880,7 +894,7 @@ internal object BitPerfectOutput {
         val plan = OutputRoutePlanner.plan(inputs) { candidate ->
             routeMemory.blocked(candidate) ?: ids.getOrPut(candidate.attachment) {
                 dacId(context, audio, candidate.attachment)
-            }?.let { memory.failure(it, candidate) }
+            }?.let { memory.failure(it, candidate) }?.takeUnless { isDirectStall(candidate, it) }
         }
         // While the DAC is between drivers its absence proves nothing.
         if (!normalOutputPending(context)) {
@@ -936,7 +950,7 @@ internal object BitPerfectOutput {
         var chosen: RouteCandidate? = null
         val transport = try {
             supervisor.open(plan) { candidate ->
-                openCandidate(context, audio, inputs, candidate).also { chosen = candidate }
+                openCandidate(context, audio, inputs, candidate, supervisor.retrying).also { chosen = candidate }
             }
         } catch (error: BitPerfectTransportException) {
             if (!error.awaitsHandback &&
@@ -1004,8 +1018,20 @@ internal object BitPerfectOutput {
                 handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
             }
         }
-        return supervisor.recordFailure(reason.kind)
+        // Without the DAC there is nothing to retry: the ladder moves on as before.
+        val more = supervisor.recordFailure(reason.kind, mayRetry = transport is UsbDirectTransport && usbDirectAttached())
+        if (supervisor.retrying) {
+            // The claim is given up and taken again after a short settle.
+            directRetryAtMs = android.os.SystemClock.elapsedRealtime() + UsbHandback.FAILED_CLAIM_SETTLE_MS
+        }
+        return more
     }
+
+    /** When Direct USB, failed while playing, may claim the DAC again. */
+    @Volatile private var directRetryAtMs = 0L
+
+    private fun usbDirectAttached() =
+        appContextForApprovals?.let(UsbDirectDevices::manager)?.let(UsbDirectDevices::audioDevice) != null
 
     /** Opens exactly [candidate]. Trying anything else is the supervisor's business. */
     private fun openCandidate(
@@ -1013,11 +1039,12 @@ internal object BitPerfectOutput {
         audio: AudioManager,
         inputs: RoutingInputs,
         candidate: RouteCandidate,
+        retrying: Boolean,
     ): BitPerfectTransport {
         val format = inputs.format
         if (candidate.driver != BitPerfectDriver.USB_DIRECT) closeParked()
         return when (candidate.driver) {
-            BitPerfectDriver.USB_DIRECT -> openUsbDirect(context, format, candidate.convert)
+            BitPerfectDriver.USB_DIRECT -> openUsbDirect(context, format, candidate.convert, retrying)
             BitPerfectDriver.ANDROID_MIXER -> {
                 if (Build.VERSION.SDK_INT < 34) throw BitPerfectTransportException("android_version")
                 MixerTransport.open(
@@ -1058,7 +1085,13 @@ internal object BitPerfectOutput {
         }
     }
 
-    private fun openUsbDirect(context: Context, format: StreamFormat, convert: Boolean): BitPerfectTransport {
+    /** With [retrying], Direct USB is tried again after failing while playing; see [UsbDirectTransport.widerFirst]. */
+    private fun openUsbDirect(
+        context: Context,
+        format: StreamFormat,
+        convert: Boolean,
+        retrying: Boolean,
+    ): BitPerfectTransport {
         val usb = UsbDirectDevices.manager(context)
         val device = usb?.let(UsbDirectDevices::audioDevice)
         if (usb == null || device == null) {
@@ -1090,6 +1123,7 @@ internal object BitPerfectOutput {
                 keepAliveSpeaker = context.getSystemService(AudioManager::class.java)
                     ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
                     ?.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER },
+                widerFirst = retrying,
             ).also { direct ->
                 prefs.edit().putBoolean("usb_hw_vol_$devKey", direct.volume != null).apply()
                 val kind = directKind(direct)
@@ -1110,6 +1144,10 @@ internal object BitPerfectOutput {
                 // is bounded by the release itself: after CLOSING_WAIT_MS the
                 // transport reports the DAC as busy and the ladder moves on.
                 handback.start(UsbHandback.CLOSING_RETRY_MS)
+                // A retry waits on the same short step, not on Android.
+                if (retrying) {
+                    directRetryAtMs = android.os.SystemClock.elapsedRealtime() + UsbHandback.CLOSING_RETRY_MS
+                }
             } else if (error.awaitsHandback) {
                 handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
                 // The claim may have reset what Android had set.
@@ -1415,18 +1453,30 @@ internal object BitPerfectOutput {
     }
 
     private fun saveLastingFailure(candidate: RouteCandidate, reason: SkipReason) {
+        // A Direct USB stall is held only until the app restarts: a DAC that
+        // misses a format change once is not given up for good.
+        if (isDirectStall(candidate, reason)) return
         val context = appContextForApprovals ?: return
         val audio = context.getSystemService(AudioManager::class.java)
         val id = dacId(context, audio, candidate.attachment) ?: return
         dacMemory(context).saveFailure(id, candidate, reason)
     }
 
-    /** What a USB DAC was last given its lead-in silence for. */
+    /** Includes stalls saved by earlier versions, which are no longer honoured. */
+    private fun isDirectStall(candidate: RouteCandidate, reason: SkipReason) =
+        candidate.driver == BitPerfectDriver.USB_DIRECT && reason == SkipReason.STALLED
+
+    /**
+     * What a USB DAC was last given its lead-in silence for: the format on the
+     * wire, which is what the DAC switches on. A 16-bit track kept on a 24-bit
+     * setup is no switch.
+     */
     private data class LeadFormat(
         val dac: String,
         val driver: BitPerfectDriver,
         val sampleRate: Int,
-        val sourceBits: Int,
+        val outputBits: Int,
+        val validBits: Int,
     )
 
     /** The DAC behind the open transport; null on an output that gets no lead-in. */
@@ -1440,9 +1490,11 @@ internal object BitPerfectOutput {
     val leadInChoice: StateFlow<Int?> = _leadInChoice.asStateFlow()
 
     @Synchronized
-    private fun leadInMs(transport: BitPerfectTransport, sourceBits: Int): Int {
+    private fun leadInMs(transport: BitPerfectTransport): Int {
         val (_, id) = leadTarget?.takeIf { it.first === transport } ?: return 0
-        val format = LeadFormat(id.read.first(), transport.driver, transport.sampleRate, sourceBits)
+        val format = LeadFormat(
+            id.read.first(), transport.driver, transport.sampleRate, transport.outputBits, transport.validBits,
+        )
         if (format == leadHeard) return 0
         // Not heard until played through: a reopen during the silence gets it again.
         leadHeard = null
@@ -1515,6 +1567,9 @@ internal object BitPerfectOutput {
         val id = attachedDirectDac(context) ?: return
         dacMemory(context).saveReconnectOnRateChange(id, reconnect)
         _reconnectOnRateChange.value = reconnect
+        // What failed under the other choice may work under this one. The open
+        // stream's policy is untouched, so playback carries on.
+        routeMemory.invalidate { it.driver == BitPerfectDriver.USB_DIRECT }
         if (reconnect) closeParked()
     }
 
@@ -1593,9 +1648,20 @@ internal object BitPerfectOutput {
             held.transport.retune(format.sampleRate, format.channels, format.sourceBits, convert)
         }.getOrElse { error ->
             Log.w(TAG, "Could not retune; claiming the DAC again", error)
+            com.music.bitchord.data.AppDiagnostics.record("USB retune failed: ${error.message}")
             closeParked()
+            if (error.message == UsbDirectTransport.RATE_NOT_OFFERED) {
+                // The DAC said it lacks the rate: no retry, the ladder moves on once Android has it back.
+                throw BitPerfectTransportException(
+                    "format", error, FailureKind.FORMAT_REJECTED, awaitsHandback = device != null,
+                )
+            }
+            // The fresh claim is the retry: it waits a short settle, not Android taking the DAC back.
+            if (device != null) {
+                directRetryAtMs = android.os.SystemClock.elapsedRealtime() + UsbHandback.FAILED_CLAIM_SETTLE_MS
+            }
             throw BitPerfectTransportException(
-                "usb_retune_failed", error, awaitsHandback = true, retrySame = true,
+                UsbDirectTransport.RETUNE_FAILED, error, awaitsHandback = true, retrySame = true,
             )
         }
         parkedStream = null

@@ -41,6 +41,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -59,9 +60,33 @@ void require(bool condition, const char *message) {
     if (!condition) throw std::runtime_error(message);
 }
 
+/** The DAC is gone: nothing is retried. */
+struct DeviceGone : std::runtime_error {
+    DeviceGone() : std::runtime_error("USB device disconnected") {}
+};
+
+/** The DAC answered that its clock does not offer the rate. */
+struct RateNotOffered : std::runtime_error {
+    RateNotOffered() : std::runtime_error("USB rate not offered") {}
+};
+
 void check(int code) {
+    if (code == LIBUSB_ERROR_NO_DEVICE) throw DeviceGone();
     if (code < 0) throw std::runtime_error(std::string("USB error ") + libusb_error_name(code));
 }
+
+using Cancelled = std::function<bool()>;
+
+// Class requests polled while a DAC settles use a short timeout, so a slow
+// answer costs one poll rather than the whole wait.
+constexpr unsigned int kPollTimeoutMs = 100;
+constexpr auto kPoll = std::chrono::milliseconds(20);
+// How long the DAC may take to report the rate it was given.
+constexpr auto kRateReadback = std::chrono::milliseconds(200);
+// How long the clock may take to report itself ready; past this, the stream starts anyway.
+constexpr auto kClockLock = std::chrono::milliseconds(500);
+// One recovery during playback, all attempts together.
+constexpr auto kRecoveryLimit = std::chrono::milliseconds(800);
 
 struct Endpoint {
     uint8_t address = 0;
@@ -69,6 +94,13 @@ struct Endpoint {
     size_t maxPacket = 0;
     int interval = 0;
     bool rateControl = false;
+};
+
+/** A UAC2 clock selector on the way to the candidate's clock, and the 1-based pin that leads there. */
+struct SelectorPin {
+    int id = 0;
+    uint8_t pin = 0;
+    bool singlePin = false;
 };
 
 struct Candidate {
@@ -81,9 +113,13 @@ struct Candidate {
     bool hasFeedback = false;
     Endpoint feedback;
     Format format;
+    // Outermost first, as seen from the terminal.
+    std::array<SelectorPin, 2> selectors{};
+    // A clock multiplier sits between terminal and clock: the clock's own rates say nothing.
+    bool multiplied = false;
 };
 
-constexpr int kCandidateInts = 17;
+constexpr int kCandidateInts = 22;
 
 struct ControlRequest {
     bool input;
@@ -149,7 +185,8 @@ struct Slot {
         static_cast<Slot *>(transfer->user_data)->pending = false;
     }
 
-    void submit(libusb_device_handle *handle, uint8_t address, const size_t *lengths, int count) {
+    // libusb's result; the slot counts as in flight only on success.
+    int submit(libusb_device_handle *handle, uint8_t address, const size_t *lengths, int count) {
         size_t total = 0;
         for (int i = 0; i < count; ++i) total += lengths[i];
         libusb_fill_iso_transfer(transfer, handle, address, bytes.data(), static_cast<int>(total), count,
@@ -159,9 +196,12 @@ struct Slot {
             packet.length = static_cast<unsigned>(lengths[i]);
             packet.actual_length = 0;
         }
-        check(libusb_submit_transfer(transfer));
-        pending = true;
-        submitted = true;
+        const int result = libusb_submit_transfer(transfer);
+        if (result == 0) {
+            pending = true;
+            submitted = true;
+        }
+        return result;
     }
 
     bool success() const {
@@ -225,12 +265,19 @@ public:
     // stay claimed, so the DAC never goes back to Android between formats.
     void start(const std::vector<Candidate> &candidates, bool keepClaims) {
         std::string failure = "No supported USB endpoint";
+        // Reported as such only when the DAC turned down every candidate's rate.
+        bool onlyNotOffered = !candidates.empty();
         for (size_t i = 0; i < candidates.size(); ++i) {
             checkConfigurationDeadline();
             try {
                 configure(candidates[i]);
+            } catch (const DeviceGone &) {
+                throw;
             } catch (const std::exception &e) {
-                failure = e.what();
+                if (dynamic_cast<const RateNotOffered *>(&e) == nullptr) {
+                    failure = e.what();
+                    onlyNotOffered = false;
+                }
                 if (!keepClaims) {
                     release();
                 } else if (chosen.alternate > 0) {
@@ -249,6 +296,7 @@ public:
             configurationDeadline = Clock::time_point::max();
             return;
         }
+        if (onlyNotOffered) throw RateNotOffered();
         throw std::runtime_error(failure);
     }
 
@@ -308,9 +356,8 @@ public:
     }
 
     int tryControl(bool input, uint8_t request, uint16_t value, uint16_t index, uint8_t *data, uint16_t size,
-                   bool endpoint) {
+                   bool endpoint, unsigned int defaultTimeoutMs = 500) {
         const uint8_t kind = (input ? 0x80 : 0) | 0x20 | (endpoint ? 2 : 1);
-        constexpr unsigned int defaultTimeoutMs = 500;
         unsigned int timeoutMs = defaultTimeoutMs;
         if (configurationDeadline != Clock::time_point::max()) {
             const auto remaining = configurationDeadline - Clock::now();
@@ -329,38 +376,119 @@ public:
         require(n == size, "Short USB control response");
     }
 
-    void setSampleRate(const Candidate &c, bool verifyUac1) {
+    // UAC2 RANGE of the candidate's clock. False only when the DAC answers
+    // plainly and every range it lists leaves the rate out; any doubt keeps
+    // the candidate, which is then tried as before.
+    bool rateOffered(const Candidate &c) {
+        if (!c.uac2 || c.multiplied) return true;
+        const uint16_t index = static_cast<uint16_t>((c.clock << 8) | c.control);
+        uint8_t head[2] = {};
+        if (tryControl(true, 2, 0x100, index, head, 2, false, kPollTimeoutMs) != 2) return true;
+        const unsigned count = head[0] | (head[1] << 8);
+        if (count == 0 || count > 64) return true;
+        std::vector<uint8_t> all(2 + 12 * count);
+        const int got = tryControl(true, 2, 0x100, index, all.data(), static_cast<uint16_t>(all.size()), false,
+                                   kPollTimeoutMs);
+        if (got != static_cast<int>(all.size()) || (all[0] | (all[1] << 8)) != static_cast<int>(count)) return true;
+        for (unsigned i = 0; i < count; ++i) {
+            uint32_t low;
+            uint32_t high;
+            std::memcpy(&low, &all[2 + 12 * i], 4);
+            std::memcpy(&high, &all[6 + 12 * i], 4);
+            if (high == 0 || low > high) return true;
+            if (c.format.sampleRate >= low && c.format.sampleRate <= high) return true;
+        }
+        return false;
+    }
+
+    // Points each clock selector on the path at the candidate's clock, innermost
+    // first, as Linux does. True when one was written.
+    bool selectClock(const Candidate &c, bool force) {
+        bool moved = false;
+        for (auto it = c.selectors.rbegin(); it != c.selectors.rend(); ++it) {
+            const auto &selector = *it;
+            if (selector.id == 0) continue;
+            const uint16_t index = static_cast<uint16_t>((selector.id << 8) | c.control);
+            uint8_t current = 0;
+            if (!force && tryControl(true, 1, 0x100, index, &current, 1, false, kPollTimeoutMs) == 1 &&
+                current == selector.pin) {
+                continue;
+            }
+            uint8_t wanted = selector.pin;
+            const int written = tryControl(false, 1, 0x100, index, &wanted, 1, false);
+            if (written == LIBUSB_ERROR_NO_DEVICE) throw DeviceGone();
+            current = 0;
+            const int read = tryControl(true, 1, 0x100, index, &current, 1, false, kPollTimeoutMs);
+            if (read == LIBUSB_ERROR_NO_DEVICE) throw DeviceGone();
+            // A selector that cannot be read back is trusted when it took the write.
+            const bool confirmed = read == 1 ? current == selector.pin : written == 1;
+            // Linux ignores a refusal from a one-pin selector: there is nothing to choose.
+            if (!confirmed && !selector.singlePin) throw std::runtime_error("USB clock selector refused");
+            moved = moved || written == 1;
+        }
+        return moved;
+    }
+
+    // After SET_CUR the clock may take a moment to report the new rate.
+    void confirmRate(uint16_t index, const uint8_t *rate) {
+        const auto limit = Clock::now() + kRateReadback;
+        for (;;) {
+            waitForConfiguration(kPoll);
+            uint8_t current[4] = {};
+            const int got = tryControl(true, 1, 0x100, index, current, 4, false, kPollTimeoutMs);
+            if (got == 4 && std::memcmp(current, rate, 4) == 0) return;
+            if (got == LIBUSB_ERROR_PIPE) {
+                __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
+                                    "UAC2 clock GET_CUR stalled after SET_CUR; proceeding");
+                return;
+            }
+            if (got < 0 && got != LIBUSB_ERROR_TIMEOUT) check(got);
+            require(Clock::now() < limit, "USB clock rate could not be verified");
+        }
+    }
+
+    // Waits until the clock reports itself valid, which ends the wait at once on
+    // a DAC that locks quickly. True only when it said so; a DAC that cannot
+    // say, or is still not ready at the limit, is streamed to anyway.
+    bool awaitClock(const Candidate &c, const Cancelled &cancelled) {
+        const uint16_t index = static_cast<uint16_t>((c.clock << 8) | c.control);
+        const auto limit = std::min(Clock::now() + kClockLock,
+                                    configurationDeadline - std::chrono::milliseconds(kPollTimeoutMs));
+        for (;;) {
+            uint8_t valid = 0;
+            const int got = tryControl(true, 1, 0x200, index, &valid, 1, false, kPollTimeoutMs);
+            if (got == 1 && valid != 0) return true;
+            if (got == LIBUSB_ERROR_NO_DEVICE) throw DeviceGone();
+            if (got != 1 && got != LIBUSB_ERROR_TIMEOUT) return false;
+            if (cancelled() || Clock::now() + kPoll >= limit) return false;
+            std::this_thread::sleep_for(kPoll);
+        }
+    }
+
+    // Selector, rate and alternate, in Linux's order. [force] writes all of
+    // them again, as a recovery needs. True when the DAC reported its clock ready.
+    bool setSampleRate(const Candidate &c, bool verifyUac1, bool force, const Cancelled &cancelled) {
         const auto &ep = c.data;
+        bool changed = false;
         if (c.uac2) {
+            changed = selectClock(c, force);
             const uint16_t index = static_cast<uint16_t>((c.clock << 8) | c.control);
             uint8_t rate[4];
             std::memcpy(rate, &c.format.sampleRate, 4);
             // A read-only clock already at the exact rate needs no SET_CUR; if GET_CUR stalls, try SET_CUR anyway.
             uint8_t current[4] = {};
-            const int pre = tryControl(true, 1, 0x100, index, current, 4, false);
-            if (pre != 4 || std::memcmp(current, rate, 4) != 0) {
-                control(false, 1, 0x100, index, rate, 4, false);
-                bool verified = false;
-                bool stalled = false;
-                for (int attempt = 0; attempt < 5; ++attempt) {
-                    waitForConfiguration(std::chrono::milliseconds(20));
-                    const int got = tryControl(true, 1, 0x100, index, current, 4, false);
-                    if (got == 4 && std::memcmp(current, rate, 4) == 0) {
-                        verified = true;
-                        break;
-                    }
-                    if (got == LIBUSB_ERROR_PIPE) {
-                        stalled = true;
-                        break;
-                    }
-                    if (got < 0) check(got);
+            const bool atRate = tryControl(true, 1, 0x100, index, current, 4, false, kPollTimeoutMs) == 4 &&
+                                std::memcmp(current, rate, 4) == 0;
+            if (!atRate || force) {
+                const int written = tryControl(false, 1, 0x100, index, rate, 4, false);
+                if (written == 4) {
+                    confirmRate(index, rate);
+                    changed = true;
+                } else if (!atRate) {
+                    check(written);
+                    throw std::runtime_error("Short USB control response");
                 }
-                if (stalled) {
-                    __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
-                                        "UAC2 clock GET_CUR stalled after SET_CUR; proceeding");
-                } else {
-                    require(verified, "USB clock rate could not be verified");
-                }
+                // Otherwise a fixed clock already at the rate turned the write down: nothing to change.
             }
         }
         checkConfigurationDeadline();
@@ -382,6 +510,8 @@ public:
                 }
             }
         }
+        // The alternate is live by now: some DACs report their clock only then.
+        return c.uac2 && changed && awaitClock(c, cancelled);
     }
 
     void configure(const Candidate &c) {
@@ -401,10 +531,12 @@ public:
             check(libusb_claim_interface(handle, interface));
             claimed.push_back(interface);
         }
+        // Costs no attempt at a rate the DAC says it does not have.
+        if (!rateOffered(c)) throw RateNotOffered();
         chosen = c;
         checkConfigurationDeadline();
         check(libusb_set_interface_alt_setting(handle, c.interface, 0));
-        setSampleRate(c, true);
+        setSampleRate(c, true, false, [] { return false; });
         waitForConfiguration(std::chrono::milliseconds(15));
         highSpeed = hs;
         interval = period;
@@ -437,10 +569,11 @@ public:
         return true;
     }
 
-    void recoverInterface() {
+    // Takes the stream down to alternate 0 and programs selector, rate and
+    // alternate afresh. True when the DAC reported its clock ready.
+    bool restoreInterface(const Cancelled &cancelled) {
         check(libusb_set_interface_alt_setting(handle, chosen.interface, 0));
-        setSampleRate(chosen, false);
-        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        return setSampleRate(chosen, false, true, cancelled);
     }
 
     void release() {
@@ -552,19 +685,89 @@ public:
         constexpr size_t kMinSlots = 6;
         size_t activeSlots = slots.size();
         bool pollFdsDirty = true;
+        // Faults that need a recovery. At most 3 in 5 s, and 6 in one stream
+        // until it has played 30 s without one: a DAC that keeps failing ends
+        // the stream, and the app moves on, instead of retrying for ever.
         int transientRecoveries = 0;
         auto recoveryWindowStart = std::chrono::steady_clock::now();
+        int streamFaults = 0;
+        auto lastFault = std::chrono::steady_clock::now();
+        auto countFault = [&](const char *message, bool windowed) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now - lastFault > std::chrono::seconds(30)) streamFaults = 0;
+            lastFault = now;
+            require(++streamFaults <= 6, message);
+            if (!windowed) return;
+            if (now - recoveryWindowStart > std::chrono::seconds(5)) {
+                recoveryWindowStart = now;
+                transientRecoveries = 0;
+            }
+            require(transientRecoveries++ < 3, message);
+        };
+        // A recovery's waits end early when the stream is being stopped or moved.
+        auto stopping = [&] {
+            std::lock_guard<std::mutex> guard(state.mutex);
+            return state.closed || state.retune != nullptr || !state.playing ||
+                   state.stopRequested.load(std::memory_order_acquire);
+        };
+        auto pauseUnless = [&](std::chrono::milliseconds pause, std::chrono::steady_clock::time_point limit) {
+            const auto until = std::min(std::chrono::steady_clock::now() + pause, limit);
+            while (std::chrono::steady_clock::now() < until && !stopping()) {
+                std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(
+                    kPoll, until - std::chrono::steady_clock::now()));
+            }
+        };
+        // Set while feedback suggests the clock is not at the rate set: the other
+        // rate family, or a value that fits only rescaled (twice or half the
+        // rate looks the same) and is not yet confirmed. Silence is sent meanwhile.
+        bool clockSuspect = false;
+        auto clockSuspectSince = std::chrono::steady_clock::now();
+        // The clock is reprogrammed for this at most once per stream; the next time the stream ends.
+        bool clockReprogrammed = false;
+        // One read of the clock's rate while streaming, when feedback cannot be trusted.
+        bool rateChecked = false;
+        std::future<std::vector<uint8_t>> rateCheck;
+        // Never returns with the interface left on alternate 0: every attempt
+        // ends on the alternate, or the worker ends.
         auto recover = [&](std::unique_lock<std::mutex> &lock) {
             lock.unlock();
             const bool drained = settle();
             lock.lock();
             const auto error = reconcile();
             require(drained, "USB transfer cancellation timed out");
-            require(error != LIBUSB_TRANSFER_NO_DEVICE, "USB device disconnected");
+            if (error == LIBUSB_TRANSFER_NO_DEVICE) throw DeviceGone();
             rewind();
             lock.unlock();
-            recoverInterface();
+            // A DAC that reports its clock ready goes on at once; one that
+            // cannot say gets a pause, longer with each fault in this stream.
+            static constexpr std::chrono::milliseconds pauses[] = {
+                std::chrono::milliseconds(20), std::chrono::milliseconds(100), std::chrono::milliseconds(300)};
+            const auto limit = std::chrono::steady_clock::now() + kRecoveryLimit;
+            const auto settlePause = pauses[std::min(std::max(streamFaults, 1), 3) - 1];
+            std::string failure = "USB audio transfer failed";
+            bool restored = false;
+            {
+                // Every request and wait of the recovery ends by its limit.
+                struct DeadlineGuard {
+                    Clock::time_point &deadline;
+                    ~DeadlineGuard() { deadline = Clock::time_point::max(); }
+                } guard{configurationDeadline};
+                configurationDeadline = limit;
+                for (int attempt = 0; attempt < 3 && !restored; ++attempt) {
+                    try {
+                        if (!restoreInterface(stopping)) pauseUnless(settlePause, limit);
+                        restored = true;
+                    } catch (const DeviceGone &) {
+                        throw;
+                    } catch (const std::exception &e) {
+                        failure = e.what();
+                        if (stopping() || std::chrono::steady_clock::now() + pauses[attempt] >= limit) break;
+                        pauseUnless(pauses[attempt], limit);
+                    }
+                }
+            }
             lock.lock();
+            if (!restored) throw std::runtime_error(failure);
             if (feedbackSlot) feedbackSlot->submitted = false;
             clock = PacketClock(chosen.format.sampleRate, interval);
             marker = 0x05;
@@ -572,6 +775,9 @@ public:
             priming = true;
             primingSince = std::chrono::steady_clock::now();
             lastFeedback = primingSince;
+            clockSuspect = false;
+            rateChecked = false;
+            rateCheck = {};
         };
         libusb_set_pollfd_notifiers(context, onPollFdChanged, onPollFdRemoved, &pollFdsDirty);
         struct PollFdGuard {
@@ -617,17 +823,12 @@ public:
                 // Account for transfers that completed, playing or not, so a pause
                 // does not hold back the frame count by what was in flight.
                 const auto error = reconcile();
-                require(error != LIBUSB_TRANSFER_NO_DEVICE, "USB device disconnected");
+                if (error == LIBUSB_TRANSFER_NO_DEVICE) throw DeviceGone();
                 if (error != LIBUSB_TRANSFER_COMPLETED && state.playing) {
                     if (error == LIBUSB_TRANSFER_TIMED_OUT && activeSlots > kMinSlots) {
                         activeSlots = (activeSlots > 12) ? 12 : (activeSlots > 8) ? 8 : kMinSlots;
                     }
-                    const auto now = std::chrono::steady_clock::now();
-                    if (now - recoveryWindowStart > std::chrono::seconds(5)) {
-                        recoveryWindowStart = now;
-                        transientRecoveries = 0;
-                    }
-                    require(transientRecoveries++ < 3, "USB audio transfer failed");
+                    countFault("USB audio transfer failed", true);
                     recover(lock);
                     continue;
                 }
@@ -657,6 +858,7 @@ public:
                     if (hadInFlight && inFlight == 0) {
                         __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
                                             "hardware xHCI underrun (0 slots in flight) — recovering USB interface");
+                        countFault("USB audio stream kept stopping", false);
                         recover(lock);
                         continue;
                     }
@@ -675,18 +877,88 @@ public:
                         }
                     }
                     if (feedbackSlot) {
+                        const auto now = std::chrono::steady_clock::now();
                         if (!feedbackSlot->pending) {
                             const size_t got = std::min(feedbackSlot->actual(), feedbackSlot->bytes.size());
-                            if (feedbackSlot->submitted && got > 0 && feedbackSlot->success() &&
-                                clock.feedback(feedbackSlot->bytes.data(), got, highSpeed, interval)) {
-                                lastFeedback = std::chrono::steady_clock::now();
+                            if (feedbackSlot->submitted && got > 0 && feedbackSlot->success()) {
+                                switch (clock.feedback(feedbackSlot->bytes.data(), got, highSpeed, interval)) {
+                                    case Feedback::Good:
+                                        lastFeedback = now;
+                                        clockSuspect = false;
+                                        break;
+                                    case Feedback::WrongFamily:
+                                    case Feedback::Unverified:
+                                        if (!clockSuspect) clockSuspectSince = now;
+                                        clockSuspect = true;
+                                        break;
+                                    case Feedback::Unusable:
+                                        break;
+                                }
                             }
                             const size_t length = chosen.feedback.maxPacket;
-                            feedbackSlot->submit(handle, chosen.feedback.address, &length, 1);
+                            const int submitted = feedbackSlot->submit(handle, chosen.feedback.address, &length, 1);
+                            if (submitted != 0) {
+                                if (submitted == LIBUSB_ERROR_NO_DEVICE) throw DeviceGone();
+                                countFault("USB feedback transfer failed", true);
+                                recover(lock);
+                                continue;
+                            }
                         }
-                        require(std::chrono::steady_clock::now() - lastFeedback < std::chrono::seconds(5),
-                                "USB feedback stopped or invalid");
+                        // For 1 s the clock looked off its rate and nothing confirmed it:
+                        // playing would be off pitch or speed. Reprogram it once; if that
+                        // does not settle it, end the stream and let the app move on.
+                        if (clockSuspect && now - clockSuspectSince >= std::chrono::seconds(1)) {
+                            require(!clockReprogrammed, "USB clock did not change");
+                            clockReprogrammed = true;
+                            __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
+                                                "feedback says the clock is off its rate; reprogramming it");
+                            countFault("USB clock did not change", false);
+                            recover(lock);
+                            continue;
+                        }
+                        // Feedback silent or unreadable for 1 s, or readable only after rescaling:
+                        // read the clock's rate once. Never a blocking request while streaming.
+                        if (chosen.uac2 && !rateChecked &&
+                            (now - lastFeedback >= std::chrono::seconds(1) || clockSuspect)) {
+                            rateChecked = true;
+                            auto request = std::make_unique<ControlRequest>();
+                            request->input = true;
+                            request->request = 1;
+                            request->value = 0x100;
+                            request->index = static_cast<uint16_t>((chosen.clock << 8) | chosen.control);
+                            request->data.assign(4, 0);
+                            request->deadline = now + std::chrono::seconds(1);
+                            rateCheck = request->reply.get_future();
+                            state.controls.push_front(std::move(request));
+                        }
+                        if (rateCheck.valid() &&
+                            rateCheck.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                            bool wrongRate = false;
+                            try {
+                                const auto reply = rateCheck.get();
+                                uint32_t rate = 0;
+                                std::memcpy(&rate, reply.data(), std::min<size_t>(reply.size(), 4));
+                                wrongRate = reply.size() == 4 && rate != chosen.format.sampleRate;
+                                // Read back exactly right: rescaled feedback is only this DAC's layout.
+                                if (reply.size() == 4 && !wrongRate) clock.trustLayout();
+                            } catch (const std::exception &) {
+                                // A clock that cannot be read keeps playing on silent feedback;
+                                // rescaled feedback stays unconfirmed (see above).
+                            }
+                            rateCheck = {};
+                            if (wrongRate) {
+                                // Reprogrammed once per stream, as for feedback; a clock that moves away again ends it.
+                                require(!clockReprogrammed, "USB clock did not change");
+                                clockReprogrammed = true;
+                                __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
+                                                    "clock reads another rate while streaming; reprogramming it");
+                                countFault("USB clock rate changed", false);
+                                recover(lock);
+                                continue;
+                            }
+                        }
                     }
+                    bool submitFailed = false;
                     for (size_t s = 0; s < activeSlots; ++s) {
                         if (state.stopRequested.load(std::memory_order_acquire)) break;
                         auto &slot = slots[s];
@@ -694,16 +966,19 @@ public:
                         size_t lengths[32];
                         size_t total = 0;
                         auto nextClock = clock;
+                        // A fast DAC clock never asks for more than the endpoint carries: the rest waits.
+                        const size_t packetFrames = chosen.data.maxPacket / frame;
                         for (int i = 0; i < packets; ++i) {
-                            lengths[i] = nextClock.next() * frame;
-                            require(lengths[i] <= chosen.data.maxPacket, "USB feedback exceeded endpoint capacity");
+                            lengths[i] = nextClock.next(packetFrames) * frame;
                             total += lengths[i];
                         }
                         reserved = completions.firstUnresolved(reserved);
                         const size_t offset = (reserved - state.frames) * frame;
                         const size_t bytes = completions.unresolvedPrefix(reserved, total / frame) * frame;
-                        const size_t available = priming ? 0 : state.bytes.peek(slot->bytes.data(), bytes, offset);
-                        if (!priming && available < total) {
+                        // Silence, not off-pitch music, while the clock is at the wrong family.
+                        const bool hold = priming || clockSuspect;
+                        const size_t available = hold ? 0 : state.bytes.peek(slot->bytes.data(), bytes, offset);
+                        if (!hold && available < total) {
                             const auto now = std::chrono::steady_clock::now();
                             if (now - lastUnderrunLog >= std::chrono::seconds(1)) {
                                 lastUnderrunLog = now;
@@ -720,22 +995,28 @@ public:
                             start += count;
                             remaining -= count;
                         }
-                        try {
-                            slot->submit(handle, chosen.data.address, lengths, packets);
-                        } catch (const std::exception &) {
+                        const int submitted = slot->submit(handle, chosen.data.address, lengths, packets);
+                        if (submitted != 0) {
+                            if (submitted == LIBUSB_ERROR_NO_DEVICE) throw DeviceGone();
                             if (inFlight >= kMinSlots) {
                                 activeSlots = inFlight;
                                 __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
                                                     "xHCI ring capped at %zu slots (~%zums)", activeSlots, activeSlots * 4);
                                 break;
                             }
-                            throw;
+                            submitFailed = true;
+                            break;
                         }
                         marker = nextMarker;
                         clock = nextClock;
                         reserved += available / frame;
                         ++inFlight;
                         hadInFlight = true;
+                    }
+                    if (submitFailed) {
+                        countFault("USB audio transfer failed", true);
+                        recover(lock);
+                        continue;
                     }
                 }
                 if (!activeControl && !state.controls.empty()) {
@@ -932,8 +1213,15 @@ public:
             state.wake();
             state.changed.notify_all();
         }
-        require(reply.wait_for(std::chrono::milliseconds(2500)) == std::future_status::ready, "USB retune timed out");
+        // Up to 600 ms to stop the stream, then the 2 s set-up limit.
+        require(reply.wait_for(std::chrono::milliseconds(2700)) == std::future_status::ready, "USB retune timed out");
         reply.get();
+    }
+
+    // Why the worker stopped, or empty while it runs.
+    std::string error() {
+        std::lock_guard<std::mutex> lock(state.mutex);
+        return state.error;
     }
 
     void setPlaying(bool playing) {
@@ -1059,6 +1347,10 @@ std::vector<Candidate> decode(const jint *v, jsize length) {
         require(candidate.format.channels >= 1 && candidate.format.channels <= 2 && candidate.format.subslot >= 2 &&
                     candidate.format.subslot <= 4 && candidate.format.sampleRate > 0,
                 "Invalid USB format");
+        candidate.selectors[0] = {c[17], static_cast<uint8_t>(c[18]), (c[21] & 1) != 0};
+        candidate.selectors[1] = {c[19], static_cast<uint8_t>(c[20]), (c[21] & 2) != 0};
+        candidate.multiplied = (c[21] & 4) != 0;
+        require(c[17] >= 0 && c[17] <= 255 && c[19] >= 0 && c[19] <= 255, "Invalid USB clock selector");
         result.push_back(candidate);
     }
     return result;
@@ -1118,6 +1410,14 @@ JNIEXPORT void JNICALL JNI_USB(flush)(JNIEnv *env, jobject, jlong handle) {
 }
 JNIEXPORT jlong JNICALL JNI_USB(frames)(JNIEnv *env, jobject, jlong handle) {
     try { return static_cast<jlong>(get(handle)->frames()); } catch (const std::exception &e) { report(env, e); return 0; }
+}
+JNIEXPORT jstring JNICALL JNI_USB(error)(JNIEnv *env, jobject, jlong handle) {
+    try {
+        const auto text = get(handle)->error();
+        return text.empty() ? nullptr : env->NewStringUTF(text.c_str());
+    } catch (const std::exception &) {
+        return nullptr;
+    }
 }
 JNIEXPORT jboolean JNICALL JNI_USB(failed)(JNIEnv *, jobject, jlong handle) {
     try { return get(handle)->failed(); } catch (const std::exception &) { return true; }

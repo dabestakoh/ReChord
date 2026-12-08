@@ -3,6 +3,7 @@ package com.music.bitchord.playback.audio.bitperfect.route
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectTransportException
 import com.music.bitchord.playback.audio.bitperfect.FailureKind
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectTransport
 
 /**
  * The recovery ladder for one sink: walks a [RoutePlan], remembers what failed,
@@ -16,6 +17,17 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
     private var current: RouteCandidate? = null
     private var routeLosses = 0
 
+    /** Direct USB candidates given their one more try in this stream. */
+    private val retried = HashSet<RouteCandidate>()
+
+    /**
+     * Set when the next open tries Direct USB again on the same DAC: it needs
+     * only a short settle, not Android taking the DAC back. Cleared once that
+     * open has an answer.
+     */
+    @Volatile var retrying = false
+        private set
+
     /** The highest-priority output that was passed over, if any. */
     @Volatile var note: RouteSkip? = null
         private set
@@ -23,11 +35,32 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
     @Synchronized
     fun newStream() {
         failed.clear()
+        retried.clear()
+        retrying = false
         routeLosses = 0
         plan = null
         current = null
         note = null
     }
+
+    /**
+     * Direct USB that failed while playing gets one fresh claim before the
+     * ladder moves on: a DAC that missed one format change usually takes the
+     * next. A rate the DAC turned down is never tried again.
+     */
+    private fun takeRetry(candidate: RouteCandidate, kind: FailureKind) =
+        candidate.driver == BitPerfectDriver.USB_DIRECT && kind != FailureKind.FORMAT_REJECTED &&
+            retried.add(candidate)
+
+    /** A Direct USB candidate failing again after its retry is held back as a stall, not a passing fault. */
+    private fun recorded(candidate: RouteCandidate, kind: FailureKind) =
+        if (candidate.driver == BitPerfectDriver.USB_DIRECT && candidate in retried &&
+            kind != FailureKind.FORMAT_REJECTED
+        ) {
+            FailureKind.TIMEOUT
+        } else {
+            kind
+        }
 
     /**
      * Opens the first candidate that will, or throws the first reason none did.
@@ -52,14 +85,25 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
                     }
                     try {
                         val opened = factory(candidate)
+                        retrying = false
                         current = candidate
                         note = passedOver.firstOrNull { !it.isAnsweredBy(candidate) }
                         return opened
                     } catch (error: BitPerfectTransportException) {
-                        if (error.retrySame) throw error
+                        if (error.retrySame) {
+                            // A parked DAC that could not move is claimed afresh: that is its retry.
+                            if (error.message == UsbDirectTransport.RETUNE_FAILED &&
+                                candidate.driver == BitPerfectDriver.USB_DIRECT && retried.add(candidate)
+                            ) {
+                                retrying = true
+                            }
+                            throw error
+                        }
+                        retrying = false
+                        val kind = recorded(candidate, error.kind)
                         failed += candidate
-                        memory.record(candidate, error.kind)
-                        passedOver += skipOf(candidate, RouteMemory.reasonFor(error.kind))
+                        memory.record(candidate, kind)
+                        passedOver += skipOf(candidate, RouteMemory.reasonFor(kind))
                         if (error.awaitsHandback) {
                             note = passedOver.first()
                             if (hasRemaining(plan)) throw error
@@ -74,9 +118,12 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
         throw firstError ?: BitPerfectTransportException("format", kind = FailureKind.FORMAT_REJECTED)
     }
 
-    /** Condemns the open candidate. True when the plan still holds another to try. */
+    /**
+     * Condemns the open candidate, or with [mayRetry] lets Direct USB try once
+     * more first ([retrying]). True when the plan still holds another to try.
+     */
     @Synchronized
-    fun recordFailure(kind: FailureKind): Boolean {
+    fun recordFailure(kind: FailureKind, mayRetry: Boolean = false): Boolean {
         val candidate = current ?: return false
         current = null
         if (kind == FailureKind.ROUTE_CHANGED && routeLosses < MAX_ROUTE_LOSSES) {
@@ -85,9 +132,14 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
             routeLosses++
             return true
         }
+        if (mayRetry && takeRetry(candidate, kind)) {
+            retrying = true
+            return true
+        }
+        val recordedKind = recorded(candidate, kind)
         failed += candidate
-        memory.record(candidate, kind)
-        note = note ?: skipOf(candidate, RouteMemory.reasonFor(kind))
+        memory.record(candidate, recordedKind)
+        note = note ?: skipOf(candidate, RouteMemory.reasonFor(recordedKind))
         return plan?.let(::hasRemaining) == true
     }
 

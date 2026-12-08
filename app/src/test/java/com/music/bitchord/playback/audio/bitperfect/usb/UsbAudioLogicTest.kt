@@ -157,6 +157,9 @@ class UsbAudioLogicTest {
         val matches = UsbDescriptors.formats(device, 96000, 2, 24, dsd = false, dop = false)
         assertEquals(1, matches.size)
         assertEquals(11, matches[0].first.clock)
+        // One pin: a refused write is tolerated. The multiplier means the clock's own rates say nothing.
+        assertEquals(listOf(UsbDescriptors.ClockSelector(9, 1, singlePin = true)), matches[0].first.selectors)
+        assertTrue(matches[0].first.multiplied)
     }
 
     // ---- Volume ---------------------------------------------------------------------------
@@ -378,6 +381,65 @@ class UsbAudioLogicTest {
         assertEquals(2, monoMatches.size)
         assertEquals(listOf(11, 12), monoMatches.map { it.first.clock })
         assertEquals(2, monoMatches[0].second.channels)
+        // Each clock keeps the pin that leads to it, so the selector can be pointed there.
+        assertEquals(
+            listOf(
+                listOf(UsbDescriptors.ClockSelector(9, 1, singlePin = false)),
+                listOf(UsbDescriptors.ClockSelector(9, 2, singlePin = false)),
+            ),
+            monoMatches.map { it.first.selectors },
+        )
+        assertFalse(monoMatches[0].first.multiplied)
+    }
+
+    /** Any order of rates and depths: each track opens on a setup holding every bit, and none switches needlessly. */
+    @Test
+    fun everyFormatChangeLandsOnALosslessSetup() {
+        val raw = bytes(
+            9, 4, 2, 0, 0, 1, 1, 0x20, 0,
+            8, 0x24, 0x0a, 11, 1, 1, 0, 0,
+            17, 0x24, 2, 7, 1, 1, 0, 11, 2, 3, 0, 0, 0, 0, 0, 0, 0,
+            // Alt 1: 16 bits in 2 bytes; alt 2: 24 bits in 3 bytes.
+            9, 4, 3, 1, 1, 1, 2, 0x20, 0,
+            16, 0x24, 1, 7, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+            6, 0x24, 2, 1, 2, 16,
+            7, 5, 1, 5, 0, 4, 1,
+            9, 4, 3, 2, 1, 1, 2, 0x20, 0,
+            16, 0x24, 1, 7, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+            6, 0x24, 2, 1, 3, 24,
+            7, 5, 1, 5, 0, 4, 1,
+        )
+        val rates = listOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000)
+        val formats = rates.flatMap { rate -> listOf(16, 24).map { rate to it } }
+        for ((fromRate, fromBits) in formats) {
+            val current = UsbDirectTransport.plans(raw, fromRate, 2, fromBits, convert = false).first()
+            for ((rate, bits) in formats) {
+                val next = UsbDirectTransport.keepCurrent(
+                    current, UsbDirectTransport.plans(raw, rate, 2, bits, convert = false), bits,
+                ).first()
+                val change = "$fromRate/$fromBits -> $rate/$bits"
+                assertEquals(change, rate, next.format.sampleRate)
+                assertTrue(change, next.format.bits >= bits)
+                if (rate == fromRate && current.format.bits >= bits) assertEquals(change, current, next)
+            }
+        }
+    }
+
+    @Test
+    fun widerContainerMovesFirstOnlyWhenItHoldsEveryBit() {
+        fun plan(rate: Int, subslot: Int, bits: Int) = UsbDescriptors.Plan(
+            UsbDescriptors.Alternate(alternate = subslot, bits = bits, subslot = subslot),
+            UsbDescriptors.OutputFormat(rate, 2, bits, subslot, UsbDescriptors.Encoding.PCM),
+            UsbDescriptors.Endpoint(),
+            null,
+        )
+        val s16 = plan(44_100, 2, 16)
+        val s24in3 = plan(44_100, 3, 24)
+        val s24in4 = plan(44_100, 4, 24)
+        val other = plan(48_000, 4, 32)
+        assertEquals(listOf(s24in3, s16, s24in4, other), UsbDirectTransport.widerFirst(listOf(s16, s24in3, s24in4, other)))
+        // Nothing wider at that rate: order kept.
+        assertEquals(listOf(s24in4, other), UsbDirectTransport.widerFirst(listOf(s24in4, other)))
     }
 
     @Test

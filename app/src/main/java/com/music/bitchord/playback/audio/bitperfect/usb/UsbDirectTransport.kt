@@ -56,22 +56,30 @@ internal object UsbDirectNative {
     external fun frames(handle: Long): Long
     external fun control(handle: Long, input: Boolean, request: Int, value: Int, index: Int, data: ByteArray): ByteArray
     external fun failed(handle: Long): Boolean
+    /** Why the native worker stopped, or null while it runs. */
+    external fun error(handle: Long): String?
     external fun requestDrain(handle: Long)
     external fun requestFence(handle: Long)
     external fun fence(handle: Long): Boolean
     external fun close(handle: Long): Long
 
-    const val CANDIDATE_INTS = 17
+    const val CANDIDATE_INTS = 22
 
     fun encode(plans: List<UsbDescriptors.Plan>): IntArray = plans.flatMap { plan ->
         val a = plan.alternate
         val f = plan.format
+        val outer = a.selectors.getOrNull(0)
+        val inner = a.selectors.getOrNull(1)
+        val flags = (if (outer?.singlePin == true) 1 else 0) or
+            (if (inner?.singlePin == true) 2 else 0) or
+            (if (a.multiplied) 4 else 0)
         listOf(
             a.control, a.interface_, a.alternate, if (a.uac2) 1 else 0, a.clock,
             plan.data.address, plan.data.attributes, plan.data.maxPacket, plan.data.interval,
             if (plan.data.rateControl) 1 else 0,
             plan.feedback?.address ?: -1, plan.feedback?.maxPacket ?: 0,
             f.sampleRate, f.channels, f.subslot, f.bits, f.encoding.code,
+            outer?.id ?: 0, outer?.pin ?: 0, inner?.id ?: 0, inner?.pin ?: 0, flags,
         )
     }.toIntArray()
 }
@@ -96,7 +104,8 @@ internal class UsbDirectTransport private constructor(
     @Volatile private var handle: Long,
     val usbDeviceId: Int,
     override val deviceName: String,
-    private val format: UsbDescriptors.OutputFormat,
+    /** The setup the DAC is streaming on. */
+    private val plan: UsbDescriptors.Plan,
     private val volumeControl: UsbVolume.Volume?,
     val softwareVolume: Boolean,
     initialLevel: Float,
@@ -104,6 +113,8 @@ internal class UsbDirectTransport private constructor(
     /** The DAC's volume unit on the open format, whether or not it could be used. */
     private val volumeFeature: UsbVolume.Feature?,
 ) : BitPerfectTransport {
+
+    private val format: UsbDescriptors.OutputFormat get() = plan.format
 
     override val driver = BitPerfectDriver.USB_DIRECT
     override val sampleRate = format.sampleRate
@@ -263,6 +274,12 @@ internal class UsbDirectTransport private constructor(
                     appliedGain = gainChanges.removeFirst().gain
                 }
                 if (UsbDirectNative.failed(active)) {
+                    if (failure == null) {
+                        // The screen keeps the short message; the cause goes to diagnostics.
+                        val cause = runCatching { UsbDirectNative.error(active) }.getOrNull() ?: "unknown"
+                        Log.w("UsbDirectTransport", "USB worker failed: $cause")
+                        com.music.bitchord.data.AppDiagnostics.record("USB worker failed: $cause")
+                    }
                     latch(FailureKind.IO, "USB worker failed")
                 } else if (playing && lastFrames < acceptedFrames && now - progressNs >= PROGRESS_TIMEOUT_NS) {
                     latch(FailureKind.TIMEOUT, "USB output stopped confirming frames")
@@ -322,10 +339,11 @@ internal class UsbDirectTransport private constructor(
         val moving = handle
         check(moving != 0L && !detached) { "USB output is closed" }
         val raw = checkNotNull(connection.rawDescriptors) { "No USB descriptors" }
-        val usable = plans(raw, rate, channels, sourceBits, convert).filter { plan ->
+        val candidates = plans(raw, rate, channels, sourceBits, convert).filter { plan ->
             featureOf(raw, plan) == volumeFeature
         }
-        check(usable.isNotEmpty()) { "No format keeps the DAC's volume control" }
+        check(candidates.isNotEmpty()) { "No format keeps the DAC's volume control" }
+        val usable = keepCurrent(plan, candidates, sourceBits)
         fun move() = UsbDirectNative.retune(moving, UsbDirectNative.encode(usable))
         val volume = volumeControl
         if (volume == null) {
@@ -339,13 +357,12 @@ internal class UsbDirectTransport private constructor(
                 volume.restore(nativeControl(moving), levels)
             }
         }
-        val plan = usable[UsbDirectNative.chosen(moving)]
         val next = UsbDirectTransport(
             connection = connection,
             handle = moving,
             usbDeviceId = usbDeviceId,
             deviceName = deviceName,
-            format = plan.format,
+            plan = usable[UsbDirectNative.chosen(moving)],
             volumeControl = volumeControl,
             softwareVolume = softwareVolume,
             initialLevel = softwareLevel,
@@ -456,6 +473,12 @@ internal class UsbDirectTransport private constructor(
 
         const val CLOSING_MESSAGE = "usb_closing"
 
+        /** The native error when the DAC's clock lists no range holding the rate. */
+        const val RATE_NOT_OFFERED = "USB rate not offered"
+
+        /** A parked DAC could not move to the next format. */
+        const val RETUNE_FAILED = "usb_retune_failed"
+
         /**
          * The failure for an open that finds the DAC leased. While the previous
          * stream is still being released the DAC comes back by itself, so the
@@ -488,6 +511,7 @@ internal class UsbDirectTransport private constructor(
             savedLevel: (VolumeKind) -> Float?,
             softwareVolume: Boolean,
             keepAliveSpeaker: AudioDeviceInfo? = null,
+            widerFirst: Boolean = false,
         ): UsbDirectTransport {
             if (!leasedDevices.add(device.deviceId)) {
                 throw busyFailure(closingSince[device.deviceId], android.os.SystemClock.elapsedRealtime())
@@ -502,7 +526,7 @@ internal class UsbDirectTransport private constructor(
             var claimed = false
             try {
                 val raw = connection.rawDescriptors ?: throw BitPerfectTransportException("no_descriptors")
-                val supported = plans(raw, rate, channels, sourceBits, convert)
+                val supported = plans(raw, rate, channels, sourceBits, convert, widerFirst)
                 if (supported.isEmpty()) throw BitPerfectTransportException("format", kind = FailureKind.FORMAT_REJECTED)
                 val plans = if (softwareVolume || allowFixedVolume) supported else supported.filter { plan ->
                     UsbVolume.feature(raw, plan.alternate.control, plan.alternate.terminal, plan.format.channels) != null
@@ -513,8 +537,12 @@ internal class UsbDirectTransport private constructor(
                 handle = try {
                     UsbDirectNative.open(connection.fileDescriptor, UsbDirectNative.encode(plans))
                 } catch (error: IllegalStateException) {
-                    if (error.message == "USB startup timed out") {
-                        throw BitPerfectTransportException("usb_startup_timeout", error, FailureKind.TIMEOUT)
+                    when (error.message) {
+                        "USB startup timed out" ->
+                            throw BitPerfectTransportException("usb_startup_timeout", error, FailureKind.TIMEOUT)
+                        // The DAC said its clock lacks the rate: not worth another try at it.
+                        RATE_NOT_OFFERED ->
+                            throw BitPerfectTransportException("format", error, FailureKind.FORMAT_REJECTED)
                     }
                     throw BitPerfectTransportException("unsupported", error)
                 }
@@ -543,7 +571,7 @@ internal class UsbDirectTransport private constructor(
                     handle = handle,
                     usbDeviceId = device.deviceId,
                     deviceName = device.productName?.takeIf { it.isNotBlank() } ?: "USB audio",
-                    format = plan.format,
+                    plan = plan,
                     volumeControl = volume,
                     softwareVolume = volume == null,
                     initialLevel = startLevel,
@@ -573,16 +601,60 @@ internal class UsbDirectTransport private constructor(
         private fun featureOf(raw: ByteArray, plan: UsbDescriptors.Plan): UsbVolume.Feature? =
             UsbVolume.feature(raw, plan.alternate.control, plan.alternate.terminal, plan.format.channels)
 
-        /** Every way the attached DAC could carry this stream, best first; only unchanged without [convert]. */
-        fun plans(raw: ByteArray, rate: Int, channels: Int, sourceBits: Int, convert: Boolean): List<UsbDescriptors.Plan> {
+        /**
+         * Every way the attached DAC could carry this stream, best first; only
+         * unchanged without [convert]. With [widerFirst], used when Direct USB is
+         * tried again after a failure, see [widerFirst].
+         */
+        fun plans(
+            raw: ByteArray,
+            rate: Int,
+            channels: Int,
+            sourceBits: Int,
+            convert: Boolean,
+            widerFirst: Boolean = false,
+        ): List<UsbDescriptors.Plan> {
             val device = try {
                 UsbDescriptors.parse(raw)
             } catch (_: UsbDescriptors.MalformedDescriptorException) {
                 return emptyList()
             }
-            return UsbDescriptors.dacFormats(device, rate, channels, sourceBits, convert)
+            val all = UsbDescriptors.dacFormats(device, rate, channels, sourceBits, convert)
                 .mapNotNull { (alternate, format) -> UsbDescriptors.plan(alternate, format) }
-                .take(32)
+            return (if (widerFirst) widerFirst(all) else all).take(32)
+        }
+
+        /**
+         * Puts [current] first when it is among [candidates] and holds every bit
+         * of the source: a 24-bit stream followed by a 16-bit track at the same
+         * rate keeps its setup, so the DAC has nothing to switch.
+         */
+        internal fun keepCurrent(
+            current: UsbDescriptors.Plan,
+            candidates: List<UsbDescriptors.Plan>,
+            sourceBits: Int,
+        ): List<UsbDescriptors.Plan> =
+            if (current in candidates && current.format.bits >= sourceBits) {
+                listOf(current) + (candidates - current)
+            } else {
+                candidates
+            }
+
+        /**
+         * Moves the next wider container at the first choice's rate ahead of it,
+         * when one holds every bit it did: padding is lossless, and some DACs
+         * stream reliably only on their wider setting. Order is otherwise kept.
+         */
+        internal fun widerFirst(plans: List<UsbDescriptors.Plan>): List<UsbDescriptors.Plan> {
+            val first = plans.firstOrNull() ?: return plans
+            val wider = plans.firstOrNull {
+                it.format.sampleRate == first.format.sampleRate &&
+                    it.format.channels == first.format.channels &&
+                    it.format.encoding == first.format.encoding &&
+                    it.format.subslot > first.format.subslot &&
+                    it.format.bits >= first.format.bits
+            } ?: return plans
+            return listOf(wider) + (plans - wider)
         }
     }
 }

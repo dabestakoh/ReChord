@@ -47,7 +47,16 @@ internal object UsbDescriptors {
         val pcm: Boolean = false,
         val rates: List<Pair<Int, Int>> = emptyList(),
         val endpoints: List<Endpoint> = emptyList(),
+        /** Clock selectors between the terminal and [clock], outermost first; at most two. */
+        val selectors: List<ClockSelector> = emptyList(),
+        /** A clock multiplier sits on the way to [clock], so the clock's own rates say nothing. */
+        val multiplied: Boolean = false,
     )
+
+    /** A UAC2 clock selector, and the 1-based [pin] that leads to the chosen clock. */
+    data class ClockSelector(val id: Int, val pin: Int, val singlePin: Boolean)
+
+    private data class ClockPath(val source: Int, val selectors: List<ClockSelector>, val multiplied: Boolean)
 
     data class Device(
         val vendor: Int = 0,
@@ -163,20 +172,27 @@ internal object UsbDescriptors {
             }
         }
         current?.let(alternates::add)
-        fun resolveClocks(ctrl: Int, startId: Int): List<Int> {
-            fun walk(id: Int, visited: Set<Int>): List<Int> {
+        // Every clock source the terminal can reach, with the selector pins that lead there.
+        fun resolveClocks(ctrl: Int, startId: Int): List<ClockPath> {
+            fun walk(id: Int, visited: Set<Int>, selectors: List<ClockSelector>, multiplied: Boolean): List<ClockPath> {
                 if (id == 0 || id in visited) return emptyList()
                 val nextVisited = visited + id
-                if ((ctrl to id) in clockSources) return listOf(id)
+                if ((ctrl to id) in clockSources) return listOf(ClockPath(id, selectors, multiplied))
                 clockSelectors[ctrl to id]?.let { pins ->
-                    return pins.flatMap { pin -> walk(pin, nextVisited) }.distinct()
+                    return pins.flatMapIndexed { index, pin ->
+                        walk(pin, nextVisited, selectors + ClockSelector(id, index + 1, pins.size == 1), multiplied)
+                    }
                 }
                 clockMultipliers[ctrl to id]?.let { src ->
-                    return walk(src, nextVisited)
+                    return walk(src, nextVisited, selectors, true)
                 }
-                return listOf(id)
+                return listOf(ClockPath(id, selectors, multiplied))
             }
-            return walk(startId, emptySet()).ifEmpty { listOf(startId) }
+            return walk(startId, emptySet(), emptyList(), false)
+                .distinctBy { it.source }
+                // The native side writes two selectors at most; a deeper path is left as the DAC set it.
+                .map { if (it.selectors.size > 2) it.copy(selectors = emptyList()) else it }
+                .ifEmpty { listOf(ClockPath(startId, emptyList(), false)) }
         }
         return Device(
             vendor = vendor,
@@ -184,7 +200,9 @@ internal object UsbDescriptors {
             revision = revision,
             alternates = alternates.flatMap { alt ->
                 val startClock = clocks[alt.control to alt.terminal] ?: 0
-                resolveClocks(alt.control, startClock).map { clockId -> alt.copy(clock = clockId) }
+                resolveClocks(alt.control, startClock).map { path ->
+                    alt.copy(clock = path.source, selectors = path.selectors, multiplied = path.multiplied)
+                }
             },
         )
     }

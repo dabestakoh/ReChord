@@ -42,6 +42,8 @@ internal class AudioTrackTransportSession(
     private val requireReportedRoute: Boolean = true,
     private val acceptsRoute: (AudioDeviceInfo) -> Boolean = { it.id == device.id },
     private val progressTimeoutMs: Long = 1_500L,
+    /** Runs once the track is released, even when [close] has stopped waiting for it. */
+    private val onReleased: () -> Unit = {},
 ) {
     private var routeReported = false
     val generation: Long = nextTransportGeneration()
@@ -292,7 +294,11 @@ internal class AudioTrackTransportSession(
                 try {
                     restoreMixer()
                 } finally {
-                    track.release()
+                    try {
+                        track.release()
+                    } finally {
+                        onReleased()
+                    }
                 }
             }
             finalConfirmed

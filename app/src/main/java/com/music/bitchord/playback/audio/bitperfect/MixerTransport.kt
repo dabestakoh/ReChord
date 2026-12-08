@@ -19,6 +19,8 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Android 14's bit-perfect mixer: the app asks AudioFlinger to open the USB
@@ -44,6 +46,8 @@ internal class MixerTransport private constructor(
     override val bufferSizeFrames: Long,
     verifyMixer: () -> Boolean,
     restoreMixer: () -> Unit,
+    private val lease: Lease,
+    freeLease: () -> Unit,
 ) : BitPerfectTransport {
 
     override val driver = BitPerfectDriver.ANDROID_MIXER
@@ -52,6 +56,7 @@ internal class MixerTransport private constructor(
 
     private val session = AudioTrackTransportSession(
         track, device, sampleRate, channelCount, outputBits, verifyMixer, restoreMixer,
+        onReleased = freeLease,
     )
     override val generation: Long get() = session.generation
     val routeVerified: Boolean get() = session.routeVerified
@@ -64,10 +69,47 @@ internal class MixerTransport private constructor(
     override fun flush() = session.flush()
     override fun requestDrain(finalFrame: Long) = session.requestDrain(finalFrame)
     override fun healthCheck() = session.healthCheck()
-    override fun close() = session.close()
+    override fun close() {
+        // From here the DAC is on its way back: the next open may wait for it.
+        lease.closing = true
+        session.close()
+    }
+
+    /** One open track's hold on a DAC, until that track is released. */
+    internal class Lease {
+        @Volatile var closing = false
+        val released = CountDownLatch(1)
+    }
 
     companion object {
-        private val leasedDevices = ConcurrentHashMap.newKeySet<Int>()
+        private val leases = ConcurrentHashMap<Int, Lease>()
+
+        /**
+         * How long an open waits for the previous track on the same DAC to be
+         * released. Only a track already closing is waited for; one still
+         * playing means the DAC is busy.
+         */
+        private const val LEASE_WAIT_MS = 1_000L
+
+        private fun takeLease(deviceId: Int): Lease {
+            val lease = Lease()
+            val previous = leases.putIfAbsent(deviceId, lease) ?: return lease
+            val freed = previous.closing && try {
+                previous.released.await(LEASE_WAIT_MS, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                false
+            }
+            if (!freed || leases.putIfAbsent(deviceId, lease) != null) {
+                throw BitPerfectTransportException(BitPerfectOutput.ANDROID_MIXER_REJECTED)
+            }
+            return lease
+        }
+
+        private fun freeLease(deviceId: Int, lease: Lease) {
+            leases.remove(deviceId, lease)
+            lease.released.countDown()
+        }
 
         val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -136,22 +178,19 @@ internal class MixerTransport private constructor(
             val outputBits = bits(selected.format.encoding)
             val openedRate = selected.format.sampleRate
             Log.i("ReChordUsb", "Android USB request: ${rate}Hz/${sourceBits}-bit, profile ${openedRate}Hz/${outputBits}-bit")
-            if (!leasedDevices.add(usb.id)) {
-                throw BitPerfectTransportException(BitPerfectOutput.ANDROID_MIXER_REJECTED)
-            }
+            val lease = takeLease(usb.id)
+            val free = { freeLease(usb.id, lease) }
             var track: AudioTrack? = null
             var previous: AudioMixerAttributes? = null
             var installed = false
             var handedOff = false
+            // The lease is freed only after the track is released, so the next
+            // open never finds the DAC still held by this one.
             val restore: () -> Unit = {
-                try {
-                    if (installed && manager.getPreferredMixerAttributes(ATTRIBUTES, usb) == selected) {
-                        val restored = previous?.let { manager.setPreferredMixerAttributes(ATTRIBUTES, usb, it) }
-                            ?: manager.clearPreferredMixerAttributes(ATTRIBUTES, usb)
-                        check(restored) { "Unable to restore Android USB mixer attributes" }
-                    }
-                } finally {
-                    leasedDevices.remove(usb.id)
+                if (installed && manager.getPreferredMixerAttributes(ATTRIBUTES, usb) == selected) {
+                    val restored = previous?.let { manager.setPreferredMixerAttributes(ATTRIBUTES, usb, it) }
+                        ?: manager.clearPreferredMixerAttributes(ATTRIBUTES, usb)
+                    check(restored) { "Unable to restore Android USB mixer attributes" }
                 }
             }
             try {
@@ -190,6 +229,8 @@ internal class MixerTransport private constructor(
                     bufferSizeFrames = (track.bufferSizeInFrames).toLong(),
                     verifyMixer = { manager.getPreferredMixerAttributes(ATTRIBUTES, usb) == selected },
                     restoreMixer = restore,
+                    lease = lease,
+                    freeLease = free,
                 )
                 handedOff = true
                 return transport
@@ -203,6 +244,7 @@ internal class MixerTransport private constructor(
                         }
                     } finally {
                         runCatching { track?.release() }
+                        free()
                     }
                 }
             }

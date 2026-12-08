@@ -218,7 +218,7 @@ class BitPerfectAudioSinkTest {
         val fake = FakeOutputs().apply { dacBits = 16 }
         var heard = 0
         val outputs = object : BitPerfectOutputs by fake {
-            override fun leadInMs(transport: BitPerfectTransport, sourceBits: Int) = 100
+            override fun leadInMs(transport: BitPerfectTransport) = 100
             override fun leadInPlayed(transport: BitPerfectTransport) { heard++ }
         }
         val sink = BitPerfectAudioSink(outputs)
@@ -245,7 +245,7 @@ class BitPerfectAudioSinkTest {
     fun aTrackShorterThanTheLeadInStillDrains() {
         val fake = FakeOutputs().apply { dacBits = 16 }
         val outputs = object : BitPerfectOutputs by fake {
-            override fun leadInMs(transport: BitPerfectTransport, sourceBits: Int) = 100
+            override fun leadInMs(transport: BitPerfectTransport) = 100
         }
         val sink = BitPerfectAudioSink(outputs)
         sink.play()

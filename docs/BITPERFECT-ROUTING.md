@@ -53,8 +53,17 @@ Steering (`DirectRouting`):
 2. Each transport's watchdog requires real playback progress (1.5 s for AudioTrack and AAudio). Written but unplayed audio does not count.
 3. On a fault the sink closes the device at its last confirmed frame and replays the rest into the next candidate, waiting for Android to reclaim a released USB DAC (`UsbHandback`, at most 3 s).
    A Direct USB open that fails after claiming the DAC also waits, at least 500 ms, before the next candidate. A track that starts during a handback waits too.
-4. With no candidate left, normal output takes the same retained audio.
+   Direct USB that fails while playing, or whose parked DAC cannot retune, is claimed once more per stream after a 500 ms settle (250 ms steps while the previous release finishes), without waiting for Android. That claim tries the next wider container at the same rate first when it holds every bit. A rejected rate, or a DAC no longer attached, gets no retry.
+4. With no candidate left, normal output takes the same retained audio. So does a track whose outputs have not confirmed audio within 2.5 s of playing time since the first fault.
 5. A revoked policy (settings or permission changed under an open Direct USB stream) skips the ladder and goes to normal output.
+
+### Direct USB format changes
+
+- **Clock:** before the rate, every UAC2 clock selector on the way to the chosen clock is pointed at it (innermost first, read back; a one-pin selector may refuse). On UAC2 the DAC's own rate list (RANGE) is read after the claim; a rate it plainly lacks is rejected as a format at once. Then SET_CUR, a read-back within 200 ms, the alternate, and CLOCK_VALID polled every 20 ms for at most 500 ms. Each step ends as soon as the DAC answers; a DAC that cannot report readiness is streamed to anyway. The open stays within 2 s.
+- **Same setup kept:** a retune at the same rate keeps the open setup when it holds the new track's bits (a 16-bit track after a 24-bit one stays on 24-bit).
+- **While playing:** a transfer error, a failed submit or an empty hardware queue reprograms selector, rate and alternate (up to 3 attempts within 800 ms, pausing 20, 100 or 300 ms only when the DAC cannot report readiness). At most 3 such recoveries in 5 s and 6 per stream until it has played 30 s cleanly; then the stream ends and the ladder above takes over.
+- **Feedback:** a value more than 2% off is never followed, and packets never exceed the endpoint. Feedback that fits only rescaled by a power of two (another fixed-point layout, or a clock still at twice or half the rate) and feedback at the other rate family (44.1 against 48 kHz) both send silence: a rescaled layout is followed once the clock's rate reads back exactly right; otherwise after 1 s the clock is reprogrammed once, and the stream ends if it still looks off. Silent feedback starts one rate read-back and plays on at the nominal rate. A wrong rate read back is reprogrammed once per stream.
+- The native reason for a stopped stream is recorded in diagnostics; the screen keeps "USB worker failed".
 
 ## Memory
 
@@ -65,7 +74,7 @@ Steering (`DirectRouting`):
 | Stalled again | as for a rejected format |
 | Anything else | 30 seconds (and never again within the same stream) |
 
-A failure blocked "as for a rejected format" is also saved for that DAC (`DacMemory`), until an app or Android update or **Reset saved DAC settings**. One-off failures are never saved. The probed capabilities of a built-in output are cached in `rechord_dac_capabilities`.
+A failure blocked "as for a rejected format" is also saved for that DAC (`DacMemory`), until an app or Android update or **Reset saved DAC settings**. One-off failures are never saved. A Direct USB failure after its retry counts as a stall; Direct USB stalls are never saved for the DAC (older saved ones are ignored), and changing **Sample rate switching** clears Direct USB entries. The probed capabilities of a built-in output are cached in `rechord_dac_capabilities`.
 
 ## DAC volume and saved settings
 
@@ -79,7 +88,7 @@ ReChord's volume applies to Direct USB and to the Android bit-perfect mixer, whi
 - **Android media volume on a USB DAC** (bit-perfect on or off) is set once per attachment, again after Direct USB or the bit-perfect mixer gives the DAC back, and on reset, once Android drives the DAC: the listener's saved level for that DAC, raising or lowering, else 60%. If the saved level does not take, 60% is tried once. Changes the listener makes while media is on the DAC are saved. Playback never waits, a DAC being unplugged is left alone, and speaker, Bluetooth and built-in jacks are left alone. Before Android 13, or with more than one USB DAC attached, which DAC is set is uncertain: the volume is only lowered to 60% and nothing is saved.
 - If Android still shows more than 60%, ReChord plays quieter, at about 60% loudness, until the volume is brought down to that step or media leaves the DAC. It is not reported as Bit-Perfect meanwhile. Other apps are not affected.
 - Not covered: an app killed during Direct USB cannot set the media volume afterwards, and a change another app makes while media is on the DAC is saved as the listener's.
-- A USB output opening for a new DAC, driver, rate or depth, or after the DAC was released while idle or given to normal output, first plays silence (**Lead-in silence**, saved per DAC: off, 0.5 s by default, 1 s or 2 s). Position and verification start with the music. Same-format track changes and seeks add none.
+- A USB output opening for a new DAC, driver, rate or wire depth (container and valid bits; a 16-bit track on a kept 24-bit setup is no change), or after the DAC was released while idle or given to normal output, first plays silence (**Lead-in silence**, saved per DAC: off, 0.5 s by default, 1 s or 2 s). Position and verification start with the music. Same-format track changes and seeks add none.
 - Direct USB and AAudio exclusive release the device after 5 s of the listener's pause. When another app takes the audio they release after 0.5 s, and claim again only once the audio has been ReChord's for 1 s (at once if the listener presses play). A sound that only asks ReChord to duck does not release it.
 - **Sample rate switching** (Direct USB, saved per DAC). **Keep DAC**, the default, parks a stopped stream at a seek, skip or format change: the interfaces stay claimed for up to 1.5 s and the next open only retunes them, confirming the volume first. Normal output, a policy change, detach, idle release, faults and the timeout close it fully. A failed retune claims the DAC afresh and is not saved as a failure. **Reconnect** always releases the DAC.
 - A DAC without a saved driver uses the default driver.

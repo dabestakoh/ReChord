@@ -75,8 +75,16 @@ class BitPerfectChainTest {
 
         override fun newStream() = supervisor.newStream()
 
+        /** As [BitPerfectOutput] does while the DAC stays attached. */
+        var retryDirect = false
+        private var retryAt = 0L
+
         override fun recover(transport: BitPerfectTransport, reason: TransportFailure, requester: Any) =
-            supervisor.recordFailure(reason.kind)
+            supervisor.recordFailure(reason.kind, mayRetry = retryDirect && transport.driver == USB_DIRECT).also {
+                if (supervisor.retrying) retryAt = now + UsbHandback.FAILED_CLAIM_SETTLE_MS
+            }
+
+        override fun reopenPending() = if (supervisor.retrying) now < retryAt else normalOutputPending()
 
         override fun release(requester: Any) {
             if (opened.lastOrNull()?.driver == USB_DIRECT) handback.start()
@@ -127,6 +135,49 @@ class BitPerfectChainTest {
         }
         assertFalse(play.router.isBitPerfect)
         assertEquals(listOf(USB_DIRECT, ANDROID_MIXER, DIRECT_PCM), play.outputs.attempts)
+        assertEquals(play.allSamples, play.normal.samples)
+    }
+
+    @Test
+    fun directUsbFailingMidSongIsClaimedOnceMoreBeforeTheLadderMovesOn() {
+        val play = Playback(BitPerfectMode.USB_DIRECT)
+        play.outputs.retryDirect = true
+        play.start()
+        assertTrue(play.offer())
+        play.outputs.opened.last().fault = stalled
+        play.tick()
+        // Only the short settle: Android need not take the DAC back first.
+        assertEquals(listOf(USB_DIRECT), play.outputs.attempts)
+        play.outputs.androidListed = true
+        play.outputs.now = UsbHandback.FAILED_CLAIM_SETTLE_MS
+        play.tick()
+        assertEquals(listOf(USB_DIRECT, USB_DIRECT), play.outputs.attempts)
+        assertTrue(play.router.isBitPerfect)
+
+        // A second failure is not retried: the ladder moves on.
+        play.outputs.opened.last().fault = stalled
+        play.tick()
+        play.outputs.androidListed = true
+        play.tick()
+        assertEquals(listOf(USB_DIRECT, USB_DIRECT, ANDROID_MIXER), play.outputs.attempts)
+        assertTrue(play.normal.samples.isEmpty())
+    }
+
+    @Test
+    fun noOutputConfirmingAudioInTimeEndsOnNormalOutput() {
+        val play = Playback(BitPerfectMode.USB_DIRECT)
+        play.start()
+        assertTrue(play.offer())
+        play.outputs.opened.last().fault = stalled
+        play.tick()
+        // Past the limit no further bit-perfect output is tried: normal output plays
+        // as soon as Android has the DAC back.
+        play.outputs.now = BitPerfectAudioSink.FAILOVER_LIMIT_MS
+        play.tick()
+        play.outputs.androidListed = true
+        assertTrue(play.offer())
+        assertFalse(play.router.isBitPerfect)
+        assertEquals(listOf(USB_DIRECT), play.outputs.attempts)
         assertEquals(play.allSamples, play.normal.samples)
     }
 

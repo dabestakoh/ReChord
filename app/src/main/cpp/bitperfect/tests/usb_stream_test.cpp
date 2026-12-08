@@ -43,11 +43,80 @@ static void invalidFeedbackCannotOverrunEndpoint() {
     PacketClock clock(48000, 125);
     uint8_t high[4] = {255, 255, 255, 255};
     uint8_t zero[4] = {0, 0, 0, 0};
-    EXPECT(!clock.feedback(high, 4, true, 125));
-    EXPECT(!clock.feedback(zero, 4, true, 125));
+    EXPECT(clock.feedback(high, 4, true, 125) == Feedback::Unusable);
+    EXPECT(clock.feedback(zero, 4, true, 125) == Feedback::Unusable);
     uint32_t six = 6u << 16;
-    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&six), 4, true, 125));
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&six), 4, true, 125) == Feedback::Good);
+    EXPECT(clock.layoutShift() == 0);
     EXPECT(clock.next() == 6);
+}
+
+static void threeByteFeedbackReadsAsTenFourteen() {
+    PacketClock clock(44100, 1000);
+    const uint32_t value = static_cast<uint32_t>(44.1 * 16384);
+    const uint8_t bytes[3] = {static_cast<uint8_t>(value), static_cast<uint8_t>(value >> 8),
+                              static_cast<uint8_t>(value >> 16)};
+    EXPECT(clock.feedback(bytes, 3, false, 1000) == Feedback::Good);
+    EXPECT(clock.layoutShift() == 0);
+}
+
+static void otherFixedPointLayoutIsRescaledOnce() {
+    PacketClock clock(48000, 125);
+    // 10.14 sent in four bytes reads as a quarter of the true value. A clock
+    // stuck at a quarter of the rate looks the same, so it is not followed yet.
+    uint32_t value = static_cast<uint32_t>(6.06 * 16384);
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::Unverified);
+    EXPECT(clock.layoutShift() == 2);
+    EXPECT(clock.next() == 6);
+    // The clock read back right: the layout is followed.
+    clock.trustLayout();
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::Good);
+    size_t sum = 0;
+    for (int i = 0; i < 100; ++i) sum += clock.next();
+    EXPECT(sum >= 605);
+    // Once fixed, a value that only fits another factor is not followed.
+    value = 6u << 16;
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::Unusable);
+}
+
+static void clockAtTwiceTheRateIsNeverFollowedUnconfirmed() {
+    // Asked for 48 kHz, still at 96 kHz: reads as twice nominal.
+    PacketClock clock(48000, 125);
+    uint32_t value = 12u << 16;
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::Unverified);
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::Unverified);
+}
+
+static void otherRateFamilyIsReported() {
+    PacketClock at48(48000, 125);
+    uint32_t value = static_cast<uint32_t>(5.5125 * 65536); // 44.1 kHz in 125 us
+    EXPECT(at48.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::WrongFamily);
+    EXPECT(at48.next() == 6); // Never followed.
+    PacketClock at441(44100, 125);
+    value = 6u << 16; // 48 kHz
+    EXPECT(at441.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::WrongFamily);
+    // Seen through a layout factor too.
+    value = 6u << 14;
+    EXPECT(at441.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::WrongFamily);
+}
+
+static void packetsNeverExceedTheEndpoint() {
+    PacketClock clock(48000, 125);
+    uint32_t fast = static_cast<uint32_t>(6.1 * 65536);
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&fast), 4, true, 125) == Feedback::Good);
+    size_t sum = 0;
+    for (int i = 0; i < 1000; ++i) {
+        const size_t frames = clock.next(6);
+        EXPECT(frames <= 6);
+        sum += frames;
+    }
+    EXPECT(sum == 6000);
+    // What did not fit is carried, but never more than one packet of it.
+    PacketClock small(48000, 125);
+    EXPECT(small.next(4) == 4);
+    EXPECT(small.next(4) == 4);
+    EXPECT(small.next(4) == 4);
+    EXPECT(small.next() == 10);
 }
 
 static void dopMarkersAlternateAcrossTransfersAndUnderruns() {
@@ -181,6 +250,11 @@ static void handoffKeepsUnresolvedFramesAfterDisconnectOrTimeout() {
 int main() {
     fractionalRatesDoNotDrift();
     invalidFeedbackCannotOverrunEndpoint();
+    threeByteFeedbackReadsAsTenFourteen();
+    otherFixedPointLayoutIsRescaledOnce();
+    clockAtTwiceTheRateIsNeverFollowedUnconfirmed();
+    otherRateFamilyIsReported();
+    packetsNeverExceedTheEndpoint();
     dopMarkersAlternateAcrossTransfersAndUnderruns();
     dop32PaddingAndChannelMarkersMatch();
     nativeDsdAndPcmKeepOriginalDataAndUseDifferentSilence();
