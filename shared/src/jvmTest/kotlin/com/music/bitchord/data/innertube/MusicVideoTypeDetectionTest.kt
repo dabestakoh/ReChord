@@ -148,4 +148,54 @@ class MusicVideoTypeDetectionTest {
         assertTrue(items[0].isVideo, "UGC Home card with square thumb should be isVideo=true")
         assertFalse(items[1].isVideo, "ATV Home card with square thumb should be isVideo=false")
     }
+
+    @Test
+    fun detectsMpedNonCatalogueHomeCardsAsVideoEvenWithoutWatchEndpoint() {
+        val body = """
+            {
+              "contents": {
+                "singleColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "content": {
+                        "sectionListRenderer": {
+                          "contents": [{
+                            "musicCarouselShelfRenderer": {
+                              "header": {
+                                "musicCarouselShelfBasicHeaderRenderer": {
+                                  "title": { "runs": [{ "text": "Listen again" }] }
+                                }
+                              },
+                              "contents": [{
+                                "musicTwoRowItemRenderer": {
+                                  "title": { "runs": [{ "text": "SPECIAL LIVE" }] },
+                                  "subtitle": { "runs": [{ "text": "TWICE" }] },
+                                  "thumbnailRenderer": {
+                                    "musicThumbnailRenderer": {
+                                      "thumbnail": {
+                                        "thumbnails": [{ "url": "https://lh3.googleusercontent.com/sq", "width": 226, "height": 226 }]
+                                      }
+                                    }
+                                  },
+                                  "navigationEndpoint": {
+                                    "browseEndpoint": { "browseId": "MPEDMHbm4TvQGwg" }
+                                  }
+                                }
+                              }]
+                            }
+                          }]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+        """.trimIndent()
+        val shelves = InnertubeParser.parseHome(json.parseToJsonElement(body).jsonObject)
+        assertEquals(1, shelves.size)
+        val item = shelves[0].items.single()
+        assertEquals("MHbm4TvQGwg", item.videoId)
+        assertTrue(item.isVideo, "MPED Home card should be isVideo=true even with square thumbnail")
+    }
 }

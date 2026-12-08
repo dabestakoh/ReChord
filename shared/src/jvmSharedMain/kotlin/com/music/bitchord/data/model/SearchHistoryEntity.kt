@@ -24,6 +24,8 @@ data class SearchHistoryEntity(
     val entityType: EntityType,
     /** Timestamp (epoch millis) — updated on each re-tap to bubble it to the top. */
     val timestamp: Long = System.currentTimeMillis(),
+    /** Whether a TRACK entry is a YouTube video upload rather than a catalogue audio track. */
+    val isVideo: Boolean = false,
 )
 
 enum class EntityType {
@@ -56,5 +58,6 @@ fun SearchHistoryEntity.toSong(): Song? = if (entityType == EntityType.TRACK && 
         title = title,
         artist = subtitle,
         thumbnailUrl = artworkUrl,
+        isVideo = isVideo,
     )
 } else null

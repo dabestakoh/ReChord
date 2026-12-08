@@ -1569,6 +1569,9 @@ class PlaybackService : MediaLibraryService() {
         // playback starts and when the queue moves on while already playing.
         queue.lastRepeatMode = exoPlayer.repeatMode
         exoPlayer.addListener(playbackListener)
+        if (restored) {
+            readAhead.convertVideosAround(exoPlayer)
+        }
         // After the player exists and before the session is built: the
         // session's wrapper reports the user's actions to it.
         partySync = PartySync(

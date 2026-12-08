@@ -1717,8 +1717,9 @@ object InnertubeParser {
         // playlist or artist; widescreen art on one of those means it's a
         // music-video upload rather than the catalogue track, which the
         // player can now show — same test as parseResponsiveListItem's.
-        val isVideo = resolvedBrowseId == null && videoId != null && (
-            renderer.isMusicVideo() ||
+        val isVideo = resolvedBrowseId == null && videoId != null && !renderer.isPodcastEpisode() && (
+            browseId?.startsWith("MPED") == true ||
+                renderer.isMusicVideo() ||
                 thumbnails.isNotSquare() ||
                 renderer.s("aspectRatio")?.contains("16_9") == true
             )
@@ -1864,8 +1865,14 @@ private fun JsonObject.isPrivateUpload(): Boolean =
  * to a catalogue audio track `MUSIC_VIDEO_TYPE_ATV`), even when YouTube Music
  * serves a square-cropped thumbnail for it on Home or History.
  */
-private fun JsonObject.isMusicVideo(): Boolean =
-    findString("musicVideoType").let { it == "MUSIC_VIDEO_TYPE_OMV" || it == "MUSIC_VIDEO_TYPE_UGC" }
+private fun JsonObject.isMusicVideo(): Boolean {
+    val ownType = o("onTap").findString("musicVideoType")
+        ?: o("navigationEndpoint").findString("musicVideoType")
+        ?: o("overlay").findString("musicVideoType")
+        ?: a("flexColumns")?.firstOrNull()?.findString("musicVideoType")
+        ?: findString("musicVideoType")
+    return ownType == "MUSIC_VIDEO_TYPE_OMV" || ownType == "MUSIC_VIDEO_TYPE_UGC"
+}
 
 private fun JsonElement?.runs(): String =
     this.a("runs")?.joinToString("") { it.s("text").orEmpty() }.orEmpty()

@@ -225,6 +225,8 @@ object YtMusicRepository {
                     title = item.title,
                     artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                     thumbnailUrl = item.thumbnailUrl,
+                    albumName = item.albumTitle,
+                    isVideo = item.isVideo,
                 )
             }
         }.orEmpty()
@@ -247,6 +249,8 @@ object YtMusicRepository {
                         title = item.title,
                         artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                         thumbnailUrl = item.thumbnailUrl,
+                        albumName = item.albumTitle,
+                        isVideo = item.isVideo,
                     )
                 }
             }
@@ -263,6 +267,8 @@ object YtMusicRepository {
                         title = item.title,
                         artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                         thumbnailUrl = item.thumbnailUrl,
+                        albumName = item.albumTitle,
+                        isVideo = item.isVideo,
                     )
                 }
             }
@@ -281,6 +287,8 @@ object YtMusicRepository {
                         title = item.title,
                         artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                         thumbnailUrl = item.thumbnailUrl,
+                        albumName = item.albumTitle,
+                        isVideo = item.isVideo,
                     )
                 }
             }

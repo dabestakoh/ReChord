@@ -471,8 +471,10 @@ object AudioCache {
             // still held.
             ?.let { videoId ->
                 val rendition = QualityUpgrade.cacheTag(spec.uri)
+                val isVideoRow = spec.uri.getQueryParameter("m") == "1"
                 when {
                     rendition != null -> "$videoId#$rendition"
+                    isVideoRow -> videoId
                     SourceResolver.canSubstituteForYouTube() ->
                         "$videoId#alt${atmosKeySuffix()}".let { completeSibling(videoId, it) ?: it }
                     else -> completeSibling(videoId, videoId) ?: videoId
@@ -1382,6 +1384,7 @@ object AudioCache {
         // A rendition of its own (an upgrade, a revert), the watch's capped
         // copy and Automix's Opus are none of this: each has its own entry.
         if (QualityUpgrade.cacheTag(uri) != null ||
+            uri.getQueryParameter("m") == "1" ||
             uri.getQueryParameter(WATCH_READ_PARAM) != null ||
             AutomixAnalysisSource.requestsYouTubeOpus(
                 uri.getQueryParameter(AutomixAnalysisSource.OPUS_QUERY_PARAMETER),

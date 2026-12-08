@@ -403,6 +403,7 @@ internal class ReadAheadController(
         if (MusicOnlyPlayback.wants(next)) return
         if (!DirectSourceGate.openNext(next.mediaId)) return
         val song = next.toSong()
+        if (song.isVideo) return
         AudioCache.noteSongs(listOf(song))
         AudioCache.prefetchDirect(AudioCache.Upcoming(
             song.videoId, next.localConfiguration?.uri?.let(SourceResolver::targetIn) ?: TrackMatcher.targetOf(song),

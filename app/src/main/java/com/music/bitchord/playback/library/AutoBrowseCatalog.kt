@@ -522,6 +522,8 @@ internal class AutoBrowseCatalog(
                 title = title,
                 artist = InnertubeParser.artistFromSubtitle(subtitle),
                 thumbnailUrl = thumbnailUrl,
+                albumName = albumTitle,
+                isVideo = isVideo,
             )
             songCache.put(vid, song)
             return song.toMediaItem()
@@ -552,6 +554,8 @@ internal class AutoBrowseCatalog(
             title = title,
             artist = InnertubeParser.artistFromSubtitle(subtitle),
             thumbnailUrl = thumbnailUrl,
+            albumName = albumTitle,
+            isVideo = isVideo,
         )
     }
 

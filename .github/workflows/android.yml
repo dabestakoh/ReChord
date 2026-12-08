@@ -28,6 +28,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache multi-ABI native C++ build outputs
+        uses: actions/cache@v4
+        with:
+          path: app/.cxx
+          key: prod-cxx-${{ hashFiles('app/src/main/cpp/**', 'native/**', 'app/build.gradle.kts') }}
+          restore-keys: |
+            prod-cxx-
+
       - name: Verify Android NDK installation with retry
         shell: bash
         run: |
@@ -35,6 +43,10 @@ jobs:
           NDK_VERSION="27.0.12077973"
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           if [ -z "$SDK_ROOT" ]; then echo "::error::Android SDK root missing"; exit 1; fi
+          if [ -x "$SDK_ROOT/ndk/$NDK_VERSION/ndk-build" ]; then
+            echo "NDK verified: $NDK_VERSION"
+            exit 0
+          fi
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager || true)"; fi
           if [ ! -x "$SDKMANAGER" ]; then echo "::error::sdkmanager not found"; exit 1; fi
@@ -111,7 +123,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleProdRelease -Pbitchord.bundleWear=false \
-            --build-cache --max-workers=3 --stacktrace
+            --build-cache --parallel --max-workers=4 --stacktrace
 
       - name: Verify package, version and signing certificate
         shell: bash

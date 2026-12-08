@@ -28,6 +28,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
@@ -39,6 +40,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.metrolist.innertubex.extraction.StreamResolveException
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.YouTubeTranscriptLyrics
 import com.music.bitchord.data.lyrics.videoCaptionTimeMap
@@ -198,6 +200,9 @@ object MusicVideoEngine {
         scope.launch {
             MusicOnlyPlayback.keptVideoIds.drop(1).collect { refresh() }
         }
+        scope.launch {
+            ListenTogether.state.drop(1).collect { refresh() }
+        }
     }
 
     private val _shownVideoId = MutableStateFlow<String?>(null)
@@ -237,9 +242,15 @@ object MusicVideoEngine {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (companion != null && activeCompanion() == null) clearCompanion() else refresh()
         }
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (companion != null && activeCompanion() == null) clearCompanion() else refresh()
+        }
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY && loadedId == null) refresh()
+        }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _playing.value = isPlaying
-            sync()
+            if (isPlaying && loadedId == null) refresh() else sync()
         }
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = sync()
         override fun onPositionDiscontinuity(
@@ -303,7 +314,7 @@ object MusicVideoEngine {
                 load(id)
                 return
             }
-            markNoPicture(id)
+            if (!isTransientNetworkError(error)) markNoPicture(id)
             abandonPicture(id)
         }
     }
@@ -603,11 +614,27 @@ object MusicVideoEngine {
         return if (videoId in stepDown) minOf(held, AUTO_HEIGHT) else held
     }
 
+    /** Ensures a mounted surface loads [videoId] after cold-start restore or delayed controller attach. */
+    internal fun ensureLoaded(videoId: String) {
+        if (loadedId != videoId && surfaces.isNotEmpty()) refresh()
+    }
+
     /** A refusal from googlevideo itself, as opposed to a decoder or network failure. */
     private fun isRefusal(error: PlaybackException): Boolean =
         generateSequence<Throwable>(error) { it.cause }
             .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
             .any { it.responseCode in REFUSAL_CODES }
+
+    /** Transient network/IO drop: abandon for now, but do not permanently poison [noPictureIds]. */
+    private fun isTransientNetworkError(error: PlaybackException): Boolean =
+        !isRefusal(error) && (
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                generateSequence<Throwable>(error) { it.cause }.any {
+                    it is java.io.IOException && it !is androidx.media3.common.ParserException
+                }
+            )
 
     /**
      * [videoId]'s picture, asked plainly and then — when that found nothing —
@@ -892,6 +919,9 @@ internal fun AndroidMusicVideo(
         val target = view
         val release = if (target != null && foreground) MusicVideoEngine.claim(target, priority) else null
         onDispose { release?.invoke() }
+    }
+    LaunchedEffect(view, videoId, foreground) {
+        if (view != null && foreground) MusicVideoEngine.ensureLoaded(videoId)
     }
 
     val shown by MusicVideoEngine.shownVideoId.collectAsStateWithLifecycle()
