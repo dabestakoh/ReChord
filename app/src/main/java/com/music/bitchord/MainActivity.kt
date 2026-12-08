@@ -7336,6 +7336,27 @@ private fun PlayerWindowEffects(
             window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
+    NotificationPermissionEffect()
+}
+
+@Composable
+private fun NotificationPermissionEffect() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val context = LocalContext.current
+    val onboardingComplete by AppSettings.onboardingComplete.collectAsStateWithLifecycle()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(onboardingComplete) {
+        if (!onboardingComplete) return@LaunchedEffect
+        if (ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) return@LaunchedEffect
+        val prefs = context.getSharedPreferences("bitchord_permission_prompts", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("post_notifications_asked", false)) return@LaunchedEffect
+        prefs.edit().putBoolean("post_notifications_asked", true).apply()
+        launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
 }
 
 private fun playbackVersionAction(song: Song, hasCompanion: Boolean): VersionDisplayAction =
