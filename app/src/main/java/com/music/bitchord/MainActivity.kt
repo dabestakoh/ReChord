@@ -454,6 +454,11 @@ internal fun inPageOrder(shown: List<String>, page: List<String>): Boolean {
 
 class MainActivity : AppCompatActivity() {
 
+    override fun onStart() {
+        super.onStart()
+        com.music.bitchord.data.settings.AppTelemetry.pingIfDue(applicationContext)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

@@ -2996,6 +2996,8 @@ object AppSettings {
         "unlock_fingerprint",
         "unlock_checked_at",
         "unlock_device_id",
+        "telemetry_last_ping_ms",
+        "telemetry_fallback_id",
     )
 
     const val DEFAULT_LOCAL_MIN_DURATION_SEC = 30
