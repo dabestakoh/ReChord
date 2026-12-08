@@ -1701,4 +1701,9 @@
     <string name="saved_privately">Đã lưu ở chế độ riêng tư</string>
     <string name="vinyl_landscape_full_disc">Đĩa đầy đủ ở chế độ ngang</string>
     <string name="vinyl_landscape_full_disc_subtitle">Hiển thị toàn bộ đĩa than ở chế độ ngang thay vì kiểu cắt dọc</string>
+    <string name="keep_screen_on">Giữ màn hình luôn bật</string>
+    <string name="keep_screen_on_subtitle">Ngăn màn hình tắt khi đang sử dụng ReChord</string>
+    <string name="keep_screen_on_off">Tắt</string>
+    <string name="keep_screen_on_now_playing">Đang phát</string>
+    <string name="keep_screen_on_always">Luôn bật</string>
 </resources>

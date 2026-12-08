@@ -156,6 +156,11 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System"), LIGHT("Light"), DARK("Dark"), AMOLED("AMOLED")
 }
 
+/** Whether ReChord holds the screen awake beyond Android's normal display timeout. */
+enum class KeepScreenOnMode {
+    OFF, NOW_PLAYING, ALWAYS
+}
+
 /**
  * How the app's SF Pro Display is set. [DEFAULT] draws each weight one cut
  * lighter and spaces it to Apple Music's own screens; [LEGACY] is the cut the
@@ -544,6 +549,9 @@ object AppSettings {
 
     /** Freezes the main player's mesh gradient instead of letting it drift/crossfade. */
     val reduceAnimation = MutableStateFlow(false)
+
+    /** Keeps the display awake on Now Playing or across the entire app while foregrounded. */
+    val keepScreenOn = MutableStateFlow(KeepScreenOnMode.OFF)
 
     /**
      * Whether the welcome pages (party name, then YouTube sign-in) have been
@@ -1255,6 +1263,9 @@ object AppSettings {
         showBestPart.value = prefs.getBoolean(KEY_BEST_PART, false)
         showListenTogetherButton.value = prefs.getBoolean(KEY_LISTEN_TOGETHER_BUTTON, false)
         reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
+        keepScreenOn.value = runCatching {
+            KeepScreenOnMode.valueOf(prefs.getString(KEY_KEEP_SCREEN_ON, null) ?: KeepScreenOnMode.OFF.name)
+        }.getOrDefault(KeepScreenOnMode.OFF)
         onboardingComplete.value = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
         highPerformanceMode.value = prefs.getBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
         performanceRefreshRate.value = normalizePerformanceRefreshRate(
@@ -1775,6 +1786,11 @@ object AppSettings {
     fun setAppFont(value: AppFont) {
         appFont.value = value
         prefs.edit().putString(KEY_APP_FONT, value.name).apply()
+    }
+
+    fun setKeepScreenOn(value: KeepScreenOnMode) {
+        keepScreenOn.value = value
+        prefs.edit().putString(KEY_KEEP_SCREEN_ON, value.name).apply()
     }
 
     fun setReduceAnimation(value: Boolean) {
@@ -3076,6 +3092,7 @@ object AppSettings {
     private const val KEY_LISTEN_TOGETHER_BUTTON = "show_listen_together_button"
     private const val KEY_CACHE_LIMIT = "audio_cache_limit_bytes"
     private const val KEY_REDUCE_ANIMATION = "reduce_animation"
+    private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
     private const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
     private const val KEY_HIGH_PERFORMANCE_MODE = "high_performance_mode"
     private const val KEY_PERFORMANCE_REFRESH_RATE = "performance_refresh_rate"

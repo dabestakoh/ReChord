@@ -51,6 +51,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LightMode
+import com.music.bitchord.data.settings.KeepScreenOnMode
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.Animation
@@ -1288,6 +1290,10 @@ fun SettingsScreen(
                         onSelect = { AppSettings.setThemeMode(ThemeMode.entries[it]) },
                         modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
                     )
+                }
+                val keepScreenOnTitle = stringResource(R.string.keep_screen_on)
+                row(keepScreenOnTitle, "awake", "sleep", "timeout", "display", "now playing", "screen") {
+                    KeepScreenOnSettingsRow(keepScreenOnTitle)
                 }
                 val fontTitle = stringResource(R.string.font)
                 row(fontTitle, "typeface", "sf pro", "legacy") {
@@ -2546,6 +2552,31 @@ private fun DownloadQuality.localizedLabel(): String = stringResource(
         DownloadQuality.STANDARD -> R.string.standard
         DownloadQuality.HIGH -> R.string.high
         DownloadQuality.LOSSLESS -> R.string.lossless
+    },
+)
+
+@Composable
+private fun KeepScreenOnSettingsRow(title: String) {
+    val mode by AppSettings.keepScreenOn.collectAsStateWithLifecycle()
+    SettingsRow(
+        icon = Icons.Rounded.LightMode,
+        title = title,
+        subtitle = stringResource(R.string.keep_screen_on_subtitle),
+    )
+    SegmentedControl(
+        options = KeepScreenOnMode.entries.map { it.localizedLabel() },
+        selectedIndex = KeepScreenOnMode.entries.indexOf(mode),
+        onSelect = { AppSettings.setKeepScreenOn(KeepScreenOnMode.entries[it]) },
+        modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+    )
+}
+
+@Composable
+private fun KeepScreenOnMode.localizedLabel(): String = stringResource(
+    when (this) {
+        KeepScreenOnMode.OFF -> R.string.keep_screen_on_off
+        KeepScreenOnMode.NOW_PLAYING -> R.string.keep_screen_on_now_playing
+        KeepScreenOnMode.ALWAYS -> R.string.keep_screen_on_always
     },
 )
 

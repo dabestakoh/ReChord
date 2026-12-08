@@ -655,14 +655,6 @@ private fun BitChordApp(
     var playerOrientationOverride by playerOrientationOverrideState
     val hostActivity = LocalContext.current as? android.app.Activity
     val nowPlayingLayout by AppSettings.nowPlayingLayout.collectAsStateWithLifecycle()
-    PlayerWindowEffects(
-        showNowPlaying = showNowPlaying,
-        nowPlayingLayout = nowPlayingLayout,
-        hostActivity = hostActivity,
-        showPlayerLayouts = showPlayerLayoutsState,
-        fullVideoMode = fullVideoModeState,
-        playerOrientationOverride = playerOrientationOverrideState,
-    )
     // The DAC's own volume while direct USB output owns it; the full player
     // has its own bar for that, so the HUD stays out of its way.
     androidx.compose.runtime.SideEffect { VolumeHud.suppressed = showNowPlaying }
@@ -1227,6 +1219,15 @@ private fun BitChordApp(
     }
     val controller = rememberMediaController()
     val player = rememberPlayerReads(controller)
+    PlayerWindowEffects(
+        showNowPlaying = showNowPlaying,
+        hasCurrentSong = player.song != null,
+        nowPlayingLayout = nowPlayingLayout,
+        hostActivity = hostActivity,
+        showPlayerLayouts = showPlayerLayoutsState,
+        fullVideoMode = fullVideoModeState,
+        playerOrientationOverride = playerOrientationOverrideState,
+    )
     val queueUndo by QueueScreenUndo.notice.collectAsStateWithLifecycle()
     // A music video's picture follows this controller's clock — see [MusicVideoEngine].
     DisposableEffect(controller) {
@@ -7286,6 +7287,7 @@ private fun AnimatedContentTransitionScope<AppDestination>.pageTransitionSpec(
 @Composable
 private fun PlayerWindowEffects(
     showNowPlaying: Boolean,
+    hasCurrentSong: Boolean,
     nowPlayingLayout: NowPlayingLayout,
     hostActivity: android.app.Activity?,
     showPlayerLayouts: androidx.compose.runtime.MutableState<Boolean>,
@@ -7311,6 +7313,23 @@ private fun PlayerWindowEffects(
             !active || playerOrientationOverride.intValue == 0 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             playerOrientationOverride.intValue > 0 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+    }
+    val keepScreenOn by AppSettings.keepScreenOn.collectAsStateWithLifecycle()
+    val keepAwake = when (keepScreenOn) {
+        com.music.bitchord.data.settings.KeepScreenOnMode.OFF -> false
+        com.music.bitchord.data.settings.KeepScreenOnMode.NOW_PLAYING -> showNowPlaying && hasCurrentSong
+        com.music.bitchord.data.settings.KeepScreenOnMode.ALWAYS -> true
+    }
+    DisposableEffect(hostActivity, keepAwake) {
+        val window = hostActivity?.window
+        if (keepAwake) {
+            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 }

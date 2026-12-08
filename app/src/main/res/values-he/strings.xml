@@ -1795,4 +1795,9 @@
     <string name="saved_privately">נשמר באופן פרטי</string>
     <string name="vinyl_landscape_full_disc">תקליט מלא במצב לרוחב</string>
     <string name="vinyl_landscape_full_disc_subtitle">הצג את כל התקליט במצב לרוחב במקום סגנון החיתוך האנכי</string>
+    <string name="keep_screen_on">השאר מסך דולק</string>
+    <string name="keep_screen_on_subtitle">מונע מהמסך להיכבות בזמן השימוש ב-ReChord</string>
+    <string name="keep_screen_on_off">כבוי</string>
+    <string name="keep_screen_on_now_playing">מתנגן כעת</string>
+    <string name="keep_screen_on_always">תמיד</string>
 </resources>
