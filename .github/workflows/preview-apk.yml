@@ -34,6 +34,14 @@ jobs:
           # Save the Gradle cache from this branch too; by default only the default branch writes it.
           cache-read-only: false
 
+      - name: Cache ARM64 native C++ build outputs
+        uses: actions/cache@v4
+        with:
+          path: app/.cxx
+          key: preview-cxx-arm64-${{ hashFiles('app/src/main/cpp/**', 'native/**', 'app/build.gradle.kts') }}
+          restore-keys: |
+            preview-cxx-arm64-
+
       - name: Install Android NDK with retry for corrupt SDK downloads
         shell: bash
         run: |
@@ -106,7 +114,7 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleDevRelease -PbitchordArm64Only=true -Pbitchord.bundleWear=false \
             -Pbitchord.buildNumber="${GITHUB_RUN_NUMBER}" \
-            --build-cache --parallel --max-workers=3 --stacktrace
+            --build-cache --parallel --max-workers=4 --stacktrace
 
       - name: Verify Preview signature, package and version
         id: verify-preview
