@@ -4630,26 +4630,12 @@ private fun BitChordApp(
                             val original = convertedFromVideo?.takeIf { convertedAudioId == current.videoId }
                             scope.launch { switchToVideo(current, original) }
                         }
-                        VersionDisplayAction.PLAY_AUDIO_VERSION -> {
+                        VersionDisplayAction.HIDE_NATIVE_PICTURE -> {
                             fullVideoMode = false
-                            val cached = YtMusicRepository.cachedAudioVersion(current.videoId)
-                            if (cached != null && cached.videoId != current.videoId && !cached.isVideo &&
-                                (!AppSettings.smartVersionAlignment.value ||
-                                    VersionAudioAligner.getCachedOffsetMs(current.videoId, cached.videoId) != null ||
-                                    YtMusicRepository.versionTimeMap(current.videoId, cached.videoId) != null)
-                            ) {
-                                optimisticVersionSong = cached.copy(
-                                    isVideoOrigin = true,
-                                    queueTier = current.queueTier,
-                                    queueEntryId = current.queueEntryId,
-                                    radioName = current.radioName,
-                                    playbackSource = current.playbackSource,
-                                    playbackSourceType = current.playbackSourceType,
-                                    playbackSourceId = current.playbackSourceId,
-                                )
-                            }
-                            scope.launch { switchToMusicOnly(current, pauseWhileResolving = false) }
+                            MusicOnlyPlayback.settle(current.videoId)
+                            MusicOnlyPlayback.letGo(current.videoId)
                         }
+                        VersionDisplayAction.AUDIO_UNAVAILABLE -> Unit
                     }
                 }
             }
@@ -4876,6 +4862,7 @@ private fun BitChordApp(
                 },
                 upgradeQualityInProgress = fromPlayer && song.videoId in qualityUpgradesInFlight,
                 onToggleAudioVersion = onToggleVersion,
+                toggleAudioVersionEnabled = versionMenuAction != VersionDisplayAction.AUDIO_UNAVAILABLE,
                 onNowPlayingLayout = if (fromPlayer) {
                     { songActions = null; showPlayerLayouts = true }
                 } else null,
@@ -7330,7 +7317,12 @@ private fun PlayerWindowEffects(
 }
 
 private fun playbackVersionAction(song: Song, hasCompanion: Boolean): VersionDisplayAction =
-    VersionDisplayAction.forPlayback(song.isVideo && MusicOnlyPlayback.showsPicture(song.videoId), hasCompanion)
+    VersionDisplayAction.forPlayback(
+        isVideo = song.isVideo,
+        hasCompanionPicture = hasCompanion,
+        preferMusicOnlyActive = MusicOnlyPlayback.isActive(),
+        showsNativePicture = MusicOnlyPlayback.showsPicture(song.videoId),
+    )
 
 @Composable
 private fun effectiveNowPlayingLayout(

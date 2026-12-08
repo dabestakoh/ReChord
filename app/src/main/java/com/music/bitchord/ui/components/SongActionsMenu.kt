@@ -164,6 +164,8 @@ fun SongActionsMenu(
      * [com.music.bitchord.playback.PlaybackService.smoothSwapCurrentTrackVersion].
      */
     onToggleAudioVersion: (() -> Unit)? = null,
+    /** Whether the audio/video toggle row is interactive (false keeps it visible but greyed out). */
+    toggleAudioVersionEnabled: Boolean = true,
     /** Which cut is playing now, so the row can offer the other one. */
     isAudioVersion: Boolean = false,
     /**
@@ -312,7 +314,7 @@ fun SongActionsMenu(
                         },
                     ),
                     accent = palette.accent,
-                    enabled = !audioVersionMissing,
+                    enabled = toggleAudioVersionEnabled && !audioVersionMissing,
                     onClick = it,
                 )
             }

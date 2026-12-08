@@ -17,14 +17,46 @@ class VersionDisplayActionTest {
     }
 
     @Test
-    fun onlyANativeVideoWithoutACompanionOffersAnAudioSwap() {
+    fun nativeVideoDisablesAudioSwapWhenPreferMusicOnlyIsOff() {
         assertEquals(
-            VersionDisplayAction.PLAY_AUDIO_VERSION,
-            VersionDisplayAction.forPlayback(isVideo = true, hasCompanionPicture = false),
+            VersionDisplayAction.AUDIO_UNAVAILABLE,
+            VersionDisplayAction.forPlayback(
+                isVideo = true,
+                hasCompanionPicture = false,
+                preferMusicOnlyActive = false,
+                showsNativePicture = true,
+            ),
         )
         assertEquals(
             VersionDisplayAction.HIDE_PICTURE,
-            VersionDisplayAction.forPlayback(isVideo = true, hasCompanionPicture = true),
+            VersionDisplayAction.forPlayback(
+                isVideo = true,
+                hasCompanionPicture = true,
+                preferMusicOnlyActive = false,
+                showsNativePicture = true,
+            ),
+        )
+    }
+
+    @Test
+    fun nativeVideoTogglesPictureWithoutSwappingWhenPreferMusicOnlyIsOn() {
+        assertEquals(
+            VersionDisplayAction.SHOW_PICTURE,
+            VersionDisplayAction.forPlayback(
+                isVideo = true,
+                hasCompanionPicture = false,
+                preferMusicOnlyActive = true,
+                showsNativePicture = false,
+            ),
+        )
+        assertEquals(
+            VersionDisplayAction.HIDE_NATIVE_PICTURE,
+            VersionDisplayAction.forPlayback(
+                isVideo = true,
+                hasCompanionPicture = false,
+                preferMusicOnlyActive = true,
+                showsNativePicture = true,
+            ),
         )
     }
 }
