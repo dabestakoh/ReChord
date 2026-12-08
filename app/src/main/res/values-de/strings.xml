@@ -1520,12 +1520,13 @@
     <string name="unlock_action">Freischalten</string>
     <string name="unlock_checking">Wird geprüft…</string>
     <string name="unlock_wrong_code">Dieser Code ist nicht gültig. Bitte prüfe ihn und versuche es erneut.</string>
+    <string name="unlock_already_used">Dieser Code wurde bereits auf einem anderen Gerät verwendet.</string>
     <string name="unlock_no_connection">Der Code konnte nicht überprüft werden. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="unlock_too_many_tries">Zu viele Versuche. Bitte versuche es gleich noch einmal.</string>
     <string name="unlock_features_title">Im Code enthalten</string>
     <string name="unlock_feature_vinyl">Vinyl-Farben und -Oberflächen</string>
     <string name="unlock_feature_poster">Interaktive Songtexte am Poster-Player</string>
-    <string name="unlock_feature_lyrics">Songtext-Stile, Teilen-Karte und Video</string>
+    <string name="unlock_feature_lyrics">Songtext-Stile</string>
     <string name="unlock_feature_vinyl_motion">Tonarm- und Plattenabwurf-Animation am Vinyl-Player</string>
     <string name="unlock_feature_colors">Albumcover-Farben für Vinyl- und Poster-Steuerung</string>
     <string name="hide_lyrics_preview_subtitle">Blendet die Songtextzeile im Player aus</string>

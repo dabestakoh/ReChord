@@ -101,6 +101,7 @@ jobs:
       - name: Assemble signed ARM64 Preview APK
         env:
           UNLOCK_LIST_URL: ${{ vars.UNLOCK_LIST_URL }}
+          UNLOCK_REDEEM_URL: ${{ vars.UNLOCK_REDEEM_URL }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDevRelease -PbitchordArm64Only=true -Pbitchord.bundleWear=false \

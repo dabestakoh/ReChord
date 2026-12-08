@@ -2993,6 +2993,9 @@ object AppSettings {
         KEY_LOCAL_MUSIC_EXCLUDED_FOLDERS,
         KEY_LAST_VERSION_CODE,
         KEY_ONBOARDING_COMPLETE,
+        "unlock_fingerprint",
+        "unlock_checked_at",
+        "unlock_device_id",
     )
 
     const val DEFAULT_LOCAL_MIN_DURATION_SEC = 30

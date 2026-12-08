@@ -1492,12 +1492,13 @@
     <string name="unlock_action">Desbloquear</string>
     <string name="unlock_checking">Comprobando…</string>
     <string name="unlock_wrong_code">Este código no es válido. Revísalo e inténtalo de nuevo.</string>
+    <string name="unlock_already_used">Este código ya se ha usado en otro dispositivo.</string>
     <string name="unlock_no_connection">No se pudo verificar el código. Revisa tu conexión e inténtalo de nuevo.</string>
     <string name="unlock_too_many_tries">Demasiados intentos. Inténtalo de nuevo en unos minutos.</string>
     <string name="unlock_features_title">Incluido con tu código</string>
     <string name="unlock_feature_vinyl">Colores y acabados de vinilo</string>
     <string name="unlock_feature_poster">Letras interactivas en el reproductor Poster</string>
-    <string name="unlock_feature_lyrics">Estilos de letras, tarjeta para compartir y vídeo</string>
+    <string name="unlock_feature_lyrics">Estilos de letras</string>
     <string name="unlock_feature_vinyl_motion">Animación del brazo y de la caída del disco en el reproductor de vinilo</string>
     <string name="unlock_feature_colors">Colores de la portada para los controles de Vinilo y Poster</string>
     <string name="hide_lyrics_preview_subtitle">Oculta la línea de la letra en el reproductor</string>

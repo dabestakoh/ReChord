@@ -104,7 +104,7 @@ private fun UnlockCodeDialog(onDismiss: () -> Unit) {
                     label = { Text(stringResource(R.string.unlock_code)) },
                     singleLine = true,
                     enabled = !checking,
-                    isError = failure == UnlockResult.WrongCode,
+                    isError = failure == UnlockResult.WrongCode || failure == UnlockResult.AlreadyUsed,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
                     modifier = Modifier.fillMaxWidth(),
@@ -117,6 +117,7 @@ private fun UnlockCodeDialog(onDismiss: () -> Unit) {
                         text = when {
                             checking -> stringResource(R.string.unlock_checking)
                             failure == UnlockResult.WrongCode -> stringResource(R.string.unlock_wrong_code)
+                            failure == UnlockResult.AlreadyUsed -> stringResource(R.string.unlock_already_used)
                             failure == UnlockResult.NoConnection -> stringResource(R.string.unlock_no_connection)
                             failure == UnlockResult.TooManyTries -> stringResource(R.string.unlock_too_many_tries)
                             else -> ""

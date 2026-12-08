@@ -1497,12 +1497,13 @@
     <string name="unlock_action">Buka</string>
     <string name="unlock_checking">Memeriksa…</string>
     <string name="unlock_wrong_code">Kode ini tidak valid. Periksa lagi dan coba lagi.</string>
+    <string name="unlock_already_used">Kode ini sudah digunakan di perangkat lain.</string>
     <string name="unlock_no_connection">Kode tidak dapat diverifikasi. Periksa koneksi Anda dan coba lagi.</string>
     <string name="unlock_too_many_tries">Terlalu banyak percobaan. Silakan coba lagi sebentar lagi.</string>
     <string name="unlock_features_title">Termasuk dengan kode Anda</string>
     <string name="unlock_feature_vinyl">Warna dan finishing vinyl</string>
     <string name="unlock_feature_poster">Lirik interaktif di pemutar Poster</string>
-    <string name="unlock_feature_lyrics">Gaya lirik, kartu bagikan, dan video</string>
+    <string name="unlock_feature_lyrics">Gaya lirik</string>
     <string name="unlock_feature_vinyl_motion">Animasi lengan pickup dan jatuhnya piringan di pemutar Vinyl</string>
     <string name="unlock_feature_colors">Warna sampul album untuk kontrol Vinyl dan Poster</string>
     <string name="hide_lyrics_preview_subtitle">Menyembunyikan baris lirik di pemutar</string>

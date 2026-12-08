@@ -98,6 +98,7 @@ android {
         // The friends-only unlock is a phone feature. The TV compiles the same
         // FeatureLock, which only needs the field to exist; empty means no list.
         buildConfigField("String", "UNLOCK_LIST_URL", "\"\"")
+        buildConfigField("String", "UNLOCK_REDEEM_URL", "\"\"")
         // The TV APKs share a GitHub release with the phone ones and are told
         // apart by name (ReChordTV-v1.8.apk, ReChordTV-v1.8_x86_64.apk), so
         // the updater installs the TV app here, never the phone app. See

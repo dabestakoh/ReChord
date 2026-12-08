@@ -1463,8 +1463,8 @@ fun NowPlayingScreen(
                 showLyricsProviders || showListenTogetherMembers || lyricsShare != null || currentLyricsOffsetOpen
         }
     }
-    // The share card and video are one of the friends-only extras.
-    val lyricsShareEnabled = lyricsShareAvailable && extrasUnlocked
+    // Available on any platform that supports turning picked lyrics into a card or video.
+    val lyricsShareEnabled = lyricsShareAvailable
     val lyricPicker = rememberLyricsPicker(
         song = song,
         lines = lyrics,
@@ -1481,7 +1481,7 @@ fun NowPlayingScreen(
     // A pick lives in the lyrics panel. Leaving it any way — the cover in the
     // header, a swipe, the queue — ends the pick, or its bar stays up over the
     // main player and keeps the transport hidden (see [SlidingPlayerDeck]).
-    // Also ends when the share extra is switched off underneath it (a revoked code).
+    // Also ends if sharing becomes unavailable underneath it.
     LaunchedEffect(lyricsOpen, lyricsShareEnabled) {
         if ((!lyricsOpen || !lyricsShareEnabled) && lyricPicker.picking) lyricPicker.cancel()
         if (!lyricsShareEnabled) lyricsShare = null

@@ -780,8 +780,22 @@ internal fun AndroidMusicVideo(
 
     // A video being watched keeps the screen awake, as any video player does —
     // only while it plays, and only on the surface its frames are reaching.
+    // Hold the flag across brief track/shuffle transitions while foregrounded
+    // so Android/MIUI does not immediately turn the screen off between tracks.
     val awake = rendered && playing
-    LaunchedEffect(view, awake) { view?.keepScreenOn = awake }
+    LaunchedEffect(view, awake, foreground) {
+        val target = view ?: return@LaunchedEffect
+        if (awake && foreground) {
+            target.keepScreenOn = true
+        } else if (target.keepScreenOn) {
+            if (foreground) kotlinx.coroutines.delay(5_000L)
+            target.keepScreenOn = false
+        }
+    }
+    DisposableEffect(view) {
+        val target = view
+        onDispose { target?.keepScreenOn = false }
+    }
 
     val report by rememberUpdatedState(onRenderedChanged)
     LaunchedEffect(rendered) { report(rendered) }

@@ -1552,12 +1552,13 @@
     <string name="unlock_action">Открыть</string>
     <string name="unlock_checking">Проверка…</string>
     <string name="unlock_wrong_code">Этот код недействителен. Проверьте его и попробуйте ещё раз.</string>
+    <string name="unlock_already_used">Этот код уже использован на другом устройстве.</string>
     <string name="unlock_no_connection">Не удалось проверить код. Проверьте подключение к сети и попробуйте ещё раз.</string>
     <string name="unlock_too_many_tries">Слишком много попыток. Попробуйте снова через некоторое время.</string>
     <string name="unlock_features_title">Входит в ваш код</string>
     <string name="unlock_feature_vinyl">Цвета и отделки винила</string>
     <string name="unlock_feature_poster">Интерактивные тексты в плеере Poster</string>
-    <string name="unlock_feature_lyrics">Стили текстов, карточка для отправки и видео</string>
+    <string name="unlock_feature_lyrics">Стили текстов</string>
     <string name="unlock_feature_vinyl_motion">Анимация тонарма и опускания пластинки в виниловом плеере</string>
     <string name="unlock_feature_colors">Цвета обложки альбома для элементов управления Vinyl и Poster</string>
     <string name="hide_lyrics_preview_subtitle">Скрывает строку текста в плеере</string>

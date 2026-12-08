@@ -169,12 +169,20 @@ sealed interface AppDestination {
         override val depth: Int get() = 0
     }
 
-    data class Route(val entry: RouteEntry, override val depth: Int = 1) : AppDestination {
+    class Route(val entry: RouteEntry, override val depth: Int = 1) : AppDestination {
         override val key: String get() = "route:${entry.id}"
+
+        // Identity is strictly the slot key; depth only steers push/pop when
+        // moving to a different slot, never to re-trigger a transition in place.
+        override fun equals(other: Any?): Boolean = other is Route && other.entry.id == entry.id
+        override fun hashCode(): Int = entry.id.hashCode()
     }
 
     /** Keyed by browse id alone, as the page's hoisted list state is. */
-    data class Release(val browseId: String, override val depth: Int = 1) : AppDestination {
+    class Release(val browseId: String, override val depth: Int = 1) : AppDestination {
         override val key: String get() = browseId
+
+        override fun equals(other: Any?): Boolean = other is Release && other.browseId == browseId
+        override fun hashCode(): Int = browseId.hashCode()
     }
 }

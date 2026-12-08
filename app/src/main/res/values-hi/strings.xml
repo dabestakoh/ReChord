@@ -1520,12 +1520,13 @@
     <string name="unlock_action">अनलॉक करें</string>
     <string name="unlock_checking">जाँच हो रही है…</string>
     <string name="unlock_wrong_code">यह कोड मान्य नहीं है। कृपया इसे जाँचें और फिर से कोशिश करें।</string>
+    <string name="unlock_already_used">यह कोड पहले ही किसी अन्य डिवाइस पर उपयोग किया जा चुका है।</string>
     <string name="unlock_no_connection">कोड की पुष्टि नहीं हो सकी। अपना कनेक्शन जाँचें और फिर से कोशिश करें।</string>
     <string name="unlock_too_many_tries">बहुत ज़्यादा प्रयास हो गए। कृपया कुछ देर बाद फिर से कोशिश करें।</string>
     <string name="unlock_features_title">आपके कोड में शामिल</string>
     <string name="unlock_feature_vinyl">विनाइल के रंग और फ़िनिश</string>
     <string name="unlock_feature_poster">Poster प्लेयर पर इंटरैक्टिव गीत-बोल</string>
-    <string name="unlock_feature_lyrics">गीत-बोल की शैलियाँ, शेयर कार्ड और वीडियो</string>
+    <string name="unlock_feature_lyrics">गीत-बोल की शैलियाँ</string>
     <string name="unlock_feature_vinyl_motion">विनाइल प्लेयर पर टोनआर्म और रिकॉर्ड-ड्रॉप एनिमेशन</string>
     <string name="unlock_feature_colors">विनाइल और Poster नियंत्रणों के लिए एल्बम-आर्ट के रंग</string>
     <string name="hide_lyrics_preview_subtitle">प्लेयर पर लिरिक्स की लाइन छिपाता है</string>

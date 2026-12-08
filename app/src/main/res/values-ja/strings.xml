@@ -1498,12 +1498,13 @@
     <string name="unlock_action">ロック解除</string>
     <string name="unlock_checking">確認中…</string>
     <string name="unlock_wrong_code">このコードは有効ではありません。確認して、もう一度お試しください。</string>
+    <string name="unlock_already_used">このコードはすでに別のデバイスで使用されています。</string>
     <string name="unlock_no_connection">コードを確認できませんでした。接続を確認して、もう一度お試しください。</string>
     <string name="unlock_too_many_tries">試行回数が多すぎます。しばらくしてから、もう一度お試しください。</string>
     <string name="unlock_features_title">コードに含まれる機能</string>
     <string name="unlock_feature_vinyl">ビニールの色と仕上げ</string>
     <string name="unlock_feature_poster">ポスタープレーヤーのインタラクティブ歌詞</string>
-    <string name="unlock_feature_lyrics">歌詞のスタイル、シェアカード、動画</string>
+    <string name="unlock_feature_lyrics">歌詞のスタイル</string>
     <string name="unlock_feature_vinyl_motion">ビニールプレーヤーのトーンアームとレコード落下アニメーション</string>
     <string name="unlock_feature_colors">ビニールとポスターのコントロールのアルバムアート配色</string>
     <string name="hide_lyrics_preview_subtitle">プレーヤーの歌詞の行を非表示にします</string>

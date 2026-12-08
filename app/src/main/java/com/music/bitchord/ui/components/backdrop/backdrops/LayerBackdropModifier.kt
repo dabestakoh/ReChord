@@ -75,6 +75,7 @@ private class LayerBackdropNode(
 ) : DrawModifierNode, GlobalPositionAwareModifierNode, Modifier.Node() {
 
     var hasRecorded = false
+    private var isRecording = false
     private var thawJob: Job? = null
 
     private fun scheduleThawRedraw() {
@@ -86,7 +87,7 @@ private class LayerBackdropNode(
     }
 
     override fun ContentDrawScope.draw() {
-        if (size.width < 1f || size.height < 1f) {
+        if (size.width < 1f || size.height < 1f || isRecording) {
             drawContent()
             return
         }
@@ -97,7 +98,12 @@ private class LayerBackdropNode(
             drawContent()
             return
         }
-        recordLayer(this@LayerBackdropNode, backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }
+        isRecording = true
+        try {
+            recordLayer(this@LayerBackdropNode, backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }
+        } finally {
+            isRecording = false
+        }
         hasRecorded = true
         drawLayer(backdrop.graphicsLayer)
     }

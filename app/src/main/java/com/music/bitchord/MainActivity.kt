@@ -3006,10 +3006,10 @@ private fun BitChordApp(
                 val floatingBarsHeight = remember { mutableIntStateOf(0) }
                 // Reuse the captured nav glass while the destination crossfades.
                 // Only the glass surface is frozen; navigation and playback remain live.
-                LaunchedEffect(visibleEntry?.id, detail?.browseId, selectedTab) {
+                LaunchedEffect(visibleEntry?.id, detail?.browseId, detailActiveShelf, selectedTab) {
                     GlassMotion.nav.moved()
                 }
-                val stackDepth = navigator.entries.size + detailStack.size
+                val stackDepth = navigator.entries.count { it.route !is AppRoute.ArtistShelf } + detailStack.size
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
                     targetState = when {

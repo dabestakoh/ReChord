@@ -1492,12 +1492,13 @@
     <string name="unlock_action">解鎖</string>
     <string name="unlock_checking">檢查中…</string>
     <string name="unlock_wrong_code">該代碼無效。請檢查後再試一次。</string>
+    <string name="unlock_already_used">此代碼已在其他裝置上使用過。</string>
     <string name="unlock_no_connection">無法驗證該代碼。請檢查網絡連線後再試一次。</string>
     <string name="unlock_too_many_tries">嘗試次數過多。請稍後再試。</string>
     <string name="unlock_features_title">包含在你的代碼中</string>
     <string name="unlock_feature_vinyl">黑膠的顏色與表面處理</string>
     <string name="unlock_feature_poster">Poster 播放器上的互動歌詞</string>
-    <string name="unlock_feature_lyrics">歌詞樣式、分享卡片和影片</string>
+    <string name="unlock_feature_lyrics">歌詞樣式</string>
     <string name="unlock_feature_vinyl_motion">黑膠播放器上的唱臂與唱片落下動畫</string>
     <string name="unlock_feature_colors">黑膠和 Poster 控制項的專輯封面配色</string>
     <string name="hide_lyrics_preview_subtitle">隱藏播放器上的歌詞行</string>

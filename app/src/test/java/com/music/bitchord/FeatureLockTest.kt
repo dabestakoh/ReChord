@@ -1,7 +1,10 @@
 package com.music.bitchord
 
 import com.music.bitchord.data.settings.FeatureLockEngine
+import com.music.bitchord.data.settings.RemoteRedeemOutcome
+import com.music.bitchord.data.settings.RemoteVerifyOutcome
 import com.music.bitchord.data.settings.UnlockCodes
+import com.music.bitchord.data.settings.UnlockRemote
 import com.music.bitchord.data.settings.UnlockResult
 import com.music.bitchord.data.settings.UnlockStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,7 +20,11 @@ class FeatureLockTest {
     private val codeFingerprint = "93f0d376f7578197c94218edd0a723b36c72f05da0413568b14fc130a43f091f"
     private val otherFingerprint = "a".repeat(64)
 
-    private class FakeStore(override var fingerprint: String? = null, override var checkedAtMs: Long = 0L) : UnlockStore
+    private class FakeStore(
+        override var fingerprint: String? = null,
+        override var checkedAtMs: Long = 0L,
+        override var deviceId: String = "test-device",
+    ) : UnlockStore
 
     private fun list(vararg hashes: String) = (listOf(UnlockCodes.LIST_HEADER) + hashes).joinToString("\n")
 
@@ -80,8 +87,21 @@ class FeatureLockTest {
 
     @Test
     fun listKeepsOnlyFingerprintLines() {
-        val parsed = UnlockCodes.parseList(list("# note", codeFingerprint.uppercase(), "not-a-hash", "  $otherFingerprint  ", ""))
+        val parsed = UnlockCodes.parseList(list("# note", "${codeFingerprint.uppercase()} # close friends", "not-a-hash", "  $otherFingerprint  ", ""))
         assertEquals(setOf(codeFingerprint, otherFingerprint), parsed)
+    }
+
+    @Test
+    fun parseCatalogSupportsInlineCommentsOnReusableAndOnceLines() {
+        val catalog = UnlockCodes.parseCatalog(
+            list(
+                "# header comment",
+                "$codeFingerprint # close friends",
+                "$otherFingerprint once # Jo",
+            ),
+        )
+        assertEquals(setOf(codeFingerprint), catalog?.reusable)
+        assertEquals(setOf(otherFingerprint), catalog?.once)
     }
 
     @Test
@@ -170,5 +190,96 @@ class FeatureLockTest {
         val engine = FeatureLockEngine(store, fetchList = { fetches++; list() }, now = { 1_000_000_000L }, state = MutableStateFlow(false))
         engine.revalidateIfDue()
         assertEquals(0, fetches)
+    }
+
+    @Test
+    fun oneTimeRemoteRedeemBlocksSecondDeviceAndRevalidates() = runBlocking {
+        val claimedBy = mutableMapOf<String, String>()
+        val remote = object : UnlockRemote {
+            override fun redeem(code: String, deviceId: String): RemoteRedeemOutcome {
+                val fingerprint = UnlockCodes.fingerprint(code)
+                if (fingerprint != codeFingerprint) return RemoteRedeemOutcome.WrongCode
+                val owner = claimedBy[fingerprint]
+                return when {
+                    owner == null -> {
+                        claimedBy[fingerprint] = deviceId
+                        RemoteRedeemOutcome.Unlocked
+                    }
+                    owner == deviceId -> RemoteRedeemOutcome.Unlocked
+                    else -> RemoteRedeemOutcome.AlreadyUsed
+                }
+            }
+
+            override fun verify(fingerprint: String, deviceId: String): RemoteVerifyOutcome =
+                if (claimedBy[fingerprint] == deviceId) RemoteVerifyOutcome.Valid else RemoteVerifyOutcome.Revoked
+        }
+
+        val state1 = MutableStateFlow(false)
+        val store1 = FakeStore(deviceId = "device-1")
+        val engine1 = FeatureLockEngine(store1, fetchList = { null }, remote = remote, now = { 1_000_000_000L }, state = state1)
+        assertEquals(UnlockResult.Unlocked, engine1.tryUnlock(code))
+        assertTrue(state1.value)
+
+        val state2 = MutableStateFlow(false)
+        val store2 = FakeStore(deviceId = "device-2")
+        val engine2 = FeatureLockEngine(store2, fetchList = { null }, remote = remote, now = { 1_000_000_000L }, state = state2)
+        assertEquals(UnlockResult.AlreadyUsed, engine2.tryUnlock(code))
+        assertFalse(state2.value)
+        assertNull(store2.fingerprint)
+
+        // Revoking the claim locks device 1 on revalidation.
+        claimedBy.clear()
+        store1.checkedAtMs = 0L
+        engine1.revalidateIfDue()
+        assertFalse(state1.value)
+        assertNull(store1.fingerprint)
+    }
+
+    @Test
+    fun remoteFallbackUsesStaticListWhenServerNotConfigured() = runBlocking {
+        val fallbackRemote = object : UnlockRemote {
+            override fun redeem(code: String, deviceId: String) = RemoteRedeemOutcome.Fallback
+            override fun verify(fingerprint: String, deviceId: String) = RemoteVerifyOutcome.Fallback
+        }
+        val state = MutableStateFlow(false)
+        val store = FakeStore()
+        val engine = FeatureLockEngine(store, fetchList = { list(codeFingerprint) }, remote = fallbackRemote, now = { 1_000_000_000L }, state = state)
+        assertEquals(UnlockResult.Unlocked, engine.tryUnlock(code))
+        assertTrue(state.value)
+    }
+
+    @Test
+    fun staticFallbackNeverRevokesActiveOnceCodeAndRejectsRedeemingOnceCode() = runBlocking {
+        val fallbackRemote = object : UnlockRemote {
+            override fun redeem(code: String, deviceId: String) = RemoteRedeemOutcome.Fallback
+            override fun verify(fingerprint: String, deviceId: String) = RemoteVerifyOutcome.Fallback
+        }
+        val onceList = list("$codeFingerprint once")
+
+        // Cannot redeem a 1-time code without the backend.
+        val redeemState = MutableStateFlow(false)
+        val redeemEngine = FeatureLockEngine(FakeStore(), fetchList = { onceList }, remote = fallbackRemote, now = { 1_000_000_000L }, state = redeemState)
+        assertEquals(UnlockResult.NoConnection, redeemEngine.tryUnlock(code))
+        assertFalse(redeemState.value)
+
+        // Already-unlocked 1-time code stays unlocked during static fallback while still listed.
+        val verifyStore = FakeStore(fingerprint = codeFingerprint, checkedAtMs = 0L)
+        val verifyState = MutableStateFlow(true)
+        val verifyEngine = FeatureLockEngine(verifyStore, fetchList = { onceList }, remote = fallbackRemote, now = { 1_000_000_000L }, state = verifyState)
+        verifyEngine.revalidateIfDue()
+        assertTrue(verifyState.value)
+        assertEquals(codeFingerprint, verifyStore.fingerprint)
+    }
+
+    @Test
+    fun reusableCodeStillWorksWhenBackendIsUnavailable() = runBlocking {
+        val downRemote = object : UnlockRemote {
+            override fun redeem(code: String, deviceId: String) = RemoteRedeemOutcome.Unavailable
+            override fun verify(fingerprint: String, deviceId: String) = RemoteVerifyOutcome.Unavailable
+        }
+        val state = MutableStateFlow(false)
+        val engine = FeatureLockEngine(FakeStore(), fetchList = { list(codeFingerprint) }, remote = downRemote, now = { 1_000_000_000L }, state = state)
+        assertEquals(UnlockResult.Unlocked, engine.tryUnlock(code))
+        assertTrue(state.value)
     }
 }

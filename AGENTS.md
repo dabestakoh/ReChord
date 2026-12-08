@@ -15,7 +15,7 @@ Run Gradle only via the `flash_lite` Build Scout using `--console=plain --quiet`
 - Phone / TV compile: `./gradlew :app:compileDevDebugKotlin --console=plain --quiet` and `./gradlew :tv:compileDevDebugKotlin --console=plain --quiet` (when shared/BuildConfig affects TV)
 
 ## Working Rules
-- **Ask vs. Act:** A question is not a request to change anything. Edit only after the user asks for the change.
+- **Ask vs. Act:** A question is not a request to change anything. Never edit files, create/switch branches, or run modifying commands until the user explicitly says to code or proceed; answering clarifying questions or agreeing with part of a plan is NOT approval to start coding.
 - **Evidence:** Check logs, code or device output before naming a cause, and mark anything unproven. For a regression, find the last working version and compare it first.
 - **Verification:** Passing tests do not prove hardware or on-screen behaviour. State what was not checked on a real device.
 - **Safety & Recovery:** Every failure path must recover or fall back safely. When unsure, take the safe default, and never silently lose saved data or quality.
@@ -27,7 +27,7 @@ Run Gradle only via the `flash_lite` Build Scout using `--console=plain --quiet`
 ## Hard Guardrails
 - **Giant Files & Planning:** Never read entire giant UI files (e.g., `NowPlayingScreen.kt`, `MainActivity.kt`, `SettingsSheet.kt`) without first querying symbol outlines or targeted `StartLine..EndLine` ranges. Keep `/plan` read-only until approved; keep chat responses in plain, non-technical English.
 - **UI & Build Workarounds:** Preserve the `com.android.tools:r8:8.13.23` D8/R8 debug register-allocation workaround in root `build.gradle.kts` and keep `MainActivity.BitChordApp` under the 64 KB JVM method limit. Audit Portrait/Landscape/DAP/Car/Tablet, `navigationBars ∪ displayCutout` insets, and all toggleable Settings (`reduceDynamicBlur`, `reduceAnimation`, Light/Dark theme).
-- **Code Safety:** No hardcoded base URLs or secrets. Enforce coroutine dispatcher/scope hygiene, `StateFlow` immutability, Compose state stability, and null-safety. Preserve app data, package IDs, signing keys, audio behavior, and `q`-only add-on support.
+- **Code Safety:** No hardcoded base URLs, secrets, or external infrastructure/deployment hints (never name private hosting, storage, or third-party infrastructure providers, internal endpoints, or add deployment READMEs/comments in tracked code, docs, or commit messages). Enforce coroutine dispatcher/scope hygiene, `StateFlow` immutability, Compose state stability, and null-safety. Preserve app data, package IDs, signing keys, audio behavior, and `q`-only add-on support.
 - **Architectural Fixes (No Band-Aids):** Fix root causes directly—never apply band-aid workarounds, suppress symptoms, or throttle logs when a proper fix requires restructuring a feature's functions, state flow, or contracts.
 - **Branches & Delivery:** Work in the active Git worktree/branch (`git branch --show-current`); never assume `main` or `develop` for diffs. Ask before creating/switching branches; merge/release only when authorized. Once all verified changes are complete and no open fixes remain, commit and push them to the active `develop` or feature branch (never leave verified work uncommitted or unpushed) so CI can generate the APK. Upload Preview APKs as a single unzipped `.apk` (`archive: false`). Use `[skip ci]` for docs-only commits.
 

@@ -1477,12 +1477,13 @@
     <string name="unlock_action">Aç</string>
     <string name="unlock_checking">Kontrol ediliyor…</string>
     <string name="unlock_wrong_code">Bu kod geçerli değil. Lütfen kontrol edip tekrar deneyin.</string>
+    <string name="unlock_already_used">Bu kod başka bir cihazda zaten kullanıldı.</string>
     <string name="unlock_no_connection">Kod doğrulanamadı. Lütfen bağlantınızı kontrol edip tekrar deneyin.</string>
     <string name="unlock_too_many_tries">Çok fazla deneme yapıldı. Lütfen kısa süre sonra tekrar deneyin.</string>
     <string name="unlock_features_title">Kodunuzla birlikte gelir</string>
     <string name="unlock_feature_vinyl">Vinil renkleri ve yüzeyleri</string>
     <string name="unlock_feature_poster">Poster oynatıcıda etkileşimli şarkı sözleri</string>
-    <string name="unlock_feature_lyrics">Şarkı sözü stilleri, paylaşım kartı ve video</string>
+    <string name="unlock_feature_lyrics">Şarkı sözü stilleri</string>
     <string name="unlock_feature_vinyl_motion">Vinil oynatıcıda pikap kolu ve plak düşme animasyonu</string>
     <string name="unlock_feature_colors">Vinil ve Poster denetimleri için albüm kapağı renkleri</string>
     <string name="hide_lyrics_preview_subtitle">Oynatıcıdaki şarkı sözü satırını gizler</string>

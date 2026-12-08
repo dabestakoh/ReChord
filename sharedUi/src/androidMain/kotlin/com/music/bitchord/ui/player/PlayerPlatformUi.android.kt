@@ -30,8 +30,12 @@ internal actual fun posterPlatformTextStyle(): PlatformTextStyle? =
 internal actual fun KeepScreenOn(enabled: Boolean) {
     val view = LocalView.current
     DisposableEffect(view, enabled) {
-        view.keepScreenOn = enabled
-        onDispose { view.keepScreenOn = false }
+        if (enabled) {
+            view.keepScreenOn = true
+            onDispose { view.keepScreenOn = false }
+        } else {
+            onDispose { }
+        }
     }
 }
 
