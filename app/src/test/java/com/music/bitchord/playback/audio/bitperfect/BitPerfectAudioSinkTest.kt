@@ -1334,7 +1334,7 @@ class BitPerfectAudioSinkTest {
     }
 
     @Test
-    fun revokedPolicyGoesStraightToNormalOutput() {
+    fun aPolicyChangeAsksForAnotherPlanBeforeNormalOutputIsConsidered() {
         val outputs = FakeOutputs().apply { dacBits = 16; remainingCandidates = 1 }
         val router = BitPerfectRoutingSink(RecordingSink(), BitPerfectAudioSink(outputs))
         router.configure(config(format()))
@@ -1342,8 +1342,9 @@ class BitPerfectAudioSinkTest {
         assertTrue(router.handleBuffer(pcm16(6), 0, 1))
         outputs.policyCurrent = false
         router.getCurrentPositionUs(false)
-        assertFalse(router.isBitPerfect)
-        assertTrue(outputs.recovered.isEmpty())
+        // Our own decision replaced the route: it is a re-plan (flagged as policy), not a fall back.
+        assertTrue(router.isBitPerfect)
+        assertTrue(outputs.recovered.single().policy)
     }
 
     @Test

@@ -66,15 +66,21 @@ class OutputSupervisorTest {
         assertEquals(listOf(24, 32), attempts)
     }
 
-    @Test fun aNewStreamRepromotesOnceTheMemoryExpires() {
+    @Test fun aNewStreamStartsFromTheTopAgainWhateverFailedInPassing() {
         open()
         supervisor.recordFailure(FailureKind.IO)
-        supervisor.newStream()
+        // Within the stream it stays failed.
         assertEquals(32, open())
-        now = RouteMemory.TRANSIENT_MS
         supervisor.newStream()
         assertEquals(24, open())
         assertNull(supervisor.note)
+    }
+
+    @Test fun aNewStreamKeepsTheBlockOnARejectedFormat() {
+        memory.record(narrow, FailureKind.FORMAT_REJECTED)
+        supervisor.newStream()
+        assertEquals(32, open())
+        assertEquals(SkipReason.UNSUPPORTED, supervisor.note?.reason)
     }
 
     @Test fun aVanishedRouteIsNeitherCondemnedNorBlocked() {

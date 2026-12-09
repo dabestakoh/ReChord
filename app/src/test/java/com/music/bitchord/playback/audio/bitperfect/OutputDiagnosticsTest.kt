@@ -1,5 +1,11 @@
 package com.music.bitchord.playback.audio.bitperfect
 
+import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.playback.audio.bitperfect.route.RouteCandidate
+import com.music.bitchord.playback.audio.bitperfect.route.RoutePlan
+import com.music.bitchord.playback.audio.bitperfect.route.RouteSkip
+import com.music.bitchord.playback.audio.bitperfect.route.RouteStep
+import com.music.bitchord.playback.audio.bitperfect.route.SkipReason
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbDescriptors
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbDescriptors.Alternate
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbDescriptors.ClockSelector
@@ -180,5 +186,41 @@ class OutputDiagnosticsTest {
         assertTrue(summary.contains("+2 more"))
         assertTrue(summary.length <= 600)
         assertEquals("0001", UsbDescriptors.hex4(1))
+    }
+    @Test
+    fun theLadderListsEveryStepWithItsReason() {
+        val plan = RoutePlan(
+            BitPerfectMode.USB_DIRECT,
+            listOf(
+                RouteStep.Skip(RouteSkip(BitPerfectDriver.USB_DIRECT, SkipReason.PERMISSION_NEEDED)),
+                RouteStep.Skip(RouteSkip(BitPerfectDriver.DIRECT_PCM, SkipReason.UNSUPPORTED, bits = 24)),
+                RouteStep.Try(RouteCandidate(BitPerfectDriver.DIRECT_PCM, "android:7", 44_100, 2, 32, false)),
+                RouteStep.Try(RouteCandidate(BitPerfectDriver.USB_DIRECT, "usb", 44_100, 2, 16, true)),
+            ),
+        )
+        assertEquals(
+            listOf("USB_DIRECT:PERMISSION_NEEDED", "DIRECT_PCM:UNSUPPORTED@24b", "DIRECT_PCM@44100/32", "USB_DIRECT@44100/16c"),
+            OutputDiagnostics.ladder(plan),
+        )
+    }
+
+    @Test
+    fun normalOutputWithADacAttachedSaysWhyInFixedCodesAndIsWrittenOncePerCause() {
+        OutputDiagnostics.resetForTest()
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+        val line = OutputDiagnostics.normalWithDacLine(
+            reason = "no output of the plan can open", configured = "USB_ANDROID", effective = "OFF",
+            picked = "PHONE", newest = "USB", sdk = 34, androidListed = false, directPermission = null,
+            ladder = listOf("ANDROID_MIXER:UNSUPPORTED", "DIRECT_PCM:FAILED@24b"),
+        )
+        assertEquals(
+            "normal output with a DAC attached: reason=no output of the plan can open, configured=USB_ANDROID, " +
+                "effective=OFF, picked=PHONE, newest=USB, sdk=34, androidUsbListed=no, directPermission=unknown, " +
+                "ladder=ANDROID_MIXER:UNSUPPORTED;DIRECT_PCM:FAILED@24b",
+            line,
+        )
+        OutputDiagnostics.recordOnce(line)
+        OutputDiagnostics.recordOnce(line)
+        assertEquals(1, com.music.bitchord.data.AppDiagnostics.usbSection().lines().count { it.contains("normal output with a DAC attached") })
     }
 }

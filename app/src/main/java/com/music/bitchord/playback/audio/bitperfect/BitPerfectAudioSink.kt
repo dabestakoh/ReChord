@@ -91,6 +91,8 @@ internal class BitPerfectAudioSink(
     private var failure: TransportFailure? = null
     /** Set when [failure] revokes the exclusive output rather than faulting one candidate. */
     private var failureIsFinal = false
+    /** Re-plans caused by a policy change in this stream; see [MAX_POLICY_REOPENS]. */
+    private var policyReopens = 0
 
     /** When the current run of faults began; null while audio flows. See [FAILOVER_LIMIT_MS]. */
     private var failingSinceMs: Long? = null
@@ -238,6 +240,7 @@ internal class BitPerfectAudioSink(
     /** The next track joins the open output: the old padding is dropped and the new priming skipped. */
     private fun continueStream(input: Input) {
         current = input
+        policyReopens = 0
         val pcm = staging
         if (pcm == null) {
             exact = true
@@ -275,8 +278,14 @@ internal class BitPerfectAudioSink(
         val pcm = staging ?: return
         refresh(active, pcm)
         if (failure != null) return
-        if (!outputs.isPolicyCurrent(active)) {
-            latch(TransportFailure(FailureKind.ROUTE_CHANGED, "Output policy changed"), final = true)
+        outputs.policyChange(active)?.let { change ->
+            // Our own decision replaced the route: plan again from the confirmed frame. Only a
+            // route that keeps being replaced within one stream ends on normal output.
+            val reopens = policyReopens++
+            latch(
+                TransportFailure(FailureKind.ROUTE_CHANGED, "Output policy changed: $change", policy = true),
+                final = reopens >= MAX_POLICY_REOPENS,
+            )
             return
         }
         if (!playing && active.driver.releasesWhenIdle && acceptedWireFrames > 0) {
@@ -637,6 +646,7 @@ internal class BitPerfectAudioSink(
         handingOff = false
         failure = null
         failureIsFinal = false
+        policyReopens = 0
         failingSinceMs = null
         endOfStream = false
         pausedAtMs = null
@@ -877,6 +887,9 @@ internal class BitPerfectAudioSink(
     companion object {
         private const val TAG = "BitPerfectAudioSink"
         private const val MAX_WRITES_PER_TICK = 16
+
+        /** A route replaced this often within one stream is not settling: normal output takes the rest. */
+        private const val MAX_POLICY_REOPENS = 3
         private const val STARTUP_WRITE_TIMEOUT_MS = 2_000L
 
         /**

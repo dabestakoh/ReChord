@@ -95,7 +95,12 @@ internal class BitPerfectTransportException(
 
 internal enum class FailureKind { FORMAT_REJECTED, ROUTE_CHANGED, IO, TIMEOUT, PROTOCOL }
 
-internal data class TransportFailure(val kind: FailureKind, val message: String)
+/**
+ * [policy] marks a route that is being replaced by our own decision (mode,
+ * settings or output change), not an output that misbehaved: it is never
+ * blocked, counted against the retry budget or waited on like a fault.
+ */
+internal data class TransportFailure(val kind: FailureKind, val message: String, val policy: Boolean = false)
 
 internal sealed interface WriteResult {
     data class Accepted(val frames: Int) : WriteResult

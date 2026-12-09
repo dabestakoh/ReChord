@@ -41,6 +41,7 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
         plan = null
         current = null
         note = null
+        memory.newStream()
     }
 
     /**
@@ -85,6 +86,7 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
                     }
                     try {
                         val opened = factory(candidate)
+                        memory.forget(candidate)
                         retrying = false
                         current = candidate
                         note = passedOver.firstOrNull { !it.isAnsweredBy(candidate) }
@@ -149,7 +151,7 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
     }
 
     private fun hasRemaining(plan: RoutePlan) =
-        plan.candidates.any { it !in failed && memory.blocked(it) == null }
+        plan.candidates.any { it !in failed && memory.blocked(it, plan.ignoredTransient) == null }
 
     private fun RouteSkip.isAnsweredBy(candidate: RouteCandidate) =
         candidate.convert && driver == candidate.driver && reason == SkipReason.UNSUPPORTED

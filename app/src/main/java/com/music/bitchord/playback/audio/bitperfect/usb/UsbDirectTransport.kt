@@ -284,7 +284,11 @@ internal class UsbDirectTransport private constructor(
             reportedSpeed = true
             com.music.bitchord.data.AppDiagnostics.recordUsb(
                 "USB speed off: played ${"%.3f".format(java.util.Locale.ROOT, result.ratio)} of the rate set " +
-                    "(${sampleRate}Hz) over ${result.elapsedNs / 1_000_000} ms",
+                    "(${sampleRate}Hz) over ${result.elapsedNs / 1_000_000} ms, ${result.frames} frames confirmed" +
+                    (seenHealth?.let { UsbHealth.of(it) }?.let {
+                        ", feedback ${if (it.feedbackRatioMilli > 0) "${it.feedbackRatioMilli / 1000}.${(it.feedbackRatioMilli % 1000).toString().padStart(3, '0')}" else "none"}" +
+                            " of nominal, ${it.underruns} underruns"
+                    } ?: ""),
             )
         }
     }
@@ -929,7 +933,7 @@ internal data class UsbHealth(
  * one [UsbHealth.SPEED_WINDOW_NS] window. Any pause, flush, drain or counter change resets it.
  */
 internal class SpeedWindow {
-    data class Result(val ratio: Double, val elapsedNs: Long)
+    data class Result(val ratio: Double, val elapsedNs: Long, val frames: Long = 0L)
 
     private var armedNs = 0L
     private var sinceNs = 0L
@@ -957,10 +961,11 @@ internal class SpeedWindow {
         }
         val elapsed = nowNs - sinceNs
         if (elapsed < UsbHealth.SPEED_WINDOW_NS) return null
-        val ratio = UsbHealth.speedRatio(confirmed - fromFrames, elapsed, rate)
+        val frames = confirmed - fromFrames
+        val ratio = UsbHealth.speedRatio(frames, elapsed, rate)
         sinceNs = nowNs
         fromFrames = confirmed
-        return Result(ratio, elapsed)
+        return Result(ratio, elapsed, frames)
     }
 
     private companion object {

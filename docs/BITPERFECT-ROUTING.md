@@ -55,7 +55,7 @@ Steering (`DirectRouting`):
    A Direct USB open that fails after claiming the DAC also waits, at least 500 ms, before the next candidate. A track that starts during a handback waits too.
    Direct USB that fails while playing, or whose parked DAC cannot retune, is claimed once more per stream after a 500 ms settle (250 ms steps while the previous release finishes), without waiting for Android. That claim tries the next wider container at the same rate first when it holds every bit. A rejected rate, or a DAC no longer attached, gets no retry.
 4. With no candidate left, normal output takes the same retained audio. So does a track whose outputs have not confirmed audio within 2.5 s of playing time since the first fault.
-5. A revoked policy (settings or permission changed under an open Direct USB stream) skips the ladder and goes to normal output.
+5. A changed policy (mode, settings or permission changed under an open Direct USB stream) is not a fault: the stream is planned again from the confirmed frame (see "Policy changes" below); normal output follows only when the new plan has nothing to open.
 
 ### Direct USB format changes
 
@@ -72,7 +72,7 @@ Steering (`DirectRouting`):
 | Format rejected | a routing setting changes, the device is re-attached, or the app restarts |
 | Stalled once | 5 minutes |
 | Stalled again | as for a rejected format |
-| Anything else | 30 seconds (and never again within the same stream) |
+| Anything else | 30 seconds, never again within the same stream, and forgotten when a new stream starts |
 
 A failure blocked "as for a rejected format" is also saved for that DAC (`DacMemory`), until an app or Android update or **Reset saved DAC settings**. One-off failures are never saved. A Direct USB failure after its retry counts as a stall; Direct USB stalls are never saved for the DAC (older saved ones are ignored), and changing **Sample rate switching** clears Direct USB entries. The probed capabilities of a built-in output are cached in `rechord_dac_capabilities`.
 
@@ -127,3 +127,12 @@ The exported log (`AppDiagnostics.report`) carries a separate USB ring of 64 lin
 - The speed check (`SpeedWindow`) arms on the first confirmed audio, so priming silence never counts.
 - AudioTrack outputs (Direct PCM, Android mixer) log `AudioTrack underruns: N ... ms after open` from `AudioTrack.getUnderrunCount()` on the first underrun and again after each growth of 5 (and at close); Direct USB reports from 3 underruns. The slow-start line (over 1.5 s) splits the wait into open to play, play to first audio and lead-in silence. The Android detail line carries the full rate lists, the mixer answer (`bitperfect N of M`, or `error <class>`), whether the track's rate is in the DAC's list (`rateListed`) and the media volume index.
 - A stored crash is kept only while the app is the build that wrote it (the first line of the record is that build's header); the next build removes it, so an export never shows a crash from an older version.
+
+### Policy changes, failure memory and the ladders (build 144)
+
+- **Ladders.** Android USB mode: Android mixer, then Direct PCM, then (convert setting only) the converted mixer, then normal output. It never falls back to Direct USB. Direct USB mode: Direct USB, then the same Android paths, then (convert setting only) converted Direct USB, then normal output. A cancelled USB permission means libusb cannot open the DAC, so the Android paths play at once with no handback; a late grant moves the next re-plan to Direct USB.
+- **A policy change is not a fault.** When the mode, USB settings (permission, fixed-volume approval, device), software volume or convert setting changes under an open Direct USB stream, the sink fences at the confirmed frame and plans again (`TransportFailure.policy`). Nothing is blocked, no retry or route-loss budget is used, and only the DAC's own settle applies. The same stream may be re-planned 3 times; after that normal output takes it. Only mode OFF, a vanished DAC, a ladder with nothing left or the 2.5 s silence cap ends on normal output. The fault line carries the cause (`Output policy changed: mode now ..., opened as USB_DIRECT`, `usb settings changed (permission false->true)`, ...).
+- **Failure memory.** `RouteMemory.newStream()` drops entries that only failed in passing (`FAILED`); rejected formats stay per candidate (device + rate + depth) and clear on a DAC re-attach (Direct USB and the DAC's Android side). A candidate that opens is forgotten. When every candidate is held back by a transient block, the plan is made again ignoring those blocks, once per stream, and a line says so. "Pass over for Android's own choice" (`systemOutputOnly`, after repeated output errors) lapses by itself after 20 s (`SystemOutputHold`).
+- **Plug handling.** A USB-only device add is folded as a Direct USB handoff only while an exclusive output plays or a handback is recent (`OutputTriggerPolicy.foldsUsbHandoff`); with nothing exclusive playing it is the DAC arriving and the players are rebuilt.
+- **Direct PCM candidates.** Only depths the platform reports for the track's rate on the DAC's Android output are offered; an open that would only be mixed is never presented as Direct PCM. Android 10-11 (API 29-30) offers only 16-bit Direct PCM (24/32-bit encodings need API 31): a 24-bit track has no Direct PCM candidate there.
+- **Diagnostics.** `normal output with a DAC attached: reason=..., configured=..., effective=..., picked=..., newest=..., sdk=..., androidUsbListed=..., directPermission=..., ladder=...` (once per distinct cause per process); `retrying outputs held back after an earlier fault`; `exclusive outputs passed over for Android's own choice ...`; the `USB speed off` line adds the frames confirmed, the feedback ratio and the underruns.

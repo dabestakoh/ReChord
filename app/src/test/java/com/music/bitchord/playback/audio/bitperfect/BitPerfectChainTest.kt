@@ -226,10 +226,12 @@ class BitPerfectChainTest {
         assertFalse(play.offer())
         assertTrue(play.normal.samples.isEmpty())
 
+        // The new stream starts from the top again: Direct USB is claimed once the DAC is back.
+        play.outputs.refuse.clear()
         play.outputs.now = 1_000
         play.outputs.androidListed = true
         assertTrue(play.offer())
-        assertEquals(ANDROID_MIXER, play.outputs.opened.single().driver)
+        assertEquals(USB_DIRECT, play.outputs.opened.single().driver)
     }
 
     @Test

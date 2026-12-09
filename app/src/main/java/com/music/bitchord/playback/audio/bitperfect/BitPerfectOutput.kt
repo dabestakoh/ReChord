@@ -59,6 +59,10 @@ internal interface BitPerfectOutputs {
 
     fun isPolicyCurrent(transport: BitPerfectTransport): Boolean = true
 
+    /** What changed under [transport], for the log; null while its policy still holds. */
+    fun policyChange(transport: BitPerfectTransport): String? =
+        if (isPolicyCurrent(transport)) null else "unknown"
+
     /** A new stream may try every candidate again. */
     fun newStream() = Unit
 
@@ -139,7 +143,7 @@ internal object BitPerfectOutput {
     /** How long a stopped Direct USB stream may wait for the next one. */
     private const val PARK_MS = 1_500L
     private const val WIRED_ATTACHMENT = "wired:"
-    private const val ANDROID_USB_ATTACHMENT = "android:"
+    private const val ANDROID_USB_ATTACHMENT = RouteMemory.ANDROID_ATTACHMENT
 
     data class Status(
         val active: Boolean = false,
@@ -473,7 +477,10 @@ internal object BitPerfectOutput {
             override fun open(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) =
                 open(app, supervisor, StreamFormat(sampleRate, channels, sourceBits), requester)
 
-            override fun newStream() = supervisor.newStream()
+            override fun newStream() {
+                policyReopenDirect = false
+                supervisor.newStream()
+            }
 
             override fun recover(transport: BitPerfectTransport, reason: TransportFailure, requester: Any) =
                 this@BitPerfectOutput.recover(supervisor, transport, reason, requester)
@@ -486,7 +493,10 @@ internal object BitPerfectOutput {
             override fun publishIdle(requester: Any) = clearScoped(requester, playerToken)
 
             override fun isPolicyCurrent(transport: BitPerfectTransport) =
-                this@BitPerfectOutput.isPolicyCurrent(transport)
+                this@BitPerfectOutput.policyChange(transport) == null
+
+            override fun policyChange(transport: BitPerfectTransport) =
+                this@BitPerfectOutput.policyChange(transport)
 
             override fun reportAndroidMixerFallback(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) {
                 reportForPlayer(app, StreamFormat(sampleRate, channels, sourceBits), playerToken)
@@ -505,7 +515,7 @@ internal object BitPerfectOutput {
             }
 
             override fun reopenPending(): Boolean =
-                if (supervisor.retrying) {
+                if (supervisor.retrying || policyReopenDirect) {
                     android.os.SystemClock.elapsedRealtime() < directRetryAtMs
                 } else {
                     normalOutputPending()
@@ -756,13 +766,21 @@ internal object BitPerfectOutput {
     private fun RouteMemory.UsbAttachment.matches(device: UsbDevice): Boolean =
         deviceId == device.deviceId && deviceName == device.deviceName
 
-    private fun isPolicyCurrent(transport: BitPerfectTransport): Boolean {
-        if (active !== transport) return false
-        if (transport !is UsbDirectTransport) return true
-        val policy = activeUsbPolicy ?: return false
-        return effectiveMode == BitPerfectMode.USB_DIRECT && policy.revision == routeMemory.usbRevision &&
-            policy.softwareVolume == AppSettings.usbSoftwareVolume.value &&
-            policy.convert == AppSettings.convertForLimitedDac.value
+    /** Null while [transport] still matches the mode and settings it opened under; otherwise what changed. */
+    private fun policyChange(transport: BitPerfectTransport): String? {
+        if (active !== transport) return "output replaced"
+        if (transport !is UsbDirectTransport) return null
+        val policy = activeUsbPolicy ?: return "no policy recorded"
+        return when {
+            effectiveMode != BitPerfectMode.USB_DIRECT -> "mode now ${effectiveMode.name}, opened as USB_DIRECT"
+            policy.revision != routeMemory.usbRevision ->
+                "usb settings changed (${routeMemory.lastUsbChange.ifEmpty { "unknown" }})"
+            policy.softwareVolume != AppSettings.usbSoftwareVolume.value ->
+                "software volume ${policy.softwareVolume}->${AppSettings.usbSoftwareVolume.value}"
+            policy.convert != AppSettings.convertForLimitedDac.value ->
+                "convert ${policy.convert}->${AppSettings.convertForLimitedDac.value}"
+            else -> null
+        }
     }
 
     /** Gathers the facts the planner needs; details only for the outputs the mode can use. */
@@ -950,10 +968,19 @@ internal object BitPerfectOutput {
         val memory = dacMemory(context)
         val audio = context.getSystemService(AudioManager::class.java)
         val ids = HashMap<String, DacId?>()
-        val plan = OutputRoutePlanner.plan(inputs) { candidate ->
-            routeMemory.blocked(candidate) ?: ids.getOrPut(candidate.attachment) {
+        fun planWith(ignoreTransient: Boolean) = OutputRoutePlanner.plan(inputs) { candidate ->
+            routeMemory.blocked(candidate, ignoreTransient) ?: ids.getOrPut(candidate.attachment) {
                 dacId(context, audio, candidate.attachment)
             }?.let { memory.failure(it, candidate) }?.takeUnless { isDirectStall(candidate, it) }
+        }.copy(ignoredTransient = ignoreTransient)
+        var plan = planWith(false)
+        // Every output is held back only for a while: the best one gets its try on each stream
+        // before normal output is chosen.
+        if (plan.candidates.isEmpty() && plan.mode != BitPerfectMode.OFF &&
+            plan.skipped.any { it.reason == SkipReason.FAILED || it.reason == SkipReason.STALLED }
+        ) {
+            val retry = planWith(true)
+            if (retry.candidates.isNotEmpty()) plan = retry
         }
         // While the DAC is between drivers its absence proves nothing.
         if (!normalOutputPending(context)) {
@@ -970,14 +997,30 @@ internal object BitPerfectOutput {
         requestFixedVolumeApproval(context, device)
     }
 
-    /** Set while a failing output is passed over: no sink takes an exclusive one. */
-    @Volatile var systemOutputOnly = false
+    private val systemOutputHold = SystemOutputHold { android.os.SystemClock.elapsedRealtime() }
+
+    /** Set while a failing output is passed over: no sink takes an exclusive one, until it lapses. */
+    var systemOutputOnly: Boolean
+        get() = systemOutputHold.active
+        set(value) {
+            if (!value) {
+                systemOutputHold.clear()
+            } else if (systemOutputHold.engage()) {
+                com.music.bitchord.data.AppDiagnostics.recordUsb(
+                    "exclusive outputs passed over for Android's own choice after repeated output errors; " +
+                        "retried after ${SystemOutputHold.HOLD_MS / 1000} s",
+                )
+            }
+        }
 
     /** Whether a sink asking for this stream now could get the exclusive output. */
     @Synchronized
     fun canOpen(context: Context, sampleRate: Int, channels: Int, sourceBits: Int, requester: Any): Boolean {
-        if (systemOutputOnly || (owner != null && owner !== requester)) return false
         val audio = context.getSystemService(AudioManager::class.java) ?: return false
+        val held = systemOutputOnly
+        if (held) recordNormalWithDac(context, audio, "system output only", null)
+        // Another player holding the output is a crossfade or pre-buffer probe, not a fault.
+        if (held || (owner != null && owner !== requester)) return false
         if (AppSettings.bitPerfectMode.value == BitPerfectMode.OFF) {
             effectiveMode = BitPerfectMode.OFF
             return false
@@ -986,8 +1029,36 @@ internal object BitPerfectOutput {
         offerBlockedApproval(context, plan)
         if (plan.candidates.isNotEmpty()) return true
         // The DAC's Android outputs are only missing for a moment: [open] waits for them.
-        return (plan.mode == BitPerfectMode.USB_DIRECT || plan.mode == BitPerfectMode.USB_ANDROID) &&
+        val waits = (plan.mode == BitPerfectMode.USB_DIRECT || plan.mode == BitPerfectMode.USB_ANDROID) &&
             channels in 1..2 && normalOutputPending(context)
+        // Mode OFF (a picked speaker, Bluetooth, HDMI) and more than two channels are choices, not faults.
+        if (!waits && plan.mode != BitPerfectMode.OFF && channels in 1..2) {
+            recordNormalWithDac(context, audio, "no output of the plan can open", plan)
+        }
+        return waits
+    }
+
+    /** One line when a stream goes to normal output while a USB DAC is attached; see [OutputDiagnostics]. */
+    private fun recordNormalWithDac(context: Context, audio: AudioManager, reason: String, plan: RoutePlan?) {
+        runCatching {
+            val manager = UsbDirectDevices.manager(context)
+            val direct = manager?.let(UsbDirectDevices::audioDevice)
+            val listed = MixerTransport.usbDevice(audio) != null
+            if (direct == null && !listed) return
+            OutputDiagnostics.recordOnce(
+                OutputDiagnostics.normalWithDacLine(
+                    reason = reason,
+                    configured = AppSettings.bitPerfectMode.value.name,
+                    effective = (plan?.mode ?: effectiveMode).name,
+                    picked = AudioRouting.selectedKind?.name ?: "none",
+                    newest = AudioRouting.newestKind?.name ?: "none",
+                    sdk = Build.VERSION.SDK_INT,
+                    androidListed = listed,
+                    directPermission = direct?.let { manager.hasPermission(it) },
+                    ladder = plan?.let(OutputDiagnostics::ladder).orEmpty(),
+                ),
+            )
+        }
     }
 
     /** Opens the first output of the plan that will, for [requester], or throws with the reason. */
@@ -1004,6 +1075,11 @@ internal object BitPerfectOutput {
         val inputs = routingInputs(context, audio, format)
         val plan = plan(context, inputs)
         offerBlockedApproval(context, plan)
+        if (plan.ignoredTransient) {
+            OutputDiagnostics.recordOnce(
+                "retrying outputs held back after an earlier fault: ${OutputDiagnostics.ladder(plan).joinToString(",")}",
+            )
+        }
         val usbRevision = routeMemory.usbRevision
         val softwareVolume = AppSettings.usbSoftwareVolume.value
         var chosen: RouteCandidate? = null
@@ -1023,6 +1099,10 @@ internal object BitPerfectOutput {
                 }
             }
         } catch (error: BitPerfectTransportException) {
+            // Only a claim still waiting for the previous release keeps the short settle.
+            if (!(error.awaitsHandback && error.message == UsbDirectTransport.CLOSING_MESSAGE)) {
+                policyReopenDirect = false
+            }
             if (!error.awaitsHandback &&
                 (plan.mode == BitPerfectMode.USB_DIRECT || plan.mode == BitPerfectMode.USB_ANDROID) &&
                 inputs.device.androidUsb == null && normalOutputPending(context)
@@ -1033,6 +1113,7 @@ internal object BitPerfectOutput {
             }
             throw error
         }
+        policyReopenDirect = false
         val androidUsb = transport !is UsbDirectTransport &&
             transport.driver != BitPerfectDriver.ANDROID_MIXER &&
             chosen?.attachment?.startsWith(WIRED_ATTACHMENT) == false
@@ -1104,6 +1185,14 @@ internal object BitPerfectOutput {
         requester: Any,
     ): Boolean {
         if (owner !== requester || active !== transport) return false
+        if (reason.policy) {
+            // Not a fault: nothing is blocked, counted or waited on beyond the DAC's own settle.
+            val direct = effectiveMode == BitPerfectMode.USB_DIRECT
+            // The settle time is in place before the flag that waits on it.
+            if (direct) directRetryAtMs = android.os.SystemClock.elapsedRealtime() + UsbHandback.FAILED_CLAIM_SETTLE_MS
+            policyReopenDirect = direct
+            return true
+        }
         if (reason.kind == FailureKind.ROUTE_CHANGED) {
             val usbStillAttached = appContextForApprovals
                 ?.let(UsbDirectDevices::manager)
@@ -1130,6 +1219,9 @@ internal object BitPerfectOutput {
 
     /** When Direct USB, failed while playing, may claim the DAC again. */
     @Volatile private var directRetryAtMs = 0L
+
+    /** The next open follows a policy change that still wants Direct USB: only the DAC's settle applies. */
+    @Volatile private var policyReopenDirect = false
 
     private fun usbDirectAttached() =
         appContextForApprovals?.let(UsbDirectDevices::manager)?.let(UsbDirectDevices::audioDevice) != null
@@ -1249,7 +1341,7 @@ internal object BitPerfectOutput {
                 // transport reports the DAC as busy and the ladder moves on.
                 handback.start(UsbHandback.CLOSING_RETRY_MS)
                 // A retry waits on the same short step, not on Android.
-                if (retrying) {
+                if (retrying || policyReopenDirect) {
                     directRetryAtMs = android.os.SystemClock.elapsedRealtime() + UsbHandback.CLOSING_RETRY_MS
                 }
             } else if (error.awaitsHandback) {
@@ -1683,7 +1775,7 @@ internal object BitPerfectOutput {
         val transport = active as? UsbDirectTransport ?: return false
         val context = appContextForApprovals ?: return false
         val dac = attachedDirectDac(context) ?: return false
-        if (!isPolicyCurrent(transport) || dacMemory(context).reconnectsOnRateChange(dac)) return false
+        if (policyChange(transport) != null || dacMemory(context).reconnectsOnRateChange(dac)) return false
         if (!transport.park()) return false
         val expiry = parkTimer.schedule({ expireParked(transport) }, PARK_MS, TimeUnit.MILLISECONDS)
         parkedStream = Parked(transport, requester, activeUsbPolicy, expiry)

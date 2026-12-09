@@ -1,0 +1,349 @@
+package com.music.bitchord.playback.audio.bitperfect
+
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.audio.AudioSink
+import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.data.settings.WiredHiResDriver
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.ANDROID_MIXER
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.DIRECT_PCM
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.USB_DIRECT
+import com.music.bitchord.playback.audio.bitperfect.route.AndroidUsbSnapshot
+import com.music.bitchord.playback.audio.bitperfect.route.DeviceSnapshot
+import com.music.bitchord.playback.audio.bitperfect.route.OutputRoutePlanner
+import com.music.bitchord.playback.audio.bitperfect.route.OutputSupervisor
+import com.music.bitchord.playback.audio.bitperfect.route.RouteMemory
+import com.music.bitchord.playback.audio.bitperfect.route.RoutingInputs
+import com.music.bitchord.playback.audio.bitperfect.route.SettingsSnapshot
+import com.music.bitchord.playback.audio.bitperfect.route.StreamFormat
+import com.music.bitchord.playback.audio.bitperfect.route.UsbDirectSnapshot
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * Sequences of real events (mode switches, permission, plugs, faults, track changes) through the
+ * real planner, supervisor, memory and sink. The two paths that must keep playing are Direct USB
+ * and Direct Hi-Res PCM: normal output is only ever reached when the whole ladder of the chosen
+ * mode failed, or the mode is OFF.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+class OutputScenarioTest {
+
+    /** [BitPerfectOutput] without Android: the planner, supervisor and memory are the real ones. */
+    private class World(var mode: BitPerfectMode, var sdk: Int = 34) : BitPerfectOutputs {
+        var now = 0L
+        val memory = RouteMemory { now }
+        private val supervisor = OutputSupervisor(memory)
+        val handback = UsbHandback { now }
+        var androidListed = true
+        var permission = true
+        var revision = 0
+        val refuse = mutableMapOf<BitPerfectDriver, FailureKind>()
+        var refuseRate: Int? = null
+        val attempts = mutableListOf<BitPerfectDriver>()
+        val opened = mutableListOf<BitPerfectAudioSinkTest.FakeTransport>()
+        val recovered = mutableListOf<TransportFailure>()
+        private var openedMode: BitPerfectMode? = null
+        private var openedRevision = 0
+        private var policyReopenDirect = false
+        private var retryAt = 0L
+
+        fun plan(rate: Int, channels: Int, bits: Int, ignoreTransient: Boolean = false) = OutputRoutePlanner.plan(
+            RoutingInputs(
+                SettingsSnapshot(mode, WiredHiResDriver.AUTO, convert = false),
+                DeviceSnapshot(
+                    sdkInt = sdk,
+                    usbDirect = UsbDirectSnapshot("/dev/usb", permission, true, UsbVolumeMode.HARDWARE),
+                    androidUsb = AndroidUsbSnapshot(
+                        "android:7", mixerExact = true, directDepths = mapOf(rate to setOf(16, 24, 32)),
+                    ).takeIf { androidListed },
+                ),
+                StreamFormat(rate, channels, bits),
+            ),
+        ) { memory.blocked(it, ignoreTransient) }
+
+        /** As [BitPerfectOutput.plan]: when everything is held back for a while, the best gets its try. */
+        private fun planned(rate: Int, channels: Int, bits: Int) =
+            plan(rate, channels, bits).takeIf { it.candidates.isNotEmpty() }
+                ?: plan(rate, channels, bits, ignoreTransient = true)
+
+        override fun canOpen(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) =
+            planned(sampleRate, channels, sourceBits).candidates.isNotEmpty() || normalOutputPending()
+
+        override fun open(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any): BitPerfectTransport {
+            policyReopenDirect = false
+            return supervisor.open(planned(sampleRate, channels, sourceBits)) { candidate ->
+                attempts += candidate.driver
+                val claimed = candidate.driver == USB_DIRECT
+                val kind = refuse[candidate.driver] ?: FailureKind.FORMAT_REJECTED.takeIf { refuseRate == sampleRate }
+                if (kind != null) {
+                    if (claimed) handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
+                    throw BitPerfectTransportException("refused", kind = kind, awaitsHandback = claimed)
+                }
+                if (claimed) androidListed = false
+                openedMode = mode
+                openedRevision = revision
+                BitPerfectAudioSinkTest.FakeTransport(sampleRate, channels, 16, driver = candidate.driver)
+                    .also(opened::add)
+            }
+        }
+
+        override fun newStream() = supervisor.newStream()
+
+        /** As [BitPerfectOutput] decides it for a Direct USB stream. */
+        override fun policyChange(transport: BitPerfectTransport): String? = when {
+            transport.driver != USB_DIRECT -> null
+            mode != USB_DIRECT_MODE -> "mode now ${mode.name}"
+            revision != openedRevision -> "usb settings changed"
+            else -> null
+        }
+
+        override fun isPolicyCurrent(transport: BitPerfectTransport) = policyChange(transport) == null
+
+        override fun recover(transport: BitPerfectTransport, reason: TransportFailure, requester: Any): Boolean {
+            recovered += reason
+            if (reason.policy) {
+                policyReopenDirect = mode == USB_DIRECT_MODE
+                if (policyReopenDirect) retryAt = now + UsbHandback.FAILED_CLAIM_SETTLE_MS
+                return true
+            }
+            return supervisor.recordFailure(reason.kind, mayRetry = false)
+        }
+
+        override fun reopenPending() =
+            if (supervisor.retrying || policyReopenDirect) now < retryAt else normalOutputPending()
+
+        override fun release(requester: Any) {
+            if (opened.lastOrNull()?.driver == USB_DIRECT) handback.start()
+        }
+
+        override fun publish(status: BitPerfectOutput.Status, requester: Any) = Unit
+        override fun publishIdle(requester: Any) = Unit
+        override fun normalOutputPending() = handback.pending { androidListed }
+    }
+
+    private class Playback(val world: World, private val rate: Int = 48_000) {
+        val normal = BitPerfectAudioSinkTest.RecordingSink()
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(world) { world.now })
+        private val input: ByteBuffer = ByteBuffer.allocateDirect(24).order(ByteOrder.LITTLE_ENDIAN).apply {
+            repeat(12) { putShort(it.toShort()) }
+            flip()
+        }
+
+        fun start() {
+            router.configure(
+                AudioSink.AudioSinkConfig.Builder(
+                    Format.Builder().setSampleMimeType(MimeTypes.AUDIO_RAW).setPcmEncoding(C.ENCODING_PCM_16BIT)
+                        .setSampleRate(rate).setChannelCount(2).build(),
+                ).build(),
+            )
+            router.play()
+        }
+
+        fun offer() = router.handleBuffer(input, 0, 1)
+
+        /** The next decoded buffer of the track, after what was heard has been retired. */
+        fun offerNext() = router.handleBuffer(
+            ByteBuffer.allocateDirect(24).order(ByteOrder.LITTLE_ENDIAN).apply {
+                repeat(12) { putShort(it.toShort()) }
+                flip()
+            },
+            0, 1,
+        )
+
+        fun tick() = router.getCurrentPositionUs(false)
+
+        fun pump(times: Int = 3, step: Long = UsbHandback.FAILED_CLAIM_SETTLE_MS + 1) {
+            repeat(times) {
+                world.now += step
+                tick()
+            }
+        }
+
+        val allSamples = (0..11).map(Int::toShort)
+    }
+
+    private companion object {
+        val USB_DIRECT_MODE = BitPerfectMode.USB_DIRECT
+    }
+
+    // ---- Direct USB: our own decisions never cost the track its exclusive output ----------------
+
+    @Test
+    fun modeSwitchedToAndroidUsbMidTrackReopensOnTheAndroidPathNotNormalOutput() {
+        val play = Playback(World(BitPerfectMode.USB_DIRECT))
+        play.start()
+        assertTrue(play.offer())
+        assertEquals(USB_DIRECT, play.world.opened.last().driver)
+
+        play.world.mode = BitPerfectMode.USB_ANDROID
+        play.tick()
+        assertTrue(play.world.recovered.single().policy)
+        play.world.androidListed = true
+        play.pump()
+
+        assertEquals(listOf(USB_DIRECT, ANDROID_MIXER), play.world.attempts)
+        assertTrue(play.router.isBitPerfect)
+        assertTrue(play.normal.samples.isEmpty())
+    }
+
+    @Test
+    fun usbSettingsChangedMidTrackReopensDirectUsbAndBlocksNothing() {
+        val play = Playback(World(BitPerfectMode.USB_DIRECT))
+        play.start()
+        assertTrue(play.offer())
+        val first = play.world.plan(48_000, 2, 16).candidates.first()
+
+        play.world.revision++
+        play.tick()
+        play.pump()
+
+        assertEquals(listOf(USB_DIRECT, USB_DIRECT), play.world.attempts)
+        assertTrue(play.router.isBitPerfect)
+        assertTrue(play.normal.samples.isEmpty())
+        assertNull(play.world.memory.blocked(first))
+    }
+
+    @Test
+    fun modeSwitchedToOffIsTheOneChangeThatEndsOnNormalOutput() {
+        val play = Playback(World(BitPerfectMode.USB_DIRECT))
+        play.start()
+        assertTrue(play.offer())
+
+        play.world.mode = BitPerfectMode.OFF
+        play.tick()
+        play.world.androidListed = true
+        play.pump()
+        assertTrue(play.offer())
+
+        assertFalse(play.router.isBitPerfect)
+        assertEquals(play.allSamples, play.normal.samples)
+    }
+
+    @Test
+    fun aRouteThatKeepsBeingReplacedWithinOneStreamEndsOnNormalOutput() {
+        val play = Playback(World(BitPerfectMode.USB_DIRECT))
+        play.start()
+        assertTrue(play.offer())
+        repeat(6) {
+            // Audio is heard between the changes, so the silence cap never runs.
+            play.world.opened.last().advance(3)
+            play.tick()
+            play.world.revision++
+            play.tick()
+            play.pump()
+        }
+        play.world.androidListed = true
+        play.pump()
+        assertTrue(play.offerNext())
+        assertFalse(play.router.isBitPerfect)
+        assertEquals(play.allSamples, play.normal.samples)
+        // Three re-plans were granted before the fourth change became final.
+        assertEquals(4, play.world.attempts.count { it == USB_DIRECT })
+    }
+
+    // ---- The permission dialog -----------------------------------------------------------------
+
+    @Test
+    fun cancelledPermissionPlaysTheAndroidPathAtOnceAndALateGrantReturnsToDirectUsb() {
+        val world = World(BitPerfectMode.USB_DIRECT).apply { permission = false }
+        val first = Playback(world)
+        first.start()
+        assertTrue(first.offer())
+        // Direct USB never claimed the DAC: no handback, no silence, no normal output.
+        assertEquals(listOf(ANDROID_MIXER), world.attempts)
+        assertTrue(first.router.isBitPerfect)
+        assertTrue(first.normal.samples.isEmpty())
+
+        world.permission = true
+        world.revision++
+        first.router.reset()
+        val next = Playback(world)
+        next.start()
+        assertTrue(next.offer())
+        assertEquals(USB_DIRECT, world.opened.last().driver)
+    }
+
+    // ---- Ladders and memory across tracks --------------------------------------------------------
+
+    @Test
+    fun androidChainThatFailedOnOneTrackStartsFromTheTopOnTheNextOne() {
+        val world = World(BitPerfectMode.USB_ANDROID).apply {
+            refuse[ANDROID_MIXER] = FailureKind.IO
+            refuse[DIRECT_PCM] = FailureKind.IO
+        }
+        val first = Playback(world)
+        first.start()
+        assertTrue(first.offer())
+        assertFalse(first.router.isBitPerfect)
+        // The mixer, then every depth Direct PCM offers for the 16-bit track.
+        assertEquals(listOf(ANDROID_MIXER, DIRECT_PCM, DIRECT_PCM, DIRECT_PCM), world.attempts)
+
+        world.refuse.clear()
+        first.router.reset()
+        val second = Playback(world)
+        second.start()
+        assertTrue(second.offer())
+        assertEquals(ANDROID_MIXER, world.opened.last().driver)
+        assertTrue(second.router.isBitPerfect)
+    }
+
+    @Test
+    fun androidModeNeverFallsBackToDirectUsb() {
+        val world = World(BitPerfectMode.USB_ANDROID).apply {
+            refuse[ANDROID_MIXER] = FailureKind.IO
+            refuse[DIRECT_PCM] = FailureKind.IO
+        }
+        val play = Playback(world)
+        play.start()
+        assertTrue(play.offer())
+        assertFalse(USB_DIRECT in world.attempts)
+        assertEquals(play.allSamples, play.normal.samples)
+    }
+
+    @Test
+    fun aRateTheDacRejectedDoesNotPinTracksOfOtherRates() {
+        val world = World(BitPerfectMode.USB_ANDROID).apply { refuseRate = 96_000 }
+        val high = Playback(world, rate = 96_000)
+        high.start()
+        assertTrue(high.offer())
+        assertFalse(high.router.isBitPerfect)
+        high.router.reset()
+
+        world.refuseRate = null
+        val normalRate = Playback(world, rate = 48_000)
+        normalRate.start()
+        assertTrue(normalRate.offer())
+        assertEquals(ANDROID_MIXER, world.opened.last().driver)
+        assertTrue(normalRate.router.isBitPerfect)
+    }
+
+    // ---- A long pause (a cast, a call) and the way back ----------------------------------------------
+
+    @Test
+    fun aLongPauseReleasesTheDacAndTheNextPlayOpensTheTopOfTheLadderAgain() {
+        val world = World(BitPerfectMode.USB_DIRECT)
+        val play = Playback(world)
+        play.start()
+        assertTrue(play.offer())
+        play.router.pause()
+        world.now = BitPerfectAudioSink.IDLE_RELEASE_MS
+        play.tick()
+        assertTrue(world.opened.single().released)
+
+        world.androidListed = false
+        world.now += UsbHandback.LIMIT_MS
+        play.router.play()
+        assertTrue(play.offer())
+        play.pump()
+        assertEquals(USB_DIRECT, world.opened.last().driver)
+        assertTrue(play.normal.samples.isEmpty())
+    }
+}

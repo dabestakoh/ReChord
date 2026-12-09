@@ -69,7 +69,7 @@ internal class OutputTriggers(
             // Only fold USB removal if the physical USB device is still attached (kernel driver handoff),
             // never when the user physically unplugged the USB DAC.
             val usbStillAttached = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null
-            if (usbStillAttached && foldUsbHandoff(removedDevices)) return
+            if (usbStillAttached && foldUsbHandoff(removedDevices, claimInFlight = true)) return
             BitPerfectOutput.refreshReady(context)
             if (OutputTriggerPolicy.ignoresRemoval(BitPerfectOutput.hasActiveDirectUsb, onlyUsb(removedDevices))) return
             val unused = OutputTriggerPolicy.removalLeavesOutput(
@@ -97,11 +97,17 @@ internal class OutputTriggers(
     private fun onlyUsb(devices: Array<AudioDeviceInfo>) =
         devices.all { AudioRouting.kindOf(it.type) == AudioRouting.Kind.USB }
 
-    private fun foldUsbHandoff(devices: Array<AudioDeviceInfo>): Boolean {
+    /**
+     * [claimInFlight]: a USB output leaving is also what Direct USB's own claim does before the
+     * stream is registered as open, so a removal is always folded as before.
+     */
+    private fun foldUsbHandoff(devices: Array<AudioDeviceInfo>, claimInFlight: Boolean = false): Boolean {
         val folds = OutputTriggerPolicy.foldsUsbHandoff(
             onlyUsb = devices.isNotEmpty() && onlyUsb(devices),
             mode = AppSettings.bitPerfectMode.value,
             handbackRecent = BitPerfectOutput.directHandbackRecent,
+            exclusivePlaying = claimInFlight ||
+                BitPerfectOutput.hasActiveDirectUsb || BitPerfectOutput.status.value.active,
         )
         if (folds) {
             BitPerfectOutput.refreshReady(context)

@@ -85,5 +85,58 @@ class RouteMemoryTest {
         assertEquals(SkipReason.STALLED, memory.blocked(usb.copy(sampleRate = usb.sampleRate + 128)))
     }
 
+    @Test fun aNewStreamForgetsWhatOnlyFailedInPassingButNotARejectedFormat() {
+        val rejected = candidate(BitPerfectDriver.DIRECT_PCM)
+        memory.record(usb, FailureKind.IO)
+        memory.record(mixer, FailureKind.TIMEOUT)
+        memory.record(rejected, FailureKind.FORMAT_REJECTED)
+        memory.newStream()
+        assertNull(memory.blocked(usb))
+        assertEquals(SkipReason.STALLED, memory.blocked(mixer))
+        assertEquals(SkipReason.UNSUPPORTED, memory.blocked(rejected))
+    }
+
+    @Test fun theOneTryPerTrackIgnoresOnlyBlocksThatWillExpire() {
+        val rejected = candidate(BitPerfectDriver.DIRECT_PCM)
+        memory.record(usb, FailureKind.IO)
+        memory.record(mixer, FailureKind.TIMEOUT)
+        memory.record(rejected, FailureKind.FORMAT_REJECTED)
+        assertNull(memory.blocked(usb, ignoreTransient = true))
+        assertNull(memory.blocked(mixer, ignoreTransient = true))
+        assertEquals(SkipReason.UNSUPPORTED, memory.blocked(rejected, ignoreTransient = true))
+    }
+
+    @Test fun anOpenedCandidateIsForgotten() {
+        memory.record(mixer, FailureKind.TIMEOUT)
+        memory.forget(mixer)
+        assertNull(memory.blocked(mixer))
+    }
+
+    @Test fun aReattachedDacDropsItsAndroidSideEntriesToo() {
+        val direct = candidate(BitPerfectDriver.DIRECT_PCM).copy(attachment = RouteMemory.ANDROID_ATTACHMENT + "7")
+        val wired = candidate(BitPerfectDriver.DIRECT_PCM).copy(attachment = "wired:jack")
+        memory.record(direct, FailureKind.FORMAT_REJECTED)
+        memory.record(wired, FailureKind.FORMAT_REJECTED)
+        memory.record(usb, FailureKind.FORMAT_REJECTED)
+        val before = memory.usbRevision
+        memory.invalidateUsb()
+        assertEquals(before + 1, memory.usbRevision)
+        assertNull(memory.blocked(direct))
+        assertNull(memory.blocked(usb))
+        assertEquals(SkipReason.UNSUPPORTED, memory.blocked(wired))
+    }
+
+    @Test fun theLogSaysWhatAboutTheDacChanged() {
+        val a = RouteMemory.UsbAttachment(4, "dac", permitted = false, fixedApproved = false)
+        memory.updateUsb(RouteMemory.UsbSettings(a, softwareVolume = false))
+        assertEquals("first seen", memory.lastUsbChange)
+        memory.updateUsb(RouteMemory.UsbSettings(a.copy(permitted = true), softwareVolume = false))
+        assertEquals("permission false->true", memory.lastUsbChange)
+        memory.updateUsb(RouteMemory.UsbSettings(a.copy(permitted = true), softwareVolume = true))
+        assertEquals("software volume false->true", memory.lastUsbChange)
+        memory.updateUsb(RouteMemory.UsbSettings(null, softwareVolume = true))
+        assertEquals("DAC detached", memory.lastUsbChange)
+    }
+
     private fun candidate(driver: BitPerfectDriver) = RouteCandidate(driver, "attachment", 48_000, 2, 32, false)
 }

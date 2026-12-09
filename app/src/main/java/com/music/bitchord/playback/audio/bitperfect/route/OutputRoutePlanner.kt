@@ -29,7 +29,12 @@ internal sealed interface RouteStep {
 }
 
 /** Steps in priority order. Normal output is the implicit last resort after all of them. */
-internal data class RoutePlan(val mode: BitPerfectMode, val steps: List<RouteStep>) {
+internal data class RoutePlan(
+    val mode: BitPerfectMode,
+    val steps: List<RouteStep>,
+    /** Planned with the passing blocks ignored (the one try per stream); see [RouteMemory.blocked]. */
+    val ignoredTransient: Boolean = false,
+) {
     val candidates: List<RouteCandidate> = steps.mapNotNull { (it as? RouteStep.Try)?.candidate }
     val skipped: List<RouteSkip> = steps.mapNotNull { (it as? RouteStep.Skip)?.skip }
 }

@@ -1,7 +1,9 @@
 package com.music.bitchord.playback.audio.bitperfect
 
 import com.music.bitchord.data.AppDiagnostics
+import com.music.bitchord.playback.audio.bitperfect.route.RoutePlan
 import com.music.bitchord.playback.audio.bitperfect.route.RouteSkip
+import com.music.bitchord.playback.audio.bitperfect.route.RouteStep
 
 /**
  * What the exported log says about the exclusive outputs. Everything here is written only when
@@ -10,10 +12,12 @@ import com.music.bitchord.playback.audio.bitperfect.route.RouteSkip
  */
 internal object OutputDiagnostics {
     private const val MAX_ATTEMPTS = 480
+    private const val MAX_DISTINCT = 32
     private val allowed = Regex("[^A-Za-z0-9_@:;/=. |-]")
     private val opens = HashMap<String, Int>()
     private val failures = HashMap<String, Int>()
     private val passedOver = HashSet<String>()
+    private val normalWithDac = LinkedHashSet<String>()
     private var lastOpen: String? = null
     private var lastPassedOver: String? = null
 
@@ -151,8 +155,48 @@ internal object OutputDiagnostics {
         }
     }
 
+    /** Each step of a plan as `DRIVER:why` (skipped) or `DRIVER@rate/bits` (offered). */
+    fun ladder(plan: RoutePlan): List<String> = plan.steps.map { step ->
+        when (step) {
+            is RouteStep.Skip -> "${step.skip.driver.name}:${step.skip.reason.name}" +
+                (step.skip.bits?.let { "@${it}b" } ?: "")
+            is RouteStep.Try -> "${step.candidate.driver.name}@${step.candidate.sampleRate}/${step.candidate.bits}" +
+                if (step.candidate.convert) "c" else ""
+        }
+    }
+
+    /**
+     * Why a stream plays on normal output while a USB DAC is attached: the one place that says
+     * what the ladder looked like. Numbers and fixed codes only.
+     */
+    fun normalWithDacLine(
+        reason: String,
+        configured: String,
+        effective: String,
+        picked: String,
+        newest: String,
+        sdk: Int,
+        androidListed: Boolean,
+        directPermission: Boolean?,
+        ladder: List<String>,
+    ): String = "normal output with a DAC attached: reason=${sanitize(reason, 48)}, configured=$configured, " +
+        "effective=$effective, picked=$picked, newest=$newest, sdk=$sdk, androidUsbListed=" +
+        "${if (androidListed) "yes" else "no"}, directPermission=" +
+        "${directPermission?.let { if (it) "yes" else "no" } ?: "unknown"}, ladder=" +
+        (if (ladder.isEmpty()) "none" else ladder.joinToString(";")).let { sanitize(it, 360) }
+
+    /** Once per distinct line for the process, so a repeated cause is not written per track. */
+    fun recordOnce(line: String) {
+        synchronized(this) {
+            if (!normalWithDac.add(line)) return
+            if (normalWithDac.size > MAX_DISTINCT) normalWithDac.remove(normalWithDac.first())
+        }
+        AppDiagnostics.recordUsb(line)
+    }
+
     @Synchronized
     internal fun resetForTest() {
+        normalWithDac.clear()
         opens.clear()
         failures.clear()
         passedOver.clear()
