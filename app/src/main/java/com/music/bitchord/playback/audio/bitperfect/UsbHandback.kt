@@ -28,6 +28,10 @@ internal class UsbHandback(private val clock: () -> Long) {
     val recent: Boolean
         get() = release?.let { clock() - it.atMs <= LIMIT_MS } == true
 
+    /** Time since the direct driver let go of the DAC; null with no release on record. */
+    val sinceReleaseMs: Long?
+        get() = release?.let { clock() - it.atMs }
+
     fun pending(outputListed: () -> Boolean): Boolean {
         val current = release ?: return false
         val elapsed = clock() - current.atMs

@@ -74,6 +74,32 @@ class OutputDiagnosticsTest {
     }
 
     @Test
+    fun speedRatioIsOneAtEveryRateForFramesPlayedAtThatRate() {
+        // Frames confirmed in 4 s at the rate itself: 44.1 and 96 kHz, and the 32-bit-only DAC's rates.
+        for (rate in intArrayOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000)) {
+            assertEquals(1.0, UsbHealth.speedRatio(rate * 4L, 4_000_000_000L, rate), 1e-9)
+        }
+        // A real shortfall shows as itself: 6.5 % missing frames read as 0.935.
+        assertEquals(0.935, UsbHealth.speedRatio((96_000 * 4L * 0.935).toLong(), 4_000_000_000L, 96_000), 1e-4)
+    }
+
+    @Test
+    fun speedWindowReportsOnlyOutsideTheToleranceAndRestartsEachWindow() {
+        val window = com.music.bitchord.playback.audio.bitperfect.usb.SpeedWindow()
+        val s = 1_000_000_000L
+        window.tick(s, 0, advanced = true, steady = true, rate = 44_100)
+        window.tick(2 * s, 44_100, advanced = true, steady = true, rate = 44_100)
+        // 2.9 % short is inside the tolerance; 3.1 % short is outside it.
+        val inside = window.tick(6 * s, 44_100 + (44_100 * 4 * 0.971).toLong(), advanced = true, steady = true, rate = 44_100)!!
+        assertTrue(kotlin.math.abs(inside.ratio - 1.0) <= UsbHealth.SPEED_TOLERANCE)
+        val base = 44_100 + (44_100 * 4 * 0.971).toLong()
+        val outside = window.tick(10 * s, base + (44_100 * 4 * 0.969).toLong(), advanced = true, steady = true, rate = 44_100)!!
+        assertTrue(kotlin.math.abs(outside.ratio - 1.0) > UsbHealth.SPEED_TOLERANCE)
+        // The next window starts where the last one ended.
+        assertEquals(null, window.tick(11 * s, base + (44_100 * 4 * 0.969).toLong() + 44_100, advanced = true, steady = true, rate = 44_100))
+    }
+
+    @Test
     fun healthReadsFeedbackCounters() {
         val health = UsbHealth.of(intArrayOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 1923))
         assertEquals(7, health.feedbackOff)

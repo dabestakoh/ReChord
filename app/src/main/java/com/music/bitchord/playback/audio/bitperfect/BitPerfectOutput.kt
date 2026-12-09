@@ -20,6 +20,7 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.audio.bitperfect.route.AndroidUsbSnapshot
+import com.music.bitchord.playback.audio.bitperfect.route.AndroidWarmup
 import com.music.bitchord.playback.audio.bitperfect.route.DeviceProfiles
 import com.music.bitchord.playback.audio.bitperfect.route.DeviceSnapshot
 import com.music.bitchord.playback.audio.bitperfect.route.OutputRoutePlanner
@@ -31,6 +32,7 @@ import com.music.bitchord.playback.audio.bitperfect.route.RoutingInputs
 import com.music.bitchord.playback.audio.bitperfect.route.SettingsSnapshot
 import com.music.bitchord.playback.audio.bitperfect.route.SkipReason
 import com.music.bitchord.playback.audio.bitperfect.route.StreamFormat
+import com.music.bitchord.playback.audio.bitperfect.route.UsbArrival
 import com.music.bitchord.playback.audio.bitperfect.route.UsbDirectSnapshot
 import com.music.bitchord.playback.audio.bitperfect.route.WiredSnapshot
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbDescriptors
@@ -479,6 +481,8 @@ internal object BitPerfectOutput {
 
             override fun newStream() {
                 policyReopenDirect = false
+                androidPollAtMs = 0L
+                androidWaitStartedAtMs = null
                 supervisor.newStream()
             }
 
@@ -515,7 +519,9 @@ internal object BitPerfectOutput {
             }
 
             override fun reopenPending(): Boolean =
-                if (supervisor.retrying || policyReopenDirect) {
+                if (android.os.SystemClock.elapsedRealtime() < androidPollAtMs) {
+                    true
+                } else if (supervisor.retrying || policyReopenDirect) {
                     android.os.SystemClock.elapsedRealtime() < directRetryAtMs
                 } else {
                     normalOutputPending()
@@ -672,6 +678,9 @@ internal object BitPerfectOutput {
                 routeMemory.invalidateUsb()
                 // A DAC that is really gone has nothing to wait for.
                 handback.clear()
+                usbArrival.clear()
+                androidPollAtMs = 0L
+                androidWaitStartedAtMs = null
                 leadHeard = null
                 parked?.takeIf { it.usbDeviceId == deviceId }?.let {
                     it.markDetached()
@@ -758,6 +767,9 @@ internal object BitPerfectOutput {
                 usb.deviceId, usb.deviceName, manager.hasPermission(usb), isFixedVolumeApproved(context, usb),
             )
         } else null
+        // A DAC newly attached starts the window in which Android may not yet offer its outputs.
+        // The first look only records what is already there.
+        usbArrival.look(attachment?.deviceId, android.os.SystemClock.elapsedRealtime())
         val usbSettings = RouteMemory.UsbSettings(attachment, AppSettings.usbSoftwareVolume.value)
         if (routeMemory.updateUsb(usbSettings)) routeExhausted = false
         return usbSettings
@@ -982,8 +994,8 @@ internal object BitPerfectOutput {
             val retry = planWith(true)
             if (retry.candidates.isNotEmpty()) plan = retry
         }
-        // While the DAC is between drivers its absence proves nothing.
-        if (!normalOutputPending(context)) {
+        // While the DAC is between drivers, or Android has not offered its outputs yet, absence proves nothing.
+        if (!normalOutputPending(context) && !androidWarming(context, plan)) {
             routeExhausted = OutputRoutePlanner.exhausted(plan, inputs.format.channels, routeExhausted)
             recomputeReady()
         }
@@ -1029,9 +1041,11 @@ internal object BitPerfectOutput {
         val plan = plan(context, routingInputs(context, audio, format))
         offerBlockedApproval(context, plan)
         if (plan.candidates.isNotEmpty()) return true
-        // The DAC's Android outputs are only missing for a moment: [open] waits for them.
-        val waits = (plan.mode == BitPerfectMode.USB_DIRECT || plan.mode == BitPerfectMode.USB_ANDROID) &&
-            channels in 1..2 && normalOutputPending(context)
+        // The DAC's Android outputs are only missing for a moment: [open] waits for them. The same
+        // just after a release or a plug, when an empty plan is not yet an answer (see [AndroidWarmup]).
+        val waits = channels in 1..2 &&
+            (((plan.mode == BitPerfectMode.USB_DIRECT || plan.mode == BitPerfectMode.USB_ANDROID) &&
+                normalOutputPending(context)) || androidWarming(context, plan))
         // Mode OFF (a picked speaker, Bluetooth, HDMI) and more than two channels are choices, not faults.
         if (!waits && plan.mode != BitPerfectMode.OFF && channels in 1..2) {
             recordNormalWithDac(context, audio, "no output of the plan can open", plan, format)
@@ -1108,6 +1122,8 @@ internal object BitPerfectOutput {
         val inputs = routingInputs(context, audio, format)
         val plan = plan(context, inputs)
         offerBlockedApproval(context, plan)
+        val warming = androidWarming(context, plan)
+        noteWarmupEnd(plan, warming)
         if (plan.ignoredTransient) {
             OutputDiagnostics.recordOnce(
                 "retrying outputs held back after an earlier fault: ${OutputDiagnostics.ladder(plan).joinToString(",")}",
@@ -1135,6 +1151,15 @@ internal object BitPerfectOutput {
             // Only a claim still waiting for the previous release keeps the short settle.
             if (!(error.awaitsHandback && error.message == UsbDirectTransport.CLOSING_MESSAGE)) {
                 policyReopenDirect = false
+            }
+            if (!error.awaitsHandback && warming) {
+                // Android may not offer the DAC's outputs yet: ask again shortly, until the window ends.
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (androidWaitStartedAtMs == null) androidWaitStartedAtMs = now
+                androidPollAtMs = now + AndroidWarmup.POLL_MS
+                throw BitPerfectTransportException(
+                    error.message.orEmpty(), error, error.kind, awaitsHandback = true,
+                )
             }
             if (!error.awaitsHandback &&
                 (plan.mode == BitPerfectMode.USB_DIRECT || plan.mode == BitPerfectMode.USB_ANDROID) &&
@@ -1255,6 +1280,43 @@ internal object BitPerfectOutput {
 
     /** The next open follows a policy change that still wants Direct USB: only the DAC's settle applies. */
     @Volatile private var policyReopenDirect = false
+
+    /** When a USB DAC was last seen newly attached (not at the first look); see [AndroidWarmup]. */
+    private val usbArrival = UsbArrival()
+
+    /** While a stream waits for Android's outputs to be offered, the next plan is made at this time. */
+    @Volatile private var androidPollAtMs = 0L
+
+    /** When the current wait for Android's outputs began; null when none is under way. */
+    @Volatile private var androidWaitStartedAtMs: Long? = null
+
+    /** Time since the DAC was released by Direct USB or attached, whichever is the more recent. */
+    private fun androidWarmupSince(): Long? {
+        val now = android.os.SystemClock.elapsedRealtime()
+        return AndroidWarmup.sinceChange(handback.sinceReleaseMs, usbArrival.seenAtMs?.let { now - it })
+    }
+
+    private fun usbAttachedNow(context: Context) =
+        UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null
+
+    /** Whether [plan] is empty only because Android may not offer the DAC's outputs yet. */
+    private fun androidWarming(context: Context, plan: RoutePlan) =
+        AndroidWarmup.waits(plan.mode, usbAttachedNow(context), plan.candidates.isNotEmpty(), androidWarmupSince())
+
+    /** One line when a wait for Android's outputs ends, so a log shows whether it was worth it. */
+    private fun noteWarmupEnd(plan: RoutePlan, warming: Boolean) {
+        val began = androidWaitStartedAtMs ?: return
+        if (warming && plan.candidates.isEmpty()) return
+        androidWaitStartedAtMs = null
+        val waited = android.os.SystemClock.elapsedRealtime() - began
+        com.music.bitchord.data.AppDiagnostics.recordUsb(
+            if (plan.candidates.isNotEmpty()) {
+                "Android offered the DAC's outputs after waiting $waited ms"
+            } else {
+                "Android offered no output for the DAC after waiting $waited ms"
+            },
+        )
+    }
 
     private fun usbDirectAttached() =
         appContextForApprovals?.let(UsbDirectDevices::manager)?.let(UsbDirectDevices::audioDevice) != null
