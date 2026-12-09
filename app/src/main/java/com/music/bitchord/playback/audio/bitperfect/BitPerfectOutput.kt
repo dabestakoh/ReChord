@@ -907,20 +907,30 @@ internal object BitPerfectOutput {
         }
         val profiles = if (device != null && Build.VERSION.SDK_INT >= 31) {
             device.audioProfiles.map { profile ->
-                "${MixerTransport.bits(profile.format)}@${profile.sampleRates.take(4).joinToString(",")}"
+                "${OutputDiagnostics.encodingName(profile.format)}@${profile.sampleRates.sorted().joinToString(",")}"
             }
         } else {
             emptyList()
         }
+        // An empty list means Android lists no limit; otherwise Android resamples a rate that is not in it.
+        val rates = device?.sampleRates?.toSet().orEmpty()
+        val rateListed = when {
+            device == null -> "unknown"
+            rates.isEmpty() -> "any"
+            transport.sampleRate in rates -> "yes"
+            else -> "no"
+        }
         return OutputDiagnostics.androidUsbDetail(
             usbIds = usb?.let { "${UsbDescriptors.hex4(it.vendorId)}:${UsbDescriptors.hex4(it.productId)}" },
+            mixerStatus = device?.let { MixerTransport.mixerStatus(audio, it) } ?: "no usb output",
             mixer = mixer,
-            encodings = device?.encodings?.map { MixerTransport.bits(it).takeIf { bits -> bits > 0 }?.toString() ?: "x$it" }
-                .orEmpty(),
+            encodings = device?.encodings?.map(OutputDiagnostics::encodingName).orEmpty(),
             profiles = profiles,
             directDepths = directDepths(listOf(format.sampleRate), format.channels, cached = null)[format.sampleRate]
                 .orEmpty(),
             opened = transport.outputBits.takeIf { transport.driver == BitPerfectDriver.DIRECT_PCM },
+            rateListed = rateListed,
+            volume = "${audio.getStreamVolume(AudioManager.STREAM_MUSIC)}/${audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}",
             guardEngaged = mediaGuard.engaged,
         )
     }

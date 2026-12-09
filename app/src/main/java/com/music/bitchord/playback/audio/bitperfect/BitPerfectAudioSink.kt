@@ -99,6 +99,7 @@ internal class BitPerfectAudioSink(
         private set
     /** When the current output opened, until its first confirmed audio; see [SLOW_START_MS]. */
     private var openedAtMs: Long? = null
+    private var playedAtMs: Long? = null
     /** The fault being recovered from, until the next candidate opens with the retained PCM. */
     private var recovering: TransportFailure? = null
     private var listener: AudioSink.Listener? = null
@@ -753,17 +754,21 @@ internal class BitPerfectAudioSink(
                 if (converter != null) " (DAC limit, source ${input.sampleRate} Hz)" else "",
         )
         openedAtMs = clock()
+        playedAtMs = null
         publishStatus()
     }
 
     private fun noteFirstAudio() {
         val opened = openedAtMs ?: return
         openedAtMs = null
-        val took = clock() - opened
+        val now = clock()
+        val took = now - opened
         if (took < SLOW_START_MS) return
         val active = transport ?: return
+        val played = playedAtMs ?: now
+        val leadInMs = if (active.sampleRate > 0) leadFrames * 1000 / active.sampleRate else 0L
         com.music.bitchord.data.AppDiagnostics.recordUsb(
-            "slow start: ${active.driver.name} took $took ms from open to first audio",
+            OutputDiagnostics.slowStartLine(active.driver.name, took, played - opened, now - played, leadInMs),
         )
     }
 
@@ -792,6 +797,7 @@ internal class BitPerfectAudioSink(
     private fun startIfReady() {
         val active = transport ?: return
         if (!playing || started || acceptedWireFrames == 0L) return
+        playedAtMs = clock()
         active.play()
         started = true
     }

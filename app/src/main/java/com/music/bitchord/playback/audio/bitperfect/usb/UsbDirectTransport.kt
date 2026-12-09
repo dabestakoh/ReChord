@@ -266,6 +266,7 @@ internal class UsbDirectTransport private constructor(
         progressNs = System.nanoTime()
     }
 
+    private val openedAtMs = android.os.SystemClock.elapsedRealtime()
     private var seenHealth: IntArray? = null
     private var reportedUnderruns = false
     private var reportedRingCaps = false
@@ -302,7 +303,12 @@ internal class UsbDirectTransport private constructor(
         }
         if (!reportedUnderruns && health.underruns >= UsbHealth.UNDERRUN_REPORT) {
             reportedUnderruns = true
-            com.music.bitchord.data.AppDiagnostics.recordUsb("USB underruns: ${health.underruns} in this stream")
+            com.music.bitchord.data.AppDiagnostics.recordUsb(
+                OutputDiagnostics.audioTrackUnderrunLine(
+                    "USB_DIRECT", sampleRate, validBits, health.underruns,
+                    android.os.SystemClock.elapsedRealtime() - openedAtMs,
+                ).replace("AudioTrack underruns", "USB underruns"),
+            )
         }
         if (!reportedFeedback && health.feedbackOff >= UsbHealth.FEEDBACK_OFF_REPORT) {
             reportedFeedback = true
@@ -881,7 +887,7 @@ internal data class UsbHealth(
         "rateCheck=${rateCheckName(rateCheck)}, layoutShift=$layoutShift, reprogrammed=$reprogrammed"
 
     companion object {
-        const val UNDERRUN_REPORT = 20
+        const val UNDERRUN_REPORT = 3
         const val FEEDBACK_OFF_REPORT = 5
         /** Played frames over wall time must stay within this of the rate set. */
         const val SPEED_TOLERANCE = 0.03

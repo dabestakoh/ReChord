@@ -104,21 +104,55 @@ class OutputDiagnosticsTest {
     }
 
     @Test
-    fun androidUsbDetailIsBoundedNumbersOnly() {
+    fun androidUsbDetailNamesMixerStatusRatesAndVolume() {
         val line = OutputDiagnostics.androidUsbDetail(
             usbIds = "20b1:3008",
+            mixerStatus = "bitperfect 0 of 2",
             mixer = null,
-            encodings = listOf("32"),
-            profiles = listOf("32@44100,48000"),
+            encodings = listOf("float", "32"),
+            profiles = listOf("32@44100,48000,88200"),
             directDepths = setOf(32, 24),
-            opened = 24,
+            opened = 32,
+            rateListed = "yes",
+            volume = "7/15",
             guardEngaged = false,
         )
         assertEquals(
-            "android usb usb=20b1:3008, mixer=none, encodings=[32], profiles=[32@44100,48000], " +
-                "directDepths=[24,32], opened=24, mediaGuard=off",
+            "android usb usb=20b1:3008, mixer=bitperfect 0 of 2, encodings=[float,32], " +
+                "profiles=[32@44100,48000,88200], directDepths=[24,32], opened=32, rateListed=yes, volume=7/15, " +
+                "mediaGuard=off",
             line,
         )
+    }
+
+    @Test
+    fun underrunLinesAreReportedOnFirstAndOnGrowth() {
+        assertFalse(OutputDiagnostics.shouldReportUnderruns(0, 0))
+        assertTrue(OutputDiagnostics.shouldReportUnderruns(1, 0))
+        assertFalse(OutputDiagnostics.shouldReportUnderruns(3, 1))
+        assertTrue(OutputDiagnostics.shouldReportUnderruns(6, 1))
+        assertEquals(
+            "AudioTrack underruns: 2 on DIRECT_PCM 44100Hz/24bit, 120 ms after open",
+            OutputDiagnostics.audioTrackUnderrunLine("DIRECT_PCM", 44_100, 24, 2, 120),
+        )
+    }
+
+    @Test
+    fun slowStartLineSplitsTheWait() {
+        assertEquals(
+            "slow start: USB_DIRECT took 1916 ms from open to first audio " +
+                "(open to play 600 ms, play to audio 1316 ms, lead-in silence 500 ms)",
+            OutputDiagnostics.slowStartLine("USB_DIRECT", 1916, 600, 1316, 500),
+        )
+    }
+
+    @Test
+    fun encodingNamesAreBitsOrFloat() {
+        assertEquals("16", OutputDiagnostics.encodingName(android.media.AudioFormat.ENCODING_PCM_16BIT))
+        assertEquals("float", OutputDiagnostics.encodingName(android.media.AudioFormat.ENCODING_PCM_FLOAT))
+        assertEquals("24", OutputDiagnostics.encodingName(21))
+        assertEquals("32", OutputDiagnostics.encodingName(22))
+        assertEquals("x99", OutputDiagnostics.encodingName(99))
     }
 
     @Test

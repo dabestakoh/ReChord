@@ -76,19 +76,44 @@ internal object OutputDiagnostics {
      */
     fun androidUsbDetail(
         usbIds: String?,
+        mixerStatus: String,
         mixer: List<String>?,
         encodings: List<String>,
         profiles: List<String>,
         directDepths: Collection<Int>,
         opened: Int?,
+        rateListed: String,
+        volume: String,
         guardEngaged: Boolean,
     ): String = ("android usb" + (usbIds?.let { " usb=$it" } ?: "") +
-        ", mixer=" + (mixer?.takeIf { it.isNotEmpty() }?.take(8)?.joinToString(",", "[", "]") ?: "none") +
+        ", mixer=$mixerStatus" + (mixer?.takeIf { it.isNotEmpty() }?.take(8)?.joinToString(",", "[", "]") ?: "") +
         ", encodings=" + encodings.joinToString(",", "[", "]") +
-        ", profiles=" + profiles.take(6).joinToString(";", "[", "]") +
+        ", profiles=" + profiles.take(8).joinToString(";", "[", "]") +
         ", directDepths=" + directDepths.sorted().joinToString(",", "[", "]") +
         ", opened=" + (opened?.toString() ?: "none") +
-        ", mediaGuard=" + (if (guardEngaged) "engaged" else "off")).take(480)
+        ", rateListed=$rateListed, volume=$volume" +
+        ", mediaGuard=" + (if (guardEngaged) "engaged" else "off")).take(900)
+
+    /** An Android encoding as bits or a name; unknown codes keep their number. */
+    fun encodingName(encoding: Int): String = when (encoding) {
+        android.media.AudioFormat.ENCODING_PCM_8BIT -> "8"
+        android.media.AudioFormat.ENCODING_PCM_16BIT -> "16"
+        android.media.AudioFormat.ENCODING_PCM_FLOAT -> "float"
+        21 -> "24"
+        22 -> "32"
+        else -> "x$encoding"
+    }
+
+    /** Whether to write an AudioTrack underrun line: the first one, then each growth of [step] or more. */
+    fun shouldReportUnderruns(count: Int, reported: Int, step: Int = 5): Boolean =
+        count >= 1 && (reported == 0 || count - reported >= step)
+
+    fun audioTrackUnderrunLine(driver: String, rate: Int, bits: Int, count: Int, sinceOpenMs: Long): String =
+        "AudioTrack underruns: $count on $driver ${rate}Hz/${bits}bit, ${sinceOpenMs} ms after open"
+
+    fun slowStartLine(driver: String, totalMs: Long, openToPlayMs: Long, playToAudioMs: Long, leadInMs: Long): String =
+        "slow start: $driver took $totalMs ms from open to first audio " +
+            "(open to play $openToPlayMs ms, play to audio $playToAudioMs ms, lead-in silence $leadInMs ms)"
 
     @Synchronized
     fun noteOpened(driver: BitPerfectDriver, summary: String) {

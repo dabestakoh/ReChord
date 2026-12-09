@@ -76,6 +76,19 @@ class AppDiagnosticsTest {
     }
 
     @Test
+    fun aCrashFromAnotherBuildIsDroppedAndOneFromThisBuildKept() {
+        val file = File.createTempFile("crash", ".txt")
+        file.writeText("ReChord 1.10.12 (72, release)\nAndroid SDK 37\n\nUncaught exception", Charsets.UTF_8)
+        AppDiagnostics.dropStaleCrash(file, "ReChord 1.10.14 (74, release) build 142")
+        assertFalse(file.exists())
+        file.writeText("ReChord 1.10.14 (74, release) build 142\nAndroid SDK 37", Charsets.UTF_8)
+        AppDiagnostics.dropStaleCrash(file, "ReChord 1.10.14 (74, release) build 142")
+        assertTrue(file.exists())
+        file.delete()
+        AppDiagnostics.dropStaleCrash(file, "anything")
+    }
+
+    @Test
     fun snapshotIsPrintedAtExport() {
         AppDiagnostics.setSnapshot { "opens 3" }
         assertTrue(AppDiagnostics.usbSection().contains("Output snapshot\nopens 3"))

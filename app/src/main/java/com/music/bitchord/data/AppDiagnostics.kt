@@ -37,6 +37,7 @@ internal object AppDiagnostics {
     internal var nowMs: () -> Long = { System.nanoTime() / 1_000_000 }
 
     fun install(context: Context) {
+        dropStaleCrash(File(context.noBackupFilesDir, "last-app-crash.txt"), reportHeader().lineSequence().first())
         val crash = crashFile(context)
         configureUsbStore(File(context.noBackupFilesDir, "usb-events.txt"))
         val previous = Thread.getDefaultUncaughtExceptionHandler()
@@ -222,6 +223,25 @@ internal object AppDiagnostics {
     }.trimEnd()
 
     private fun recentEvents(): String = synchronized(events) { events.reversed().joinToString("\n\n") }
+
+    /**
+     * A stored crash belongs to the build that wrote it: its first line is that build's header. Once the
+     * app is another build (a newer release, or a newer Preview) the record is removed, so an export shows
+     * only crashes of the build in use.
+     */
+    internal fun dropStaleCrash(file: File, currentHeaderLine: String) {
+        runCatching {
+            if (!file.exists()) {
+                File(file.parentFile, "${file.name}.bak").delete()
+                return
+            }
+            val first = file.bufferedReader(Charsets.UTF_8).use { it.readLine() }.orEmpty()
+            if (first != currentHeaderLine) {
+                file.delete()
+                File(file.parentFile, "${file.name}.bak").delete()
+            }
+        }
+    }
 
     private fun crashFile(context: Context) = AtomicFile(File(context.noBackupFilesDir, "last-app-crash.txt"))
 

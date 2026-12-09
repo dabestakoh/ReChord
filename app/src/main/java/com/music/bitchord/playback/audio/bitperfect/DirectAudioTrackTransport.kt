@@ -94,6 +94,8 @@ internal class DirectAudioTrackTransport private constructor(
             }
         },
         progressTimeoutMs = progressTimeoutMs,
+        driverName = BitPerfectDriver.DIRECT_PCM.name,
+        bits = outputBits,
     )
     override val generation: Long get() = session.generation
     val routeVerified: Boolean get() = session.routeVerified

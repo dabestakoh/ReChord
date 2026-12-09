@@ -15,6 +15,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioMixerAttributes
 import android.media.AudioTrack
+import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
 import java.nio.ByteBuffer
@@ -57,6 +58,8 @@ internal class MixerTransport private constructor(
     private val session = AudioTrackTransportSession(
         track, device, sampleRate, channelCount, outputBits, verifyMixer, restoreMixer,
         onReleased = freeLease,
+        driverName = BitPerfectDriver.ANDROID_MIXER.name,
+        bits = outputBits,
     )
     override val generation: Long get() = session.generation
     val routeVerified: Boolean get() = session.routeVerified
@@ -130,6 +133,20 @@ internal class MixerTransport private constructor(
             runCatching { manager.getSupportedMixerAttributes(device) }.getOrNull()?.filter {
                 it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
             }
+
+        /**
+         * What Android answers when asked for the bit-perfect mixer profiles, as a fixed token for the log:
+         * `bitperfect N of M`, or `error <class>` when the query throws (it is otherwise swallowed).
+         */
+        fun mixerStatus(manager: AudioManager, device: AudioDeviceInfo): String {
+            if (Build.VERSION.SDK_INT < 34) return "unavailable (api)"
+            return try {
+                val all = manager.getSupportedMixerAttributes(device)
+                "bitperfect ${all.count { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }} of ${all.size}"
+            } catch (error: Exception) {
+                "error ${error.javaClass.simpleName.filter { it.isLetterOrDigit() }.take(40)}"
+            }
+        }
 
         fun bestFormat(
             profiles: List<AudioMixerAttributes>,

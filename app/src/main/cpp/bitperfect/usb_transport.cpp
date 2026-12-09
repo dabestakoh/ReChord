@@ -1075,7 +1075,9 @@ public:
                         const size_t available = hold ? 0 : state.bytes.peek(slot->bytes.data(), bytes, offset);
                         if (!hold && available < total) {
                             const auto now = std::chrono::steady_clock::now();
-                            state.stats[7].fetch_add(1, std::memory_order_relaxed);
+                            if (!state.draining.load(std::memory_order_relaxed)) {
+                                state.stats[7].fetch_add(1, std::memory_order_relaxed);
+                            }
                             if (now - lastUnderrunLog >= std::chrono::seconds(1)) {
                                 lastUnderrunLog = now;
                                 __android_log_print(ANDROID_LOG_WARN, "ReChordUsb", "underrun: available=%zu total=%zu", available, total);
