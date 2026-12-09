@@ -1018,14 +1018,15 @@ internal object BitPerfectOutput {
     fun canOpen(context: Context, sampleRate: Int, channels: Int, sourceBits: Int, requester: Any): Boolean {
         val audio = context.getSystemService(AudioManager::class.java) ?: return false
         val held = systemOutputOnly
-        if (held) recordNormalWithDac(context, audio, "system output only", null)
+        val format = StreamFormat(sampleRate, channels, sourceBits)
+        if (held) recordNormalWithDac(context, audio, "system output only", null, format)
         // Another player holding the output is a crossfade or pre-buffer probe, not a fault.
         if (held || (owner != null && owner !== requester)) return false
         if (AppSettings.bitPerfectMode.value == BitPerfectMode.OFF) {
             effectiveMode = BitPerfectMode.OFF
             return false
         }
-        val plan = plan(context, routingInputs(context, audio, StreamFormat(sampleRate, channels, sourceBits)))
+        val plan = plan(context, routingInputs(context, audio, format))
         offerBlockedApproval(context, plan)
         if (plan.candidates.isNotEmpty()) return true
         // The DAC's Android outputs are only missing for a moment: [open] waits for them.
@@ -1033,13 +1034,44 @@ internal object BitPerfectOutput {
             channels in 1..2 && normalOutputPending(context)
         // Mode OFF (a picked speaker, Bluetooth, HDMI) and more than two channels are choices, not faults.
         if (!waits && plan.mode != BitPerfectMode.OFF && channels in 1..2) {
-            recordNormalWithDac(context, audio, "no output of the plan can open", plan)
+            recordNormalWithDac(context, audio, "no output of the plan can open", plan, format)
         }
         return waits
     }
 
+    /** What Android answered for the Android USB steps, for the log; see [OutputDiagnostics.androidSkipDetail]. */
+    private fun androidSkipDetail(audio: AudioManager, format: StreamFormat): String {
+        val device = MixerTransport.usbDevice(audio)
+        val mixerStatus = device?.let { MixerTransport.mixerStatus(audio, it) } ?: "no usb output"
+        val mixerHasFormat = if (device != null && Build.VERSION.SDK_INT >= 34) {
+            MixerTransport.bitPerfectProfiles(audio, device)?.any {
+                it.format.sampleRate == format.sampleRate &&
+                    MixerTransport.bits(it.format.encoding) >= format.sourceBits
+            }
+        } else {
+            null
+        }
+        val probe = if (Build.VERSION.SDK_INT >= 29) {
+            DirectAudioTrackTransport.candidateDepths().associateWith {
+                DirectAudioTrackTransport.supports(format.sampleRate, format.channels, it)
+            }
+        } else {
+            emptyMap()
+        }
+        val route = runCatching { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
+            ?.let { AudioRouting.activeOf(it, null) }
+            ?.let { AudioRouting.kindOf(it.type)?.name } ?: "none"
+        return OutputDiagnostics.androidSkipDetail(mixerStatus, mixerHasFormat, probe, route)
+    }
+
     /** One line when a stream goes to normal output while a USB DAC is attached; see [OutputDiagnostics]. */
-    private fun recordNormalWithDac(context: Context, audio: AudioManager, reason: String, plan: RoutePlan?) {
+    private fun recordNormalWithDac(
+        context: Context,
+        audio: AudioManager,
+        reason: String,
+        plan: RoutePlan?,
+        format: StreamFormat,
+    ) {
         runCatching {
             val manager = UsbDirectDevices.manager(context)
             val direct = manager?.let(UsbDirectDevices::audioDevice)
@@ -1056,6 +1088,7 @@ internal object BitPerfectOutput {
                     androidListed = listed,
                     directPermission = direct?.let { manager.hasPermission(it) },
                     ladder = plan?.let(OutputDiagnostics::ladder).orEmpty(),
+                    android = androidSkipDetail(audio, format),
                 ),
             )
         }

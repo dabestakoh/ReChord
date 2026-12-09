@@ -179,11 +179,30 @@ internal object OutputDiagnostics {
         androidListed: Boolean,
         directPermission: Boolean?,
         ladder: List<String>,
+        android: String = "",
     ): String = "normal output with a DAC attached: reason=${sanitize(reason, 48)}, configured=$configured, " +
         "effective=$effective, picked=$picked, newest=$newest, sdk=$sdk, androidUsbListed=" +
         "${if (androidListed) "yes" else "no"}, directPermission=" +
         "${directPermission?.let { if (it) "yes" else "no" } ?: "unknown"}, ladder=" +
-        (if (ladder.isEmpty()) "none" else ladder.joinToString(";")).let { sanitize(it, 360) }
+        (if (ladder.isEmpty()) "none" else ladder.joinToString(";")).let { sanitize(it, 360) } +
+        (if (android.isEmpty()) "" else ", android=${sanitize(android, 200)}")
+
+    /**
+     * What Android itself answered when the Android steps of a plan were skipped: the bit-perfect mixer
+     * profile count, whether one has the track's rate and depth, the Direct PCM probe per depth, and the
+     * kind of route Android is playing on now. Fixed tokens and numbers only.
+     */
+    fun androidSkipDetail(
+        mixerStatus: String,
+        mixerHasFormat: Boolean?,
+        directProbe: Map<Int, Boolean>,
+        activeRoute: String,
+    ): String {
+        val format = mixerHasFormat?.let { if (it) "yes" else "no" } ?: "unknown"
+        val probe = directProbe.entries.joinToString(" ") { "${it.key}=${if (it.value) "yes" else "no"}" }
+            .ifEmpty { "none" }
+        return "mixer $mixerStatus|mixerFormat $format|probe $probe|route $activeRoute"
+    }
 
     /** Once per distinct line for the process, so a repeated cause is not written per track. */
     fun recordOnce(line: String) {

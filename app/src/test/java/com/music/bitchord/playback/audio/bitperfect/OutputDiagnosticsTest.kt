@@ -223,4 +223,27 @@ class OutputDiagnosticsTest {
         OutputDiagnostics.recordOnce(line)
         assertEquals(1, com.music.bitchord.data.AppDiagnostics.usbSection().lines().count { it.contains("normal output with a DAC attached") })
     }
+
+    @Test
+    fun theLineSaysWhatAndroidAnsweredForTheAndroidSteps() {
+        val detail = OutputDiagnostics.androidSkipDetail(
+            mixerStatus = "bitperfect 0 of 3", mixerHasFormat = false,
+            directProbe = linkedMapOf(16 to false, 24 to false, 32 to true), activeRoute = "PHONE",
+        )
+        assertEquals("mixer bitperfect 0 of 3|mixerFormat no|probe 16=no 24=no 32=yes|route PHONE", detail)
+        val line = OutputDiagnostics.normalWithDacLine(
+            reason = "no output of the plan can open", configured = "USB_ANDROID", effective = "USB_ANDROID",
+            picked = "none", newest = "USB", sdk = 37, androidListed = true, directPermission = false,
+            ladder = listOf("ANDROID_MIXER:UNSUPPORTED", "DIRECT_PCM:UNSUPPORTED"), android = detail,
+        )
+        assertTrue(line.endsWith(", android=$detail"))
+    }
+
+    @Test
+    fun theAndroidDetailSaysUnknownWhereAndroidWasNotAsked() {
+        assertEquals(
+            "mixer unavailable (api)|mixerFormat unknown|probe none|route USB",
+            OutputDiagnostics.androidSkipDetail("unavailable (api)", null, emptyMap(), "USB"),
+        )
+    }
 }

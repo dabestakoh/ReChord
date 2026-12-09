@@ -221,8 +221,11 @@ class PlaybackService : MediaLibraryService() {
         val standby = bufferControls[spare]?.allocatedBytes ?: 0
         val quality = bufferControls[qualityCheckPlayer]?.allocatedBytes ?: 0
         val output = AudioOutputStatus.current.value
+        // Where the rest of the process memory sits: the artwork cache and the native heap.
+        val artwork = runCatching { coil3.SingletonImageLoader.get(this).memoryCache?.size }.getOrNull() ?: 0
         AppDiagnostics.record(
             "Playback memory ($reason): heap ${usedHeapBytes()}/${runtime.maxMemory()} B, " +
+                "artwork cache $artwork B, native ${android.os.Debug.getNativeHeapAllocatedSize()} B, " +
                 "active $active B, standby $standby B, quality $quality B, " +
                 "route ${output.routeKind.name}, " +
                 "transport ${output.transportType.name}, mode ${configuredBitPerfectMode.name}",
