@@ -51,6 +51,8 @@ internal data class AndroidUsbSnapshot(
     /** Direct PCM depths by output rate, in the order rates should be tried. */
     val directDepths: Map<Int, Set<Int>> = emptyMap(),
     val profile: DeviceProfile = DeviceProfile(),
+    /** Depths the output itself reports (`AudioDeviceInfo.encodings`); empty when unknown. */
+    val nativeDepths: Set<Int> = emptySet(),
 )
 
 /** A DAP's own headphone or line output. */

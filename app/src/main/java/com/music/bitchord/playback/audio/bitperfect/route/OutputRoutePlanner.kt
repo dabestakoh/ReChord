@@ -108,8 +108,15 @@ internal object OutputRoutePlanner {
         supported: Set<Int>,
         convert: Boolean,
         preferred: List<Int>? = null,
+        native: Set<Int> = emptySet(),
     ): List<Int> {
-        val lossless = supported.filter { it >= sourceBits }.sorted()
+        val sorted = supported.filter { it >= sourceBits }.sorted()
+        // The output's own containers first, so a 32-bit-only DAC is never fed 24-bit packed.
+        val lossless = if (preferred == null && native.isNotEmpty()) {
+            sorted.filter { it in native } + sorted.filterNot { it in native }
+        } else {
+            sorted
+        }
         val narrower = if (convert) supported.filter { it < sourceBits }.sortedDescending() else emptyList()
         val ladder = lossless + narrower
         if (preferred == null) return ladder
@@ -162,7 +169,9 @@ internal object OutputRoutePlanner {
                     skip(driver, SkipReason.UNSUPPORTED)
                 }
             }
-            if (sdkInt >= DIRECT_PCM_SDK) directPcm(usb.attachment, usb.directDepths, usb.profile, format)
+            if (sdkInt >= DIRECT_PCM_SDK) {
+                directPcm(usb.attachment, usb.directDepths, usb.profile, format, usb.nativeDepths)
+            }
         }
 
         fun mixerConverted(usb: AndroidUsbSnapshot, sdkInt: Int, format: StreamFormat) {
@@ -201,9 +210,11 @@ internal object OutputRoutePlanner {
             depthsByRate: Map<Int, Set<Int>>,
             profile: DeviceProfile,
             format: StreamFormat,
+            native: Set<Int> = emptySet(),
         ) {
             val ladder = directDepthLadder(
                 format.sourceBits, depthsByRate[format.sampleRate].orEmpty(), convert = false, profile.depthOrder,
+                native,
             )
             if (ladder.isEmpty()) skip(BitPerfectDriver.DIRECT_PCM, SkipReason.UNSUPPORTED)
             ladder.forEach {

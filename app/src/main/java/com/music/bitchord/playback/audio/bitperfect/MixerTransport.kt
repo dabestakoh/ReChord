@@ -253,7 +253,7 @@ internal class MixerTransport private constructor(
         private fun channelMask(channels: Int): Int =
             if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
 
-        private fun bits(encoding: Int): Int = when (encoding) {
+        internal fun bits(encoding: Int): Int = when (encoding) {
             AudioFormat.ENCODING_PCM_16BIT -> 16
             AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
             AudioFormat.ENCODING_PCM_32BIT -> 32

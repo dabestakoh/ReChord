@@ -33,6 +33,7 @@ import com.music.bitchord.playback.audio.bitperfect.route.SkipReason
 import com.music.bitchord.playback.audio.bitperfect.route.StreamFormat
 import com.music.bitchord.playback.audio.bitperfect.route.UsbDirectSnapshot
 import com.music.bitchord.playback.audio.bitperfect.route.WiredSnapshot
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbDescriptors
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectTransport
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbVolume
@@ -850,6 +851,7 @@ internal object BitPerfectOutput {
             mixerExact = mixer[0],
             mixerConverted = mixer[1],
             directDepths = directDepths(listOf(format.sampleRate), format.channels, cached = null),
+            nativeDepths = nativeDepths(device),
         )
     }
 
@@ -879,6 +881,47 @@ internal object BitPerfectOutput {
         return base.copy(
             aaudioExclusive = caps?.aaudioExclusiveSupported,
             directDepths = directDepths(rates, format.channels, cached),
+        )
+    }
+
+    /** The depths the output itself reports; empty when it reports none Direct PCM can use. */
+    private fun nativeDepths(device: android.media.AudioDeviceInfo): Set<Int> {
+        if (Build.VERSION.SDK_INT < 31) return emptySet()
+        return device.encodings.map(MixerTransport::bits).filterTo(LinkedHashSet()) { it > 0 }
+    }
+
+    /** What Android offered for the USB output, for the log; numbers only. */
+    private fun androidUsbDetail(
+        context: Context,
+        audio: AudioManager,
+        format: StreamFormat,
+        transport: BitPerfectTransport,
+    ): String {
+        val device = MixerTransport.usbDevice(audio)
+        val usb = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)
+        val mixer = if (device != null && Build.VERSION.SDK_INT >= 34) {
+            MixerTransport.bitPerfectProfiles(audio, device)
+                ?.map { "${it.format.sampleRate}/${MixerTransport.bits(it.format.encoding)}" }
+        } else {
+            null
+        }
+        val profiles = if (device != null && Build.VERSION.SDK_INT >= 31) {
+            device.audioProfiles.map { profile ->
+                "${MixerTransport.bits(profile.format)}@${profile.sampleRates.take(4).joinToString(",")}"
+            }
+        } else {
+            emptyList()
+        }
+        return OutputDiagnostics.androidUsbDetail(
+            usbIds = usb?.let { "${UsbDescriptors.hex4(it.vendorId)}:${UsbDescriptors.hex4(it.productId)}" },
+            mixer = mixer,
+            encodings = device?.encodings?.map { MixerTransport.bits(it).takeIf { bits -> bits > 0 }?.toString() ?: "x$it" }
+                .orEmpty(),
+            profiles = profiles,
+            directDepths = directDepths(listOf(format.sampleRate), format.channels, cached = null)[format.sampleRate]
+                .orEmpty(),
+            opened = transport.outputBits.takeIf { transport.driver == BitPerfectDriver.DIRECT_PCM },
+            guardEngaged = mediaGuard.engaged,
         )
     }
 
@@ -991,7 +1034,16 @@ internal object BitPerfectOutput {
         // Why a preferred output was passed over is for the logs, not the screen.
         supervisor.note?.let {
             Log.i(TAG, "Using ${transport.driver.label} for $format; passed over $it")
-            OutputDiagnostics.recordPassedOver(transport.driver, it, transport.sampleRate, transport.validBits)
+            OutputDiagnostics.recordPassedOver(transport.driver, it, transport.sampleRate, transport.validBits) {
+                // Android's side of a USB DAC: what it offered, when the mixer was passed over or Direct PCM plays.
+                if (it.driver == BitPerfectDriver.ANDROID_MIXER ||
+                    (transport.driver == BitPerfectDriver.DIRECT_PCM && androidUsb)
+                ) {
+                    androidUsbDetail(context, audio, format, transport)
+                } else {
+                    ""
+                }
+            }
         }
         OutputDiagnostics.noteOpened(
             transport.driver,

@@ -76,6 +76,52 @@ class OutputDiagnosticsTest {
     }
 
     @Test
+    fun speedWindowIgnoresPrimingAndJudgesASteadyStream() {
+        val window = com.music.bitchord.playback.audio.bitperfect.usb.SpeedWindow()
+        val s = 1_000_000_000L
+        // Playing but nothing confirmed yet (priming): never starts.
+        assertEquals(null, window.tick(s / 4, 0, advanced = false, steady = true, rate = 48_000))
+        assertEquals(null, window.tick(s / 2, 0, advanced = false, steady = true, rate = 48_000))
+        // First advance arms it; warm-up second, then a 4 s window of full-rate audio.
+        assertEquals(null, window.tick(s, 1_000, advanced = true, steady = true, rate = 48_000))
+        assertEquals(null, window.tick(2 * s, 49_000, advanced = true, steady = true, rate = 48_000))
+        assertEquals(null, window.tick(5 * s, 193_000, advanced = true, steady = true, rate = 48_000))
+        val ok = window.tick(6 * s, 241_000, advanced = true, steady = true, rate = 48_000)!!
+        assertEquals(1.0, ok.ratio, 0.01)
+    }
+
+    @Test
+    fun speedWindowReportsHalfSpeedAndResetsOnPause() {
+        val window = com.music.bitchord.playback.audio.bitperfect.usb.SpeedWindow()
+        val s = 1_000_000_000L
+        window.tick(s, 100, advanced = true, steady = true, rate = 48_000)
+        window.tick(2 * s, 100, advanced = true, steady = true, rate = 48_000)
+        val half = window.tick(6 * s, 100 + 96_000, advanced = true, steady = true, rate = 48_000)!!
+        assertEquals(0.5, half.ratio, 0.01)
+        // A pause drops the window: the next steady tick starts over.
+        assertEquals(null, window.tick(7 * s, 0, advanced = false, steady = false, rate = 48_000))
+        assertEquals(null, window.tick(8 * s, 0, advanced = true, steady = true, rate = 48_000))
+    }
+
+    @Test
+    fun androidUsbDetailIsBoundedNumbersOnly() {
+        val line = OutputDiagnostics.androidUsbDetail(
+            usbIds = "20b1:3008",
+            mixer = null,
+            encodings = listOf("32"),
+            profiles = listOf("32@44100,48000"),
+            directDepths = setOf(32, 24),
+            opened = 24,
+            guardEngaged = false,
+        )
+        assertEquals(
+            "android usb usb=20b1:3008, mixer=none, encodings=[32], profiles=[32@44100,48000], " +
+                "directDepths=[24,32], opened=24, mediaGuard=off",
+            line,
+        )
+    }
+
+    @Test
     fun snapshotIsEmptyUntilAnOpenHappens() {
         OutputDiagnostics.resetForTest()
         assertEquals("", OutputDiagnostics.snapshot())

@@ -55,15 +55,40 @@ internal object OutputDiagnostics {
         AppDiagnostics.recordUsb(line)
     }
 
-    /** Once per (driver, reason, rate, bits) for the process: never per track. */
-    fun recordPassedOver(driver: BitPerfectDriver, skip: RouteSkip, rate: Int, bits: Int) {
+    /**
+     * Once per (driver, reason, rate, bits) for the process: never per track. [detail] is built only
+     * for the line that is actually written.
+     */
+    fun recordPassedOver(driver: BitPerfectDriver, skip: RouteSkip, rate: Int, bits: Int, detail: () -> String = { "" }) {
         val line = passedOverLine(driver, skip, rate, bits)
         synchronized(this) {
             lastPassedOver = line
             if (!passedOver.add(line)) return
         }
-        AppDiagnostics.recordUsb(line)
+        val extra = runCatching(detail).getOrDefault("")
+        AppDiagnostics.recordUsb(if (extra.isEmpty()) line else "$line | $extra")
     }
+
+    /**
+     * What Android offered for a USB output, as numbers only: the bit-perfect mixer's `rate/bits`
+     * profiles, the output's encodings in bits, its audio profiles (`bits@rates`), the Direct PCM
+     * depths accepted at the track's rate and the depth opened.
+     */
+    fun androidUsbDetail(
+        usbIds: String?,
+        mixer: List<String>?,
+        encodings: List<String>,
+        profiles: List<String>,
+        directDepths: Collection<Int>,
+        opened: Int?,
+        guardEngaged: Boolean,
+    ): String = ("android usb" + (usbIds?.let { " usb=$it" } ?: "") +
+        ", mixer=" + (mixer?.takeIf { it.isNotEmpty() }?.take(8)?.joinToString(",", "[", "]") ?: "none") +
+        ", encodings=" + encodings.joinToString(",", "[", "]") +
+        ", profiles=" + profiles.take(6).joinToString(";", "[", "]") +
+        ", directDepths=" + directDepths.sorted().joinToString(",", "[", "]") +
+        ", opened=" + (opened?.toString() ?: "none") +
+        ", mediaGuard=" + (if (guardEngaged) "engaged" else "off")).take(480)
 
     @Synchronized
     fun noteOpened(driver: BitPerfectDriver, summary: String) {

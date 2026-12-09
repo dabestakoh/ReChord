@@ -119,7 +119,7 @@ internal class UsbDirectTransport private constructor(
     /** The DAC's volume unit on the open format, whether or not it could be used. */
     private val volumeFeature: UsbVolume.Feature?,
     /** Vendor and product ids in hex, `VVVV:PPPP`: names the DAC without a name or serial. */
-    val usbIds: String = "",
+    val usbIds: String,
 ) : BitPerfectTransport {
 
     /** The setup the DAC is streaming on, in fixed tokens, for diagnostics. */
@@ -244,6 +244,7 @@ internal class UsbDirectTransport private constructor(
     }
 
     override fun pause() {
+        speedWindow.reset()
         SilentKeepAlive.pause()
         playing = false
         drainDeadlineNs = 0L
@@ -251,6 +252,7 @@ internal class UsbDirectTransport private constructor(
     }
 
     override fun flush() {
+        speedWindow.reset()
         SilentKeepAlive.pause()
         if (!quiesced && !runNative { UsbDirectNative.flush(handle) }) return
         quiesced = true
@@ -268,35 +270,20 @@ internal class UsbDirectTransport private constructor(
     private var reportedUnderruns = false
     private var reportedRingCaps = false
     private var reportedFeedback = false
-    private var speedSinceNs = 0L
-    private var speedFromFrames = 0L
+    private val speedWindow = SpeedWindow()
     private var reportedSpeed = false
 
     /**
-     * Frames the DAC confirmed against wall time. A window restarts on any pause, flush or counter
-     * change (underruns and recoveries drop music legitimately), so only a steady stream is judged.
+     * Frames the DAC confirmed against wall time, judged only on a steady stream; see [SpeedWindow].
      * A DAC that plays at another speed than it is fed shows here, whatever its clock reports.
      */
-    private fun checkSpeed(nowNs: Long, confirmed: Long, steady: Boolean) {
-        if (!steady || !playing) {
-            speedSinceNs = 0L
-            return
-        }
-        if (speedSinceNs == 0L) {
-            speedSinceNs = nowNs
-            speedFromFrames = confirmed
-            return
-        }
-        val elapsed = nowNs - speedSinceNs
-        if (elapsed < UsbHealth.SPEED_WINDOW_NS) return
-        val ratio = UsbHealth.speedRatio(confirmed - speedFromFrames, elapsed, sampleRate)
-        speedSinceNs = nowNs
-        speedFromFrames = confirmed
-        if (!reportedSpeed && kotlin.math.abs(ratio - 1.0) > UsbHealth.SPEED_TOLERANCE) {
+    private fun checkSpeed(nowNs: Long, confirmed: Long, advanced: Boolean, steady: Boolean) {
+        val result = speedWindow.tick(nowNs, confirmed, advanced, steady, sampleRate) ?: return
+        if (!reportedSpeed && kotlin.math.abs(result.ratio - 1.0) > UsbHealth.SPEED_TOLERANCE) {
             reportedSpeed = true
             com.music.bitchord.data.AppDiagnostics.recordUsb(
-                "USB speed off: played ${"%.3f".format(java.util.Locale.ROOT, ratio)} of the rate set " +
-                    "(${sampleRate}Hz) over ${elapsed / 1_000_000} ms",
+                "USB speed off: played ${"%.3f".format(java.util.Locale.ROOT, result.ratio)} of the rate set " +
+                    "(${sampleRate}Hz) over ${result.elapsedNs / 1_000_000} ms",
             )
         }
     }
@@ -307,7 +294,7 @@ internal class UsbDirectTransport private constructor(
         val before = seenHealth
         if (before != null && before.contentEquals(now)) return
         seenHealth = now
-        speedSinceNs = 0L
+        speedWindow.reset()
         val health = UsbHealth.of(now)
         val healed = now.copyOfRange(0, UsbHealth.HEAL_INTS)
         if (health.needsLine && (before == null || !healed.contentEquals(before.copyOfRange(0, UsbHealth.HEAL_INTS)))) {
@@ -346,11 +333,15 @@ internal class UsbDirectTransport private constructor(
             runNative(checkFailure = false) {
                 val confirmed = UsbDirectNative.frames(active).coerceIn(lastFrames, acceptedFrames)
                 val now = System.nanoTime()
-                if (confirmed > lastFrames) progressNs = now
+                val advanced = confirmed > lastFrames
+                if (advanced) progressNs = now
                 lastFrames = confirmed
                 if (UsbDirectNative.failed(active).not()) {
                     recordHealth(active)
-                    checkSpeed(now, confirmed, steady = true)
+                    checkSpeed(
+                        now, confirmed, advanced,
+                        steady = playing && finalFrame == null && confirmed < acceptedFrames,
+                    )
                 }
                 while (gainChanges.firstOrNull()?.let { it.startFrame < confirmed } == true) {
                     appliedGain = gainChanges.removeFirst().gain
@@ -453,6 +444,7 @@ internal class UsbDirectTransport private constructor(
             initialLevel = softwareLevel,
             keepAliveSpeaker = keepAliveSpeaker,
             volumeFeature = volumeFeature,
+            usbIds = usbIds,
         )
         next.releaseLevel = releaseLevel
         handle = 0
@@ -922,5 +914,50 @@ internal data class UsbHealth(
             3 -> "wrong"
             else -> "none"
         }
+    }
+}
+
+/**
+ * Judges played frames against wall time on a steady stream only. It arms on the first confirmed
+ * advance (the worker holds silence while priming, 250-350 ms), waits [WARMUP_NS] more, then measures
+ * one [UsbHealth.SPEED_WINDOW_NS] window. Any pause, flush, drain or counter change resets it.
+ */
+internal class SpeedWindow {
+    data class Result(val ratio: Double, val elapsedNs: Long)
+
+    private var armedNs = 0L
+    private var sinceNs = 0L
+    private var fromFrames = 0L
+
+    fun reset() {
+        armedNs = 0L
+        sinceNs = 0L
+    }
+
+    fun tick(nowNs: Long, confirmed: Long, advanced: Boolean, steady: Boolean, rate: Int): Result? {
+        if (!steady) {
+            reset()
+            return null
+        }
+        if (sinceNs == 0L) {
+            if (armedNs == 0L) {
+                if (advanced) armedNs = nowNs
+                return null
+            }
+            if (nowNs - armedNs < WARMUP_NS) return null
+            sinceNs = nowNs
+            fromFrames = confirmed
+            return null
+        }
+        val elapsed = nowNs - sinceNs
+        if (elapsed < UsbHealth.SPEED_WINDOW_NS) return null
+        val ratio = UsbHealth.speedRatio(confirmed - fromFrames, elapsed, rate)
+        sinceNs = nowNs
+        fromFrames = confirmed
+        return Result(ratio, elapsed)
+    }
+
+    private companion object {
+        const val WARMUP_NS = 1_000_000_000L
     }
 }

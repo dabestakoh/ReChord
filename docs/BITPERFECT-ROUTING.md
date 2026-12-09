@@ -119,3 +119,9 @@ The exported log (`AppDiagnostics.report`) carries a separate USB ring of 64 lin
 - Lines: open failure per driver with the native stage and per-candidate attempts (`<reason> | c<i>:<rate>/<bits>/alt<n>=<reason>@<stage>;...`), why Direct USB was passed over, stream faults with their kind, native self-heals (`UsbHealth`: recoveries, reason, took, clock ready, rate check, layout shift, reprogrammed), underruns (20+), ring caps, feedback reads far from the rate set, a played-speed check against wall time, slow start (over 1.5 s), time limit hits, the handback limit, and why output fell back to normal.
 - Labels are fixed codes and numbers. Exception messages are never copied; native text is passed through `OutputDiagnostics.sanitize`.
 - Not visible in the log: what a DAC does after it accepts the clock, a DAC that reports the right rate but plays another, and events from before a build with this logging.
+
+### Direct PCM depth order and the Android USB detail
+
+- With no named device profile, Direct PCM tries the lossless depths with the output's own containers first (`AudioDeviceInfo.encodings`, API 31+), narrowest first. A DAC that reports only 32-bit gets 32-bit before 24-bit packed; an empty or full list leaves the ladder as it was (`OutputRoutePlanner.directDepthLadder`, `native`). `DeviceProfile.depthOrder` still wins.
+- When the Android mixer is passed over, or Direct PCM plays on a USB output, the once-per-process "not using ..." line adds what Android offered: bit-perfect mixer profiles, encodings, audio profiles, Direct PCM depths at the track's rate, the depth opened and the media-volume guard (`OutputDiagnostics.androidUsbDetail`).
+- The speed check (`SpeedWindow`) arms on the first confirmed audio, so priming silence never counts.
