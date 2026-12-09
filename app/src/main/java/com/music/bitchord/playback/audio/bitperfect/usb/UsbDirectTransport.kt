@@ -69,7 +69,7 @@ internal object UsbDirectNative {
     external fun close(handle: Long): Long
 
     const val CANDIDATE_INTS = 22
-    const val STATS_INTS = 9
+    const val STATS_INTS = 11
 
     fun encode(plans: List<UsbDescriptors.Plan>): IntArray = plans.flatMap { plan ->
         val a = plan.alternate
@@ -267,6 +267,39 @@ internal class UsbDirectTransport private constructor(
     private var seenHealth: IntArray? = null
     private var reportedUnderruns = false
     private var reportedRingCaps = false
+    private var reportedFeedback = false
+    private var speedSinceNs = 0L
+    private var speedFromFrames = 0L
+    private var reportedSpeed = false
+
+    /**
+     * Frames the DAC confirmed against wall time. A window restarts on any pause, flush or counter
+     * change (underruns and recoveries drop music legitimately), so only a steady stream is judged.
+     * A DAC that plays at another speed than it is fed shows here, whatever its clock reports.
+     */
+    private fun checkSpeed(nowNs: Long, confirmed: Long, steady: Boolean) {
+        if (!steady || !playing) {
+            speedSinceNs = 0L
+            return
+        }
+        if (speedSinceNs == 0L) {
+            speedSinceNs = nowNs
+            speedFromFrames = confirmed
+            return
+        }
+        val elapsed = nowNs - speedSinceNs
+        if (elapsed < UsbHealth.SPEED_WINDOW_NS) return
+        val ratio = UsbHealth.speedRatio(confirmed - speedFromFrames, elapsed, sampleRate)
+        speedSinceNs = nowNs
+        speedFromFrames = confirmed
+        if (!reportedSpeed && kotlin.math.abs(ratio - 1.0) > UsbHealth.SPEED_TOLERANCE) {
+            reportedSpeed = true
+            com.music.bitchord.data.AppDiagnostics.recordUsb(
+                "USB speed off: played ${"%.3f".format(java.util.Locale.ROOT, ratio)} of the rate set " +
+                    "(${sampleRate}Hz) over ${elapsed / 1_000_000} ms",
+            )
+        }
+    }
 
     /** Writes a line only when a counter moved: a clean stream never gets here with anything to say. */
     private fun recordHealth(active: Long) {
@@ -274,6 +307,7 @@ internal class UsbDirectTransport private constructor(
         val before = seenHealth
         if (before != null && before.contentEquals(now)) return
         seenHealth = now
+        speedSinceNs = 0L
         val health = UsbHealth.of(now)
         val healed = now.copyOfRange(0, UsbHealth.HEAL_INTS)
         if (health.needsLine && (before == null || !healed.contentEquals(before.copyOfRange(0, UsbHealth.HEAL_INTS)))) {
@@ -282,6 +316,13 @@ internal class UsbDirectTransport private constructor(
         if (!reportedUnderruns && health.underruns >= UsbHealth.UNDERRUN_REPORT) {
             reportedUnderruns = true
             com.music.bitchord.data.AppDiagnostics.recordUsb("USB underruns: ${health.underruns} in this stream")
+        }
+        if (!reportedFeedback && health.feedbackOff >= UsbHealth.FEEDBACK_OFF_REPORT) {
+            reportedFeedback = true
+            com.music.bitchord.data.AppDiagnostics.recordUsb(
+                "USB feedback far from the rate set: ${health.feedbackOff} reads, last at " +
+                    "${health.feedbackRatioMilli / 1000}.${(health.feedbackRatioMilli % 1000).toString().padStart(3, '0')} of nominal",
+            )
         }
         if (!reportedRingCaps && health.ringCaps > 0) {
             reportedRingCaps = true
@@ -307,7 +348,10 @@ internal class UsbDirectTransport private constructor(
                 val now = System.nanoTime()
                 if (confirmed > lastFrames) progressNs = now
                 lastFrames = confirmed
-                if (UsbDirectNative.failed(active).not()) recordHealth(active)
+                if (UsbDirectNative.failed(active).not()) {
+                    recordHealth(active)
+                    checkSpeed(now, confirmed, steady = true)
+                }
                 while (gainChanges.firstOrNull()?.let { it.startFrame < confirmed } == true) {
                     appliedGain = gainChanges.removeFirst().gain
                 }
@@ -833,6 +877,9 @@ internal data class UsbHealth(
     val reprogrammed: Int,
     val underruns: Int,
     val ringCaps: Int,
+    /** Feedback reads far from the rate set, and the last as a thousandths ratio of nominal. */
+    val feedbackOff: Int = 0,
+    val feedbackRatioMilli: Int = 0,
 ) {
     /** A recovery ran, or the clock or feedback needed more than the plain path. */
     val needsLine: Boolean get() = recoveries > 0 || rateCheck >= 2 || layoutShift > 0 || reprogrammed > 0
@@ -843,12 +890,20 @@ internal data class UsbHealth(
 
     companion object {
         const val UNDERRUN_REPORT = 20
+        const val FEEDBACK_OFF_REPORT = 5
+        /** Played frames over wall time must stay within this of the rate set. */
+        const val SPEED_TOLERANCE = 0.03
+        const val SPEED_WINDOW_NS = 4_000_000_000L
+
+        /** Played frames per second over the window, as a fraction of the rate set. */
+        fun speedRatio(frames: Long, elapsedNs: Long, rate: Int): Double =
+            if (elapsedNs <= 0 || rate <= 0) 1.0 else frames * 1e9 / elapsedNs / rate
         /** The leading counters that describe a self-heal; the rest are quality counters. */
         const val HEAL_INTS = 7
 
         fun of(values: IntArray): UsbHealth {
             fun at(i: Int) = values.getOrElse(i) { 0 }
-            return UsbHealth(at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8))
+            return UsbHealth(at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8), at(9), at(10))
         }
 
         fun reasonName(code: Int) = when (code) {

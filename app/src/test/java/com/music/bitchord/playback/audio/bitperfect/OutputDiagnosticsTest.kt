@@ -61,6 +61,21 @@ class OutputDiagnosticsTest {
     }
 
     @Test
+    fun speedRatioShowsADacPlayingAtAnotherSpeed() {
+        assertEquals(1.0, UsbHealth.speedRatio(192_000, 4_000_000_000L, 48_000), 1e-9)
+        assertEquals(0.5, UsbHealth.speedRatio(96_000, 4_000_000_000L, 48_000), 1e-9)
+        assertEquals(1.0, UsbHealth.speedRatio(0, 0, 48_000), 0.0)
+    }
+
+    @Test
+    fun healthReadsFeedbackCounters() {
+        val health = UsbHealth.of(intArrayOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 1923))
+        assertEquals(7, health.feedbackOff)
+        assertEquals(1923, health.feedbackRatioMilli)
+        assertFalse(health.needsLine)
+    }
+
+    @Test
     fun snapshotIsEmptyUntilAnOpenHappens() {
         OutputDiagnostics.resetForTest()
         assertEquals("", OutputDiagnostics.snapshot())

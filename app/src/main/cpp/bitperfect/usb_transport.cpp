@@ -165,8 +165,9 @@ struct State {
     // happens, read without the lock. Order matches UsbHealth: recoveries, last reason (1 transfer
     // error, 2 submit failed, 3 queue empty, 4 feedback transfer failed, 5 clock looked off, 6 clock
     // rate changed), recovery ms, clock reported ready, rate check (0 none, 1 matched, 2 unreadable,
-    // 3 wrong), layout shift, clock reprogrammed, underruns, ring caps.
-    static constexpr int kStats = 9;
+    // 3 wrong), layout shift, clock reprogrammed, underruns, ring caps, feedback reads far from the
+    // rate set (count), and the last such read as a thousandths ratio of the nominal frames per packet.
+    static constexpr int kStats = 11;
     std::atomic<int> stats[kStats] = {};
     std::deque<std::unique_ptr<ControlRequest>> controls;
     std::unique_ptr<RetuneRequest> retune;
@@ -966,8 +967,20 @@ public:
                                         if (!clockSuspect) clockSuspectSince = now;
                                         clockSuspect = true;
                                         break;
-                                    case Feedback::Unusable:
+                                    case Feedback::Unusable: {
+                                        // A readable value far from the rate set: the DAC's own clock may
+                                        // not be running at it. Counted, never followed.
+                                        const double read = PacketClock::decode(
+                                            feedbackSlot->bytes.data(), got, highSpeed, interval);
+                                        const double nominal = static_cast<double>(chosen.format.sampleRate) *
+                                                               interval / 1000000.0;
+                                        if (std::isfinite(read) && read > 0 && nominal > 0) {
+                                            state.stats[9].fetch_add(1, std::memory_order_relaxed);
+                                            state.stats[10].store(static_cast<int>(read / nominal * 1000.0),
+                                                                  std::memory_order_relaxed);
+                                        }
                                         break;
+                                    }
                                 }
                             }
                             const size_t length = chosen.feedback.maxPacket;
