@@ -26,6 +26,7 @@ import com.music.bitchord.playback.audio.bitperfect.BitPerfectTransport
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectTransportException
 import com.music.bitchord.playback.audio.bitperfect.FailureKind
 import com.music.bitchord.playback.audio.bitperfect.HealthSnapshot
+import com.music.bitchord.playback.audio.bitperfect.OutputDiagnostics
 import com.music.bitchord.playback.audio.bitperfect.TransportFailure
 import com.music.bitchord.playback.audio.bitperfect.TransportState
 import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
@@ -58,12 +59,17 @@ internal object UsbDirectNative {
     external fun failed(handle: Long): Boolean
     /** Why the native worker stopped, or null while it runs. */
     external fun error(handle: Long): String?
+    /**
+     * Self-heal counters, no lock: [STATS_INTS] values, see [UsbHealth]. Null for a closed handle.
+     */
+    external fun stats(handle: Long): IntArray?
     external fun requestDrain(handle: Long)
     external fun requestFence(handle: Long)
     external fun fence(handle: Long): Boolean
     external fun close(handle: Long): Long
 
     const val CANDIDATE_INTS = 22
+    const val STATS_INTS = 9
 
     fun encode(plans: List<UsbDescriptors.Plan>): IntArray = plans.flatMap { plan ->
         val a = plan.alternate
@@ -112,7 +118,13 @@ internal class UsbDirectTransport private constructor(
     private val keepAliveSpeaker: AudioDeviceInfo?,
     /** The DAC's volume unit on the open format, whether or not it could be used. */
     private val volumeFeature: UsbVolume.Feature?,
+    /** Vendor and product ids in hex, `VVVV:PPPP`: names the DAC without a name or serial. */
+    val usbIds: String = "",
 ) : BitPerfectTransport {
+
+    /** The setup the DAC is streaming on, in fixed tokens, for diagnostics. */
+    val setupLabel: String
+        get() = setupLabelOf(plan)
 
     private val format: UsbDescriptors.OutputFormat get() = plan.format
 
@@ -252,6 +264,31 @@ internal class UsbDirectTransport private constructor(
         progressNs = System.nanoTime()
     }
 
+    private var seenHealth: IntArray? = null
+    private var reportedUnderruns = false
+    private var reportedRingCaps = false
+
+    /** Writes a line only when a counter moved: a clean stream never gets here with anything to say. */
+    private fun recordHealth(active: Long) {
+        val now = runCatching { UsbDirectNative.stats(active) }.getOrNull() ?: return
+        val before = seenHealth
+        if (before != null && before.contentEquals(now)) return
+        seenHealth = now
+        val health = UsbHealth.of(now)
+        val healed = now.copyOfRange(0, UsbHealth.HEAL_INTS)
+        if (health.needsLine && (before == null || !healed.contentEquals(before.copyOfRange(0, UsbHealth.HEAL_INTS)))) {
+            com.music.bitchord.data.AppDiagnostics.recordUsb(health.line())
+        }
+        if (!reportedUnderruns && health.underruns >= UsbHealth.UNDERRUN_REPORT) {
+            reportedUnderruns = true
+            com.music.bitchord.data.AppDiagnostics.recordUsb("USB underruns: ${health.underruns} in this stream")
+        }
+        if (!reportedRingCaps && health.ringCaps > 0) {
+            reportedRingCaps = true
+            com.music.bitchord.data.AppDiagnostics.recordUsb("USB ring capped ${health.ringCaps} times in this stream")
+        }
+    }
+
     override fun requestDrain(finalFrame: Long) {
         if (finalFrame != acceptedFrames) {
             latch(FailureKind.PROTOCOL, "Invalid USB drain boundary")
@@ -270,6 +307,7 @@ internal class UsbDirectTransport private constructor(
                 val now = System.nanoTime()
                 if (confirmed > lastFrames) progressNs = now
                 lastFrames = confirmed
+                if (UsbDirectNative.failed(active).not()) recordHealth(active)
                 while (gainChanges.firstOrNull()?.let { it.startFrame < confirmed } == true) {
                     appliedGain = gainChanges.removeFirst().gain
                 }
@@ -278,8 +316,11 @@ internal class UsbDirectTransport private constructor(
                         // The screen keeps the short message; the cause goes to diagnostics.
                         val cause = runCatching { UsbDirectNative.error(active) }.getOrNull() ?: "unknown"
                         Log.w("UsbDirectTransport", "USB worker failed: $cause")
-                        com.music.bitchord.data.AppDiagnostics.record("USB worker failed: $cause")
+                        com.music.bitchord.data.AppDiagnostics.recordUsb(
+                            "USB worker failed: ${OutputDiagnostics.sanitize(cause, 200)}",
+                        )
                     }
+                    recordHealth(active)
                     latch(FailureKind.IO, "USB worker failed")
                 } else if (playing && lastFrames < acceptedFrames && now - progressNs >= PROGRESS_TIMEOUT_NS) {
                     latch(FailureKind.TIMEOUT, "USB output stopped confirming frames")
@@ -387,7 +428,7 @@ internal class UsbDirectTransport private constructor(
         try {
             handback.get(HANDBACK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         } catch (_: TimeoutException) {
-            com.music.bitchord.data.AppDiagnostics.record("USB handback still running after $HANDBACK_TIMEOUT_MS ms")
+            com.music.bitchord.data.AppDiagnostics.recordUsb("USB handback still running after $HANDBACK_TIMEOUT_MS ms")
             latch(FailureKind.TIMEOUT, "USB handback timed out")
         } catch (_: ExecutionException) {
             latch(FailureKind.IO, "USB handback failed")
@@ -526,6 +567,13 @@ internal class UsbDirectTransport private constructor(
             var claimed = false
             try {
                 val raw = connection.rawDescriptors ?: throw BitPerfectTransportException("no_descriptors")
+                val usbIds = "${UsbDescriptors.hex4(device.vendorId)}:${UsbDescriptors.hex4(device.productId)}"
+                com.music.bitchord.data.AppDiagnostics.noteUsbOpen(
+                    "usb=$usbIds request ${rate}Hz/${sourceBits}bit convert=${if (convert) "yes" else "no"}",
+                    usbIds,
+                ) {
+                    runCatching { UsbDescriptors.parse(raw).summary() }.getOrDefault("descriptors unreadable")
+                }
                 val supported = plans(raw, rate, channels, sourceBits, convert, widerFirst)
                 if (supported.isEmpty()) throw BitPerfectTransportException("format", kind = FailureKind.FORMAT_REJECTED)
                 val plans = if (softwareVolume || allowFixedVolume) supported else supported.filter { plan ->
@@ -537,7 +585,8 @@ internal class UsbDirectTransport private constructor(
                 handle = try {
                     UsbDirectNative.open(connection.fileDescriptor, UsbDirectNative.encode(plans))
                 } catch (error: IllegalStateException) {
-                    when (error.message) {
+                    // The native message is `<reason>` or `<reason> | <attempts>`; the reason decides.
+                    when (OutputDiagnostics.splitNative(error.message).first) {
                         "USB startup timed out" ->
                             throw BitPerfectTransportException("usb_startup_timeout", error, FailureKind.TIMEOUT)
                         // The DAC said its clock lacks the rate: not worth another try at it.
@@ -577,6 +626,7 @@ internal class UsbDirectTransport private constructor(
                     initialLevel = startLevel,
                     keepAliveSpeaker = keepAliveSpeaker,
                     volumeFeature = feature,
+                    usbIds = usbIds,
                 )
             } catch (error: Throwable) {
                 try {
@@ -596,6 +646,14 @@ internal class UsbDirectTransport private constructor(
                 }
                 throw error
             }
+        }
+
+        internal fun setupLabelOf(plan: UsbDescriptors.Plan): String {
+            val a = plan.alternate
+            val f = plan.format
+            return "alt ${a.alternate}, ${f.sampleRate}Hz ${f.bits}-bit in ${f.subslot}-byte container, " +
+                "${if (a.uac2) "UAC2" else "UAC1"}, selectors=${a.selectors.size}, " +
+                "multiplied=${if (a.multiplied) "yes" else "no"}, feedback=${if (plan.feedback != null) "yes" else "no"}"
         }
 
         private fun featureOf(raw: ByteArray, plan: UsbDescriptors.Plan): UsbVolume.Feature? =
@@ -761,5 +819,53 @@ private object SilentKeepAlive {
         t.setVolume(0f)
         Log.i("UsbDirectTransport", "SilentKeepAlive pinned to built-in speaker (frames=$frames, bytes=$bytes)")
         return t
+    }
+}
+
+/** The native self-heal counters, in the order `stats` returns them. */
+internal data class UsbHealth(
+    val recoveries: Int,
+    val lastReason: Int,
+    val lastRecoveryMs: Int,
+    val lastReady: Int,
+    val rateCheck: Int,
+    val layoutShift: Int,
+    val reprogrammed: Int,
+    val underruns: Int,
+    val ringCaps: Int,
+) {
+    /** A recovery ran, or the clock or feedback needed more than the plain path. */
+    val needsLine: Boolean get() = recoveries > 0 || rateCheck >= 2 || layoutShift > 0 || reprogrammed > 0
+
+    fun line(): String = "USB self-heal: recoveries=$recoveries, reason=${reasonName(lastReason)}, " +
+        "took=${lastRecoveryMs}ms, clockReady=${when (lastReady) { 1 -> "yes"; else -> "no" }}, " +
+        "rateCheck=${rateCheckName(rateCheck)}, layoutShift=$layoutShift, reprogrammed=$reprogrammed"
+
+    companion object {
+        const val UNDERRUN_REPORT = 20
+        /** The leading counters that describe a self-heal; the rest are quality counters. */
+        const val HEAL_INTS = 7
+
+        fun of(values: IntArray): UsbHealth {
+            fun at(i: Int) = values.getOrElse(i) { 0 }
+            return UsbHealth(at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8))
+        }
+
+        fun reasonName(code: Int) = when (code) {
+            1 -> "transfer_error"
+            2 -> "submit_failed"
+            3 -> "queue_empty"
+            4 -> "feedback_transfer_failed"
+            5 -> "clock_looked_off"
+            6 -> "clock_rate_changed"
+            else -> "none"
+        }
+
+        fun rateCheckName(code: Int) = when (code) {
+            1 -> "matched"
+            2 -> "unreadable"
+            3 -> "wrong"
+            else -> "none"
+        }
     }
 }

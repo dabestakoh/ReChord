@@ -68,6 +68,7 @@ struct DeviceGone : std::runtime_error {
 /** The DAC answered that its clock does not offer the rate. */
 struct RateNotOffered : std::runtime_error {
     RateNotOffered() : std::runtime_error("USB rate not offered") {}
+    explicit RateNotOffered(const std::string &message) : std::runtime_error(message) {}
 };
 
 void check(int code) {
@@ -160,6 +161,13 @@ struct State {
     uint64_t flush = 0;
     uint64_t flushed = 0;
     std::string error;
+    // Self-heal and quality counters for diagnostics. Plain atomics, written only when something
+    // happens, read without the lock. Order matches UsbHealth: recoveries, last reason (1 transfer
+    // error, 2 submit failed, 3 queue empty, 4 feedback transfer failed, 5 clock looked off, 6 clock
+    // rate changed), recovery ms, clock reported ready, rate check (0 none, 1 matched, 2 unreadable,
+    // 3 wrong), layout shift, clock reprogrammed, underruns, ring caps.
+    static constexpr int kStats = 9;
+    std::atomic<int> stats[kStats] = {};
     std::deque<std::unique_ptr<ControlRequest>> controls;
     std::unique_ptr<RetuneRequest> retune;
 };
@@ -230,6 +238,29 @@ class Session {
         checkConfigurationDeadline();
     }
 
+    // Where configuration or streaming is, for the failure text. Fixed strings only.
+public:
+    const char *stage = "claim";
+private:
+    std::string attempts;
+
+    static std::string sanitized(const std::string &text, size_t limit) {
+        std::string out;
+        for (const char ch : text) {
+            const bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+                            std::strchr("_@:;/=. -", ch) != nullptr;
+            if (ok && ch != '\0') out.push_back(ch);
+            if (out.size() >= limit) break;
+        }
+        return out;
+    }
+
+    // "<reason> | <attempts>": the reason first, so the app can still match it exactly.
+    std::string withAttempts(const std::string &reason) const {
+        if (attempts.empty() || reason.find(" | ") != std::string::npos) return reason;
+        return reason + " | " + attempts;
+    }
+
 public:
     libusb_context *context = nullptr;
     libusb_device_handle *handle = nullptr;
@@ -264,6 +295,19 @@ public:
     // keepClaims a refused candidate only has its stream stopped: the interfaces
     // stay claimed, so the DAC never goes back to Android between formats.
     void start(const std::vector<Candidate> &candidates, bool keepClaims) {
+        attempts.clear();
+        try {
+            startCandidates(candidates, keepClaims);
+        } catch (const DeviceGone &) {
+            throw;
+        } catch (const RateNotOffered &e) {
+            throw RateNotOffered(withAttempts(e.what()));
+        } catch (const std::exception &e) {
+            throw std::runtime_error(withAttempts(e.what()));
+        }
+    }
+
+    void startCandidates(const std::vector<Candidate> &candidates, bool keepClaims) {
         std::string failure = "No supported USB endpoint";
         // Reported as such only when the DAC turned down every candidate's rate.
         bool onlyNotOffered = !candidates.empty();
@@ -274,6 +318,12 @@ public:
             } catch (const DeviceGone &) {
                 throw;
             } catch (const std::exception &e) {
+                if (attempts.size() < 400) {
+                    attempts += "c" + std::to_string(i) + ":" + std::to_string(candidates[i].format.sampleRate) + "/" +
+                                std::to_string(candidates[i].format.bits) + "/alt" +
+                                std::to_string(candidates[i].alternate) + "=" + sanitized(e.what(), 60) + "@" + stage + ";";
+                    attempts = sanitized(attempts, 480);
+                }
                 if (dynamic_cast<const RateNotOffered *>(&e) == nullptr) {
                     failure = e.what();
                     onlyNotOffered = false;
@@ -471,6 +521,7 @@ public:
         const auto &ep = c.data;
         bool changed = false;
         if (c.uac2) {
+            stage = "select-clock";
             changed = selectClock(c, force);
             const uint16_t index = static_cast<uint16_t>((c.clock << 8) | c.control);
             uint8_t rate[4];
@@ -480,6 +531,7 @@ public:
             const bool atRate = tryControl(true, 1, 0x100, index, current, 4, false, kPollTimeoutMs) == 4 &&
                                 std::memcmp(current, rate, 4) == 0;
             if (!atRate || force) {
+                stage = "set-rate";
                 const int written = tryControl(false, 1, 0x100, index, rate, 4, false);
                 if (written == 4) {
                     confirmRate(index, rate);
@@ -492,8 +544,10 @@ public:
             }
         }
         checkConfigurationDeadline();
+        stage = "set-alt";
         check(libusb_set_interface_alt_setting(handle, c.interface, c.alternate));
         if (!c.uac2 && ep.rateControl) {
+            stage = "uac1-rate";
             uint8_t rate[3] = {static_cast<uint8_t>(c.format.sampleRate), static_cast<uint8_t>(c.format.sampleRate >> 8),
                                static_cast<uint8_t>(c.format.sampleRate >> 16)};
             control(false, 1, 0x100, ep.address, rate, 3, true);
@@ -511,6 +565,7 @@ public:
             }
         }
         // The alternate is live by now: some DACs report their clock only then.
+        stage = "clock-valid";
         return c.uac2 && changed && awaitClock(c, cancelled);
     }
 
@@ -525,6 +580,7 @@ public:
         const uint64_t maximumFrames = (static_cast<uint64_t>(c.format.sampleRate) * period + 999999) / 1000000;
         require(maximumFrames * c.format.channels * c.format.subslot <= ep.maxPacket,
                 "USB endpoint bandwidth too small");
+        stage = "claim";
         for (int interface : {c.control, c.interface}) {
             if (std::find(claimed.begin(), claimed.end(), interface) != claimed.end()) continue;
             checkConfigurationDeadline();
@@ -532,11 +588,14 @@ public:
             claimed.push_back(interface);
         }
         // Costs no attempt at a rate the DAC says it does not have.
+        stage = "rate-list";
         if (!rateOffered(c)) throw RateNotOffered();
         chosen = c;
         checkConfigurationDeadline();
+        stage = "set-alt0";
         check(libusb_set_interface_alt_setting(handle, c.interface, 0));
         setSampleRate(c, true, false, [] { return false; });
+        stage = "settle";
         waitForConfiguration(std::chrono::milliseconds(15));
         highSpeed = hs;
         interval = period;
@@ -629,6 +688,7 @@ public:
     }
 
     void run(State &state) {
+        stage = "stream";
         const size_t frame = static_cast<size_t>(chosen.format.subslot) * chosen.format.channels;
         const int packets = packetsPerTransfer();
         PacketClock clock(chosen.format.sampleRate, interval);
@@ -693,6 +753,13 @@ public:
         int streamFaults = 0;
         auto lastFault = std::chrono::steady_clock::now();
         auto countFault = [&](const char *message, bool windowed) {
+            const std::string what = message;
+            const int reason = what == "USB audio stream kept stopping" ? 3
+                             : what == "USB feedback transfer failed" ? 4
+                             : what == "USB clock did not change" ? 5
+                             : what == "USB clock rate changed" ? 6 : 1;
+            state.stats[0].fetch_add(1, std::memory_order_relaxed);
+            state.stats[1].store(reason, std::memory_order_relaxed);
             const auto now = std::chrono::steady_clock::now();
             if (now - lastFault > std::chrono::seconds(30)) streamFaults = 0;
             lastFault = now;
@@ -746,6 +813,9 @@ public:
             const auto settlePause = pauses[std::min(std::max(streamFaults, 1), 3) - 1];
             std::string failure = "USB audio transfer failed";
             bool restored = false;
+            bool ready = false;
+            const auto began = std::chrono::steady_clock::now();
+            stage = "recover";
             {
                 // Every request and wait of the recovery ends by its limit.
                 struct DeadlineGuard {
@@ -755,7 +825,8 @@ public:
                 configurationDeadline = limit;
                 for (int attempt = 0; attempt < 3 && !restored; ++attempt) {
                     try {
-                        if (!restoreInterface(stopping)) pauseUnless(settlePause, limit);
+                        ready = restoreInterface(stopping);
+                        if (!ready) pauseUnless(settlePause, limit);
                         restored = true;
                     } catch (const DeviceGone &) {
                         throw;
@@ -767,7 +838,11 @@ public:
                 }
             }
             lock.lock();
+            state.stats[2].store(static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                     std::chrono::steady_clock::now() - began).count()), std::memory_order_relaxed);
+            state.stats[3].store(ready ? 1 : 0, std::memory_order_relaxed);
             if (!restored) throw std::runtime_error(failure);
+            stage = "stream";
             if (feedbackSlot) feedbackSlot->submitted = false;
             clock = PacketClock(chosen.format.sampleRate, interval);
             marker = 0x05;
@@ -910,6 +985,7 @@ public:
                         if (clockSuspect && now - clockSuspectSince >= std::chrono::seconds(1)) {
                             require(!clockReprogrammed, "USB clock did not change");
                             clockReprogrammed = true;
+                            state.stats[6].fetch_add(1, std::memory_order_relaxed);
                             __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
                                                 "feedback says the clock is off its rate; reprogramming it");
                             countFault("USB clock did not change", false);
@@ -939,9 +1015,14 @@ public:
                                 uint32_t rate = 0;
                                 std::memcpy(&rate, reply.data(), std::min<size_t>(reply.size(), 4));
                                 wrongRate = reply.size() == 4 && rate != chosen.format.sampleRate;
+                                state.stats[4].store(reply.size() != 4 ? 2 : wrongRate ? 3 : 1, std::memory_order_relaxed);
                                 // Read back exactly right: rescaled feedback is only this DAC's layout.
-                                if (reply.size() == 4 && !wrongRate) clock.trustLayout();
+                                if (reply.size() == 4 && !wrongRate) {
+                                    clock.trustLayout();
+                                    state.stats[5].store(clock.layoutShift(), std::memory_order_relaxed);
+                                }
                             } catch (const std::exception &) {
+                                state.stats[4].store(2, std::memory_order_relaxed);
                                 // A clock that cannot be read keeps playing on silent feedback;
                                 // rescaled feedback stays unconfirmed (see above).
                             }
@@ -950,6 +1031,7 @@ public:
                                 // Reprogrammed once per stream, as for feedback; a clock that moves away again ends it.
                                 require(!clockReprogrammed, "USB clock did not change");
                                 clockReprogrammed = true;
+                                state.stats[6].fetch_add(1, std::memory_order_relaxed);
                                 __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
                                                     "clock reads another rate while streaming; reprogramming it");
                                 countFault("USB clock rate changed", false);
@@ -980,6 +1062,7 @@ public:
                         const size_t available = hold ? 0 : state.bytes.peek(slot->bytes.data(), bytes, offset);
                         if (!hold && available < total) {
                             const auto now = std::chrono::steady_clock::now();
+                            state.stats[7].fetch_add(1, std::memory_order_relaxed);
                             if (now - lastUnderrunLog >= std::chrono::seconds(1)) {
                                 lastUnderrunLog = now;
                                 __android_log_print(ANDROID_LOG_WARN, "ReChordUsb", "underrun: available=%zu total=%zu", available, total);
@@ -1000,6 +1083,7 @@ public:
                             if (submitted == LIBUSB_ERROR_NO_DEVICE) throw DeviceGone();
                             if (inFlight >= kMinSlots) {
                                 activeSlots = inFlight;
+                                state.stats[8].fetch_add(1, std::memory_order_relaxed);
                                 __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
                                                     "xHCI ring capped at %zu slots (~%zums)", activeSlots, activeSlots * 4);
                                 break;
@@ -1156,6 +1240,7 @@ public:
             } catch (const std::exception &e) {
                 std::lock_guard<std::mutex> lock(state.mutex);
                 state.error = e.what();
+                if (session) state.error += std::string("@") + session->stage;
                 state.playing = false;
                 state.faulted.store(true, std::memory_order_release);
             }
@@ -1216,6 +1301,11 @@ public:
         // Up to 600 ms to stop the stream, then the 2 s set-up limit.
         require(reply.wait_for(std::chrono::milliseconds(2700)) == std::future_status::ready, "USB retune timed out");
         reply.get();
+    }
+
+    // Diagnostics counters; no lock taken.
+    void stats(jint *out) const {
+        for (int i = 0; i < State::kStats; ++i) out[i] = state.stats[i].load(std::memory_order_relaxed);
     }
 
     // Why the worker stopped, or empty while it runs.
@@ -1415,6 +1505,17 @@ JNIEXPORT jstring JNICALL JNI_USB(error)(JNIEnv *env, jobject, jlong handle) {
     try {
         const auto text = get(handle)->error();
         return text.empty() ? nullptr : env->NewStringUTF(text.c_str());
+    } catch (const std::exception &) {
+        return nullptr;
+    }
+}
+JNIEXPORT jintArray JNICALL JNI_USB(stats)(JNIEnv *env, jobject, jlong handle) {
+    try {
+        jint values[State::kStats];
+        get(handle)->stats(values);
+        jintArray out = env->NewIntArray(State::kStats);
+        if (out != nullptr) env->SetIntArrayRegion(out, 0, State::kStats, values);
+        return out;
     } catch (const std::exception &) {
         return nullptr;
     }

@@ -94,6 +94,11 @@ internal class BitPerfectAudioSink(
 
     /** When the current run of faults began; null while audio flows. See [FAILOVER_LIMIT_MS]. */
     private var failingSinceMs: Long? = null
+    /** The latest stream fault, kept so a fall back to normal output can say why. */
+    internal var lastFault: FaultNote? = null
+        private set
+    /** When the current output opened, until its first confirmed audio; see [SLOW_START_MS]. */
+    private var openedAtMs: Long? = null
     /** The fault being recovered from, until the next candidate opens with the retained PCM. */
     private var recovering: TransportFailure? = null
     private var listener: AudioSink.Listener? = null
@@ -308,6 +313,10 @@ internal class BitPerfectAudioSink(
         if (playing && clock() - since >= FAILOVER_LIMIT_MS) {
             // Bit-perfect has been trying long enough: normal output plays the rest.
             Log.w(TAG, "${active.driver.label} failed; no time left for another output")
+            com.music.bitchord.data.AppDiagnostics.recordUsb(
+                "time limit hit after ${clock() - since} ms, ${active.driver.name} fault ${reason.kind.name}; " +
+                    "normal output takes over",
+            )
             failureIsFinal = true
             return
         }
@@ -362,6 +371,10 @@ internal class BitPerfectAudioSink(
         val since = failingSinceMs
         if (playing && since != null && clock() - since >= FAILOVER_LIMIT_MS) {
             Log.w(TAG, "No output confirmed audio in time; leaving bit-perfect for this track")
+            com.music.bitchord.data.AppDiagnostics.recordUsb(
+                "time limit hit after ${clock() - since} ms while reopening, fault ${fault.kind.name}; " +
+                    "normal output takes over",
+            )
             recovering = null
             latch(fault, final = true)
             return true
@@ -463,6 +476,7 @@ internal class BitPerfectAudioSink(
         val previousGain = presentedGain
         // Audio is flowing again: a later fault starts its own time limit.
         if (confirmed > confirmedWireFrames && health.failureReason == null) failingSinceMs = null
+        if (confirmed > 0) noteFirstAudio()
         if (confirmed >= confirmedWireFrames) {
             confirmedWireFrames = confirmed
             val input = requireNotNull(current)
@@ -738,13 +752,19 @@ internal class BitPerfectAudioSink(
                 "${input.sourceBits}-bit source as ${active.outputBits}-bit" +
                 if (converter != null) " (DAC limit, source ${input.sampleRate} Hz)" else "",
         )
-        if (active.driver == BitPerfectDriver.USB_DIRECT || active is MixerTransport) {
-            com.music.bitchord.data.AppDiagnostics.record(
-                "USB open: ${active.driver.name}, ${input.sampleRate} Hz → ${active.sampleRate} Hz, " +
-                    "${input.sourceBits} → ${active.validBits} valid bits",
-            )
-        }
+        openedAtMs = clock()
         publishStatus()
+    }
+
+    private fun noteFirstAudio() {
+        val opened = openedAtMs ?: return
+        openedAtMs = null
+        val took = clock() - opened
+        if (took < SLOW_START_MS) return
+        val active = transport ?: return
+        com.music.bitchord.data.AppDiagnostics.recordUsb(
+            "slow start: ${active.driver.name} took $took ms from open to first audio",
+        )
     }
 
     /** Stops the open output at its last confirmed frame; [keepClaim] asks to leave the device claimed. */
@@ -831,7 +851,10 @@ internal class BitPerfectAudioSink(
         val detail = "${active.driver.name} ${active.sampleRate} Hz/${active.outputBits}-bit, " +
             "played $confirmedWireFrames of $acceptedWireFrames frames: ${reason.message}"
         Log.w(TAG, "Output fault on $detail")
-        com.music.bitchord.data.AppDiagnostics.record("Exclusive output fault: $detail")
+        if (lastFault == null || failingSinceMs == null) lastFault = FaultNote(clock(), active.driver.name, reason.kind.name, reason.message)
+        com.music.bitchord.data.AppDiagnostics.recordUsb(
+            "Exclusive output fault: kind=${reason.kind.name}, $detail",
+        )
     }
 
     private fun throwIfFailed() {
@@ -856,6 +879,7 @@ internal class BitPerfectAudioSink(
          * fault until audio is confirmed again.
          */
         internal const val FAILOVER_LIMIT_MS = 2_500L
+        private const val SLOW_START_MS = 1_500L
         private const val MAX_STAGING_SECONDS = 2
         private const val CONVERSION_LOOKAHEAD_FRAMES = 4096L
         internal const val CHUNK_FRAMES = 4096
@@ -1020,3 +1044,6 @@ internal class DecodedPcmStaging(
         const val MAX_TIMESTAMP_DRIFT_US = 200_000L
     }
 }
+
+/** The first fault of a stream: when it happened ([atMs], sink clock), on which driver, and why. */
+internal data class FaultNote(val atMs: Long, val driver: String, val kind: String, val code: String)

@@ -673,7 +673,13 @@ internal object BitPerfectOutput {
     private var owner: Any? = null
     @Volatile private var active: BitPerfectTransport? = null
 
-    private val handback = UsbHandback { android.os.SystemClock.elapsedRealtime() }
+    private val handback = UsbHandback { android.os.SystemClock.elapsedRealtime() }.apply {
+        onLimit = { waitedMs ->
+            com.music.bitchord.data.AppDiagnostics.recordUsb(
+                "handback limit reached after $waitedMs ms: Android never listed the DAC's output again",
+            )
+        }
+    }
 
     val hasActiveDirectUsb: Boolean get() = active is UsbDirectTransport || parked != null
 
@@ -950,7 +956,18 @@ internal object BitPerfectOutput {
         var chosen: RouteCandidate? = null
         val transport = try {
             supervisor.open(plan) { candidate ->
-                openCandidate(context, audio, inputs, candidate, supervisor.retrying).also { chosen = candidate }
+                try {
+                    openCandidate(context, audio, inputs, candidate, supervisor.retrying).also { chosen = candidate }
+                } catch (error: BitPerfectTransportException) {
+                    OutputDiagnostics.recordOpenFailure(
+                        OutputDiagnostics.openFailureLine(
+                            candidate.driver, format.sampleRate, format.sourceBits, candidate.convert, error,
+                        ),
+                        error,
+                        candidate.driver,
+                    )
+                    throw error
+                }
             }
         } catch (error: BitPerfectTransportException) {
             if (!error.awaitsHandback &&
@@ -972,7 +989,24 @@ internal object BitPerfectOutput {
             applyMediaVolume(context)
         }
         // Why a preferred output was passed over is for the logs, not the screen.
-        supervisor.note?.let { Log.i(TAG, "Using ${transport.driver.label} for $format; passed over $it") }
+        supervisor.note?.let {
+            Log.i(TAG, "Using ${transport.driver.label} for $format; passed over $it")
+            OutputDiagnostics.recordPassedOver(transport.driver, it, transport.sampleRate, transport.validBits)
+        }
+        OutputDiagnostics.noteOpened(
+            transport.driver,
+            OutputDiagnostics.openSummary(
+                driver = transport.driver,
+                usbIds = (transport as? UsbDirectTransport)?.usbIds,
+                sourceRate = format.sampleRate,
+                sourceBits = format.sourceBits,
+                outRate = transport.sampleRate,
+                container = transport.outputBits,
+                validBits = transport.validBits,
+                converted = chosen?.convert == true,
+                volume = transport.selectedVolumeMode,
+            ),
+        )
         owner = requester
         leadTarget = chosen?.attachment
             ?.takeIf { !it.startsWith(WIRED_ATTACHMENT) }
@@ -1020,6 +1054,11 @@ internal object BitPerfectOutput {
         }
         // Without the DAC there is nothing to retry: the ladder moves on as before.
         val more = supervisor.recordFailure(reason.kind, mayRetry = transport is UsbDirectTransport && usbDirectAttached())
+        com.music.bitchord.data.AppDiagnostics.recordUsb(
+            "output failed while playing: ${transport.driver.name} kind=${reason.kind.name}, " +
+                "code=${OutputDiagnostics.sanitize(reason.message, 64)}, retry=${if (supervisor.retrying) "yes" else "no"}, " +
+                "more=${if (more) "yes" else "no"}",
+        )
         if (supervisor.retrying) {
             // The claim is given up and taken again after a short settle.
             directRetryAtMs = android.os.SystemClock.elapsedRealtime() + UsbHandback.FAILED_CLAIM_SETTLE_MS
@@ -1125,6 +1164,9 @@ internal object BitPerfectOutput {
                     ?.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER },
                 widerFirst = retrying,
             ).also { direct ->
+                com.music.bitchord.data.AppDiagnostics.updateUsbOpen(
+                    "path=${if (retrying) "retry" else "fresh"} usb=${direct.usbIds} ${direct.setupLabel}",
+                )
                 prefs.edit().putBoolean("usb_hw_vol_$devKey", direct.volume != null).apply()
                 val kind = directKind(direct)
                 // Android could not set this DAC's volume, so it is not left fully open.
@@ -1648,9 +1690,11 @@ internal object BitPerfectOutput {
             held.transport.retune(format.sampleRate, format.channels, format.sourceBits, convert)
         }.getOrElse { error ->
             Log.w(TAG, "Could not retune; claiming the DAC again", error)
-            com.music.bitchord.data.AppDiagnostics.record("USB retune failed: ${error.message}")
+            com.music.bitchord.data.AppDiagnostics.recordUsb(
+                "USB retune failed: ${OutputDiagnostics.sanitize(error.message.orEmpty(), 120)}",
+            )
             closeParked()
-            if (error.message == UsbDirectTransport.RATE_NOT_OFFERED) {
+            if (OutputDiagnostics.splitNative(error.message).first == UsbDirectTransport.RATE_NOT_OFFERED) {
                 // The DAC said it lacks the rate: no retry, the ladder moves on once Android has it back.
                 throw BitPerfectTransportException(
                     "format", error, FailureKind.FORMAT_REJECTED, awaitsHandback = device != null,
@@ -1666,6 +1710,9 @@ internal object BitPerfectOutput {
         }
         parkedStream = null
         held.expiry.cancel(false)
+        (retuned as? UsbDirectTransport)?.let {
+            com.music.bitchord.data.AppDiagnostics.updateUsbOpen("path=retune usb=${it.usbIds} ${it.setupLabel}")
+        }
         volumeTarget = device?.let { VolumeTarget(retuned, usbDacId(it), directKind(retuned)) }
         return retuned
     }

@@ -63,7 +63,46 @@ internal object UsbDescriptors {
         val product: Int = 0,
         val revision: Int = 0,
         val alternates: List<Alternate> = emptyList(),
-    )
+    ) {
+        /**
+         * One bounded line of fixed tokens and numbers describing the layout, for diagnostics. No names,
+         * no serial: the vendor and product ids identify the DAC. Per alternate: bits/subslot, channels,
+         * data endpoint (address, sync type, max packet, interval), feedback endpoint, clock, selectors
+         * as id:pin, "mul" behind a clock multiplier, and for UAC1 the first listed rates.
+         */
+        fun summary(): String {
+            val shown = alternates.filter { it.endpoints.isNotEmpty() }
+            val head = shown.firstOrNull()?.let { if (it.uac2) "uac2" else "uac1" } ?: "none"
+            val body = shown.take(8).joinToString(" ") { a ->
+                val data = a.endpoints.firstOrNull()
+                val feedback = a.endpoints.getOrNull(1)
+                buildString {
+                    append("a").append(a.alternate).append("[").append(a.bits).append("/").append(a.subslot)
+                    append(" ").append(a.channels).append("ch")
+                    if (!a.pcm) append(" nonpcm")
+                    if (data != null) {
+                        append(" ep").append(Integer.toHexString(data.address))
+                        append(" sync").append((data.attributes shr 2) and 3)
+                        append(" pkt").append(data.maxPacket).append(" int").append(data.interval)
+                    }
+                    if (feedback != null) append(" fb").append(Integer.toHexString(feedback.address)).append("/").append(feedback.maxPacket)
+                    if (a.uac2) append(" clk").append(a.clock)
+                    if (a.selectors.isNotEmpty()) {
+                        append(" sel").append(a.selectors.joinToString(",") { "${it.id}:${it.pin}${if (it.singlePin) "s" else ""}" })
+                    }
+                    if (a.multiplied) append(" mul")
+                    if (!a.uac2 && a.rates.isNotEmpty()) {
+                        append(" rates").append(a.rates.take(8).joinToString(",") { it.first.toString() })
+                    }
+                    append("]")
+                }
+            }
+            val extra = if (shown.size > 8) " +${shown.size - 8} more" else ""
+            return "usb=${hex4(vendor)}:${hex4(product)} $head ${shown.size} alts $body$extra".take(600)
+        }
+    }
+
+    fun hex4(value: Int): String = Integer.toHexString(value and 0xFFFF).padStart(4, '0')
 
     enum class Encoding(val code: Int) {
         PCM(0),

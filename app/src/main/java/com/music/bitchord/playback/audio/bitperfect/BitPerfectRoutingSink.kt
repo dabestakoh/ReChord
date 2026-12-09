@@ -10,6 +10,7 @@
 package com.music.bitchord.playback.audio.bitperfect
 
 import android.media.AudioDeviceInfo
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -345,6 +346,7 @@ internal class BitPerfectRoutingSink(
         if (failedOver) return
         failedOver = true
         com.music.bitchord.data.AppDiagnostics.record("Exclusive audio fallback", error)
+        com.music.bitchord.data.AppDiagnostics.recordUsb(fallbackNote(bitPerfect.lastFault, error, SystemClock.elapsedRealtime()))
         Log.w(TAG, "Bit-perfect output failed; continuing on normal output", error)
         val pcm = bitPerfect.beginHandoff()
         awaitingNormalPosition = pcm?.positionUs ?: AudioSink.CURRENT_POSITION_NOT_SET
@@ -394,5 +396,16 @@ internal class BitPerfectRoutingSink(
 
     private companion object {
         const val TAG = "BitPerfectRoutingSink"
+    }
+}
+
+/** One line saying why bit-perfect output was left for normal output. Fixed codes and numbers only. */
+internal fun fallbackNote(fault: FaultNote?, error: Exception, nowMs: Long): String {
+    val kind = (error as? BitPerfectTransportException)?.kind?.name
+    return if (fault != null) {
+        "fell back to normal output ${nowMs - fault.atMs} ms after the first fault: " +
+            "driver=${fault.driver}, kind=${fault.kind}, code=${fault.code}"
+    } else {
+        "fell back to normal output: ${error.javaClass.simpleName}" + (kind?.let { ", kind=$it" } ?: "")
     }
 }

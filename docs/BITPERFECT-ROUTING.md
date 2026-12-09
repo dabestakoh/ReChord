@@ -109,3 +109,13 @@ Why an output was passed over is written to the log, never to the screen. The Au
 Route and output texts stay positive; an ordinary fallback uses the existing labels. Say something negative only when it is really bad, such as nothing being able to play or muted output.
 
 > Part of the ReChord docs: see the [Documentation Map](../AGENTS.md#documentation-map).
+
+## Diagnostics
+
+The exported log (`AppDiagnostics.report`) carries a separate USB ring of 64 lines ("Recent USB events", each prefixed `+<seconds since start>s`), the same ring saved by the previous run ("USB events from the previous run", `noBackupFilesDir/usb-events.txt`, 16 KB cap), and an "Output snapshot" built at export (opens per driver, open failures per code, last open, last passed-over note). Preview builds add ` build <CI run number>` to the header.
+
+- Written only when something goes wrong, in release and Preview alike. A clean playback writes nothing, and the file is written only when a line is recorded.
+- The first issue after an open carries that open's context (`path=retune|fresh|retry`, `usb=VVVV:PPPP`, setup) and, once per DAC per process, its layout (`UsbDescriptors.Device.summary()`). Vendor and product ids only: no names, no serials.
+- Lines: open failure per driver with the native stage and per-candidate attempts (`<reason> | c<i>:<rate>/<bits>/alt<n>=<reason>@<stage>;...`), why Direct USB was passed over, stream faults with their kind, native self-heals (`UsbHealth`: recoveries, reason, took, clock ready, rate check, layout shift, reprogrammed), underruns (20+) and ring caps, slow start (over 1.5 s), time limit hits, the handback limit, and why output fell back to normal.
+- Labels are fixed codes and numbers. Exception messages are never copied; native text is passed through `OutputDiagnostics.sanitize`.
+- Not visible in the log: what a DAC does after it accepts the clock, a DAC that reports the right rate but plays another, and events from before a build with this logging.
