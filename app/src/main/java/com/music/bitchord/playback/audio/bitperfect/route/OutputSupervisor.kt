@@ -69,10 +69,11 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
      * marked [BitPerfectTransportException.awaitsHandback] when candidates
      * remain, for the caller to ask again once Android has the DAC back.
      */
-    @Synchronized
     fun <T> open(plan: RoutePlan, factory: (RouteCandidate) -> T): T {
-        this.plan = plan
-        current = null
+        synchronized(this) {
+            this.plan = plan
+            current = null
+        }
         val passedOver = mutableListOf<RouteSkip>()
         var firstError: BitPerfectTransportException? = null
         for (step in plan.steps) {
@@ -80,43 +81,63 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
                 is RouteStep.Skip -> passedOver += step.skip
                 is RouteStep.Try -> {
                     val candidate = step.candidate
-                    if (candidate in failed) {
-                        passedOver += skipOf(candidate, memory.blocked(candidate) ?: SkipReason.FAILED)
+                    val alreadyFailed = synchronized(this) {
+                        if (candidate in failed) {
+                            skipOf(candidate, memory.blocked(candidate) ?: SkipReason.FAILED)
+                        } else {
+                            null
+                        }
+                    }
+                    if (alreadyFailed != null) {
+                        passedOver += alreadyFailed
                         continue
                     }
                     try {
                         val opened = factory(candidate)
-                        memory.forget(candidate)
-                        retrying = false
-                        current = candidate
-                        note = passedOver.firstOrNull { !it.isAnsweredBy(candidate) }
+                        synchronized(this) {
+                            memory.forget(candidate)
+                            retrying = false
+                            current = candidate
+                            note = passedOver.firstOrNull { !it.isAnsweredBy(candidate) }
+                        }
                         return opened
                     } catch (error: BitPerfectTransportException) {
-                        if (error.retrySame) {
-                            // A parked DAC that could not move is claimed afresh: that is its retry.
-                            if (error.message == UsbDirectTransport.RETUNE_FAILED &&
-                                candidate.driver == BitPerfectDriver.USB_DIRECT && retried.add(candidate)
-                            ) {
-                                retrying = true
+                        val rethrow = synchronized(this) {
+                            if (error.retrySame) {
+                                // A parked DAC that could not move is claimed afresh: that is its retry.
+                                if (error.message == UsbDirectTransport.RETUNE_FAILED &&
+                                    candidate.driver == BitPerfectDriver.USB_DIRECT && retried.add(candidate)
+                                ) {
+                                    retrying = true
+                                }
+                                error
+                            } else {
+                                retrying = false
+                                val kind = recorded(candidate, error.kind)
+                                failed += candidate
+                                memory.record(candidate, kind)
+                                passedOver += skipOf(candidate, RouteMemory.reasonFor(kind))
+                                if (error.awaitsHandback) {
+                                    note = passedOver.first()
+                                    if (hasRemaining(plan)) {
+                                        error
+                                    } else {
+                                        BitPerfectTransportException(error.message.orEmpty(), error, error.kind)
+                                    }
+                                } else {
+                                    firstError = firstError ?: error
+                                    null
+                                }
                             }
-                            throw error
                         }
-                        retrying = false
-                        val kind = recorded(candidate, error.kind)
-                        failed += candidate
-                        memory.record(candidate, kind)
-                        passedOver += skipOf(candidate, RouteMemory.reasonFor(kind))
-                        if (error.awaitsHandback) {
-                            note = passedOver.first()
-                            if (hasRemaining(plan)) throw error
-                            throw BitPerfectTransportException(error.message.orEmpty(), error, error.kind)
-                        }
-                        firstError = firstError ?: error
+                        if (rethrow != null) throw rethrow
                     }
                 }
             }
         }
-        note = passedOver.firstOrNull()
+        synchronized(this) {
+            note = passedOver.firstOrNull()
+        }
         throw firstError ?: BitPerfectTransportException("format", kind = FailureKind.FORMAT_REJECTED)
     }
 

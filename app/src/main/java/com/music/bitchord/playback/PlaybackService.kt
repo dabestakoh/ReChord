@@ -372,7 +372,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun stoppedByOutput(target: Player): Boolean {
         val error = target.playerError ?: return false
-        return target.playbackState == Player.STATE_IDLE && AudioErrorRecovery.isOutputError(error.errorCode)
+        return target.playbackState == Player.STATE_IDLE && AudioErrorRecovery.isOutputError(error)
     }
 
     /** The output failed, not the track: no cache, retry budget or skip is spent on it. */

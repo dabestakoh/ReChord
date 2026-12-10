@@ -50,5 +50,30 @@ internal class AudioErrorRecovery(private val clock: () -> Long) {
 
         /** Media3's audio track error codes are the 5000s. */
         fun isOutputError(errorCode: Int): Boolean = errorCode in 5000..5999
+
+        /**
+         * Media3's audio output errors (5000s), plus a stuck-playing timeout (1003)
+         * caused by [androidx.media3.common.util.StuckPlayerException] when a wedged
+         * audio sink stops advancing playback position. Buffering timeouts remain
+         * stream recovery errors.
+         */
+        @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+        fun isOutputError(error: androidx.media3.common.PlaybackException): Boolean =
+            isOutputError(error.errorCode) || isStuckPlayingError(error.errorCode, error.cause)
+
+        @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+        internal fun isStuckPlayingError(errorCode: Int, cause: Throwable?): Boolean {
+            if (errorCode != androidx.media3.common.PlaybackException.ERROR_CODE_TIMEOUT) return false
+            var current = cause
+            var depth = 0
+            while (current != null && depth < 8) {
+                if (current is androidx.media3.common.util.StuckPlayerException) {
+                    return current.stuckType == androidx.media3.common.util.StuckPlayerException.STUCK_PLAYING_NO_PROGRESS
+                }
+                current = current.cause
+                depth++
+            }
+            return false
+        }
     }
 }

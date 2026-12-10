@@ -47,18 +47,20 @@ internal class RouteMemory(
         return entry.reason
     }
 
-    @Synchronized
     fun record(candidate: RouteCandidate, kind: FailureKind) {
-        val reason = reasonFor(kind)
-        val expiresAt = when (reason) {
-            SkipReason.FAILED -> clock() + TRANSIENT_MS
-            SkipReason.STALLED -> if (stalled.add(candidate)) clock() + STALL_RETRY_MS else Long.MAX_VALUE
-            else -> Long.MAX_VALUE
+        val lasting = synchronized(this) {
+            val reason = reasonFor(kind)
+            val expiresAt = when (reason) {
+                SkipReason.FAILED -> clock() + TRANSIENT_MS
+                SkipReason.STALLED -> if (stalled.add(candidate)) clock() + STALL_RETRY_MS else Long.MAX_VALUE
+                else -> Long.MAX_VALUE
+            }
+            entries.remove(candidate)
+            entries[candidate] = Entry(reason, expiresAt)
+            if (entries.size > MAX_ENTRIES) entries.remove(entries.keys.first())
+            if (expiresAt == Long.MAX_VALUE) reason else null
         }
-        entries.remove(candidate)
-        entries[candidate] = Entry(reason, expiresAt)
-        if (entries.size > MAX_ENTRIES) entries.remove(entries.keys.first())
-        if (expiresAt == Long.MAX_VALUE) onLasting(candidate, reason)
+        if (lasting != null) onLasting(candidate, lasting)
     }
 
     @Synchronized

@@ -620,6 +620,7 @@ internal class BitPerfectAudioSink(
     /** Fence the session and transfer the remaining decoded PCM to the router. */
     fun beginHandoff(): DecodedPcmStaging? {
         handingOff = true
+        lastFault = null
         val fallback = failure?.takeUnless { it.kind == FailureKind.ROUTE_CHANGED }?.let { reason ->
             if (transport is MixerTransport) BitPerfectOutput.ANDROID_MIXER_REJECTED else reason.message
         }
@@ -668,6 +669,7 @@ internal class BitPerfectAudioSink(
         suspended = false
         releasedInput = null
         recovering = null
+        lastFault = null
         outputs.publishIdle(this)
     }
 

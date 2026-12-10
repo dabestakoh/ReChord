@@ -1666,6 +1666,42 @@ class BitPerfectAudioSinkTest {
         assertEquals(1, fake.opened.size)
         assertEquals(null, sink.pendingFailure())
     }
+
+    @Test
+    fun beginHandoffAndResetClearLastFault() {
+        var now = 10_000L
+        val outputs = FakeOutputs().apply { driver = BitPerfectDriver.DIRECT_PCM }
+        val sink = BitPerfectAudioSink(outputs) { now }
+        sink.configure(config(format()))
+        sink.play()
+        assertTrue(sink.handleBuffer(pcm16(441), 0, 1))
+        outputs.opened.single().failOnWrite = true
+        try {
+            sink.handleBuffer(pcm16(441), 10_000, 1)
+            fail("expected a write failure")
+        } catch (_: AudioSink.WriteException) {
+        }
+        assertEquals(10_000L, sink.lastFault?.atMs)
+
+        sink.beginHandoff()
+        assertEquals(null, sink.lastFault)
+
+        // Reset also clears any latched fault without carrying stale timestamps to later tracks.
+        now = 25_000L
+        sink.reset()
+        sink.configure(config(format()))
+        sink.play()
+        assertTrue(sink.handleBuffer(pcm16(441), 0, 1))
+        outputs.opened.last().failOnWrite = true
+        try {
+            sink.handleBuffer(pcm16(441), 10_000, 1)
+            fail("expected a write failure")
+        } catch (_: AudioSink.WriteException) {
+        }
+        assertEquals(25_000L, sink.lastFault?.atMs)
+        sink.reset()
+        assertEquals(null, sink.lastFault)
+    }
 }
 
 /** Every AudioSink method as a harmless default, for fakes to override selectively. */
