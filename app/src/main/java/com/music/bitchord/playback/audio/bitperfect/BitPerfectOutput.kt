@@ -92,6 +92,10 @@ internal interface BitPerfectOutputs {
     /** The volume the sink must apply to [transport]'s samples; null when it applies none. */
     fun softwareLevel(transport: BitPerfectTransport): Float? = null
 
+    /** Linear gain the sink must apply to [transport]'s samples; null when it applies none. */
+    fun softwareGain(transport: BitPerfectTransport): Double? =
+        softwareLevel(transport)?.let(BitPerfectPcm::softwareGain)
+
     /** The share of the signal let through on [transport] while Android's volume cannot be lowered. */
     fun reductionGain(transport: BitPerfectTransport): Float = 1f
 
@@ -570,6 +574,8 @@ internal object BitPerfectOutput {
             }
 
             override fun softwareLevel(transport: BitPerfectTransport) = sinkLevel(transport)
+
+            override fun softwareGain(transport: BitPerfectTransport) = sinkGain(transport)
 
             override fun reductionGain(transport: BitPerfectTransport) = reductionOn(transport)
 
@@ -1263,12 +1269,14 @@ internal object BitPerfectOutput {
         if (direct == null) {
             val id = chosen?.let { dacId(context, audio, it.attachment) }
             // Android passes a bit-perfect mixer's samples past its media volume,
-            // so there the sink scales them at the DAC's level.
+            // so the sink scales them using the DAC's shared Android media level and dB curve.
             if (transport.driver == BitPerfectDriver.ANDROID_MIXER) {
-                val saved = id?.let { dacMemory(context).volume(it, VolumeKind.MIXER) }
-                sinkVolume = SinkVolume(transport, DacMemory.startLevel(saved))
-                volumeTarget = id?.let { VolumeTarget(transport, it, VolumeKind.MIXER) }
-                id?.let { useVolumeMemory(it, VolumeKind.MIXER) }
+                val saved = id?.let { dacMemory(context).mediaVolume(it) }
+                val level = saved ?: currentMediaLevelOnDac(context, audio) ?: DacMemory.MEDIA_DEFAULT
+                val dbSteps = mixerVolumeDbSteps(audio)
+                sinkVolume = SinkVolume.of(transport, level, dbSteps)
+                volumeTarget = id?.let { VolumeTarget(transport, it, VolumeKind.ANDROID_MEDIA) }
+                id?.let { useVolumeMemory(it, VolumeKind.ANDROID_MEDIA) }
             }
         }
         publishVolume(direct?.volume)
@@ -1469,8 +1477,8 @@ internal object BitPerfectOutput {
                 )
                 prefs.edit().putBoolean("usb_hw_vol_$devKey", direct.volume != null).apply()
                 val kind = directKind(direct)
-                // Android could not set this DAC's volume, so it is not left fully open.
-                direct.releaseLevel = DacMemory.MEDIA_DEFAULT.takeIf { memory.volumeRefused(id) }
+                // Always restore the DAC hardware volume to 0 dB on Direct USB close so Android's
+                // mixer / media paths are never double-attenuated; MediaVolumeGuard protects ReChord.
                 // An old level moves only to a control that actually took it.
                 if (kind == asked) {
                     memory.adoptOldVolume(id, kind, legacy)
@@ -1519,13 +1527,65 @@ internal object BitPerfectOutput {
     private fun directKind(transport: UsbDirectTransport) =
         if (transport.volume != null) VolumeKind.DIRECT_HARDWARE else VolumeKind.DIRECT_SOFTWARE
 
-    /** The app's own volume for an open bit-perfect mixer output. */
-    private data class SinkVolume(val transport: BitPerfectTransport, val level: Float)
+    /** The app's own volume and pre-computed gain for an open bit-perfect mixer output. */
+    private data class SinkVolume(
+        val transport: BitPerfectTransport,
+        val level: Float,
+        val gain: Double,
+        val dbSteps: FloatArray?,
+    ) {
+        fun withLevel(next: Float): SinkVolume = of(transport, next, dbSteps)
+
+        companion object {
+            fun of(transport: BitPerfectTransport, level: Float, dbSteps: FloatArray?): SinkVolume {
+                val gain = MediaVolumeCurve.gainForTable(level, dbSteps)
+                return SinkVolume(transport, level, gain, dbSteps)
+            }
+        }
+    }
     @Volatile private var sinkVolume: SinkVolume? = null
+
+    /** Cached validated `STREAM_MUSIC` dB tables keyed by (deviceType, maxIndex); empty array = invalid. */
+    private val mixerDbTableCache = java.util.concurrent.ConcurrentHashMap<Pair<Int, Int>, FloatArray>()
 
     private fun sinkLevel(transport: BitPerfectTransport): Float? {
         if (transport.driver != BitPerfectDriver.ANDROID_MIXER) return null
-        return sinkVolume?.takeIf { it.transport === transport }?.level ?: DacMemory.START_CAP
+        return sinkVolume?.takeIf { it.transport === transport }?.level ?: DacMemory.MEDIA_DEFAULT
+    }
+
+    private fun sinkGain(transport: BitPerfectTransport): Double? {
+        if (transport.driver != BitPerfectDriver.ANDROID_MIXER) return null
+        return sinkVolume?.takeIf { it.transport === transport }?.gain
+            ?: BitPerfectPcm.softwareGain(DacMemory.MEDIA_DEFAULT)
+    }
+
+    private fun currentMediaLevelOnDac(context: Context, audio: AudioManager?): Float? {
+        if (mediaGuard.engaged) {
+            return mediaGuard.targetIndex
+                ?.let { it.toFloat() / mediaMax.coerceAtLeast(1) }
+                ?.takeIf { it > 0f && it <= 1f }
+                ?: DacMemory.MEDIA_DEFAULT
+        }
+        if (audio == null || !mediaOnDac(audio) || !mediaDacCertain(context, audio)) return null
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return null
+        val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        return (current.toFloat() / max).takeIf { it > 0f && it <= 1f }
+    }
+
+    private fun mixerVolumeDbSteps(audio: AudioManager?): FloatArray? {
+        if (audio == null || Build.VERSION.SDK_INT < 28) return null
+        val usb = MixerTransport.usbDevice(audio) ?: return null
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return null
+        val cached = mixerDbTableCache.computeIfAbsent(usb.type to max) {
+            val raw = FloatArray(max + 1) { index ->
+                runCatching { audio.getStreamVolumeDb(AudioManager.STREAM_MUSIC, index, usb.type) }
+                    .getOrDefault(Float.NaN)
+            }
+            MediaVolumeCurve.validate(raw) ?: FloatArray(0)
+        }
+        return cached.takeIf { it.size >= 2 }
     }
 
     private val mediaVolume = MediaVolumeRequest()
@@ -1625,9 +1685,10 @@ internal object BitPerfectOutput {
         // Only a volume that moved clears a refusal: one already in place proves nothing.
         if (certain && (refused || seenMediaIndex != before)) dacMemory(context).saveVolumeRefused(id, refused)
         // This request supersedes any earlier reduction, another DAC's included.
-        if (outcome is MediaVolumeRequest.Outcome.Refused && outcome.current > fallback) {
+        val guardTarget = if (certain) target else fallback
+        if (outcome is MediaVolumeRequest.Outcome.Refused && outcome.current > guardTarget) {
             volumeSteps = { current, goal -> reductionGain(audio, usb.type, current, goal, max) }
-            mediaGuard.engage(outcome.current, fallback)
+            mediaGuard.engage(outcome.current, guardTarget)
         } else {
             mediaGuard.release()
         }
@@ -2065,7 +2126,8 @@ internal object BitPerfectOutput {
         }
         // Outside the lock: DacVolume calls back into this object while holding its own.
         val open = volumeTarget
-        if (DacVolume.level.value != null) DacVolume.set(DacMemory.START_CAP)
+        val resetLevel = if (open?.kind == VolumeKind.ANDROID_MEDIA) DacMemory.MEDIA_DEFAULT else DacMemory.START_CAP
+        if (DacVolume.level.value != null) DacVolume.set(resetLevel)
         // The starting level is not the listener's choice. Queued behind the
         // hardware request above, which saves once the DAC confirms it.
         open?.let { target ->
@@ -2078,7 +2140,7 @@ internal object BitPerfectOutput {
     fun setSoftwareVolume(level: Float) {
         val (transport, dac, kind) = volumeTarget ?: run {
             // An output with no name to save under still follows the control.
-            sinkVolume?.takeIf { it.transport === active }?.let { sinkVolume = it.copy(level = level) }
+            sinkVolume?.takeIf { it.transport === active }?.let { sinkVolume = it.withLevel(level) }
             return
         }
         if (active !== transport && parked !== transport) return
@@ -2086,9 +2148,17 @@ internal object BitPerfectOutput {
             if (!transport.softwareVolume) return
             transport.softwareLevel = level
         } else {
-            sinkVolume = SinkVolume(transport, level)
+            sinkVolume = sinkVolume?.takeIf { it.transport === transport }?.withLevel(level)
+                ?: SinkVolume.of(transport, level, dbSteps = null)
         }
-        appContextForApprovals?.let { dacMemory(it).saveVolume(dac, kind, level) }
+        appContextForApprovals?.let { context ->
+            val memory = dacMemory(context)
+            if (kind == VolumeKind.ANDROID_MEDIA) {
+                memory.saveMediaVolume(dac, level)
+            } else {
+                memory.saveVolume(dac, kind, level)
+            }
+        }
     }
 
     private fun publishVolume(snapshot: UsbVolume.Snapshot?) {
@@ -2109,7 +2179,7 @@ internal object BitPerfectOutput {
         sinkVolume = null
         activeUsbPolicy = null
         if (leftMixer) {
-            volumeState.leave(VolumeKind.MIXER)
+            volumeState.leave(VolumeKind.ANDROID_MEDIA)
             // Media volume counts again: it is due before the next audio.
             forgetMediaVolume()
             appContextForApprovals?.let { armMediaVolume(it, androidDrives = true) }

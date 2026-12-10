@@ -34,7 +34,7 @@ internal data class DacId(val read: List<String>, val write: List<String>) {
  * The volume controls a USB DAC can be played through, each remembered apart:
  * their scales differ, so one level does not sound the same on another.
  */
-internal enum class VolumeKind { DIRECT_HARDWARE, DIRECT_SOFTWARE, MIXER, ANDROID_MEDIA }
+internal enum class VolumeKind { DIRECT_HARDWARE, DIRECT_SOFTWARE, ANDROID_MEDIA }
 
 /**
  * Which volume memory is in use, and which was before. Only the one in use
@@ -95,7 +95,10 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
     }
 
     /** Drops the level saved for [id] and [kind], so that it starts at its default again. */
-    fun forgetVolume(id: DacId, kind: VolumeKind) = save(id, prefix(kind), "")
+    fun forgetVolume(id: DacId, kind: VolumeKind) {
+        save(id, prefix(kind), "")
+        if (kind == VolumeKind.ANDROID_MEDIA) save(id, LEGACY_MIXER_LEVEL, "")
+    }
 
     /**
      * The level saved before each control had its own, which names none. It
@@ -134,16 +137,26 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
     private fun prefix(kind: VolumeKind) = when (kind) {
         VolumeKind.DIRECT_HARDWARE -> "vol_hw:"
         VolumeKind.DIRECT_SOFTWARE -> "vol_sw:"
-        VolumeKind.MIXER -> "vol_mixer:"
         VolumeKind.ANDROID_MEDIA -> MEDIA_LEVEL
     }
 
-    /** The listener's Android media volume for this DAC, as a share of Android's range. */
-    fun mediaVolume(id: DacId): Float? = first(id, MEDIA_LEVEL)?.toFloatOrNull()?.takeIf { it > 0f && it <= 1f }
+    /**
+     * The listener's Android media volume for this DAC, as a share of Android's range.
+     * Shared by Android 14+ bit-perfect mixer, Direct PCM, and normal output; falls back
+     * to any legacy mixer-only entry (capped at [MEDIA_DEFAULT] since it used a steeper curve)
+     * until overwritten.
+     */
+    fun mediaVolume(id: DacId): Float? =
+        first(id, MEDIA_LEVEL)?.toFloatOrNull()?.takeIf { it > 0f && it <= 1f }
+            ?: first(id, LEGACY_MIXER_LEVEL)?.toFloatOrNull()?.takeIf { it > 0f && it <= 1f }
+                ?.coerceAtMost(MEDIA_DEFAULT)
 
     /** Saves the media volume the listener set; silence is never saved. */
     fun saveMediaVolume(id: DacId, level: Float) {
-        if (level > 0f && level <= 1f) save(id, MEDIA_LEVEL, level.toString())
+        if (level > 0f && level <= 1f) {
+            save(id, MEDIA_LEVEL, level.toString())
+            save(id, LEGACY_MIXER_LEVEL, "")
+        }
     }
 
     /** Whether Android last refused to set this DAC's media volume. */
@@ -234,6 +247,7 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
         private const val OLD_VOLUME = "vol:"
         private const val DRIVER = "drv:"
         private const val MEDIA_LEVEL = "media_level:"
+        private const val LEGACY_MIXER_LEVEL = "vol_mixer:"
         private const val MEDIA_REFUSED = "media_refused:"
         private const val FAILURES = "fail:"
         private const val DEFAULT_DRIVER = "default_driver"

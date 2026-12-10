@@ -125,4 +125,43 @@ class MediaVolumeTest {
         assertEquals(curve, MediaVolumeGuard.gainFor(150, 90, 150, 0f, 0f))
         assertEquals(curve, MediaVolumeGuard.gainFor(150, 90, 150, 0f, Float.NEGATIVE_INFINITY * 1f))
     }
+
+    @Test
+    fun mixerVolumeCurveMatchesAndroidDecibelsAndStaysExactAtBounds() {
+        // 10-step curve: step 0 is -Inf, steps 1..10 rise linearly from -36 dB to 0 dB (4 dB/step).
+        val steps = floatArrayOf(
+            Float.NEGATIVE_INFINITY, -36f, -32f, -28f, -24f, -20f, -16f, -12f, -8f, -4f, 0f,
+        )
+        assertEquals(0.0, MediaVolumeCurve.gainFor(0f, 10) { steps[it] }, 0.0)
+        assertEquals(1.0, MediaVolumeCurve.gainFor(1f, 10) { steps[it] }, 0.0)
+        // Exact step 5 (-20 dB = 0.1 linear gain).
+        assertEquals(0.1, MediaVolumeCurve.gainFor(0.5f, 10) { steps[it] }, 1e-6)
+        // Midpoint between step 5 (-20 dB) and step 6 (-16 dB) = -18 dB.
+        assertEquals(Math.pow(10.0, -18.0 / 20.0), MediaVolumeCurve.gainFor(0.55f, 10) { steps[it] }, 1e-6)
+        // Halfway between silence (step 0) and step 1 (-36 dB) ramps linearly in gain without NaN.
+        val step1Gain = Math.pow(10.0, -36.0 / 20.0)
+        assertEquals(step1Gain * 0.5, MediaVolumeCurve.gainFor(0.05f, 10) { steps[it] }, 1e-6)
+        // Non-zero maxDb (shifted by -3 dB) still yields exact relative attenuation.
+        val shifted = FloatArray(steps.size) { if (steps[it].isFinite()) steps[it] - 3f else steps[it] }
+        assertEquals(0.1, MediaVolumeCurve.gainFor(0.5f, 10) { shifted[it] }, 1e-6)
+        // Flat or unusable curves fall back to ReChord's software curve.
+        assertEquals(
+            BitPerfectPcm.softwareGain(0.6f),
+            MediaVolumeCurve.gainFor(0.6f, 10) { 0f },
+            1e-6,
+        )
+        assertEquals(
+            BitPerfectPcm.softwareGain(0.6f),
+            MediaVolumeCurve.gainFor(0.6f, 10) { null },
+            1e-6,
+        )
+        // Flat top (steps 9 and 10 both 0 dB) remains monotonic instead of dropping mid-slider.
+        val flatTop = floatArrayOf(Float.NEGATIVE_INFINITY, -32f, -28f, -24f, -20f, -16f, -12f, -8f, -4f, 0f, 0f)
+        val validatedFlatTop = MediaVolumeCurve.validate(flatTop)
+        assertTrue(validatedFlatTop != null)
+        assertEquals(1.0, MediaVolumeCurve.gainForTable(0.95f, validatedFlatTop), 1e-6)
+        // Single NaN step rejects the whole table so no segment switches curves mid-slider.
+        val brokenStep = steps.copyOf().apply { this[4] = Float.NaN }
+        assertEquals(null, MediaVolumeCurve.validate(brokenStep))
+    }
 }

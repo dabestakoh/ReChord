@@ -463,7 +463,7 @@ internal class BitPerfectAudioSink(
             converterDrained = convert?.drain(wire) ?: true
         }
         wire.flip()
-        val level = outputs.softwareLevel(active)?.let(BitPerfectPcm::softwareGain) ?: 1.0
+        val level = outputs.softwareGain(active) ?: 1.0
         val gain = level * outputs.reductionGain(active)
         if (gain != 1.0) {
             BitPerfectPcm.applyGain(wire, 0, wire, 0, wire.limit(), active.outputBits, active.validBits, gain)
@@ -472,7 +472,7 @@ internal class BitPerfectAudioSink(
 
     /** The gain in effect on [active]: the sink's own where it scales, else the transport's. */
     private fun gainOn(active: BitPerfectTransport): Float =
-        (outputs.softwareLevel(active)?.let { BitPerfectPcm.softwareGain(it).toFloat() } ?: active.appliedGain) *
+        (outputs.softwareGain(active)?.toFloat() ?: active.appliedGain) *
             outputs.reductionGain(active)
 
     private fun refresh(active: BitPerfectTransport, pcm: DecodedPcmStaging, fencing: Boolean = false) {
