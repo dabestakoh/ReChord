@@ -182,13 +182,28 @@ internal class OutputTriggers(
                 listener.request(OutputTriggerPolicy.rebuildsForSelection(AppSettings.bitPerfectMode.value))
             }
             scope.launch {
+                BitPerfectOutput.refreshReady(context)
                 val access = BitPerfectOutput.usbAccessSignature(context)
-                val changed = access != usbAccess
+                val previous = usbAccess
+                val changed = access != previous
                 usbAccess = access
-                if (AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT) {
+                val directMode = AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT
+                val permissionOrApprovalChanged = changed && previous != null && access != null &&
+                    previous.substringAfter(':') != access.substringAfter(':')
+                if (permissionOrApprovalChanged) {
+                    listener.forgetOutputFailures()
+                }
+                val permittedDacIdle = directMode &&
+                    BitPerfectOutput.targetsDirectUsb &&
+                    !BitPerfectOutput.systemOutputOnly &&
+                    !BitPerfectOutput.hasActiveDirectUsb && !BitPerfectOutput.status.value.active &&
+                    UsbDirectDevices.manager(context)?.let { mgr ->
+                        UsbDirectDevices.audioDevice(mgr)?.let(mgr::hasPermission) == true
+                    } == true
+                if (directMode) {
                     UsbDirectDevices.requestPermission(context)
-                    // A grant moves the playing track onto Direct USB at once.
-                    if (changed) listener.request(rebuild = true)
+                    // A grant, re-attach, or permitted DAC while on normal output moves onto Direct USB at once.
+                    if (changed || permittedDacIdle) listener.request(rebuild = true)
                 }
             }
         }

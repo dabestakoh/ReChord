@@ -611,8 +611,7 @@ internal object BitPerfectOutput {
 
             override fun discardParked(requester: Any) = this@BitPerfectOutput.discardParked(requester)
 
-            override fun audioTakenByAnotherApp() =
-                focus.taken || (app.getSystemService(AudioManager::class.java)?.isMusicActive == true)
+            override fun audioTakenByAnotherApp() = focus.taken
 
             override fun listenerActions() = focus.listenerActions
         }
@@ -807,6 +806,7 @@ internal object BitPerfectOutput {
     )
     private var routedSettings: SettingsSnapshot? = null
     private var routedWiredId: Int? = null
+    private var lastUsbSettings: RouteMemory.UsbSettings? = null
     @Volatile private var activeUsbPolicy: ActiveUsbPolicy? = null
     private data class ActiveUsbPolicy(
         val revision: Long,
@@ -847,7 +847,19 @@ internal object BitPerfectOutput {
         // The first look only records what is already there.
         usbArrival.look(attachment?.deviceId, android.os.SystemClock.elapsedRealtime())
         val usbSettings = RouteMemory.UsbSettings(attachment, AppSettings.usbSoftwareVolume.value)
-        if (routeMemory.updateUsb(usbSettings)) routeExhausted = false
+        val previous = lastUsbSettings
+        lastUsbSettings = usbSettings
+        if (routeMemory.updateUsb(usbSettings)) {
+            routeExhausted = false
+            // Clear the repeated-error hold only on an explicit user-level access change,
+            // never on a bare deviceId re-enumeration (which preserves the rebuild-loop guard).
+            val userAccessChange = previous != null && (
+                (previous.attachment?.permitted != true && attachment?.permitted == true) ||
+                    (previous.attachment?.fixedApproved != true && attachment?.fixedApproved == true) ||
+                    previous.softwareVolume != usbSettings.softwareVolume
+                )
+            if (userAccessChange) systemOutputHold.clear()
+        }
         return usbSettings
     }
 

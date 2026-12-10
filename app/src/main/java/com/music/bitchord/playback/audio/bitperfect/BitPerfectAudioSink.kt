@@ -77,6 +77,9 @@ internal class BitPerfectAudioSink(
     private var converterDrained = false
     private var endOfStream = false
     private var suspended = false
+    /** One fresh retry when reopening after an idle release (e.g. USB DAC waking from sleep). */
+    private var idleResumeRetried = false
+    private var resumeRetryAtMs = 0L
     /** The input that was live when the DAC was released idle; only it waits for play. */
     private var releasedInput: Input? = null
     private var handingOff = false
@@ -207,6 +210,11 @@ internal class BitPerfectAudioSink(
             if (input === releasedInput) return false
             suspended = false
         }
+        if (suspended && playing && current != null) {
+            tick()
+            throwIfFailed()
+            if (suspended || transport == null) return false
+        }
         val waitingFault = recovering
         if (waitingFault != null) {
             if (reopenWaits(waitingFault)) {
@@ -268,9 +276,17 @@ internal class BitPerfectAudioSink(
             if (failure != null) return
         }
         if (suspended && playing && !yielding() && current != null && !isEnded()) {
+            if (clock() < resumeRetryAtMs) return
             try {
-                if (!openOrAwait(requireNotNull(current), newStream = false)) return
+                if (!openOrAwait(requireNotNull(current), newStream = true)) return
             } catch (error: AudioSink.InitializationException) {
+                val since = failingSinceMs ?: clock().also { failingSinceMs = it }
+                if (!idleResumeRetried && clock() - since + RESUME_RETRY_DELAY_MS < FAILOVER_LIMIT_MS) {
+                    idleResumeRetried = true
+                    resumeRetryAtMs = clock() + RESUME_RETRY_DELAY_MS
+                    wakeAfter(RESUME_RETRY_DELAY_MS + WAKE_MARGIN_MS) { tick() }
+                    return
+                }
                 latch(TransportFailure(FailureKind.IO, error.message.orEmpty()))
             }
         }
@@ -296,6 +312,8 @@ internal class BitPerfectAudioSink(
                 yieldedAt = if (taken) outputs.listenerActions() else null
                 fenceTransport()
                 suspended = true
+                idleResumeRetried = false
+                resumeRetryAtMs = 0L
                 releasedInput = current
                 outputs.forgetLeadIn()
                 outputs.publishIdle(this)
@@ -558,7 +576,11 @@ internal class BitPerfectAudioSink(
 
     override fun play() {
         // Time spent paused is not a wait the listener sat through.
-        if (!playing) failingSinceMs = failingSinceMs?.let { clock() }
+        if (!playing) {
+            failingSinceMs = failingSinceMs?.let { clock() }
+            idleResumeRetried = false
+            resumeRetryAtMs = 0L
+        }
         playing = true
         pausedAtMs = null
         if (yieldedAt != null) reclaimAtMs = clock() + RECLAIM_DELAY_MS
@@ -656,6 +678,8 @@ internal class BitPerfectAudioSink(
         staging = null
         current = null
         suspended = preserveIdleRelease
+        idleResumeRetried = false
+        resumeRetryAtMs = 0L
         handingOff = false
         failure = null
         failureIsFinal = false
@@ -671,6 +695,8 @@ internal class BitPerfectAudioSink(
         configured = null
         remainingPrimingAfterSeek = null
         suspended = false
+        idleResumeRetried = false
+        resumeRetryAtMs = 0L
         releasedInput = null
         recovering = null
         lastFault = null
@@ -763,6 +789,8 @@ internal class BitPerfectAudioSink(
         drainRequested = false
         converterDrained = false
         suspended = false
+        idleResumeRetried = false
+        resumeRetryAtMs = 0L
         yieldedAt = null
         exact = true
         joinedExact = null
@@ -929,6 +957,8 @@ internal class BitPerfectAudioSink(
 
         /** How long the audio must stay ours before a DAC released to another app is claimed again. */
         const val RECLAIM_DELAY_MS = 1_000L
+        /** Brief settle before retrying a single failed wake-up after an idle DAC release. */
+        const val RESUME_RETRY_DELAY_MS = 250L
         private const val WAKE_MARGIN_MS = 20L
     }
 }

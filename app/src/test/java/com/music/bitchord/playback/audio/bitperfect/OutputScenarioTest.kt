@@ -57,6 +57,8 @@ class OutputScenarioTest {
         var permission = true
         var revision = 0
         val refuse = mutableMapOf<BitPerfectDriver, FailureKind>()
+        /** When true, a Direct USB refusal skips handback (simulating a pre-claim wake error). */
+        var refuseWithoutClaim = false
         var refuseRate: Int? = null
         val attempts = mutableListOf<BitPerfectDriver>()
         val opened = mutableListOf<BitPerfectAudioSinkTest.FakeTransport>()
@@ -128,11 +130,12 @@ class OutputScenarioTest {
                 val claimed = candidate.driver == USB_DIRECT
                 val kind = refuse[candidate.driver] ?: FailureKind.FORMAT_REJECTED.takeIf { refuseRate == sampleRate }
                 if (kind != null) {
-                    if (claimed) {
+                    val didClaim = claimed && !refuseWithoutClaim
+                    if (didClaim) {
                         androidListed = false
                         handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
                     }
-                    throw BitPerfectTransportException("refused", kind = kind, awaitsHandback = claimed)
+                    throw BitPerfectTransportException("refused", kind = kind, awaitsHandback = didClaim)
                 }
                 if (claimed) androidListed = false
                 openedMode = mode
@@ -571,5 +574,73 @@ class OutputScenarioTest {
         assertEquals(USB_DIRECT, world.opened.last().driver)
         assertTrue(second.router.isBitPerfect)
         assertTrue(second.normal.samples.isEmpty())
+    }
+
+    @Test
+    fun longPauseResumeRecoversFromTransientWakeFailureWithoutFallingBackToNormal() {
+        val world = World(BitPerfectMode.USB_DIRECT, sdk = 37).apply {
+            androidListed = true
+            androidOffered = false
+        }
+        val play = Playback(world)
+        play.start()
+        assertTrue(play.offer())
+        assertEquals(USB_DIRECT, world.opened.single().driver)
+
+        // Pause past IDLE_RELEASE_MS so Direct USB is released and Android lists the DAC again.
+        play.router.pause()
+        world.now = BitPerfectAudioSink.IDLE_RELEASE_MS
+        play.tick()
+        assertTrue(world.opened.single().released)
+        world.androidListed = true
+
+        // Simulate a single transient wake failure (no handback) when the user presses Play.
+        world.refuse[USB_DIRECT] = FailureKind.IO
+        world.refuseWithoutClaim = true
+        world.now += UsbHandback.LIMIT_MS + 1
+        play.router.play()
+        assertFalse(play.offer())
+        assertTrue(play.router.isBitPerfect)
+        assertTrue(play.normal.samples.isEmpty())
+
+        // After RESUME_RETRY_DELAY_MS the DAC has woken: retry succeeds directly onto USB_DIRECT.
+        world.refuse.clear()
+        world.refuseWithoutClaim = false
+        world.now += BitPerfectAudioSink.RESUME_RETRY_DELAY_MS
+        play.tick()
+        assertTrue(play.offer())
+        play.pump()
+        assertEquals(2, world.opened.size)
+        assertEquals(USB_DIRECT, world.opened.last().driver)
+        assertTrue(play.router.isBitPerfect)
+        assertTrue(play.normal.samples.isEmpty())
+    }
+
+    @Test
+    fun longPauseResumeClearsEarlierStreamFailuresAndOpensTopOfLadder() {
+        val world = World(BitPerfectMode.USB_DIRECT).apply {
+            refuse[USB_DIRECT] = FailureKind.IO
+            refuseWithoutClaim = true
+        }
+        val play = Playback(world)
+        play.start()
+        assertTrue(play.offer())
+        assertEquals(ANDROID_MIXER, world.opened.single().driver)
+
+        // Pause past IDLE_RELEASE_MS so ANDROID_MIXER releases idle.
+        play.router.pause()
+        world.now = BitPerfectAudioSink.IDLE_RELEASE_MS
+        play.tick()
+        assertTrue(world.opened.single().released)
+
+        // Resume with Direct USB healthy again: newStream = true clears earlier supervisor failures.
+        world.refuse.clear()
+        world.refuseWithoutClaim = false
+        play.router.play()
+        assertTrue(play.offer())
+        play.pump()
+        assertEquals(USB_DIRECT, world.opened.last().driver)
+        assertTrue(play.router.isBitPerfect)
+        assertTrue(play.normal.samples.isEmpty())
     }
 }
