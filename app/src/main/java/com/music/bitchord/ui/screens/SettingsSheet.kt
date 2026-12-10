@@ -978,29 +978,31 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
                             )
                             val outputPrecisionTitle = stringResource(R.string.output_precision)
-                            SettingsRow(
-                                icon = SfIcons.GraphicEq,
-                                title = outputPrecisionTitle,
-                                subtitle = when {
-                                    bitPerfectStatus.dacOutputVerified || bitPerfectStatus.exclusiveOutputVerified ||
-                                        bitPerfectStatus.androidMixerOutputVerified ->
-                                        "${bitPerfectStatus.outputBits}-bit PCM · " +
-                                            "${bitPerfectStatus.sampleRateHz / 1000.0} kHz · ${bitPerfectStatus.driver}"
-                                    !bitPerfectStatus.active && outputStatus.actualEncoding != null ->
-                                        listOfNotNull(
-                                            AudioOutputStatus.encodingLabel(outputStatus),
-                                            outputStatus.actualSampleRateHz?.let { "${it / 1000.0} kHz" },
-                                            outputStatus.deviceName,
-                                        ).joinToString(" · ")
-                                    else -> stringResource(R.string.output_precision_subtitle)
-                                },
-                            )
-                            SegmentedControl(
-                                options = OutputPcmMode.entries.map(OutputPcmMode::label),
-                                selectedIndex = OutputPcmMode.entries.indexOf(outputPcmMode),
-                                onSelect = { AppSettings.setOutputPcmMode(OutputPcmMode.entries[it]) },
-                                modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
-                            )
+                            BypassedByBitPerfect(bitPerfectReady) {
+                                SettingsRow(
+                                    icon = SfIcons.GraphicEq,
+                                    title = outputPrecisionTitle,
+                                    subtitle = when {
+                                        bitPerfectStatus.dacOutputVerified || bitPerfectStatus.exclusiveOutputVerified ||
+                                            bitPerfectStatus.androidMixerOutputVerified ->
+                                            "${bitPerfectStatus.outputBits}-bit PCM · " +
+                                                "${bitPerfectStatus.sampleRateHz / 1000.0} kHz · ${bitPerfectStatus.driver}"
+                                        !bitPerfectStatus.active && outputStatus.actualEncoding != null ->
+                                            listOfNotNull(
+                                                AudioOutputStatus.encodingLabel(outputStatus),
+                                                outputStatus.actualSampleRateHz?.let { "${it / 1000.0} kHz" },
+                                                outputStatus.deviceName,
+                                            ).joinToString(" · ")
+                                        else -> stringResource(R.string.output_precision_subtitle)
+                                    },
+                                )
+                                SegmentedControl(
+                                    options = OutputPcmMode.entries.map(OutputPcmMode::label),
+                                    selectedIndex = OutputPcmMode.entries.indexOf(outputPcmMode),
+                                    onSelect = { AppSettings.setOutputPcmMode(OutputPcmMode.entries[it]) },
+                                    modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+                                )
+                            }
                             if (bitPerfectEnabled && bitPerfectMode.isSupported) {
                                 val convertTitle = stringResource(R.string.convert_for_limited_dac)
                                 SettingsSubRow(
