@@ -650,6 +650,8 @@ fun MediaItem.toSong() = Song(
     playbackSourceId = mediaMetadata.extras?.getString(EXTRA_PLAYBACK_SOURCE_ID),
     localUri = mediaMetadata.extras?.getString(EXTRA_LOCAL_URI),
     localPath = mediaMetadata.extras?.getString(EXTRA_LOCAL_PATH),
+    clipStartMs = mediaMetadata.extras?.takeIf { it.containsKey(EXTRA_CLIP_START_MS) }?.getLong(EXTRA_CLIP_START_MS),
+    clipEndMs = mediaMetadata.extras?.takeIf { it.containsKey(EXTRA_CLIP_END_MS) }?.getLong(EXTRA_CLIP_END_MS),
 )
 
 internal val mediaItemTiers = java.util.Collections.synchronizedMap(java.util.WeakHashMap<MediaItem, QueueTier>())
@@ -734,6 +736,8 @@ internal const val EXTRA_LOCAL_URI = "bitchord.localUri"
 
 /** @see Song.localPath */
 internal const val EXTRA_LOCAL_PATH = "bitchord.localPath"
+internal const val EXTRA_CLIP_START_MS = "bitchord.clipStartMs"
+internal const val EXTRA_CLIP_END_MS = "bitchord.clipEndMs"
 
 /**
  * How long the track runs, as the row that queued it said.
@@ -887,6 +891,17 @@ fun Song.toMediaItem(): MediaItem {
     return MediaItem.Builder()
         .setMediaId(videoId)
         .setUri(resolvePlaybackUri(uriString, localPath))
+        .apply {
+            if (clipStartMs != null || clipEndMs != null) {
+                val start = (clipStartMs ?: 0L).coerceAtLeast(0L)
+                setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(start)
+                        .apply { clipEndMs?.takeIf { it > start }?.let(::setEndPositionMs) }
+                        .build(),
+                )
+            }
+        }
     .setMediaMetadata(
         MediaMetadata.Builder()
             .setTitle(title)
@@ -937,7 +952,8 @@ fun Song.toMediaItem(): MediaItem {
                     artistId != null || albumId != null || setVideoId != null ||
                     isExplicit != null || isVideo || isVideoOrigin || radioName != null ||
                     sourceQuality != null ||
-                    playbackSource != null || playbackSourceType != null || playbackSourceId != null
+                    playbackSource != null || playbackSourceType != null || playbackSourceId != null ||
+                    clipStartMs != null || clipEndMs != null
                 ) {
                     setExtras(
                         bundleOf(
@@ -959,7 +975,10 @@ fun Song.toMediaItem(): MediaItem {
                             EXTRA_VIDEO_ORIGIN to isVideoOrigin,
                             EXTRA_SOURCE_QUALITY to sourceQuality,
                             EXTRA_SOURCE_HI_RES to sourceHiRes,
-                        ),
+                        ).apply {
+                            clipStartMs?.let { putLong(EXTRA_CLIP_START_MS, it) }
+                            clipEndMs?.let { putLong(EXTRA_CLIP_END_MS, it) }
+                        },
                     )
                 }
             }

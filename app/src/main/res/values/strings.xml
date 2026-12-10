@@ -638,9 +638,6 @@
         <item quantity="other">Log copied · %1$d lines</item>
     </plurals>
     <string name="integrate_spotify_canvas">Set up Spotify Canvas</string>
-    <string name="lastfm_login">Last.fm login</string>
-    <string name="lastfm_login_description">Sign in with your Last.fm account to enable scrobbling.</string>
-    <string name="lastfm_now_playing_subtitle">Update Last.fm with what you are listening to</string>
     <string name="scrobble_primary_artist_only">Only scrobble primary artist</string>
     <string name="scrobble_primary_artist_only_subtitle">Use the first artist when a track credits multiple artists</string>
     <string name="lead_with_song">Lead with the song</string>
@@ -650,10 +647,6 @@
     <string name="listenbrainz_token_description">Paste your ListenBrainz user token to enable scrobbling.</string>
     <string name="listening_history">Listening history</string>
     <string name="lyrics_sources_order">Drag to reorder sources. Order breaks ties between equally suitable lyrics.</string>
-    <string name="max_delay">Maximum delay</string>
-    <string name="max_delay_subtitle">Maximum scrobble delay in seconds</string>
-    <string name="min_song_duration">Minimum song duration</string>
-    <string name="min_song_duration_subtitle">Shorter songs will not scrobble</string>
     <string name="addon_url_description">Paste the addon’s URL — either its root or its manifest.json. ReChord reads what it can search and stream, then asks it for tracks over plain HTTP.</string>
     <string name="monthly_listeners">%1$s monthly listeners</string>
     <string name="name">Name</string>
@@ -691,11 +684,6 @@
     <string name="tune_radio_to_this">Tune radio to this</string>
     <string name="saved_to_downloads">Saved to Downloads</string>
     <string name="saved_to_youtube_music_account">Saved to your YouTube Music account</string>
-    <string name="scrobble_delay">Scrobble delay</string>
-    <string name="scrobble_delay_subtitle">How far into a song to scrobble it</string>
-    <string name="scrobble_timing">Scrobble timing</string>
-    <string name="scrobble_tracks">Scrobble tracks</string>
-    <string name="scrobble_tracks_subtitle">Log plays to your Last.fm timeline</string>
     <string name="scrobbling_footer">Scrobble your listens to Last.fm and ListenBrainz.</string>
     <string name="scrobbling_paused_footer">Last.fm and ListenBrainz are paused for this release and will return later. Existing connections remain saved.</string>
     <string name="search_this_folder">Search this folder</string>
@@ -1674,4 +1662,9 @@
     <string name="library_scroll_style_subtitle">Choose between the A–Z letter index or a continuous scroll bar</string>
     <string name="library_scroll_style_alphabet">Alphabet (A–Z)</string>
     <string name="library_scroll_style_bar">Scroll bar</string>
+    <string name="import_playlist">Import playlist</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">Imported %1$s (%2$d of %3$d tracks)</string>
+    <string name="import_playlist_empty">No matching local tracks found in %1$s</string>
+    <string name="import_playlist_failed">Could not read playlist file</string>
 </resources>

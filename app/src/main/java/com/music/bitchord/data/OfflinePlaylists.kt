@@ -114,11 +114,21 @@ object OfflinePlaylists {
         val playlist = OfflinePlaylist(
             id = "p" + System.currentTimeMillis().toString(36),
             title = title.trim(),
-            songs = songs.filter { it.localUri != null }.distinctBy { it.localUri }.map { it.stored() },
+            songs = distinctPlaylistSongs(songs),
         )
         mutate { it + playlist }
         return playlist
     }
+
+    internal fun distinctPlaylistSongs(songs: List<Song>): List<Song> =
+        songs.filter { it.localUri != null }.distinctBy { it.playlistKey() }.map { it.stored() }
+
+    private fun Song.playlistKey(): String =
+        if (clipStartMs != null || clipEndMs != null) {
+            "${localUri.orEmpty()}#${clipStartMs ?: 0L}:${clipEndMs ?: -1L}"
+        } else {
+            localUri.orEmpty()
+        }
 
     class AddResult(val added: Int, val alreadyThere: Int)
 
@@ -127,14 +137,14 @@ object OfflinePlaylists {
      * [AddResult.added] counts the playlists that took at least one of them.
      */
     fun add(ids: Collection<String>, songs: List<Song>): AddResult {
-        val incoming = songs.filter { it.localUri != null }.distinctBy { it.localUri }
+        val incoming = songs.filter { it.localUri != null }.distinctBy { it.playlistKey() }
         var added = 0
         var alreadyThere = 0
         mutate { list ->
             list.map { playlist ->
                 if (playlist.id !in ids) return@map playlist
-                val known = playlist.songs.mapTo(HashSet()) { it.localUri }
-                val fresh = incoming.filter { known.add(it.localUri) }.map { it.stored() }
+                val known = playlist.songs.mapTo(HashSet()) { it.playlistKey() }
+                val fresh = incoming.filter { known.add(it.playlistKey()) }.map { it.stored() }
                 if (fresh.isEmpty()) {
                     alreadyThere++
                     return@map playlist
@@ -149,9 +159,10 @@ object OfflinePlaylists {
 
     fun remove(browseId: String, song: Song) {
         val id = browseId.removePrefix(PREFIX)
-        val key = song.localUri ?: return
+        if (song.localUri == null) return
+        val key = song.playlistKey()
         mutate { list ->
-            list.map { if (it.id == id) it.copy(songs = it.songs.filterNot { s -> s.localUri == key }) else it }
+            list.map { if (it.id == id) it.copy(songs = it.songs.filterNot { s -> s.playlistKey() == key }) else it }
         }
     }
 
@@ -199,6 +210,8 @@ object OfflinePlaylists {
         localDateAddedSeconds = localDateAddedSeconds,
         localDateModifiedSeconds = localDateModifiedSeconds,
         trackNumber = trackNumber,
+        clipStartMs = clipStartMs,
+        clipEndMs = clipEndMs,
     )
 
     private fun load(): List<OfflinePlaylist> {
@@ -237,7 +250,7 @@ object OfflinePlaylists {
         }.onFailure { DebugLog.w("BitChord", "Offline playlists not saved: ${it.message}") }
     }
 
-    private fun Song.toJson(): JSONObject = JSONObject().apply {
+    internal fun Song.toJson(): JSONObject = JSONObject().apply {
         put("videoId", videoId)
         put("title", title)
         put("artist", artist)
@@ -251,9 +264,11 @@ object OfflinePlaylists {
         localDateAddedSeconds?.let { put("added", it) }
         localDateModifiedSeconds?.let { put("modified", it) }
         trackNumber?.let { put("track", it) }
+        clipStartMs?.let { put("clipStartMs", it) }
+        clipEndMs?.let { put("clipEndMs", it) }
     }
 
-    private fun songFrom(obj: JSONObject): Song? {
+    internal fun songFrom(obj: JSONObject): Song? {
         fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
         val uri = obj.text("localUri") ?: return null
         return Song(
@@ -270,6 +285,8 @@ object OfflinePlaylists {
             localDateAddedSeconds = if (obj.has("added")) obj.getLong("added") else null,
             localDateModifiedSeconds = if (obj.has("modified")) obj.getLong("modified") else null,
             trackNumber = if (obj.has("track")) obj.getInt("track") else null,
+            clipStartMs = if (obj.has("clipStartMs")) obj.getLong("clipStartMs") else null,
+            clipEndMs = if (obj.has("clipEndMs")) obj.getLong("clipEndMs") else null,
         )
     }
 }

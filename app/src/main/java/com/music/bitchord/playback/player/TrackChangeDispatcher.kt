@@ -235,7 +235,6 @@ internal class TrackChangeDispatcher(host: TrackChangeDispatcherHost) : TrackCha
         ListeningRecorder.onStopped()
         val newSong = mediaItem?.toSong()
         val durationMs = exoPlayer.duration.takeIf { it > 0 }
-        presence.onTrackStarting(newSong, durationMs, exoPlayer.isPlaying)
 
         // ListenBrainz: submit finished for old song, playing_now for new song.
         // The finished listen only counts when the track actually ended —

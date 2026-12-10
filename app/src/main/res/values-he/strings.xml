@@ -358,9 +358,6 @@
     <string name="song_count_with_duration">%1$s, %2$s</string>
     <string name="song_count_with_hours_minutes">%1$s, %2$s %3$d דקות</string>
     <string name="integrate_spotify_canvas">הגדר Spotify Canvas</string>
-    <string name="lastfm_login">התחברות ל-Last.fm</string>
-    <string name="lastfm_login_description">היכנס עם חשבון Last.fm שלך כדי להפעיל scrobbling.</string>
-    <string name="lastfm_now_playing_subtitle">עדכן את Last.fm במה שאתה מאזין לו</string>
     <string name="lead_with_song">התחל עם השיר</string>
     <string name="lead_with_song_subtitle">שם את הכותרת בשורה המודגשת במקום את שם האמן</string>
     <string name="like">לייק</string>
@@ -368,10 +365,6 @@
     <string name="listenbrainz_token_description">הדבק את אסימון המשתמש של ListenBrainz כדי להפעיל scrobbling.</string>
     <string name="listening_history">היסטוריית האזנה</string>
     <string name="lyrics_sources_order">גררו את המקורות כדי לסדר אותם מחדש. הסדר קובע בין מילים שמתאימות באותה מידה.</string>
-    <string name="max_delay">השהיה מקסימלית</string>
-    <string name="max_delay_subtitle">עיכוב scrobble מקסימלי בשניות</string>
-    <string name="min_song_duration">משך שיר מינימלי</string>
-    <string name="min_song_duration_subtitle">שירים קצרים יותר לא יתועדו</string>
     <string name="monthly_listeners">%1$s מאזינים חודשיים</string>
     <string name="name">שם</string>
     <string name="no_playlists_yet">עדיין אין רשימות השמעה. השתמש בשורה למעלה כדי ליצור אחת.</string>
@@ -408,11 +401,6 @@
     <string name="save_name">שמור שם</string>
     <string name="saved_to_downloads">נשמר בהורדות</string>
     <string name="saved_to_youtube_music_account">נשמר בחשבון ה-YouTube Music שלך</string>
-    <string name="scrobble_delay">השהיית scrobble</string>
-    <string name="scrobble_delay_subtitle">כמה רחוק בתוך השיר כדי לתעד</string>
-    <string name="scrobble_timing">תזמון scrobble</string>
-    <string name="scrobble_tracks">תיעוד רצועות</string>
-    <string name="scrobble_tracks_subtitle">רשום הפעלות לציר הזמן של Last.fm שלך</string>
     <string name="scrobbling_footer">תעד את ההאזנות שלך ל-Last.fm ו-ListenBrainz.</string>
     <string name="scrobbling_paused_footer">Last.fm ו-ListenBrainz מושהים בגרסה זו ויחזרו מאוחר יותר. חיבורים קיימים נשארים שמורים.</string>
     <string name="search_this_folder">חפש בתיקייה זו</string>
@@ -1804,4 +1792,9 @@
     <string name="library_scroll_style_subtitle">בחר בין אינדקס אותיות A–Z לבין פס גלילה רציף</string>
     <string name="library_scroll_style_alphabet">אלפבית (A–Z)</string>
     <string name="library_scroll_style_bar">פס גלילה</string>
+    <string name="import_playlist">ייבוא פלייליסט</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">יובא %1$s (%2$d מתוך %3$d רצועות)</string>
+    <string name="import_playlist_empty">לא נמצאו רצועות מקומיות תואמות ב-%1$s</string>
+    <string name="import_playlist_failed">לא ניתן לקרוא את קובץ הפלייליסט</string>
 </resources>

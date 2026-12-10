@@ -166,6 +166,9 @@ data class Song(
     val localChannels: Int? = null,
     val localFormat: String? = null,
     val localFileSizeBytes: Long? = null,
+    /** Optional track clip bounds (ms) for single-file `.cue` album tracks. */
+    val clipStartMs: Long? = null,
+    val clipEndMs: Long? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY

@@ -15,14 +15,8 @@ import kotlin.math.pow
 
 /**
  * Which service a queued listen is on its way to.
- *
- * A listen that is destined for both Last.fm and ListenBrainz is two events,
- * not one with two targets: one service being down must not hold the other's
- * submission behind it, and one of them rejecting the listen must not cancel
- * the other's copy.
  */
 enum class ScrobbleProvider {
-    LASTFM,
     LISTENBRAINZ,
 }
 

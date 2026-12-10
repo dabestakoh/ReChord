@@ -601,9 +601,6 @@
         <item quantity="other">로그 복사함 · %1$d줄</item>
     </plurals>
     <string name="integrate_spotify_canvas">Spotify Canvas 설정</string>
-    <string name="lastfm_login">Last.fm 로그인</string>
-    <string name="lastfm_login_description">스크로블을 켜려면 Last.fm 계정으로 로그인하세요.</string>
-    <string name="lastfm_now_playing_subtitle">지금 듣는 곡을 Last.fm에 업데이트합니다</string>
     <string name="scrobble_primary_artist_only">주 아티스트만 스크로블</string>
     <string name="scrobble_primary_artist_only_subtitle">음악에 여러 아티스트가 참여한 경우 첫 아티스트만 사용</string>
     <string name="lead_with_song">음악 우선</string>
@@ -613,10 +610,6 @@
     <string name="listenbrainz_token_description">스크로블을 켜려면 ListenBrainz 사용자 토큰을 붙여넣으세요.</string>
     <string name="listening_history">청취 기록</string>
     <string name="lyrics_sources_order">소스를 드래그하여 순서를 변경하세요. 적합도가 같은 가사는 이 순서로 선택됩니다.</string>
-    <string name="max_delay">최대 지연</string>
-    <string name="max_delay_subtitle">초 단위로 최대 스크로블 지연을 설정합니다</string>
-    <string name="min_song_duration">최소 곡 길이</string>
-    <string name="min_song_duration_subtitle">이보다 짧은 곡은 스크로블하지 않습니다</string>
     <string name="addon_url_description">애드온의 루트 경로나 manifest.json으로 가는 URL을 붙여넣으세요. ReChord에서 애드온이 검색하고 스트리밍할 수 있는 항목을 읽은 뒤, 평문으로 음악을 요청합니다.</string>
     <string name="monthly_listeners">월간 청취자 %1$s</string>
     <string name="name">이름</string>
@@ -654,11 +647,6 @@
     <string name="tune_radio_to_this">이 곡으로 라디오 맞추기</string>
     <string name="saved_to_downloads">다운로드에 저장함</string>
     <string name="saved_to_youtube_music_account">YouTube Music 계정에 저장함</string>
-    <string name="scrobble_delay">스크로블 지연</string>
-    <string name="scrobble_delay_subtitle">스크로블을 시작할 곡 재생 시간입니다</string>
-    <string name="scrobble_timing">스크로블 타이밍</string>
-    <string name="scrobble_tracks">음악 스크로블</string>
-    <string name="scrobble_tracks_subtitle">Last.fm 타임라인에 재생한 음악을 기록합니다</string>
     <string name="scrobbling_footer">Last.fm 및 ListenBrainz에 재생 기록을 스크로블합니다.</string>
     <string name="scrobbling_paused_footer">이 버전에서는 Last.fm 및 ListenBrainz 연동이 잠시 중단되며 나중에 다시 지원할 예정입니다. 기존 연결은 유지됩니다.</string>
     <string name="search_this_folder">이 폴더 검색</string>
@@ -1646,4 +1634,9 @@
     <string name="library_scroll_style_subtitle">A–Z 문자 인덱스 또는 연속 스크롤 막대 중 선택</string>
     <string name="library_scroll_style_alphabet">알파벳 (A–Z)</string>
     <string name="library_scroll_style_bar">스크롤 막대</string>
+    <string name="import_playlist">재생목록 가져오기</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">%1$s 가져옴 (%3$d곡 중 %2$d곡)</string>
+    <string name="import_playlist_empty">%1$s에서 일치하는 로컬 트랙을 찾지 못했습니다</string>
+    <string name="import_playlist_failed">재생목록 파일을 읽을 수 없습니다</string>
 </resources>

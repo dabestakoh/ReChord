@@ -420,9 +420,6 @@
         <item quantity="other">Günlük kopyalandı · %1$d satır</item>
     </plurals>
     <string name="integrate_spotify_canvas">Spotify Canvas\'ı kur</string>
-    <string name="lastfm_login">Last.fm girişi</string>
-    <string name="lastfm_login_description">Scrobbling\'i etkinleştirmek için Last.fm hesabınızla giriş yapın.</string>
-    <string name="lastfm_now_playing_subtitle">Last.fm\'i ne dinlediğinle güncelle</string>
     <string name="scrobble_primary_artist_only">Yalnızca birincil sanatçıyı scrobble et</string>
     <string name="scrobble_primary_artist_only_subtitle">Bir parçanın birden fazla sanatçısı olduğunda ilk sanatçıyı kullan</string>
     <string name="lead_with_song">Şarkıyla başla</string>
@@ -432,10 +429,6 @@
     <string name="listenbrainz_token_description">Scrobbling\'i etkinleştirmek için ListenBrainz kullanıcı belirtecinizi yapıştırın.</string>
     <string name="listening_history">Dinleme geçmişi</string>
     <string name="lyrics_sources_order">Kaynakları yeniden sıralamak için sürükleyin. Eşit derecede uygun şarkı sözlerinde sıra belirleyicidir.</string>
-    <string name="max_delay">Maksimum gecikme</string>
-    <string name="max_delay_subtitle">Saniye cinsinden maksimum scrobble gecikmesi</string>
-    <string name="min_song_duration">Minimum şarkı süresi</string>
-    <string name="min_song_duration_subtitle">Daha kısa şarkılar scrobble edilmez</string>
     <string name="monthly_listeners">%1$s aylık dinleyici</string>
     <string name="name">Ad</string>
     <string name="no_playlists_yet">Henüz çalma listesi yok. Bir tane oluşturmak için yukarıdaki satırı kullan.</string>
@@ -472,11 +465,6 @@
     <string name="save_name">Adı kaydet</string>
     <string name="saved_to_downloads">İndirilenlere kaydedildi</string>
     <string name="saved_to_youtube_music_account">YouTube Music hesabına kaydedildi</string>
-    <string name="scrobble_delay">Scrobble gecikmesi</string>
-    <string name="scrobble_delay_subtitle">Bir şarkının ne kadarı çalındığında scrobble edileceği</string>
-    <string name="scrobble_timing">Scrobble zamanlaması</string>
-    <string name="scrobble_tracks">Parçaları scrobble et</string>
-    <string name="scrobble_tracks_subtitle">Çalmaları Last.fm zaman çizelgenize kaydet</string>
     <string name="scrobbling_footer">Dinlediklerini Last.fm ve ListenBrainz\'e scrobble et.</string>
     <string name="scrobbling_paused_footer">Last.fm ve ListenBrainz bu sürüm için duraklatıldı ve daha sonra geri dönecek. Mevcut bağlantılar kayıtlı kalır.</string>
     <string name="search_this_folder">Bu klasörde ara</string>
@@ -1756,4 +1744,9 @@
     <string name="library_scroll_style_subtitle">A–Z harf dizini veya kesintisiz kaydırma çubuğu arasında seçim yapın</string>
     <string name="library_scroll_style_alphabet">Alfabe (A–Z)</string>
     <string name="library_scroll_style_bar">Kaydırma çubuğu</string>
+    <string name="import_playlist">Çalma listesi içe aktar</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">%1$s içe aktarıldı (%3$d parçadan %2$d)</string>
+    <string name="import_playlist_empty">%1$s içinde eşleşen yerel parça bulunamadı</string>
+    <string name="import_playlist_failed">Çalma listesi dosyası okunamadı</string>
 </resources>

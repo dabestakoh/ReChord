@@ -379,9 +379,6 @@
         <item quantity="other">ログをコピーしました · %1$d行</item>
     </plurals>
     <string name="integrate_spotify_canvas">Spotify Canvasを設定</string>
-    <string name="lastfm_login">Last.fmログイン</string>
-    <string name="lastfm_login_description">Last.fmアカウントでログインするとスクロブリングが有効になります。</string>
-    <string name="lastfm_now_playing_subtitle">今聴いているものをLast.fmに反映します</string>
     <string name="lead_with_song">曲名を先頭に</string>
     <string name="lead_with_song_subtitle">太字の行にアーティストではなく曲名を表示します</string>
     <string name="like">高評価</string>
@@ -389,10 +386,6 @@
     <string name="listenbrainz_token_description">スクロブリングを有効にするには、ListenBrainzのユーザートークンを貼り付けてください。</string>
     <string name="listening_history">再生履歴</string>
     <string name="lyrics_sources_order">ソースをドラッグして並べ替えます。同程度に適した歌詞がある場合は、この順序で選びます。</string>
-    <string name="max_delay">最大遅延</string>
-    <string name="max_delay_subtitle">スクロブルまでの最大遅延（秒）</string>
-    <string name="min_song_duration">最小の曲の長さ</string>
-    <string name="min_song_duration_subtitle">これより短い曲はスクロブルされません</string>
     <string name="monthly_listeners">月間リスナー数 %1$s人</string>
     <string name="name">名前</string>
     <string name="no_playlists_yet">プレイリストはまだありません。上の行から作成してください。</string>
@@ -429,11 +422,6 @@
     <string name="save_name">名前を保存</string>
     <string name="saved_to_downloads">ダウンロードに保存済み</string>
     <string name="saved_to_youtube_music_account">YouTube Musicアカウントに保存済み</string>
-    <string name="scrobble_delay">スクロブル遅延</string>
-    <string name="scrobble_delay_subtitle">曲のどの時点でスクロブルするか</string>
-    <string name="scrobble_timing">スクロブルのタイミング</string>
-    <string name="scrobble_tracks">トラックをスクロブル</string>
-    <string name="scrobble_tracks_subtitle">再生をLast.fmのタイムラインに記録します</string>
     <string name="scrobbling_footer">再生した曲をLast.fmとListenBrainzにスクロブルします。</string>
     <string name="scrobbling_paused_footer">Last.fmとListenBrainzは今回のリリースでは一時停止しており、後日再開されます。既存の連携は保存されたままです。</string>
     <string name="search_this_folder">このフォルダ内を検索</string>
@@ -1771,4 +1759,9 @@
     <string name="library_scroll_style_subtitle">A–Zインデックスまたは連続スクロールバーを選択</string>
     <string name="library_scroll_style_alphabet">文字インデックス (A–Z)</string>
     <string name="library_scroll_style_bar">スクロールバー</string>
+    <string name="import_playlist">プレイリストをインポート</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">%1$s をインポートしました (%2$d / %3$d 曲)</string>
+    <string name="import_playlist_empty">%1$s に一致するローカル曲が見つかりません</string>
+    <string name="import_playlist_failed">プレイリストファイルを読み込めませんでした</string>
 </resources>

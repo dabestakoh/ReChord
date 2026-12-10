@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -179,6 +180,8 @@ class LocalFolder(
     val playlists: List<LocalGroup> = emptyList(),
     /** Puts "New playlist" at the head of the Playlists tab. */
     val onCreatePlaylist: (() -> Unit)? = null,
+    /** Puts "Import playlist" (.m3u/.m3u8/.pls/.xspf/.wpl/.cue) beneath "New playlist". */
+    val onImportPlaylist: (() -> Unit)? = null,
     val onRefreshIndex: (() -> Unit)? = null,
     val isNotConfigured: Boolean = false,
     val onSearchAllFolders: (() -> Unit)? = null,
@@ -553,6 +556,12 @@ internal fun LazyListScope.localFolderItems(
         folder.onCreatePlaylist?.let { create ->
             item(key = "folder-new-playlist") {
                 NewPlaylistRow(palette, onClick = create)
+                FolderDivider(palette)
+            }
+        }
+        folder.onImportPlaylist?.let { importFile ->
+            item(key = "folder-import-playlist") {
+                ImportPlaylistRow(palette, onClick = importFile)
                 FolderDivider(palette)
             }
         }
@@ -1086,6 +1095,71 @@ private fun NewPlaylistRow(palette: ArtworkPalette, onClick: () -> Unit) {
             color = palette.onBackground,
             modifier = Modifier.weight(1f),
         )
+    }
+}
+
+@Composable
+private fun ImportPlaylistRow(palette: ArtworkPalette, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(shape)
+                .background(palette.accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.FolderOpen,
+                contentDescription = null,
+                tint = palette.accent,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.import_playlist),
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.onBackground,
+            )
+            Text(
+                text = stringResource(R.string.import_playlist_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.onBackgroundVariant,
+            )
+        }
+    }
+}
+
+/** Document picker launcher for importing `.m3u`/`.m3u8`/`.pls`/`.xspf`/`.wpl`/`.cue` files. */
+@Composable
+internal fun rememberLocalPlaylistImportLauncher(): () -> Unit {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val message = com.music.bitchord.data.PlaylistFileParser.importFromUri(context, uri)
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    return {
+        runCatching { launcher.launch(arrayOf("*/*")) }.onFailure {
+            android.widget.Toast.makeText(
+                context,
+                context.getString(R.string.import_playlist_failed),
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
     }
 }
 

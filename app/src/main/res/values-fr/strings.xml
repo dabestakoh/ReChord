@@ -394,9 +394,6 @@
         <item quantity="other">Journal copié · %1$d lignes</item>
     </plurals>
     <string name="integrate_spotify_canvas">Configurer Spotify Canvas</string>
-    <string name="lastfm_login">Connexion à Last.fm</string>
-    <string name="lastfm_login_description">Connectez-vous avec votre compte Last.fm pour activer le scrobbling.</string>
-    <string name="lastfm_now_playing_subtitle">Met à jour Last.fm avec ce que vous écoutez</string>
     <string name="lead_with_song">Mettre la chanson en avant</string>
     <string name="lead_with_song_subtitle">Place le titre sur la ligne en gras au lieu de l\'artiste</string>
     <string name="like">J\'aime</string>
@@ -404,10 +401,6 @@
     <string name="listenbrainz_token_description">Collez votre jeton utilisateur ListenBrainz pour activer le scrobbling.</string>
     <string name="listening_history">Historique d\'écoute</string>
     <string name="lyrics_sources_order">Faites glisser les sources pour les réorganiser. Leur ordre départage les paroles aussi bien adaptées.</string>
-    <string name="max_delay">Délai maximal</string>
-    <string name="max_delay_subtitle">Délai maximal de scrobbling, en secondes</string>
-    <string name="min_song_duration">Durée minimale de la chanson</string>
-    <string name="min_song_duration_subtitle">Les chansons plus courtes ne seront pas scrobblées</string>
     <string name="monthly_listeners">%1$s auditeurs mensuels</string>
     <string name="name">Nom</string>
     <string name="no_playlists_yet">Aucune playlist pour le moment. Utilisez la rangée ci-dessus pour en créer une.</string>
@@ -444,11 +437,6 @@
     <string name="save_name">Enregistrer le nom</string>
     <string name="saved_to_downloads">Enregistrée dans Téléchargements</string>
     <string name="saved_to_youtube_music_account">Enregistrée sur votre compte YouTube Music</string>
-    <string name="scrobble_delay">Délai de scrobbling</string>
-    <string name="scrobble_delay_subtitle">À quel moment de la chanson elle est scrobblée</string>
-    <string name="scrobble_timing">Moment du scrobbling</string>
-    <string name="scrobble_tracks">Scrobbler les titres</string>
-    <string name="scrobble_tracks_subtitle">Enregistre les écoutes sur votre chronologie Last.fm</string>
     <string name="scrobbling_footer">Scrobblez vos écoutes sur Last.fm et ListenBrainz.</string>
     <string name="scrobbling_paused_footer">Last.fm et ListenBrainz sont en pause pour cette version et reviendront plus tard. Les connexions existantes restent enregistrées.</string>
     <string name="search_this_folder">Rechercher dans ce dossier</string>
@@ -1800,4 +1788,9 @@
     <string name="library_scroll_style_subtitle">Choisir entre l\'index alphabétique A–Z ou une barre de défilement continue</string>
     <string name="library_scroll_style_alphabet">Alphabet (A–Z)</string>
     <string name="library_scroll_style_bar">Barre de défilement</string>
+    <string name="import_playlist">Importer une playlist</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">%1$s importée (%2$d sur %3$d titres)</string>
+    <string name="import_playlist_empty">Aucun titre local correspondant trouvé dans %1$s</string>
+    <string name="import_playlist_failed">Impossible de lire le fichier de playlist</string>
 </resources>

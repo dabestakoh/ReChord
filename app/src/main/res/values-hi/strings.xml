@@ -393,9 +393,6 @@
         <item quantity="other">लॉग कॉपी किया गया · %1$d लाइनें</item>
     </plurals>
     <string name="integrate_spotify_canvas">Spotify Canvas सेट अप करें</string>
-    <string name="lastfm_login">Last.fm लॉगिन</string>
-    <string name="lastfm_login_description">स्क्रॉबलिंग चालू करने के लिए अपने Last.fm खाते से साइन इन करें।</string>
-    <string name="lastfm_now_playing_subtitle">आप जो सुन रहे हैं उससे Last.fm अपडेट करें</string>
     <string name="lead_with_song">गाने को आगे रखें</string>
     <string name="lead_with_song_subtitle">कलाकार की जगह शीर्षक को बोल्ड लाइन पर रखता है</string>
     <string name="like">पसंद</string>
@@ -403,10 +400,6 @@
     <string name="listenbrainz_token_description">स्क्रॉबलिंग चालू करने के लिए अपना ListenBrainz यूज़र टोकन पेस्ट करें।</string>
     <string name="listening_history">सुनने का इतिहास</string>
     <string name="lyrics_sources_order">स्रोतों का क्रम बदलने के लिए उन्हें खींचें। समान रूप से उपयुक्त गीतों में क्रम से चुनाव होता है।</string>
-    <string name="max_delay">अधिकतम देरी</string>
-    <string name="max_delay_subtitle">सेकंड में अधिकतम स्क्रॉबल देरी</string>
-    <string name="min_song_duration">गाने की न्यूनतम अवधि</string>
-    <string name="min_song_duration_subtitle">इससे छोटे गाने स्क्रॉबल नहीं होंगे</string>
     <string name="monthly_listeners">%1$s मासिक श्रोता</string>
     <string name="name">नाम</string>
     <string name="no_playlists_yet">अभी तक कोई प्लेलिस्ट नहीं है। एक बनाने के लिए ऊपर दी गई पंक्ति का इस्तेमाल करें।</string>
@@ -443,11 +436,6 @@
     <string name="save_name">नाम सेव करें</string>
     <string name="saved_to_downloads">डाउनलोड्स में सेव किया गया</string>
     <string name="saved_to_youtube_music_account">आपके YouTube Music खाते में सेव किया गया</string>
-    <string name="scrobble_delay">स्क्रॉबल देरी</string>
-    <string name="scrobble_delay_subtitle">गाने में कितनी देर बाद उसे स्क्रॉबल करना है</string>
-    <string name="scrobble_timing">स्क्रॉबल टाइमिंग</string>
-    <string name="scrobble_tracks">ट्रैक स्क्रॉबल करें</string>
-    <string name="scrobble_tracks_subtitle">अपनी Last.fm टाइमलाइन पर प्ले लॉग करें</string>
     <string name="scrobbling_footer">अपनी सुनी चीज़ों को Last.fm और ListenBrainz पर स्क्रॉबल करें।</string>
     <string name="scrobbling_paused_footer">इस रिलीज़ के लिए Last.fm और ListenBrainz को रोक दिया गया है और वे बाद में वापस आएंगे। मौजूदा कनेक्शन सेव रहेंगे।</string>
     <string name="search_this_folder">इस फ़ोल्डर में खोजें</string>
@@ -1799,4 +1787,9 @@
     <string name="library_scroll_style_subtitle">A–Z अक्षर सूचकांक या निरंतर स्क्रॉल बार में से चुनें</string>
     <string name="library_scroll_style_alphabet">वर्णमाला (A–Z)</string>
     <string name="library_scroll_style_bar">स्क्रॉल बार</string>
+    <string name="import_playlist">प्लेलिस्ट आयात करें</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">%1$s आयात किया गया (%3$d में से %2$d ट्रैक)</string>
+    <string name="import_playlist_empty">%1$s में कोई मेल खाने वाला स्थानीय ट्रैक नहीं मिला</string>
+    <string name="import_playlist_failed">प्लेलिस्ट फ़ाइल नहीं पढ़ी जा सकी</string>
 </resources>

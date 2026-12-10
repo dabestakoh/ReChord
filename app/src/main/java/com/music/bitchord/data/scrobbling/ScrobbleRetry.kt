@@ -26,8 +26,8 @@ import java.util.concurrent.TimeUnit
  *
  * [ScrobbleOutbox] decides what to keep and when to retry; this object gives it
  * somewhere to keep it, turns a queued row into the provider call it stands for,
- * and asks WorkManager to come back later. Playback hands work to [submitLastFm]
- * and [submitListenBrainz] and never awaits a network response.
+ * and asks WorkManager to come back later. Playback hands work to
+ * [submitListenBrainz] and never awaits a network response.
  *
  * ## Why WorkManager
  *
@@ -71,55 +71,10 @@ object ScrobbleRetry {
         return outbox
     }
 
-    /** The account a queued Last.fm listen belongs to, or "" when signed out. */
-    fun lastFmAccount(): String {
-        if (AppSettings.lastfmSessionKey.value.isBlank()) return ""
-        val username = AppSettings.lastfmUsername.value.trim()
-        if (username.isNotEmpty()) return "lastfm:$username"
-        val sessionKey = AppSettings.lastfmSessionKey.value
-        return if (sessionKey.isBlank()) "" else "lastfm:${ScrobbleOutbox.fingerprint(sessionKey)}"
-    }
-
     /** The account a queued ListenBrainz listen belongs to, or "" when signed out. */
     fun listenBrainzAccount(): String {
         val token = AppSettings.listenBrainzToken.value
         return if (token.isBlank()) "" else "listenbrainz:${ScrobbleOutbox.fingerprint(token)}"
-    }
-
-    /**
-     * Queues one Last.fm scrobble, then starts delivery.
-     *
-     * Suspending on the enqueue is deliberate: the listen is on disk before the
-     * caller moves on, so a process death a moment later cannot lose it.
-     */
-    suspend fun submitLastFm(
-        artist: String,
-        track: String,
-        album: String?,
-        durationSeconds: Int?,
-        timestampSeconds: Long,
-    ) {
-        val account = lastFmAccount()
-        val box = requireOutbox()
-        if (account.isBlank() || box == null) return
-        val queued =
-            withContext(Dispatchers.IO) {
-                box.enqueue(
-                    PendingScrobble(
-                        provider = ScrobbleProvider.LASTFM,
-                        account = account,
-                        artist = artist,
-                        track = track,
-                        album = album,
-                        durationSeconds = durationSeconds,
-                        timestampSeconds = timestampSeconds,
-                        listenedAtSeconds = timestampSeconds,
-                        startMs = timestampSeconds * 1000L,
-                        endMs = timestampSeconds * 1000L,
-                    ),
-                )
-            }
-        if (queued) flushAsync() else scheduleRetry()
     }
 
     /** Queues one finished ListenBrainz listen, then starts delivery. */
@@ -175,13 +130,10 @@ object ScrobbleRetry {
     private suspend fun flushLocked() {
         val box = requireOutbox() ?: return
         val scrobblingAvailable = AppSettings.scrobblingAvailable
-        val lastFm =
-            if (scrobblingAvailable && AppSettings.lastfmScrobbleEnabled.value) lastFmAccount() else ""
         val listenBrainz =
             if (scrobblingAvailable && AppSettings.listenBrainzEnabled.value) listenBrainzAccount() else ""
         val accounts =
             buildSet {
-                if (lastFm.isNotBlank()) add(lastFm)
                 if (listenBrainz.isNotBlank()) add(listenBrainz)
             }
 
@@ -204,36 +156,16 @@ object ScrobbleRetry {
     fun pendingCount(): Int = requireOutbox()?.pendingCount() ?: 0
 
     /** Sign-out: the listens belong to the account that just left. */
-    fun clearLastFm() {
-        requireOutbox()?.clearProvider(ScrobbleProvider.LASTFM)
-    }
-
     fun clearListenBrainz() {
         requireOutbox()?.clearProvider(ScrobbleProvider.LISTENBRAINZ)
     }
 
     fun clearAll() {
-        requireOutbox()?.let {
-            it.clearProvider(ScrobbleProvider.LASTFM)
-            it.clearProvider(ScrobbleProvider.LISTENBRAINZ)
-        }
+        requireOutbox()?.clearProvider(ScrobbleProvider.LISTENBRAINZ)
     }
 
     private suspend fun deliver(event: PendingScrobble): ScrobbleDelivery =
         when (event.provider) {
-            ScrobbleProvider.LASTFM ->
-                LastFM
-                    .scrobble(
-                        artist = event.artist,
-                        track = event.track,
-                        timestamp = event.timestampSeconds,
-                        album = event.album,
-                        duration = event.durationSeconds,
-                    ).fold(
-                        onSuccess = { ScrobbleDelivery.Sent },
-                        onFailure = { classifyLastFm(it) },
-                    )
-
             ScrobbleProvider.LISTENBRAINZ -> {
                 val token = AppSettings.listenBrainzToken.value
                 if (token.isBlank()) {
@@ -255,30 +187,6 @@ object ScrobbleRetry {
                 }
             }
         }
-
-    /**
-     * Turns a Last.fm failure into a retry decision.
-     *
-     * The numeric codes are Last.fm's own error codes, which arrive as the
-     * "status" of [LastFM]'s exception; HTTP statuses arrive the same way. The
-     * distinction that matters is whether waiting can ever help: a bad session
-     * key or a suspended API key cannot be fixed by retrying, while a service
-     * outage or a rate limit can.
-     */
-    internal fun classifyLastFm(failure: Throwable): ScrobbleDelivery {
-        val code = (failure as? LastFM.LastFmException)?.code
-        val reason = failure.message ?: failure::class.java.simpleName
-        return when {
-            code == null -> ScrobbleDelivery.Transient(reason)
-            code == 29 || code == 429 -> ScrobbleDelivery.Transient("rate limited", RETRY_AFTER_RATE_LIMIT_MS)
-            code == 408 || code in 500..599 -> ScrobbleDelivery.Transient(reason)
-            code == 8 || code == 11 || code == 16 -> ScrobbleDelivery.Transient(reason)
-            code == 4 || code == 9 || code == 10 || code == 13 || code == 26 ->
-                ScrobbleDelivery.Permanent(reason)
-            code in 400..499 -> ScrobbleDelivery.Permanent(reason)
-            else -> ScrobbleDelivery.Permanent(reason)
-        }
-    }
 
     /**
      * Turns an HTTP status into a retry decision for ListenBrainz.

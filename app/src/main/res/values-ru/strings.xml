@@ -412,9 +412,6 @@
         <item quantity="many">Журнал скопирован · %1$d строк</item>
     </plurals>
     <string name="integrate_spotify_canvas">Настроить Spotify Canvas</string>
-    <string name="lastfm_login">Вход в Last.fm</string>
-    <string name="lastfm_login_description">Войдите в свой аккаунт Last.fm, чтобы включить скробблинг.</string>
-    <string name="lastfm_now_playing_subtitle">Обновляет Last.fm информацией о том, что вы сейчас слушаете</string>
     <string name="lead_with_song">Сначала песня</string>
     <string name="lead_with_song_subtitle">Помещает название на жирную строку вместо исполнителя</string>
     <string name="like">Нравится</string>
@@ -422,10 +419,6 @@
     <string name="listenbrainz_token_description">Вставьте токен пользователя ListenBrainz, чтобы включить скробблинг.</string>
     <string name="listening_history">История прослушивания</string>
     <string name="lyrics_sources_order">Перетащите источники, чтобы изменить порядок. Порядок определяет выбор между одинаково подходящими текстами.</string>
-    <string name="max_delay">Максимальная задержка</string>
-    <string name="max_delay_subtitle">Максимальная задержка скробблинга в секундах</string>
-    <string name="min_song_duration">Минимальная длительность песни</string>
-    <string name="min_song_duration_subtitle">Более короткие песни не будут скробблиться</string>
     <string name="monthly_listeners">%1$s слушателей в месяц</string>
     <string name="name">Название</string>
     <string name="no_playlists_yet">Пока нет плейлистов. Используйте строку выше, чтобы создать новый.</string>
@@ -462,11 +455,6 @@
     <string name="save_name">Сохранить название</string>
     <string name="saved_to_downloads">Сохранено в Загрузки</string>
     <string name="saved_to_youtube_music_account">Сохранено в вашем аккаунте YouTube Music</string>
-    <string name="scrobble_delay">Задержка скробблинга</string>
-    <string name="scrobble_delay_subtitle">Насколько далеко в песню скробблить</string>
-    <string name="scrobble_timing">Время скробблинга</string>
-    <string name="scrobble_tracks">Скробблить треки</string>
-    <string name="scrobble_tracks_subtitle">Записывать прослушивания в вашу ленту Last.fm</string>
     <string name="scrobbling_footer">Отправляйте свои прослушивания в Last.fm и ListenBrainz.</string>
     <string name="scrobbling_paused_footer">Last.fm и ListenBrainz приостановлены для этого релиза и вернутся позже. Существующие подключения остаются сохранёнными.</string>
     <string name="search_this_folder">Искать в этой папке</string>
@@ -1843,4 +1831,9 @@
     <string name="library_scroll_style_subtitle">Выберите буквенный указатель A–Z или непрерывную полосу прокрутки</string>
     <string name="library_scroll_style_alphabet">Алфавит (A–Z)</string>
     <string name="library_scroll_style_bar">Полоса прокрутки</string>
+    <string name="import_playlist">Импорт плейлиста</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">Импортировано %1$s (%2$d из %3$d треков)</string>
+    <string name="import_playlist_empty">Подходящие локальные треки в %1$s не найдены</string>
+    <string name="import_playlist_failed">Не удалось прочитать файл плейлиста</string>
 </resources>

@@ -8,9 +8,7 @@ import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.discord.DiscordRPC
 import com.music.bitchord.data.discord.discordAudioQualityLine
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.scrobbling.LastFM
 import com.music.bitchord.data.scrobbling.ListenBrainzManager
-import com.music.bitchord.data.scrobbling.ScrobbleManager
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.CrossfadeController
 import com.music.bitchord.playback.toSong
@@ -29,7 +27,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * What the world outside is told about listening: Last.fm and ListenBrainz
+ * What the world outside is told about listening: ListenBrainz
  * scrobbles and the Discord presence. The service reports the player's changes;
  * this holds the connections and the track being listened to.
  */
@@ -39,8 +37,6 @@ internal class ScrobblePresence(
     /** The player the session is on, read on the main thread. */
     private val player: () -> ExoPlayer?,
 ) {
-    private var scrobbleManager: ScrobbleManager? = null
-
     private var listenBrainzSong: Song? = null
 
     private var listenBrainzStartMs: Long = 0L
@@ -79,7 +75,6 @@ internal class ScrobblePresence(
         get() = listenBrainzDurationMs
 
     fun observe() {
-        observeScrobbling()
         observeDiscord()
     }
 
@@ -87,7 +82,6 @@ internal class ScrobblePresence(
     fun onPlayingChanged(isPlaying: Boolean, exoPlayer: ExoPlayer) {
         val song = exoPlayer.currentMediaItem?.toSong()
         val durationMs = exoPlayer.duration.takeIf { it > 0 }
-        scrobbleManager?.onPlayerStateChanged(isPlaying, song, durationMs)
         if (isPlaying && song != null) {
             if (listenBrainzSong?.videoId != song.videoId || listenBrainzStartMs == 0L) {
                 listenBrainzSong = song
@@ -121,12 +115,6 @@ internal class ScrobblePresence(
         listenBrainzSong = null
         listenBrainzStartMs = 0L
         listenBrainzDurationMs = null
-    }
-
-    /** Scrobbling: the old song stops and the new one starts. */
-    fun onTrackStarting(song: Song?, durationMs: Long?, isPlaying: Boolean) {
-        scrobbleManager?.onSongStop()
-        if (isPlaying) scrobbleManager?.onSongStart(song, durationMs)
     }
 
     /**
@@ -173,8 +161,6 @@ internal class ScrobblePresence(
                 }
             }
         }
-        scrobbleManager?.destroy()
-        scrobbleManager = null
         // A presence left up would advertise a track that stopped with the
         // process, until Discord noticed the socket had gone.
         discordRpc?.let { rpc ->
@@ -189,94 +175,6 @@ internal class ScrobblePresence(
             }
         }
     }
-
-    private fun observeScrobbling() {
-        // Keep the manager alive while its timing settings change, so updating
-        // a preference does not cancel the current track's scrobble timer.
-        scope.launch {
-            // Explicit <Any, _>: these flows have mixed element types, and letting
-            // the reified vararg combine() infer T lands on an intersection type.
-            combine<Any, ScrobblingSnapshot>(
-                AppSettings.lastfmEnabled,
-                AppSettings.lastfmScrobbleEnabled,
-                AppSettings.lastfmNowPlaying,
-                AppSettings.lastfmPrimaryArtistOnly,
-                AppSettings.lastfmSessionKey,
-                AppSettings.lastfmApiKey,
-                AppSettings.lastfmSecret,
-                AppSettings.lastfmEndpoint,
-                AppSettings.scrobbleMinDuration,
-                AppSettings.scrobbleDelayPercent,
-                AppSettings.scrobbleDelaySeconds,
-            ) { values ->
-                ScrobblingSnapshot(
-                    lastfmEnabled = values[0] as Boolean,
-                    scrobbleEnabled = values[1] as Boolean,
-                    nowPlaying = values[2] as Boolean,
-                    primaryArtistOnly = values[3] as Boolean,
-                    sessionKey = values[4] as String,
-                    apiKey = values[5] as String,
-                    secret = values[6] as String,
-                    endpoint = values[7] as String,
-                    minDuration = values[8] as Int,
-                    delayPercent = values[9] as Float,
-                    delaySeconds = values[10] as Int,
-                )
-            }.collectLatest { snapshot ->
-                val shouldEnable = AppSettings.scrobblingAvailable &&
-                    snapshot.lastfmEnabled &&
-                    snapshot.scrobbleEnabled &&
-                    snapshot.sessionKey.isNotBlank() &&
-                    snapshot.apiKey.isNotBlank() &&
-                    snapshot.secret.isNotBlank()
-
-                if (!shouldEnable) {
-                    scrobbleManager?.destroy()
-                    scrobbleManager = null
-                    return@collectLatest
-                }
-
-                LastFM.configure(
-                    endpoint = snapshot.endpoint.ifBlank { LastFM.DEFAULT_API_ENDPOINT },
-                    apiKey = snapshot.apiKey,
-                    secret = snapshot.secret,
-                    sessionKey = snapshot.sessionKey,
-                )
-                val manager = scrobbleManager ?: ScrobbleManager(scope).also {
-                    scrobbleManager = it
-                }
-                manager.minSongDuration = snapshot.minDuration
-                manager.scrobbleDelayPercent = snapshot.delayPercent
-                manager.scrobbleDelaySeconds = snapshot.delaySeconds
-                manager.useNowPlaying = snapshot.nowPlaying
-                manager.usePrimaryArtistOnly = snapshot.primaryArtistOnly
-
-                player()?.let { exoPlayer ->
-                    if (exoPlayer.isPlaying) {
-                        manager.onPlayerStateChanged(
-                            isPlaying = true,
-                            song = exoPlayer.currentMediaItem?.toSong(),
-                            durationMs = exoPlayer.duration.takeIf { it > 0 },
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    private data class ScrobblingSnapshot(
-        val lastfmEnabled: Boolean,
-        val scrobbleEnabled: Boolean,
-        val nowPlaying: Boolean,
-        val primaryArtistOnly: Boolean,
-        val sessionKey: String,
-        val apiKey: String,
-        val secret: String,
-        val endpoint: String,
-        val minDuration: Int,
-        val delayPercent: Float,
-        val delaySeconds: Int,
-    )
 
     /**
      * Keeps the gateway connection in step with the settings that decide whether

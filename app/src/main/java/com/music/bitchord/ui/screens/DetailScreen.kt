@@ -1432,7 +1432,8 @@ fun DetailScreen(
                                 scanProgress.revokedFolders.isNotEmpty()
                             ) 1 else 0) +
                         (if (folder?.onManageFolders != null) 1 else 0) +
-                        (if (tab == LocalFolderTab.PLAYLISTS && !searching && folder?.onCreatePlaylist != null) 1 else 0)
+                        (if (tab == LocalFolderTab.PLAYLISTS && !searching && folder?.onCreatePlaylist != null) 1 else 0) +
+                        (if (tab == LocalFolderTab.PLAYLISTS && !searching && folder?.onImportPlaylist != null) 1 else 0)
                     val activeViewType = folderState?.let { it.viewTypes[it.tab] } ?: folder?.viewType
                     val columns = (if (activeViewType == com.music.bitchord.data.settings.LibraryViewType.GRID) gridColumns else 1).coerceAtLeast(1)
                     val positions = remember(baseLetterOffsets, start, columns) {

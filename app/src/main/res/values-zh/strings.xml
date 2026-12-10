@@ -379,9 +379,6 @@
         <item quantity="other">日志已复制 · %1$d 行</item>
     </plurals>
     <string name="integrate_spotify_canvas">设置 Spotify Canvas</string>
-    <string name="lastfm_login">Last.fm 登录</string>
-    <string name="lastfm_login_description">使用你的 Last.fm 账号登录以启用 Scrobbling。</string>
-    <string name="lastfm_now_playing_subtitle">将你正在收听的内容更新到 Last.fm</string>
     <string name="lead_with_song">优先显示歌曲</string>
     <string name="lead_with_song_subtitle">将歌曲标题显示在粗体行，而不是艺人名</string>
     <string name="like">喜欢</string>
@@ -389,10 +386,6 @@
     <string name="listenbrainz_token_description">粘贴你的 ListenBrainz 用户令牌以启用 Scrobbling。</string>
     <string name="listening_history">收听记录</string>
     <string name="lyrics_sources_order">拖动可调整来源顺序。多个歌词同样合适时，按此顺序选择。</string>
-    <string name="max_delay">最大延迟</string>
-    <string name="max_delay_subtitle">Scrobble 的最大延迟（秒）</string>
-    <string name="min_song_duration">最短歌曲时长</string>
-    <string name="min_song_duration_subtitle">短于此时长的歌曲不会被 Scrobble</string>
     <string name="monthly_listeners">%1$s 位月度听众</string>
     <string name="name">名称</string>
     <string name="no_playlists_yet">还没有播放列表，使用上方的选项创建一个吧。</string>
@@ -429,11 +422,6 @@
     <string name="save_name">保存名称</string>
     <string name="saved_to_downloads">已保存到 Downloads</string>
     <string name="saved_to_youtube_music_account">已保存到你的 YouTube Music 账号</string>
-    <string name="scrobble_delay">Scrobble 延迟</string>
-    <string name="scrobble_delay_subtitle">歌曲播放到什么进度时进行 Scrobble</string>
-    <string name="scrobble_timing">Scrobble 时机</string>
-    <string name="scrobble_tracks">Scrobble 曲目</string>
-    <string name="scrobble_tracks_subtitle">将播放记录同步到你的 Last.fm 时间线</string>
     <string name="scrobbling_footer">将你的收听记录 Scrobble 到 Last.fm 和 ListenBrainz。</string>
     <string name="scrobbling_paused_footer">Last.fm 和 ListenBrainz 在此版本中已暂停，稍后会恢复。已有的连接仍会保留。</string>
     <string name="search_this_folder">搜索此文件夹</string>
@@ -1770,4 +1758,9 @@
     <string name="library_scroll_style_subtitle">选择 A–Z 字母索引或连续滚动条</string>
     <string name="library_scroll_style_alphabet">字母索引 (A–Z)</string>
     <string name="library_scroll_style_bar">滚动条</string>
+    <string name="import_playlist">导入歌单</string>
+    <string name="import_playlist_subtitle">M3U、M3U8、PLS、XSPF、WPL、CUE</string>
+    <string name="import_playlist_success">已导入 %1$s（%2$d / %3$d 首）</string>
+    <string name="import_playlist_empty">在 %1$s 中未找到匹配的本地歌曲</string>
+    <string name="import_playlist_failed">无法读取歌单文件</string>
 </resources>

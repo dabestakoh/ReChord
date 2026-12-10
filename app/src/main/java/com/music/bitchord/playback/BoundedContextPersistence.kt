@@ -480,6 +480,8 @@ object BoundedContextPersistence {
         val playbackSource: String? = null,
         val playbackSourceType: String? = null,
         val playbackSourceId: String? = null,
+        val clipStartMs: Long? = null,
+        val clipEndMs: Long? = null,
     ) {
         fun toSong(): Song? {
             if (videoId.isBlank()) return null
@@ -514,6 +516,8 @@ object BoundedContextPersistence {
                 playbackSource = playbackSource,
                 playbackSourceType = sourceType,
                 playbackSourceId = playbackSourceId,
+                clipStartMs = clipStartMs,
+                clipEndMs = clipEndMs,
             )
         }
 
@@ -544,6 +548,8 @@ object BoundedContextPersistence {
                 playbackSource = song.playbackSource,
                 playbackSourceType = song.playbackSourceType?.name,
                 playbackSourceId = song.playbackSourceId,
+                clipStartMs = song.clipStartMs,
+                clipEndMs = song.clipEndMs,
             )
         }
     }

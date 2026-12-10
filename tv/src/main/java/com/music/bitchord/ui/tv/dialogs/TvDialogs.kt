@@ -1179,8 +1179,6 @@ fun TvDiscordDialog(onDismiss: () -> Unit) {
 
 @Composable
 fun TvScrobbleDialog(onDismiss: () -> Unit) {
-    val lastfmEnabled by AppSettings.lastfmEnabled.collectAsState()
-    val lastfmUser by AppSettings.lastfmUsername.collectAsState()
     val listenBrainzEnabled by AppSettings.listenBrainzEnabled.collectAsState()
     val listenBrainzToken by AppSettings.listenBrainzToken.collectAsState()
 
@@ -1190,12 +1188,6 @@ fun TvScrobbleDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            TvListRow(
-                title = "Last.fm",
-                value = if (lastfmEnabled && lastfmUser.isNotBlank()) lastfmUser else "Not Connected",
-                enabled = false,
-                onClick = {},
-            )
             TvListRow(
                 title = "ListenBrainz",
                 value = if (listenBrainzEnabled && listenBrainzToken.isNotBlank()) "Connected" else "Not Connected",
