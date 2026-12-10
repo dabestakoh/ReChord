@@ -178,6 +178,7 @@ internal class UsbDirectTransport private constructor(
 
     fun markDetached() {
         detached = true
+        clearDeviceSession(usbDeviceId)
     }
 
     /** The level playback started at, saved for this DAC when it is new. */
@@ -508,8 +509,13 @@ internal class UsbDirectTransport private constructor(
                             check(transferred == data.size) { "USB volume control transfer failed" }
                         }
                         volume.release(direct, releaseLevel)
-                    }.onFailure {
-                        com.music.bitchord.data.AppDiagnostics.record("USB volume handoff failed", it)
+                    }.onFailure { error ->
+                        if (!detached) {
+                            val detail = OutputDiagnostics.sanitize(error.message ?: error.javaClass.simpleName, 160)
+                            com.music.bitchord.data.AppDiagnostics.recordUsb(
+                                "USB volume handoff skipped on $usbIds: $detail",
+                            )
+                        }
                     }
                 }
             }
@@ -563,6 +569,78 @@ internal class UsbDirectTransport private constructor(
         const val CANNOT_OPEN_MESSAGE = "cannot_open_usb"
         private const val CANNOT_OPEN_RETRY_MS = 1_000L
         private val openRetrySince = ConcurrentHashMap<Int, Long>()
+
+        /**
+         * Attached USB device IDs whose UAC2/UAC1 Feature Unit rejected hardware volume
+         * verification. Keyed by Android's per-attachment `UsbDevice.deviceId` so
+         * subsequent opens (e.g. uncached track resolution or rate switches) skip repeat
+         * failing probes and preserve the listener's saved software volume.
+         */
+        private val hardwareVolumeRejected = ConcurrentHashMap.newKeySet<Int>()
+        private val hardwareVolumeFailures = ConcurrentHashMap<Int, Int>()
+
+        internal fun clearDeviceSession(deviceId: Int) {
+            hardwareVolumeRejected.remove(deviceId)
+            hardwareVolumeFailures.remove(deviceId)
+            openRetrySince.remove(deviceId)
+        }
+
+        private fun isPermanentVolumeRejection(error: Exception): Boolean {
+            if (error !is IllegalStateException) return false
+            val msg = error.message.orEmpty()
+            return msg.startsWith("Invalid USB volume range") ||
+                msg.startsWith("Unsupported USB volume ranges") ||
+                msg.startsWith("USB volume read-back mismatch")
+        }
+
+        internal data class OpenedVolume(
+            val control: UsbVolume.Volume?,
+            val startLevel: Float,
+        )
+
+        internal fun openVolume(
+            deviceId: Int,
+            usbIds: String,
+            feature: UsbVolume.Feature?,
+            control: UsbControl,
+            savedLevel: (VolumeKind) -> Float?,
+            settle: (() -> Unit)? = null,
+            recordDiagnostic: (String) -> Unit = com.music.bitchord.data.AppDiagnostics::recordUsb,
+        ): OpenedVolume {
+            if (feature == null || hardwareVolumeRejected.contains(deviceId)) {
+                return OpenedVolume(
+                    control = null,
+                    startLevel = DacMemory.startLevel(savedLevel(VolumeKind.DIRECT_SOFTWARE)),
+                )
+            }
+            val hwStart = DacMemory.startLevel(savedLevel(VolumeKind.DIRECT_HARDWARE))
+            return try {
+                val opened = if (settle != null) {
+                    UsbVolume.Volume.open(control, feature, settle)
+                } else {
+                    UsbVolume.Volume.open(control, feature)
+                }
+                val applied = opened.start(control, hwStart, fallback = DacMemory.START_CAP)
+                hardwareVolumeFailures.remove(deviceId)
+                OpenedVolume(control = opened, startLevel = applied)
+            } catch (error: Exception) {
+                val permanent = isPermanentVolumeRejection(error)
+                val failures = hardwareVolumeFailures.merge(deviceId, 1, Int::plus) ?: 1
+                if (permanent || failures >= 2) {
+                    hardwareVolumeRejected.add(deviceId)
+                }
+                val detail = OutputDiagnostics.sanitize(error.message ?: error.javaClass.simpleName, 160)
+                recordDiagnostic("USB hardware volume unsupported on $usbIds: $detail; using software volume")
+                val savedSw = DacMemory.startLevel(savedLevel(VolumeKind.DIRECT_SOFTWARE))
+                // On a transient/non-permanent failure, a channel may have been left at an
+                // unconfirmed hardware level — keep the START_CAP safety margin until confirmed.
+                val safeLevel = if (permanent) savedSw else minOf(savedSw, DacMemory.START_CAP)
+                OpenedVolume(
+                    control = null,
+                    startLevel = safeLevel,
+                )
+            }
+        }
 
         /** The native error when the DAC's clock lists no range holding the rate. */
         const val RATE_NOT_OFFERED = "USB rate not offered"
@@ -669,19 +747,18 @@ internal class UsbDirectTransport private constructor(
                     throw BitPerfectTransportException("volume_unavailable")
                 }
                 // The starting level is in place before any audio. A DAC whose own
-                // volume cannot be read, set or confirmed gets the app's instead.
-                val kind = if (feature != null) VolumeKind.DIRECT_HARDWARE else VolumeKind.DIRECT_SOFTWARE
-                var startLevel = DacMemory.startLevel(savedLevel(kind))
-                val volume = feature?.let {
-                    runCatching {
-                        val opened = UsbVolume.Volume.open(control, it)
-                        startLevel = opened.start(control, startLevel, fallback = DacMemory.START_CAP)
-                        opened
-                    }.onFailure { error ->
-                        startLevel = DacMemory.START_CAP
-                        com.music.bitchord.data.AppDiagnostics.record("USB volume unavailable", error)
-                    }.getOrNull()
-                }
+                // volume cannot be read, set or confirmed gets the app's instead,
+                // remembering the rejection for this attachment and preserving saved
+                // software volume across fresh opens.
+                val openedVolume = openVolume(
+                    deviceId = device.deviceId,
+                    usbIds = usbIds,
+                    feature = feature,
+                    control = control,
+                    savedLevel = savedLevel,
+                )
+                val volume = openedVolume.control
+                val startLevel = openedVolume.startLevel
                 return UsbDirectTransport(
                     connection = connection,
                     handle = handle,

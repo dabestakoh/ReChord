@@ -346,7 +346,10 @@ internal class BitPerfectRoutingSink(
         if (failedOver) return
         failedOver = true
         val policySwitch = bitPerfect.pendingFailure()?.policy == true
-        if (!policySwitch) {
+        // Only record a Recent-app-events exception when an active exclusive transport
+        // actually faulted mid-playback (not policy switches or warmup handoffs on phones
+        // whose Android USB HAL offers no exclusive output, which recordUsb already logs).
+        if (!policySwitch && bitPerfect.lastFault != null) {
             com.music.bitchord.data.AppDiagnostics.record("Exclusive audio fallback", error)
         }
         com.music.bitchord.data.AppDiagnostics.recordUsb(fallbackNote(bitPerfect.lastFault, error, SystemClock.elapsedRealtime()))
