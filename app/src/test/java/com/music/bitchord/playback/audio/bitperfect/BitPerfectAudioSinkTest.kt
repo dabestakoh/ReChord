@@ -306,7 +306,7 @@ class BitPerfectAudioSinkTest {
     }
 
     @Test
-    fun aReductionScalesTheExclusiveStreamAndIsNotCalledExact() {
+    fun aReductionScalesTheExclusiveStreamWithoutPenalizingBitPerfectStatus() {
         val fake = FakeOutputs()
         val outputs = object : BitPerfectOutputs by fake {
             override fun reductionGain(transport: BitPerfectTransport) = 0.5f
@@ -318,7 +318,7 @@ class BitPerfectAudioSinkTest {
         fake.opened.single().advance(441)
         sink.tick()
         val status = fake.statuses.last()
-        assertFalse(status.exact)
+        assertTrue(status.exact)
         assertEquals(0.5f, status.appliedGain, 0f)
     }
 

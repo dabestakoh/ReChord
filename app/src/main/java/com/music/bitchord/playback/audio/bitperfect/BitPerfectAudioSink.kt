@@ -859,7 +859,7 @@ internal class BitPerfectAudioSink(
                 openingUsb = active.driver == BitPerfectDriver.USB_DIRECT && !advancingReported,
                 sourceBits = current?.sourceBits ?: 0,
                 sourceRateHz = current?.sampleRate ?: 0,
-                exact = exact && converter == null && outputs.reductionGain(active) == 1f,
+                exact = exact && converter == null,
                 dacLimited = converter != null,
                 selectedVolumeMode = if (outputs.softwareLevel(active) != null) {
                     UsbVolumeMode.SOFTWARE
