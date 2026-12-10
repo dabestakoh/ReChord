@@ -10,7 +10,12 @@ The user has pre-authorized this 3-tier model routing across all projects. Apply
 1. **Evidence-First Investigation**: Before drafting any plan, gather concrete code evidence (`file:///...#Lstart-Lend`). For bugs/defects, prove the root cause in code; for new features, identify all existing screens, state owners, settings, and callers that will be impacted. Never guess without code evidence.
 2. **Strict No-Code-Before-Approval Gate**: **Do NOT** edit code, create/switch branches, or run modifying commands unless the user explicitly approves the plan or explicitly tells you to proceed/code. Answering follow-up questions or agreeing with part of a discussion is NOT permission to start coding.
 3. **Plain-Language Plan Presentation**: Keep `implementation_plan.md` fully technical (exact file paths, line ranges, diffs, and verification commands) for the coder, **but** present the summary in chat in clear, natural, plain-English IT terms — explaining *what* is happening, *why*, *which screens/settings/libraries* are affected, and *what changes for the user* — without assuming Java, Kotlin, or Jetpack Compose knowledge.
-4. **Model / Reasoning Recommendation in Every Plan**: At the end of every `/plan` response (right at the approval gate), include a 1-line recommendation on whether the user's everyday worker model (e.g. **Hydrogen** / `inherit`) is sufficient to implement the plan, or whether switching to a higher-reasoning model (e.g. **Neon** / `pro`) is recommended due to complex multi-file state, animation, or audio-pipeline interactions.
+4. **Model & Effort Recommendation (`Low` / `Medium` / `High`) for Planning & Coding**:
+   - **Before heavy planning:** If a request requires **High** effort to plan safely (e.g., native C++/USB/audio-pipeline races, complex cross-module architecture, or deep multi-system debugging) and the session is on a lower effort, flag it upfront so the user can switch before planning.
+   - **At every `/plan` approval gate:** Include a 1-line recommendation naming **both model and effort level (`Low` / `Medium` / `High`) for coding**, using this rubric:
+     - **`Low`**: trivial 1–2 file edits, docs/copy tweaks, simple config/flag changes, or mechanical edits.
+     - **`Medium`** *(everyday default)*: standard multi-file features, scoped bug fixes, unit tests, and UI/settings work with clear specs.
+     - **`High`**: complex concurrency/race-condition fixes, native C++/USB/audio-pipeline or animation state machines, or large architectural refactors.
 5. **Visibility Rule (1-Line Badge)**: Include a brief 1-line badge in your response showing active tiers (e.g., `Workflow: tiered-subagent-workflow [flash scout → pro/inherit plan → pro UI review → flash_lite verify]`, or `Workflow: tiered-subagent-workflow [direct edit — trivial slice]`).
 
 ## Tier Roles
@@ -32,7 +37,7 @@ The user has pre-authorized this 3-tier model routing across all projects. Apply
 1. **Investigate (`flash` + `agy-fast`):** Gather exact `file:///...#Lstart-Lend` evidence and symbol outlines without reading giant files in full.
 2. **Plan & Spec (`pro` / `inherit`):** Write `implementation_plan.md` with exact `file:line` targets, signatures, and constraints (covering Portrait, Landscape, DAPs, Car Head-Units, and Settings parity).
 3. **UI Layout Review (`pro`, UI tasks):** Run a read-only `pro` UI Layout Reviewer before presenting `/plan` (and `android preview render` after UI edits).
-4. **Approval Gate:** Present the plan in plain English with a 1-line **Model Recommendation** and wait for explicit approval.
+4. **Approval Gate:** Present the plan in plain English with a 1-line **Model & Effort Recommendation (`Low` / `Medium` / `High`)** for coding and wait for explicit approval.
 5. **Implement (lead agent):** Apply the concrete spec in small surgical edits.
 6. **Verify & Failure Loop (`flash_lite` + `android preview`):** Run targeted `--console=plain --quiet` Gradle checks on `flash_lite` (with `NotificationTimeoutSeconds`, never polling `manage_task`). If a build/test fails, the lead agent diagnoses the exact error and fixes it.
 7. **Pre-Commit Audit (`/neon-review`):** Run the read-only Gemini Neon medium review on the active worktree's `git diff` and patch any confirmed concurrency, recomposition, or nullability findings before committing.
