@@ -291,7 +291,8 @@ internal class BitPerfectAudioSink(
         if (!playing && active.driver.releasesWhenIdle && acceptedWireFrames > 0) {
             val pausedAt = pausedAtMs ?: clock().also { pausedAtMs = it }
             val taken = outputs.audioTakenByAnotherApp()
-            if (clock() - pausedAt >= if (taken) FOCUS_RELEASE_MS else IDLE_RELEASE_MS) {
+            val elapsed = clock() - pausedAt
+            if (elapsed >= if (taken) FOCUS_RELEASE_MS else IDLE_RELEASE_MS) {
                 yieldedAt = if (taken) outputs.listenerActions() else null
                 fenceTransport()
                 suspended = true
@@ -299,6 +300,12 @@ internal class BitPerfectAudioSink(
                 outputs.forgetLeadIn()
                 outputs.publishIdle(this)
                 return
+            }
+            if (!taken) {
+                val remaining = IDLE_RELEASE_MS - elapsed
+                if (remaining > FOCUS_POLL_MS) {
+                    wakeAfter(FOCUS_POLL_MS) { tick() }
+                }
             }
         }
         try {
@@ -905,10 +912,14 @@ internal class BitPerfectAudioSink(
         internal const val CHUNK_FRAMES = 4096
 
         /** A pause this long releases a direct USB or AAudio exclusive device. */
-        const val IDLE_RELEASE_MS = 5_000L
+        /** How long a user pause may last before releasing an exclusive/USB device. */
+        const val IDLE_RELEASE_MS = 60_000L
 
         /** The same when another app took the audio: it cannot play properly until the DAC is back. */
         const val FOCUS_RELEASE_MS = 500L
+
+        /** Interval while paused to detect another app starting audio without an explicit focus loss. */
+        private const val FOCUS_POLL_MS = 1_500L
 
         /** How long the audio must stay ours before a DAC released to another app is claimed again. */
         const val RECLAIM_DELAY_MS = 1_000L

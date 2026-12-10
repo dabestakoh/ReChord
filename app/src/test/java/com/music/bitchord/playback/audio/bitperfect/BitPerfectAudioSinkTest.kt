@@ -1595,6 +1595,77 @@ class BitPerfectAudioSinkTest {
             ),
         )
     }
+
+    @Test
+    fun shortFiveSecondPauseKeepsUsbDacOpenWhileFocusLossStillReleasesAtHalfSecond() {
+        var now = 0L
+        var taken = false
+        val fake = FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
+        val outputs = object : BitPerfectOutputs by fake {
+            override fun audioTakenByAnotherApp() = taken
+        }
+        val sink = BitPerfectAudioSink(outputs) { now }
+        sink.configure(config(format()))
+        sink.play()
+        assertTrue(sink.handleBuffer(pcm16(480), 0, 1))
+        val active = fake.opened.single()
+
+        sink.pause()
+        // 5-second and 30-second user pauses must NOT release the DAC.
+        now = 5_000L
+        sink.getCurrentPositionUs(false)
+        assertFalse(active.released)
+        now = 30_000L
+        sink.getCurrentPositionUs(false)
+        assertFalse(active.released)
+
+        // Resuming plays immediately on the same open DAC transport.
+        sink.play()
+        assertTrue(active.playing)
+        assertEquals(1, fake.opened.size)
+
+        // When another app takes focus, release still happens at FOCUS_RELEASE_MS (500 ms).
+        sink.pause()
+        taken = true
+        now += BitPerfectAudioSink.FOCUS_RELEASE_MS
+        sink.getCurrentPositionUs(false)
+        assertTrue(active.released)
+    }
+
+    @Test
+    fun transientCannotOpenUsbRetriesWithinFailoverWindowInsteadOfImmediateFallback() {
+        var now = 0L
+        var attempts = 0
+        val fake = FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
+        val outputs = object : BitPerfectOutputs by fake {
+            override fun reopenPending() = now < 100L
+            override fun open(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any): BitPerfectTransport {
+                attempts++
+                if (attempts == 1) {
+                    throw BitPerfectTransportException(
+                        com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectTransport.CANNOT_OPEN_MESSAGE,
+                        awaitsHandback = true,
+                        retrySame = true,
+                    )
+                }
+                return fake.open(sampleRate, channels, sourceBits, requester)
+            }
+        }
+        val sink = BitPerfectAudioSink(outputs) { now }
+        sink.configure(config(format()))
+        sink.play()
+        // First attempt awaits handback instead of failing fatally to normal output.
+        assertFalse(sink.handleBuffer(pcm16(480), 0, 1))
+        assertEquals(1, attempts)
+        assertEquals(null, sink.pendingFailure())
+
+        // Retry succeeds once the DAC wakes up and consumes the staged buffer cleanly.
+        now += 150L
+        assertTrue(sink.handleBuffer(pcm16(480), 0, 1))
+        assertEquals(2, attempts)
+        assertEquals(1, fake.opened.size)
+        assertEquals(null, sink.pendingFailure())
+    }
 }
 
 /** Every AudioSink method as a harmless default, for fakes to override selectively. */

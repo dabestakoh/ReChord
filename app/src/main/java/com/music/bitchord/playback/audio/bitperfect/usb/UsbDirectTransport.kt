@@ -560,6 +560,9 @@ internal class UsbDirectTransport private constructor(
         const val CLOSING_WAIT_MS = 3_000L
 
         const val CLOSING_MESSAGE = "usb_closing"
+        const val CANNOT_OPEN_MESSAGE = "cannot_open_usb"
+        private const val CANNOT_OPEN_RETRY_MS = 1_000L
+        private val openRetrySince = ConcurrentHashMap<Int, Long>()
 
         /** The native error when the DAC's clock lists no range holding the rate. */
         const val RATE_NOT_OFFERED = "USB rate not offered"
@@ -605,11 +608,28 @@ internal class UsbDirectTransport private constructor(
                 throw busyFailure(closingSince[device.deviceId], android.os.SystemClock.elapsedRealtime())
             }
             val connection = try {
-                manager.openDevice(device) ?: throw BitPerfectTransportException("cannot_open_usb")
+                manager.openDevice(device) ?: run {
+                    val stillAttached = UsbDirectDevices.audioDevice(manager) != null
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val firstAt = if (stillAttached) {
+                        openRetrySince.putIfAbsent(device.deviceId, now) ?: now
+                    } else {
+                        openRetrySince.remove(device.deviceId)
+                        0L
+                    }
+                    val canRetry = stillAttached && now - firstAt < CANNOT_OPEN_RETRY_MS
+                    if (!canRetry) openRetrySince.remove(device.deviceId)
+                    throw BitPerfectTransportException(
+                        CANNOT_OPEN_MESSAGE,
+                        awaitsHandback = canRetry,
+                        retrySame = canRetry,
+                    )
+                }
             } catch (error: Exception) {
                 leasedDevices.remove(device.deviceId)
                 throw error
             }
+            openRetrySince.remove(device.deviceId)
             var handle = 0L
             var claimed = false
             try {

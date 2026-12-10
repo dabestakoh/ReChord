@@ -593,7 +593,8 @@ internal object BitPerfectOutput {
 
             override fun discardParked(requester: Any) = this@BitPerfectOutput.discardParked(requester)
 
-            override fun audioTakenByAnotherApp() = focus.taken
+            override fun audioTakenByAnotherApp() =
+                focus.taken || (app.getSystemService(AudioManager::class.java)?.isMusicActive == true)
 
             override fun listenerActions() = focus.listenerActions
         }
@@ -1193,6 +1194,16 @@ internal object BitPerfectOutput {
                         error,
                         candidate.driver,
                     )
+                    if (!error.awaitsHandback &&
+                        (plan.mode == BitPerfectMode.USB_DIRECT || plan.mode == BitPerfectMode.USB_ANDROID) &&
+                        error.kind == FailureKind.ROUTE_CHANGED &&
+                        usbAttachedNow(context)
+                    ) {
+                        reopen.androidPollAtMs = android.os.SystemClock.elapsedRealtime() + AndroidWarmup.POLL_MS
+                        throw BitPerfectTransportException(
+                            error.message.orEmpty(), error, error.kind, awaitsHandback = true, retrySame = true,
+                        )
+                    }
                     throw error
                 }
             }
@@ -1310,7 +1321,12 @@ internal object BitPerfectOutput {
             // A DAC that is re-enumerating comes back as an Android output shortly.
             // Only for the DAC's own outputs: a wired jack's route loss has no wait.
             if (usbStillAttached && leadTarget?.first === transport) {
+                val now = android.os.SystemClock.elapsedRealtime()
                 handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
+                reopen.androidPollAtMs = now + AndroidWarmup.POLL_MS
+                if (transport is UsbDirectTransport) {
+                    reopen.directRetryAtMs = now + UsbHandback.FAILED_CLAIM_SETTLE_MS
+                }
             }
         }
         // Without the DAC there is nothing to retry: the ladder moves on as before.
@@ -1488,15 +1504,19 @@ internal object BitPerfectOutput {
                 useVolumeMemory(id, kind)
             }
         } catch (error: BitPerfectTransportException) {
-            if (error.awaitsHandback && error.message == UsbDirectTransport.CLOSING_MESSAGE) {
+            if (error.awaitsHandback &&
+                (error.message == UsbDirectTransport.CLOSING_MESSAGE ||
+                    error.message == UsbDirectTransport.CANNOT_OPEN_MESSAGE)
+            ) {
                 // Nothing was claimed: the stream before this one is still being
-                // released. Ask again shortly rather than on every tick. The wait
-                // is bounded by the release itself: after CLOSING_WAIT_MS the
-                // transport reports the DAC as busy and the ladder moves on.
-                handback.start(UsbHandback.CLOSING_RETRY_MS)
-                // A retry waits on the same short step, not on Android.
+                // released or the DAC is waking from USB suspend. Poll briefly
+                // within FAILOVER_LIMIT_MS instead of condemning Direct USB.
+                val retryMs = UsbHandback.CLOSING_RETRY_MS
+                handback.start(retryMs)
+                val now = android.os.SystemClock.elapsedRealtime()
+                reopen.androidPollAtMs = now + retryMs
                 if (retrying || reopen.policyReopenDirect) {
-                    reopen.directRetryAtMs = android.os.SystemClock.elapsedRealtime() + UsbHandback.CLOSING_RETRY_MS
+                    reopen.directRetryAtMs = now + retryMs
                 }
             } else if (error.awaitsHandback) {
                 handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
