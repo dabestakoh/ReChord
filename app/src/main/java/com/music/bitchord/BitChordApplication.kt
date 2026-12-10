@@ -119,6 +119,8 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // The per-app language picker, which YouTube Music's `hl` follows.
         // Full tag (zh-Hant / zh-Hans preserved); Innertube maps to hl/gl.
         Innertube.appLanguage = { AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag() }
+        Innertube.configureParseConcurrency(memoryBudget.innertubeParsePermits)
+        com.music.bitchord.data.PlaylistSnapshotCache.configureMemoryLimit(memoryBudget.playlistSnapshotCacheEntries)
         migrateScriptOnlyAppLocale()
         LyricsTranslation.cacheDir = cacheDir
         // PlaybackService shares this process, so seeding the cookie here means
@@ -251,12 +253,15 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
      * Naming a directory alongside it keeps that cache somewhere identifiable
      * rather than in the process's temp dir.
      */
-    private val artworkMemoryCache by lazy {
-        val budget = com.music.bitchord.playback.PlaybackMemoryBudget(
+    private val memoryBudget by lazy {
+        com.music.bitchord.playback.PlaybackMemoryBudget(
             Runtime.getRuntime().maxMemory(),
             getSystemService(ActivityManager::class.java)?.isLowRamDevice == true,
         )
-        MemoryCache.Builder().maxSizeBytes(budget.artworkCacheBytes).build()
+    }
+
+    private val artworkMemoryCache by lazy {
+        MemoryCache.Builder().maxSizeBytes(memoryBudget.artworkCacheBytes).build()
     }
 
     @Suppress("DEPRECATION")
@@ -279,6 +284,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         artworkMemoryCache.clear()
         com.music.bitchord.ui.theme.clearArtworkAnalysisCache()
         com.music.bitchord.widget.MediaWidgetArt.clear()
+        com.music.bitchord.data.PlaylistSnapshotCache.trimMemory()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

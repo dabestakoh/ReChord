@@ -57,6 +57,7 @@ object PlaylistSnapshotCache {
     private const val MAX_IDLE_MS = 30L * 24 * 60 * 60 * 1000
     private const val MAX_CACHE_BYTES = 96L * 1024 * 1024
     private const val MAX_SNAPSHOT_BYTES = 24L * 1024 * 1024
+    private const val DEFAULT_MAX_MEMORY_ENTRIES = 16
     private const val MAX_SCAN_PAGES = 200
     private const val INTER_PAGE_DELAY_MS = 150L
     private const val WORK_NAME = "youtube_playlist_snapshot_sync"
@@ -87,8 +88,38 @@ object PlaylistSnapshotCache {
     private data class Key(val listener: String, val browseId: String)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val memory = ConcurrentHashMap<Key, Snapshot>()
+    @Volatile private var maxMemoryEntries = DEFAULT_MAX_MEMORY_ENTRIES
+    private val memoryLock = Any()
+    private val memory = object : LinkedHashMap<Key, Snapshot>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Snapshot>): Boolean =
+            size > maxMemoryEntries
+    }
     private val locks = ConcurrentHashMap<Key, Any>()
+
+    fun configureMemoryLimit(maxEntries: Int) {
+        val cap = maxEntries.coerceAtLeast(1)
+        maxMemoryEntries = cap
+        synchronized(memoryLock) {
+            val iter = memory.entries.iterator()
+            while (memory.size > cap && iter.hasNext()) {
+                iter.next()
+                iter.remove()
+            }
+        }
+    }
+
+    /** Clears in-memory playlist snapshots under memory pressure; disk cache stays intact. */
+    fun trimMemory() {
+        synchronized(memoryLock) { memory.clear() }
+    }
+
+    private fun memoryGet(key: Key): Snapshot? = synchronized(memoryLock) { memory[key] }
+    private fun memoryPut(key: Key, snapshot: Snapshot) {
+        synchronized(memoryLock) { memory[key] = snapshot }
+    }
+    private fun memoryRemove(key: Key) {
+        synchronized(memoryLock) { memory.remove(key) }
+    }
     private val revisions = ConcurrentHashMap<Key, AtomicLong>()
     private val jobs = ConcurrentHashMap<Key, Job>()
     private val lastMetadataProbe = ConcurrentHashMap<Key, Long>()
@@ -570,7 +601,7 @@ object PlaylistSnapshotCache {
         lastReturnFullCheck.remove(key)
         scope.launch {
             synchronized(lock(key)) {
-                memory.remove(key)
+                memoryRemove(key)
                 AtomicFile(fileFor(context, key)).delete()
             }
         }
@@ -606,7 +637,7 @@ object PlaylistSnapshotCache {
     private fun revision(key: Key) = revisions.computeIfAbsent(key) { AtomicLong() }
 
     private fun readLocked(context: Context, key: Key): Snapshot? {
-        memory[key]?.let { return it }
+        memoryGet(key)?.let { return it }
         val file = fileFor(context, key)
         if (!file.exists() || (file.length() <= 0L || file.length() > MAX_SNAPSHOT_BYTES)) return null
         return runCatching {
@@ -627,7 +658,7 @@ object PlaylistSnapshotCache {
                 thumbnailUrl = stored.thumbnailUrl,
                 owned = stored.owned,
             )
-            memory[key] = snapshot
+            memoryPut(key, snapshot)
             file.setLastModified(System.currentTimeMillis())
             snapshot
         }.getOrNull()
@@ -651,7 +682,7 @@ object PlaylistSnapshotCache {
         try {
             output.write(bytes)
             atomic.finishWrite(output)
-            memory[key] = snapshot
+            memoryPut(key, snapshot)
         } catch (e: Exception) {
             atomic.failWrite(output)
             throw e

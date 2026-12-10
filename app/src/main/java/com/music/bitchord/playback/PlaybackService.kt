@@ -2381,6 +2381,13 @@ class PlaybackService : MediaLibraryService() {
     }
 
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (com.music.bitchord.shouldTrimUiMemory(level)) {
+            trackAnalyzer.trimMemory()
+        }
+    }
+
     override fun onDestroy() {
         DirectSourceGate.reset()
         crossfade?.cancelAutoMixVisual()

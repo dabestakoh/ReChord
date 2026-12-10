@@ -41,6 +41,23 @@ class PlaybackMemoryBudgetTest {
         assertTrue(budget.minimumReadAheadUs(PlaybackBufferRole.QUALITY_CHECK) > 12_000_000L)
     }
 
+    @Test
+    fun tightHeapDevicesScaleDownSessionCachesAndParseConcurrency() {
+        val flagship = PlaybackMemoryBudget(512L * MIB, lowRamDevice = false)
+        val dap268 = PlaybackMemoryBudget(268L * MIB, lowRamDevice = false)
+        val lowRam = PlaybackMemoryBudget(192L * MIB, lowRamDevice = true)
+
+        assertFalse(flagship.tightHeap)
+        assertTrue(dap268.tightHeap)
+        assertFalse(dap268.constrained)
+        assertTrue(lowRam.constrained)
+        assertTrue(dap268.innertubeParsePermits < flagship.innertubeParsePermits)
+        assertTrue(dap268.maxWholeTrackAnalysisSeconds < flagship.maxWholeTrackAnalysisSeconds)
+        assertTrue(dap268.playlistSnapshotCacheEntries < flagship.playlistSnapshotCacheEntries)
+        assertTrue(lowRam.playlistSnapshotCacheEntries < dap268.playlistSnapshotCacheEntries)
+        assertTrue(lowRam.analysisResultCacheEntries < flagship.analysisResultCacheEntries)
+    }
+
     private fun totalTarget(budget: PlaybackMemoryBudget, underPressure: Boolean): Int =
         PlaybackBufferRole.entries.sumOf { budget.targetBytes(it, underPressure) }
 
