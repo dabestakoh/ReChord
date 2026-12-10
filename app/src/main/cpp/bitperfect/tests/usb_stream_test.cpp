@@ -247,6 +247,42 @@ static void handoffKeepsUnresolvedFramesAfterDisconnectOrTimeout() {
     EXPECT(completions.frames() == 0);
 }
 
+static void uac2RangeHonorsStepResolution() {
+    auto packU32 = [](std::vector<uint8_t> &out, uint32_t v) {
+        out.push_back(static_cast<uint8_t>(v));
+        out.push_back(static_cast<uint8_t>(v >> 8));
+        out.push_back(static_cast<uint8_t>(v >> 16));
+        out.push_back(static_cast<uint8_t>(v >> 24));
+    };
+    // Subrange 1: stepped 48000..192000 step 48000; subrange 2: discrete 44100.
+    std::vector<uint8_t> block = {2, 0};
+    packU32(block, 48000); packU32(block, 192000); packU32(block, 48000);
+    packU32(block, 44100); packU32(block, 44100); packU32(block, 0);
+    EXPECT(uac2RangeOffers(block.data(), block.size(), 44100));
+    EXPECT(uac2RangeOffers(block.data(), block.size(), 48000));
+    EXPECT(uac2RangeOffers(block.data(), block.size(), 96000));
+    EXPECT(uac2RangeOffers(block.data(), block.size(), 192000));
+    EXPECT(!uac2RangeOffers(block.data(), block.size(), 88200));
+    EXPECT(!uac2RangeOffers(block.data(), block.size(), 176400));
+    EXPECT(!uac2RangeOffers(block.data(), block.size(), 384000));
+    // Continuous range (res == 0) accepts any rate between low and high.
+    std::vector<uint8_t> continuous = {1, 0};
+    packU32(continuous, 44100); packU32(continuous, 96000); packU32(continuous, 0);
+    EXPECT(uac2RangeOffers(continuous.data(), continuous.size(), 88200));
+    EXPECT(!uac2RangeOffers(continuous.data(), continuous.size(), 192000));
+}
+
+static void unverifiedRescaledFeedbackFallsBackToNominalWithoutHidingWrongFamily() {
+    PacketClock clock(48000, 125);
+    uint32_t shifted = static_cast<uint32_t>(6.0 * 16384);
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&shifted), 4, true, 125) == Feedback::Unverified);
+    clock.ignoreUnverifiedFeedback();
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&shifted), 4, true, 125) == Feedback::Ignored);
+    EXPECT(clock.next() == 6);
+    uint32_t wrongFamily = static_cast<uint32_t>(5.5125 * 65536); // 44.1 kHz
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&wrongFamily), 4, true, 125) == Feedback::WrongFamily);
+}
+
 int main() {
     fractionalRatesDoNotDrift();
     invalidFeedbackCannotOverrunEndpoint();
@@ -255,6 +291,8 @@ int main() {
     clockAtTwiceTheRateIsNeverFollowedUnconfirmed();
     otherRateFamilyIsReported();
     packetsNeverExceedTheEndpoint();
+    uac2RangeHonorsStepResolution();
+    unverifiedRescaledFeedbackFallsBackToNominalWithoutHidingWrongFamily();
     dopMarkersAlternateAcrossTransfersAndUnderruns();
     dop32PaddingAndChannelMarkersMatch();
     nativeDsdAndPcmKeepOriginalDataAndUseDifferentSilence();

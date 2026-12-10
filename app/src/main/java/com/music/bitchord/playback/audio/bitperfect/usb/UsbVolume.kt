@@ -25,7 +25,13 @@ internal fun interface UsbControl {
  */
 internal object UsbVolume {
 
-    data class Feature(val unit: Int, val interface_: Int, val uac2: Boolean, val channels: List<Int>)
+    data class Feature(
+        val unit: Int,
+        val interface_: Int,
+        val uac2: Boolean,
+        val channels: List<Int>,
+        val muteChannels: List<Int> = emptyList(),
+    )
 
     data class Snapshot(
         val available: Boolean = false,
@@ -69,7 +75,7 @@ internal object UsbVolume {
                         sources[u(3)] = u(7)
                         outputs += u(3)
                     }
-                    4, 5 -> if (len >= 6 && u(4) >= 1) {
+                    4, 5 -> if (len >= 6 && u(4) == 1) {
                         sources[u(3)] = u(5)
                     }
                     6 -> if (len >= 7) {
@@ -82,12 +88,22 @@ internal object UsbVolume {
                             if (pos + size >= len) return false
                             return if (uac2) (u(pos) shr 2) and 3 == 3 else u(pos) and 2 != 0
                         }
+                        fun muteWritable(channel: Int): Boolean {
+                            val pos = start + channel * size
+                            if (pos + size >= len) return false
+                            return if (uac2) (u(pos) and 3) == 3 else (u(pos) and 1) != 0
+                        }
                         val controlled = when {
                             writable(0) -> listOf(0)
                             (1..channels).all(::writable) -> (1..channels).toList()
                             else -> return@forEachDescriptor
                         }
-                        features[u(3)] = Feature(u(3), interface_, uac2, controlled)
+                        val muteControlled = when {
+                            muteWritable(0) -> listOf(0)
+                            (1..channels).all(::muteWritable) -> (1..channels).toList()
+                            else -> emptyList()
+                        }
+                        features[u(3)] = Feature(u(3), interface_, uac2, controlled, muteControlled)
                     }
                 }
             }
@@ -159,9 +175,21 @@ internal object UsbVolume {
             return setTargets(control, original.map { if (it == Short.MIN_VALUE.toInt()) it else target })
         }
 
+        /** Clears hardware mute on every writable mute channel (best effort). */
+        fun unmute(control: UsbControl) {
+            if (feature.muteChannels.isEmpty()) return
+            val index = (feature.unit shl 8) or feature.interface_
+            for (channel in feature.muteChannels) {
+                runCatching {
+                    control.transfer(false, SET_CUR, 0x100 or channel, index, byteArrayOf(0))
+                }
+            }
+        }
+
         /**
          * Puts every channel at [level] of the DAC's travel, raising it if need
          * be, or once at [fallback] if that fails; one found silent stays silent.
+         * Unmutes writable hardware mute channels only after the safe level is set.
          * Returns the level in place.
          */
         fun start(control: UsbControl, level: Float, fallback: Float): Float {
@@ -170,10 +198,16 @@ internal object UsbVolume {
                 val target = floor(db * 256.0).toInt()
                 setTargets(control, original.map { if (it == Short.MIN_VALUE.toInt()) it else target })
             }
-            val failure = runCatching { apply(level) }.exceptionOrNull() ?: return level
-            if (level == fallback) throw failure
-            apply(fallback)
-            return fallback
+            val failure = runCatching { apply(level) }.exceptionOrNull()
+            val chosen = if (failure == null) {
+                level
+            } else {
+                if (level == fallback) throw failure
+                apply(fallback)
+                fallback
+            }
+            unmute(control)
+            return chosen
         }
 
         /** Each controlled channel's level as the DAC reports it now. */
@@ -187,7 +221,8 @@ internal object UsbVolume {
         }
 
         /** Puts back what [levels] read, channel by channel, verified by read-back. */
-        fun restore(control: UsbControl, levels: List<Int>): Snapshot = setTargets(control, levels)
+        fun restore(control: UsbControl, levels: List<Int>): Snapshot =
+            setTargets(control, levels).also { unmute(control) }
 
         internal fun setTargets(control: UsbControl, targets: List<Int>): Snapshot {
             val index = (feature.unit shl 8) or feature.interface_
@@ -207,7 +242,17 @@ internal object UsbVolume {
                 val readback = ByteArray(2)
                 control.transfer(true, if (feature.uac2) UAC2_CUR else UAC1_GET_CUR, selector, index, readback)
                 val actual = s16(readback, 0)
-                if (actual != value) throw IllegalStateException("USB volume read-back mismatch")
+                if (target == Short.MIN_VALUE.toInt()) {
+                    if (actual != value) throw IllegalStateException("USB volume read-back mismatch")
+                } else {
+                    val min = ranges[i].minOf { it.min }
+                    val max = ranges[i].maxOf { it.max }
+                    val lowerTol = maxOf(ranges[i].maxOf { it.step }.coerceAtLeast(1), 256)
+                    val upperTol = minOf(lowerTol, 128)
+                    if (actual < min || actual > max || actual < value - lowerTol || actual > value + upperTol) {
+                        throw IllegalStateException("USB volume read-back mismatch")
+                    }
+                }
                 loudest = maxOf(loudest, actual)
             }
             snapshot = snapshot.copy(currentDb = loudest / 256.0)

@@ -69,7 +69,7 @@ internal object UsbDirectNative {
     external fun close(handle: Long): Long
 
     const val CANDIDATE_INTS = 22
-    const val STATS_INTS = 11
+    const val STATS_INTS = 12
 
     fun encode(plans: List<UsbDescriptors.Plan>): IntArray = plans.flatMap { plan ->
         val a = plan.alternate
@@ -406,6 +406,7 @@ internal class UsbDirectTransport private constructor(
         return runCatching {
             UsbDirectNative.requestFence(parking)
             check(UsbDirectNative.fence(parking))
+            recordHealth(parking)
             updateConfirmed(UsbDirectNative.frames(parking))
         }.isSuccess
     }
@@ -697,8 +698,14 @@ internal class UsbDirectTransport private constructor(
         internal fun setupLabelOf(plan: UsbDescriptors.Plan): String {
             val a = plan.alternate
             val f = plan.format
+            val sync = when ((plan.data.attributes shr 2) and 3) {
+                1 -> "async"
+                2 -> "adaptive"
+                3 -> "sync"
+                else -> "none"
+            }
             return "alt ${a.alternate}, ${f.sampleRate}Hz ${f.bits}-bit in ${f.subslot}-byte container, " +
-                "${if (a.uac2) "UAC2" else "UAC1"}, selectors=${a.selectors.size}, " +
+                "${if (a.uac2) "UAC2" else "UAC1"}, sync=$sync, selectors=${a.selectors.size}, " +
                 "multiplied=${if (a.multiplied) "yes" else "no"}, feedback=${if (plan.feedback != null) "yes" else "no"}"
         }
 
@@ -882,6 +889,8 @@ internal data class UsbHealth(
     /** Feedback reads far from the rate set, and the last as a thousandths ratio of nominal. */
     val feedbackOff: Int = 0,
     val feedbackRatioMilli: Int = 0,
+    /** Transfers held silent while the clock looked suspect. */
+    val clockHolds: Int = 0,
 ) {
     /** A recovery ran, or the clock or feedback needed more than the plain path. */
     val needsLine: Boolean get() = recoveries > 0 || rateCheck >= 2 || layoutShift > 0 || reprogrammed > 0
@@ -905,7 +914,7 @@ internal data class UsbHealth(
 
         fun of(values: IntArray): UsbHealth {
             fun at(i: Int) = values.getOrElse(i) { 0 }
-            return UsbHealth(at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8), at(9), at(10))
+            return UsbHealth(at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8), at(9), at(10), at(11))
         }
 
         fun reasonName(code: Int) = when (code) {

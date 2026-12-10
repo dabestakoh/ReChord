@@ -72,12 +72,13 @@ internal interface BitPerfectTransport {
 }
 
 /**
- * [releasesWhenIdle]: whether a long pause should hand the device back. The
- * AudioTrack paths enter standby through Android. Direct USB and AAudio
- * retain their exclusive device leases for as long as they stay open.
+ * [releasesWhenIdle]: whether a long pause or focus loss should hand the device
+ * back. Direct PCM enters standby through Android; Direct USB, AAudio exclusive
+ * and Android 14's bit-perfect mixer hold exclusive leases (the bit-perfect
+ * mixer mutes other apps while active), so all three release when idle.
  */
 internal enum class BitPerfectDriver(val label: String, val releasesWhenIdle: Boolean) {
-    ANDROID_MIXER("Android 14+ USB", releasesWhenIdle = false),
+    ANDROID_MIXER("Android 14+ USB", releasesWhenIdle = true),
     USB_DIRECT("Direct USB", releasesWhenIdle = true),
     AAUDIO_EXCLUSIVE("AAudio exclusive", releasesWhenIdle = true),
     DIRECT_PCM("Direct Hi-Res PCM", releasesWhenIdle = false),

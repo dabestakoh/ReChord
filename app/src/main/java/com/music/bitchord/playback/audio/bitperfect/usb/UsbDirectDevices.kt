@@ -113,14 +113,45 @@ internal object UsbDirectDevices {
 
     fun manager(context: Context): UsbManager? = context.getSystemService(UsbManager::class.java)
 
-    /** The first attached device with a USB Audio streaming interface, by device id. */
-    fun audioDevice(manager: UsbManager): UsbDevice? =
-        runCatching { manager.deviceList.values }.getOrDefault(emptyList()).sortedBy { it.deviceId }.firstOrNull { device ->
-            (0 until device.interfaceCount).any {
-                val iface = device.getInterface(it)
-                iface.interfaceClass == UsbConstants.USB_CLASS_AUDIO && iface.interfaceSubclass == 2
+    /** Whether [device] looks like a USB Audio playback device (filtering out capture-only mics/webcams). */
+    fun isAudioPlaybackDevice(device: UsbDevice): Boolean {
+        var hasAudioStreaming = false
+        var hasIsoOut = false
+        var hasIsoIn = false
+        for (i in 0 until device.interfaceCount) {
+            val iface = device.getInterface(i)
+            if (iface.interfaceClass != UsbConstants.USB_CLASS_AUDIO || iface.interfaceSubclass != 2) continue
+            hasAudioStreaming = true
+            for (e in 0 until iface.endpointCount) {
+                val ep = iface.getEndpoint(e)
+                if (ep.type != UsbConstants.USB_ENDPOINT_XFER_ISOC) continue
+                if (ep.direction == UsbConstants.USB_DIR_OUT) hasIsoOut = true else hasIsoIn = true
             }
         }
+        return hasAudioStreaming && (hasIsoOut || !hasIsoIn)
+    }
+
+    private fun hasIsoOutAudioEndpoint(device: UsbDevice): Boolean {
+        for (i in 0 until device.interfaceCount) {
+            val iface = device.getInterface(i)
+            if (iface.interfaceClass != UsbConstants.USB_CLASS_AUDIO || iface.interfaceSubclass != 2) continue
+            for (e in 0 until iface.endpointCount) {
+                val ep = iface.getEndpoint(e)
+                if (ep.type == UsbConstants.USB_ENDPOINT_XFER_ISOC && ep.direction == UsbConstants.USB_DIR_OUT) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /** The first attached device with a USB Audio playback streaming interface, by device id. */
+    fun audioDevice(manager: UsbManager): UsbDevice? {
+        val candidates = runCatching { manager.deviceList.values }.getOrDefault(emptyList())
+            .sortedBy { it.deviceId }
+            .filter(::isAudioPlaybackDevice)
+        return candidates.firstOrNull(::hasIsoOutAudioEndpoint) ?: candidates.firstOrNull()
+    }
 
     /** Asks Android for permission to the attached DAC, once per attachment unless [force] is true. */
     @Synchronized

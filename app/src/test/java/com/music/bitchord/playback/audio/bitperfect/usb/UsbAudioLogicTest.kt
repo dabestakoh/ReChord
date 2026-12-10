@@ -460,4 +460,92 @@ class UsbAudioLogicTest {
         assertNotNull(feature)
         assertEquals(2, feature!!.unit)
     }
+
+    @Test
+    fun prefersInternalUac2ClockSourceOverExternal() {
+        val raw = bytes(
+            9, 4, 2, 0, 0, 1, 1, 0x20, 0,
+            // Clock Source id=11: external (bmAttributes = 0)
+            8, 0x24, 0x0a, 11, 0, 1, 0, 0,
+            // Clock Source id=12: internal fixed/variable (bmAttributes = 1)
+            8, 0x24, 0x0a, 12, 1, 1, 0, 0,
+            // Clock Selector id=9 (pins=[11, 12])
+            9, 0x24, 0x0b, 9, 2, 11, 12, 0, 0,
+            // Input Terminal id=7 (bCSourceID=9)
+            17, 0x24, 2, 7, 1, 1, 0, 9, 2, 3, 0, 0, 0, 0, 0, 0, 0,
+            // AS interface 3 alt 1
+            9, 4, 3, 1, 1, 1, 2, 0x20, 0,
+            16, 0x24, 1, 7, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+            6, 0x24, 2, 1, 4, 24,
+            7, 5, 1, 5, 0, 4, 1,
+        )
+        val device = UsbDescriptors.parse(raw)
+        val matches = UsbDescriptors.formats(device, 96000, 2, 24, dsd = false, dop = false)
+        assertEquals(listOf(12, 11), matches.map { it.first.clock })
+    }
+
+    @Test
+    fun matchesFeedbackEndpointWithZeroUsageTypeAndSmallPacket() {
+        val a = Alternate(
+            uac2 = true,
+            clock = 1,
+            channels = 2,
+            bits = 24,
+            subslot = 4,
+            pcm = true,
+            endpoints = listOf(
+                UsbDescriptors.Endpoint(address = 1, attributes = 0x05, maxPacket = 512, interval = 1),
+                // Buggy firmware sets usage type 0 instead of 0x10 on a 4-byte ISO IN feedback endpoint.
+                UsbDescriptors.Endpoint(address = 0x81, attributes = 0x01, maxPacket = 4, interval = 4),
+            ),
+        )
+        val format = UsbDescriptors.formats(Device(alternates = listOf(a)), 96000, 2, 24, dsd = false, dop = false)
+        val plan = UsbDescriptors.plan(format[0].first, format[0].second)!!
+        assertNotNull(plan.feedback)
+        assertEquals(0x81, plan.feedback!!.address)
+    }
+
+    @Test
+    fun hardwareVolumeUnmutesAfterSafeStartupToleratesQuantizationAndRejectsAmbiguousSelector() {
+        // UAC2 Feature Unit with writable mute (bits 1..0 = 3) and volume (bits 3..2 = 3) => 0x0f.
+        val raw = bytes(
+            9, 4, 0, 0, 0, 1, 1, 0x20, 0,
+            18, 0x24, 6, 2, 1, 0x0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            12, 0x24, 3, 3, 1, 3, 0, 2, 1, 0, 0, 0,
+        )
+        val feature = UsbVolume.feature(raw, 0, 1, 2)!!
+        assertEquals(listOf(0), feature.muteChannels)
+        val ops = mutableListOf<String>()
+        var db = 0
+        val control = UsbControl { input, request, value, _, data ->
+            if (!input && (value and 0xff00) == 0x100) {
+                ops += "unmute:${data[0].toInt()}"
+            } else if (!input && (value and 0xff00) == 0x200) {
+                val requested = (data[0].toInt() and 255) or (data[1].toInt() shl 8)
+                // Simulate a DAC that quantizes internally to 0.5 dB (128 units) despite reporting 1/256 dB res.
+                db = (requested / 128) * 128
+                ops += "vol:$db"
+            } else if (input && request == 2) {
+                bytes(1, 0, 0, 0xa0, 0, 0, 1, 0).copyInto(data, 0, 0, data.size)
+            } else {
+                data[0] = db.toByte()
+                data[1] = (db shr 8).toByte()
+            }
+        }
+        val volume = UsbVolume.Volume.open(control, feature)
+        volume.start(control, 0.4f, fallback = 0.4f)
+        assertTrue(ops.size == 2 && ops[0].startsWith("vol:") && ops[1] == "unmute:0")
+        // Small quantization difference is accepted and reflected in snapshot.
+        val snap = volume.set(control, -20.25)
+        assertEquals(-20.0, snap.currentDb, 0.5)
+
+        // Multi-input selector (bNrInPins = 2) is ambiguous and must return null.
+        val ambiguous = bytes(
+            9, 4, 0, 0, 0, 1, 1, 0, 0,
+            10, 0x24, 6, 2, 1, 1, 3, 0, 0, 0,
+            7, 0x24, 5, 4, 2, 2, 9,
+            9, 0x24, 3, 3, 1, 3, 0, 4, 0,
+        )
+        assertNull(UsbVolume.feature(ambiguous, 0, 1, 2))
+    }
 }

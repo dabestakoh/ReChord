@@ -28,8 +28,9 @@ import java.util.concurrent.TimeUnit
  * output at exactly the track's format and stop mixing, resampling and
  * applying volume, then plays one [AudioTrack] pinned to that device.
  *
- * Volume belongs to the DAC in this mode. The track is left at unity and
- * `STREAM_MUSIC` is never touched; phone volume keys may do nothing.
+ * Android's media volume is bypassed in this mode, so ReChord's own volume
+ * controls loudness (100% is unity bit-perfect); the track is left at unity
+ * and `STREAM_MUSIC` is never touched.
  *
  * The route is re-verified independently of audio writes, including at EOS:
  * the track must still resolve to this DAC and the preferred mixer
@@ -155,20 +156,23 @@ internal class MixerTransport private constructor(
             sourceBits: Int,
             convert: Boolean,
         ): AudioMixerAttributes? {
-            val mask = channelMask(channels)
-            val offered = profiles.filter {
-                it.format.channelMask == mask && bits(it.format.encoding) > 0
+            fun pickForMask(mask: Int): AudioMixerAttributes? {
+                val offered = profiles.filter {
+                    it.format.channelMask == mask && bits(it.format.encoding) > 0
+                }
+                val bestRate = if (convert) {
+                    BitPerfectPcm.rankRates(rate, offered.map { it.format.sampleRate }).firstOrNull() ?: return null
+                } else {
+                    rate
+                }
+                val atRate = offered.filter { it.format.sampleRate == bestRate }
+                val depths = atRate.map { bits(it.format.encoding) }
+                val outputBits = (if (convert) BitPerfectPcm.dacBits(sourceBits, depths) else BitPerfectPcm.outputBits(sourceBits, depths))
+                    ?: return null
+                return atRate.first { bits(it.format.encoding) == outputBits }
             }
-            val bestRate = if (convert) {
-                BitPerfectPcm.rankRates(rate, offered.map { it.format.sampleRate }).firstOrNull() ?: return null
-            } else {
-                rate
-            }
-            val atRate = offered.filter { it.format.sampleRate == bestRate }
-            val depths = atRate.map { bits(it.format.encoding) }
-            val outputBits = (if (convert) BitPerfectPcm.dacBits(sourceBits, depths) else BitPerfectPcm.outputBits(sourceBits, depths))
-                ?: return null
-            return atRate.first { bits(it.format.encoding) == outputBits }
+            return pickForMask(channelMask(channels))
+                ?: if (channels == 1) pickForMask(AudioFormat.CHANNEL_OUT_STEREO) else null
         }
 
         /** Opens the DAC at [bestFormat], or explains why not. */
@@ -194,18 +198,20 @@ internal class MixerTransport private constructor(
                 )
             val outputBits = bits(selected.format.encoding)
             val openedRate = selected.format.sampleRate
-            Log.i("ReChordUsb", "Android USB request: ${rate}Hz/${sourceBits}-bit, profile ${openedRate}Hz/${outputBits}-bit")
+            val openedChannels = if (selected.format.channelMask == AudioFormat.CHANNEL_OUT_MONO) 1 else 2
+            Log.i("ReChordUsb", "Android USB request: ${rate}Hz/${sourceBits}-bit, profile ${openedRate}Hz/${outputBits}-bit/${openedChannels}ch")
             val lease = takeLease(usb.id)
             val free = { freeLease(usb.id, lease) }
             var track: AudioTrack? = null
             var previous: AudioMixerAttributes? = null
             var installed = false
             var handedOff = false
-            // The lease is freed only after the track is released, so the next
-            // open never finds the DAC still held by this one.
+            // The lease is freed only after the track is released and the mixer
+            // preference is restored, so the next open never finds the DAC held.
             val restore: () -> Unit = {
                 if (installed && manager.getPreferredMixerAttributes(ATTRIBUTES, usb) == selected) {
-                    val restored = previous?.let { manager.setPreferredMixerAttributes(ATTRIBUTES, usb, it) }
+                    val restored = previous?.takeIf { it != selected }
+                        ?.let { manager.setPreferredMixerAttributes(ATTRIBUTES, usb, it) }
                         ?: manager.clearPreferredMixerAttributes(ATTRIBUTES, usb)
                     check(restored) { "Unable to restore Android USB mixer attributes" }
                 }
@@ -214,10 +220,10 @@ internal class MixerTransport private constructor(
                 previous = manager.getPreferredMixerAttributes(ATTRIBUTES, usb)
                 installed = manager.setPreferredMixerAttributes(ATTRIBUTES, usb, selected)
                 if (!installed) throw BitPerfectTransportException(BitPerfectOutput.ANDROID_MIXER_REJECTED)
-                val mask = channelMask(channels)
+                val mask = selected.format.channelMask
                 val minimum = AudioTrack.getMinBufferSize(openedRate, mask, selected.format.encoding)
-                if (minimum <= 0) throw BitPerfectTransportException("format")
-                val frameBytes = channels * (outputBits / 8)
+                if (minimum <= 0) throw BitPerfectTransportException("format", kind = FailureKind.FORMAT_REJECTED)
+                val frameBytes = openedChannels * (outputBits / 8)
                 val bufferBytes = maxOf(minimum * 2, openedRate / 5 * frameBytes)
                 track = AudioTrack.Builder()
                     .setAudioAttributes(ATTRIBUTES)
@@ -225,23 +231,26 @@ internal class MixerTransport private constructor(
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .setBufferSizeInBytes(bufferBytes)
                     .build()
-                if (track.state != AudioTrack.STATE_INITIALIZED || !track.setPreferredDevice(usb) ||
+                if (track.state != AudioTrack.STATE_INITIALIZED ||
                     track.sampleRate != openedRate || track.audioFormat != selected.format.encoding ||
-                    track.channelCount != channels
+                    track.channelCount != openedChannels
                 ) {
-                    throw BitPerfectTransportException("format")
+                    throw BitPerfectTransportException("format", kind = FailureKind.FORMAT_REJECTED)
+                }
+                if (!track.setPreferredDevice(usb)) {
+                    throw BitPerfectTransportException(BitPerfectOutput.ANDROID_MIXER_REJECTED)
                 }
                 // Finishes any track replacement the preferred device caused, before
                 // there is audio for it to discard.
                 track.playbackHeadPosition
-                // Never change STREAM_MUSIC volume: the DAC owns volume in this mode.
+                // Never change STREAM_MUSIC volume: ReChord scales samples when below 100%.
                 track.setVolume(1f)
                 track.setStartThresholdInFrames(1)
                 val transport = MixerTransport(
                     device = usb,
                     track = track,
                     sampleRate = openedRate,
-                    channelCount = channels,
+                    channelCount = openedChannels,
                     outputBits = outputBits,
                     bufferSizeFrames = (track.bufferSizeInFrames).toLong(),
                     verifyMixer = { manager.getPreferredMixerAttributes(ATTRIBUTES, usb) == selected },
@@ -251,17 +260,26 @@ internal class MixerTransport private constructor(
                 )
                 handedOff = true
                 return transport
+            } catch (error: BitPerfectTransportException) {
+                throw error
+            } catch (error: UnsupportedOperationException) {
+                throw BitPerfectTransportException("format", error, FailureKind.FORMAT_REJECTED)
+            } catch (error: IllegalArgumentException) {
+                throw BitPerfectTransportException("format", error, FailureKind.FORMAT_REJECTED)
             } catch (error: Exception) {
                 throw BitPerfectTransportException(BitPerfectOutput.ANDROID_MIXER_REJECTED, error)
             } finally {
                 if (!handedOff) {
                     try {
-                        runCatching { restore() }.onFailure {
-                            Log.w("ReChordUsb", "Android USB mixer restoration failed", it)
-                        }
-                    } finally {
                         runCatching { track?.release() }
-                        free()
+                    } finally {
+                        try {
+                            runCatching { restore() }.onFailure {
+                                Log.w("ReChordUsb", "Android USB mixer restoration failed", it)
+                            }
+                        } finally {
+                            free()
+                        }
                     }
                 }
             }

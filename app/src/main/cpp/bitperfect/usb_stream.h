@@ -111,7 +111,32 @@ enum class Feedback {
                  // twice or half the rate looks like too: not followed until the
                  // clock's rate is read back right (trustLayout()).
     Unusable,    // Unreadable, or too far off to act on.
+    Ignored,     // Rescaled feedback intentionally ignored after unreadable GET_CUR (nominal pacing).
 };
+
+// UAC2 Layout 3 RANGE parameter block check (section 5.2.3.1.3): each subrange
+// is (dMIN, dMAX, dRES). Returns false only when the block is well-formed and
+// every subrange excludes [sampleRate]; any ambiguity returns true.
+inline bool uac2RangeOffers(const uint8_t *bytes, size_t size, uint32_t sampleRate) {
+    if (!bytes || size < 2) return true;
+    const unsigned count = bytes[0] | (static_cast<unsigned>(bytes[1]) << 8);
+    if (count == 0 || count > 64 || size < 2 + 12 * count) return true;
+    for (unsigned i = 0; i < count; ++i) {
+        uint32_t low = 0;
+        uint32_t high = 0;
+        uint32_t res = 0;
+        std::memcpy(&low, bytes + 2 + 12 * i, 4);
+        std::memcpy(&high, bytes + 6 + 12 * i, 4);
+        std::memcpy(&res, bytes + 10 + 12 * i, 4);
+        if (high == 0 || low > high) return true;
+        if (low == high) {
+            if (sampleRate == low) return true;
+        } else if (sampleRate >= low && sampleRate <= high) {
+            if (res == 0 || (sampleRate - low) % res == 0) return true;
+        }
+    }
+    return false;
+}
 
 // Frames per packet at the nominal rate, or at the rate the DAC's feedback
 // endpoint reports. Fractional rates (44.1 kHz in 1 ms packets) accumulate a
@@ -124,6 +149,7 @@ class PacketClock {
     int shift = 0;
     bool shiftKnown = false;
     bool shiftTrusted = false;
+    bool ignoreUnverified = false;
 
 public:
     PacketClock(uint32_t rate, uint32_t intervalUs)
@@ -174,7 +200,7 @@ public:
         }
         const double shifted = std::ldexp(frames, shift);
         if (std::fabs(shifted - nominal) > nominal * 0.02) return Feedback::Unusable;
-        if (shift != 0 && !shiftTrusted) return Feedback::Unverified;
+        if (shift != 0 && !shiftTrusted) return ignoreUnverified ? Feedback::Ignored : Feedback::Unverified;
         feedbackFrames = shifted;
         hasFeedback = true;
         return Feedback::Good;
@@ -184,7 +210,17 @@ public:
     int layoutShift() const { return shiftKnown ? shift : 0; }
 
     // The clock read back at exactly the rate set: the rescaled values are its layout.
-    void trustLayout() { shiftTrusted = true; }
+    void trustLayout() {
+        shiftTrusted = true;
+        ignoreUnverified = false;
+    }
+
+    // The clock cannot be read back while streaming: keep nominal pacing rather than
+    // holding silence on unverified rescaled feedback. Wrong-family feedback is still caught.
+    void ignoreUnverifiedFeedback() {
+        ignoreUnverified = true;
+        hasFeedback = false;
+    }
 
     // Never more than [maxFrames]: what does not fit is carried to the next packet.
     size_t next(size_t maxFrames = SIZE_MAX) {

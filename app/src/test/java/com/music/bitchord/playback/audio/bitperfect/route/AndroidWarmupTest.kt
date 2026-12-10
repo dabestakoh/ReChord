@@ -73,6 +73,17 @@ class AndroidWarmupTest {
     }
 
     @Test
+    fun physicalDetachForgetsDeviceIdSoSameIdReattachOpensNewWindow() {
+        val arrival = UsbArrival()
+        arrival.look(8, 1_000L)
+        assertNull(arrival.seenAtMs)
+        arrival.onDetached(8)
+        assertNull(arrival.seenAtMs)
+        arrival.look(8, 25_000L)
+        assertEquals(25_000L, arrival.seenAtMs)
+    }
+
+    @Test
     fun theMoreRecentOfReleaseAndAttachCounts() {
         assertEquals(200L, AndroidWarmup.sinceChange(200L, 900L))
         assertEquals(50L, AndroidWarmup.sinceChange(null, 50L))

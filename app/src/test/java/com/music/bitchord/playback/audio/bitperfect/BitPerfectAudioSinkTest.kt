@@ -745,9 +745,9 @@ class BitPerfectAudioSinkTest {
     }
 
     @Test
-    fun mixerOutputIsNeverReleasedIdle() {
+    fun directPcmOutputIsNeverReleasedIdle() {
         var now = 0L
-        val outputs = FakeOutputs()
+        val outputs = FakeOutputs().apply { driver = BitPerfectDriver.DIRECT_PCM }
         val sink = BitPerfectAudioSink(outputs) { now }
         sink.configure(config(format()))
         sink.play()
@@ -756,6 +756,50 @@ class BitPerfectAudioSinkTest {
         now = 10 * BitPerfectAudioSink.IDLE_RELEASE_MS
         sink.handleBuffer(pcm16(441), 10_000, 1)
         assertFalse(outputs.opened.single().released)
+    }
+
+    @Test
+    fun androidMixerOutputReleasesWhenIdleOrFocusTaken() {
+        var now = 0L
+        var taken = false
+        val fake = FakeOutputs().apply { driver = BitPerfectDriver.ANDROID_MIXER }
+        val outputs = object : BitPerfectOutputs by fake {
+            override fun audioTakenByAnotherApp() = taken
+        }
+        val sink = BitPerfectAudioSink(outputs) { now }
+        sink.configure(config(format()))
+        sink.play()
+        sink.handleBuffer(pcm16(441), 0, 1)
+        sink.pause()
+        taken = true
+        now = BitPerfectAudioSink.FOCUS_RELEASE_MS
+        sink.tick()
+        assertTrue(fake.opened.single().released)
+    }
+
+    @Test
+    fun failoverTimeoutNotifiesOutputsBeforeLatchingFinalFailure() {
+        var now = 0L
+        var timeouts = 0
+        val fake = FakeOutputs().apply {
+            driver = BitPerfectDriver.USB_DIRECT
+            pendingNormal = true
+        }
+        val outputs = object : BitPerfectOutputs by fake {
+            override fun open(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any): BitPerfectTransport =
+                throw BitPerfectTransportException("warming", kind = FailureKind.FORMAT_REJECTED, awaitsHandback = true)
+            override fun onFailoverTimeout(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) {
+                timeouts++
+            }
+        }
+        val sink = BitPerfectAudioSink(outputs) { now }
+        sink.configure(config(format()))
+        sink.play()
+        assertFalse(sink.handleBuffer(pcm16(441), 0, 1))
+        now = BitPerfectAudioSink.FAILOVER_LIMIT_MS
+        sink.tick()
+        assertEquals(1, timeouts)
+        assertNotNull(sink.pendingFailure())
     }
 
     @Test

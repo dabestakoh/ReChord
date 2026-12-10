@@ -124,6 +124,7 @@ constexpr int kCandidateInts = 22;
 
 struct ControlRequest {
     bool input;
+    bool endpoint = false;
     uint8_t request;
     uint16_t value;
     uint16_t index;
@@ -166,8 +167,9 @@ struct State {
     // error, 2 submit failed, 3 queue empty, 4 feedback transfer failed, 5 clock looked off, 6 clock
     // rate changed), recovery ms, clock reported ready, rate check (0 none, 1 matched, 2 unreadable,
     // 3 wrong), layout shift, clock reprogrammed, underruns, ring caps, feedback reads far from the
-    // rate set (count), and the last such read as a thousandths ratio of the nominal frames per packet.
-    static constexpr int kStats = 11;
+    // rate set (count), last such read as a thousandths ratio of nominal frames per packet, and
+    // transfers held silent while the clock looked suspect.
+    static constexpr int kStats = 12;
     std::atomic<int> stats[kStats] = {};
     std::deque<std::unique_ptr<ControlRequest>> controls;
     std::unique_ptr<RetuneRequest> retune;
@@ -441,15 +443,7 @@ public:
         const int got = tryControl(true, 2, 0x100, index, all.data(), static_cast<uint16_t>(all.size()), false,
                                    kPollTimeoutMs);
         if (got != static_cast<int>(all.size()) || (all[0] | (all[1] << 8)) != static_cast<int>(count)) return true;
-        for (unsigned i = 0; i < count; ++i) {
-            uint32_t low;
-            uint32_t high;
-            std::memcpy(&low, &all[2 + 12 * i], 4);
-            std::memcpy(&high, &all[6 + 12 * i], 4);
-            if (high == 0 || low > high) return true;
-            if (c.format.sampleRate >= low && c.format.sampleRate <= high) return true;
-        }
-        return false;
+        return uac2RangeOffers(all.data(), all.size(), c.format.sampleRate);
     }
 
     // Points each clock selector on the path at the candidate's clock, innermost
@@ -516,11 +510,14 @@ public:
         }
     }
 
-    // Selector, rate and alternate, in Linux's order. [force] writes all of
-    // them again, as a recovery needs. True when the DAC reported its clock ready.
+    // Selector, rate and alternate, in Linux's order, with fallbacks for
+    // SET_IFACE_FIRST DACs and DACs that reset their clock on SET_INTERFACE.
+    // [force] writes all of them again, as a recovery needs. True when the DAC
+    // reported its clock ready.
     bool setSampleRate(const Candidate &c, bool verifyUac1, bool force, const Cancelled &cancelled) {
         const auto &ep = c.data;
         bool changed = false;
+        bool altSet = false;
         if (c.uac2) {
             stage = "select-clock";
             changed = selectClock(c, force);
@@ -533,7 +530,16 @@ public:
                                 std::memcmp(current, rate, 4) == 0;
             if (!atRate || force) {
                 stage = "set-rate";
-                const int written = tryControl(false, 1, 0x100, index, rate, 4, false);
+                int written = tryControl(false, 1, 0x100, index, rate, 4, false);
+                if (written == LIBUSB_ERROR_PIPE) {
+                    // Some UAC2 DACs require the active alternate before accepting SET_CUR (Linux SET_IFACE_FIRST).
+                    checkConfigurationDeadline();
+                    stage = "set-alt";
+                    check(libusb_set_interface_alt_setting(handle, c.interface, c.alternate));
+                    altSet = true;
+                    stage = "set-rate";
+                    written = tryControl(false, 1, 0x100, index, rate, 4, false);
+                }
                 if (written == 4) {
                     confirmRate(index, rate);
                     changed = true;
@@ -543,11 +549,41 @@ public:
                 }
                 // Otherwise a fixed clock already at the rate turned the write down: nothing to change.
             }
+            checkConfigurationDeadline();
+            if (!altSet) {
+                stage = "set-alt";
+                check(libusb_set_interface_alt_setting(handle, c.interface, c.alternate));
+                // Some DACs reset their clock on SET_INTERFACE. Give a brief settle if GET_CUR
+                // temporarily differs while relocking, and ignore a pipe stall on a read-only clock.
+                uint8_t postAlt[4] = {};
+                int postGot = tryControl(true, 1, 0x100, index, postAlt, 4, false, kPollTimeoutMs);
+                if (postGot == 4 && std::memcmp(postAlt, rate, 4) != 0) {
+                    waitForConfiguration(kPoll);
+                    postGot = tryControl(true, 1, 0x100, index, postAlt, 4, false, kPollTimeoutMs);
+                }
+                uint32_t postRate = 0;
+                if (postGot == 4) std::memcpy(&postRate, postAlt, 4);
+                if (postGot == 4 && postRate != 0 && postRate != c.format.sampleRate) {
+                    stage = "set-rate-post-alt";
+                    const int rewritten = tryControl(false, 1, 0x100, index, rate, 4, false);
+                    if (rewritten == 4) {
+                        confirmRate(index, rate);
+                        changed = true;
+                    } else if (!atRate) {
+                        check(rewritten);
+                        throw std::runtime_error("Short USB control response");
+                    }
+                }
+            }
+            // The alternate is live by now: wait on CLOCK_VALID only when the clock was changed or forced,
+            // so DACs with broken CLOCK_VALID=0 firmware do not pay 500 ms per unchanged candidate.
+            stage = "clock-valid";
+            return (changed || force) && awaitClock(c, cancelled);
         }
         checkConfigurationDeadline();
         stage = "set-alt";
         check(libusb_set_interface_alt_setting(handle, c.interface, c.alternate));
-        if (!c.uac2 && ep.rateControl) {
+        if (ep.rateControl) {
             stage = "uac1-rate";
             uint8_t rate[3] = {static_cast<uint8_t>(c.format.sampleRate), static_cast<uint8_t>(c.format.sampleRate >> 8),
                                static_cast<uint8_t>(c.format.sampleRate >> 16)};
@@ -565,9 +601,7 @@ public:
                 }
             }
         }
-        // The alternate is live by now: some DACs report their clock only then.
-        stage = "clock-valid";
-        return c.uac2 && changed && awaitClock(c, cancelled);
+        return false;
     }
 
     void configure(const Candidate &c) {
@@ -668,8 +702,10 @@ public:
             if (!controlTransfer) controlTransfer.reset(libusb_alloc_transfer(0));
             require(controlTransfer != nullptr, "USB control allocation failed");
             controlBuffer.resize(LIBUSB_CONTROL_SETUP_SIZE + request->data.size());
+            const uint8_t reqType = static_cast<uint8_t>((request->input ? 0x80 : 0) | 0x20 |
+                                                         (request->endpoint ? 2 : 1));
             libusb_fill_control_setup(controlBuffer.data(),
-                request->input ? 0xa1 : 0x21, request->request, request->value, request->index,
+                reqType, request->request, request->value, request->index,
                 static_cast<uint16_t>(request->data.size()));
             if (!request->input) std::copy(request->data.begin(), request->data.end(),
                 controlBuffer.begin() + LIBUSB_CONTROL_SETUP_SIZE);
@@ -789,6 +825,7 @@ public:
         // rate family, or a value that fits only rescaled (twice or half the
         // rate looks the same) and is not yet confirmed. Silence is sent meanwhile.
         bool clockSuspect = false;
+        bool clockWrongFamily = false;
         auto clockSuspectSince = std::chrono::steady_clock::now();
         // The clock is reprogrammed for this at most once per stream; the next time the stream ends.
         bool clockReprogrammed = false;
@@ -852,6 +889,7 @@ public:
             primingSince = std::chrono::steady_clock::now();
             lastFeedback = primingSince;
             clockSuspect = false;
+            clockWrongFamily = false;
             rateChecked = false;
             rateCheck = {};
         };
@@ -889,6 +927,10 @@ public:
                     completions.restart(++generation, 0);
                     if (feedbackSlot) feedbackSlot->submitted = false;
                     clock = PacketClock(chosen.format.sampleRate, interval);
+                    clockSuspect = false;
+                    clockWrongFamily = false;
+                    rateChecked = false;
+                    rateCheck = {};
                     marker = 0x05;
                     started = false;
                     hadInFlight = false;
@@ -961,11 +1003,27 @@ public:
                                     case Feedback::Good:
                                         lastFeedback = now;
                                         clockSuspect = false;
+                                        clockWrongFamily = false;
                                         break;
                                     case Feedback::WrongFamily:
-                                    case Feedback::Unverified:
+                                        clockWrongFamily = true;
                                         if (!clockSuspect) clockSuspectSince = now;
                                         clockSuspect = true;
+                                        break;
+                                    case Feedback::Unverified:
+                                        if (!chosen.uac2 && !chosen.data.rateControl) {
+                                            // Fixed single-rate UAC1 DAC: rate is guaranteed by descriptor.
+                                            clock.trustLayout();
+                                            state.stats[5].store(clock.layoutShift(), std::memory_order_relaxed);
+                                            clock.feedback(feedbackSlot->bytes.data(), got, highSpeed, interval);
+                                            lastFeedback = now;
+                                            clockSuspect = false;
+                                        } else {
+                                            if (!clockSuspect) clockSuspectSince = now;
+                                            clockSuspect = true;
+                                        }
+                                        break;
+                                    case Feedback::Ignored:
                                         break;
                                     case Feedback::Unusable: {
                                         // A readable value far from the rate set: the DAC's own clock may
@@ -992,52 +1050,60 @@ public:
                                 continue;
                             }
                         }
-                        // For 1 s the clock looked off its rate and nothing confirmed it:
-                        // playing would be off pitch or speed. Reprogram it once; if that
-                        // does not settle it, end the stream and let the app move on.
-                        if (clockSuspect && now - clockSuspectSince >= std::chrono::seconds(1)) {
-                            require(!clockReprogrammed, "USB clock did not change");
-                            clockReprogrammed = true;
-                            state.stats[6].fetch_add(1, std::memory_order_relaxed);
-                            __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
-                                                "feedback says the clock is off its rate; reprogramming it");
-                            countFault("USB clock did not change", false);
-                            recover(lock);
-                            continue;
-                        }
                         // Feedback silent or unreadable for 1 s, or readable only after rescaling:
                         // read the clock's rate once. Never a blocking request while streaming.
-                        if (chosen.uac2 && !rateChecked &&
+                        const bool canReadRate = chosen.uac2 || chosen.data.rateControl;
+                        if (canReadRate && !rateChecked &&
                             (now - lastFeedback >= std::chrono::seconds(1) || clockSuspect)) {
                             rateChecked = true;
                             auto request = std::make_unique<ControlRequest>();
                             request->input = true;
-                            request->request = 1;
+                            request->endpoint = !chosen.uac2;
+                            request->request = chosen.uac2 ? 1 : 0x81;
                             request->value = 0x100;
-                            request->index = static_cast<uint16_t>((chosen.clock << 8) | chosen.control);
-                            request->data.assign(4, 0);
+                            request->index = chosen.uac2
+                                ? static_cast<uint16_t>((chosen.clock << 8) | chosen.control)
+                                : static_cast<uint16_t>(chosen.data.address);
+                            request->data.assign(chosen.uac2 ? 4 : 3, 0);
                             request->deadline = now + std::chrono::seconds(1);
                             rateCheck = request->reply.get_future();
                             state.controls.push_front(std::move(request));
                         }
+                        // Process a completed rate-check reply before checking the clock-suspect timeout,
+                        // so a reply arriving right around 1 s is never lost to a premature recovery.
                         if (rateCheck.valid() &&
                             rateCheck.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                            const size_t expectedSize = chosen.uac2 ? 4 : 3;
                             bool wrongRate = false;
+                            bool unreadable = false;
                             try {
                                 const auto reply = rateCheck.get();
                                 uint32_t rate = 0;
-                                std::memcpy(&rate, reply.data(), std::min<size_t>(reply.size(), 4));
-                                wrongRate = reply.size() == 4 && rate != chosen.format.sampleRate;
-                                state.stats[4].store(reply.size() != 4 ? 2 : wrongRate ? 3 : 1, std::memory_order_relaxed);
-                                // Read back exactly right: rescaled feedback is only this DAC's layout.
-                                if (reply.size() == 4 && !wrongRate) {
-                                    clock.trustLayout();
-                                    state.stats[5].store(clock.layoutShift(), std::memory_order_relaxed);
+                                if (reply.size() == expectedSize) {
+                                    for (size_t b = 0; b < expectedSize; ++b) {
+                                        rate |= static_cast<uint32_t>(reply[b]) << (b * 8);
+                                    }
+                                    wrongRate = rate != chosen.format.sampleRate;
+                                    state.stats[4].store(wrongRate ? 3 : 1, std::memory_order_relaxed);
+                                    if (!wrongRate) {
+                                        // Read back exactly right: rescaled feedback is only this DAC's layout.
+                                        clock.trustLayout();
+                                        state.stats[5].store(clock.layoutShift(), std::memory_order_relaxed);
+                                        if (!clockWrongFamily) clockSuspect = false;
+                                    }
+                                } else {
+                                    unreadable = true;
+                                    state.stats[4].store(2, std::memory_order_relaxed);
                                 }
                             } catch (const std::exception &) {
+                                unreadable = true;
                                 state.stats[4].store(2, std::memory_order_relaxed);
-                                // A clock that cannot be read keeps playing on silent feedback;
-                                // rescaled feedback stays unconfirmed (see above).
+                            }
+                            if (unreadable && clockSuspect && !clockWrongFamily) {
+                                // A DAC whose GET_CUR stalls while streaming should not silence and crash on
+                                // rescaled feedback; fall back to nominal pacing while keeping WrongFamily strict.
+                                clock.ignoreUnverifiedFeedback();
+                                clockSuspect = false;
                             }
                             rateCheck = {};
                             if (wrongRate) {
@@ -1051,6 +1117,18 @@ public:
                                 recover(lock);
                                 continue;
                             }
+                        }
+                        // For 1.2 s the clock looked off its rate and nothing confirmed it (allowing the
+                        // 1 s async rate-check request to settle first): reprogram once, else end stream.
+                        if (clockSuspect && now - clockSuspectSince >= std::chrono::milliseconds(1200)) {
+                            require(!clockReprogrammed, "USB clock did not change");
+                            clockReprogrammed = true;
+                            state.stats[6].fetch_add(1, std::memory_order_relaxed);
+                            __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
+                                                "feedback says the clock is off its rate; reprogramming it");
+                            countFault("USB clock did not change", false);
+                            recover(lock);
+                            continue;
                         }
                     }
                     bool submitFailed = false;
@@ -1072,6 +1150,7 @@ public:
                         const size_t bytes = completions.unresolvedPrefix(reserved, total / frame) * frame;
                         // Silence, not off-pitch music, while the clock is at the wrong family.
                         const bool hold = priming || clockSuspect;
+                        if (clockSuspect) state.stats[11].fetch_add(1, std::memory_order_relaxed);
                         const size_t available = hold ? 0 : state.bytes.peek(slot->bytes.data(), bytes, offset);
                         if (!hold && available < total) {
                             const auto now = std::chrono::steady_clock::now();
@@ -1198,6 +1277,7 @@ class Output {
         state.draining.store(false, std::memory_order_release);
         state.stopRequested.store(false, std::memory_order_release);
         state.flushed = state.flush;
+        for (auto &stat : state.stats) stat.store(0, std::memory_order_relaxed);
     }
 
 public:

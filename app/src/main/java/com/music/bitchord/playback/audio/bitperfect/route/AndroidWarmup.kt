@@ -41,6 +41,7 @@ internal class UsbArrival {
     var seenAtMs: Long? = null
         private set
 
+    @Synchronized
     fun look(deviceId: Int?, nowMs: Long) {
         if (synced && deviceId != last) seenAtMs = if (deviceId != null) nowMs else null
         last = deviceId
@@ -48,7 +49,15 @@ internal class UsbArrival {
     }
 
     /** The DAC is gone for good: no window is left to wait in. */
+    @Synchronized
     fun clear() {
         seenAtMs = null
+    }
+
+    /** Physical USB detach: forgets both the active window and [deviceId] so a re-attach opens a fresh window. */
+    @Synchronized
+    fun onDetached(deviceId: Int) {
+        seenAtMs = null
+        if (last == deviceId) last = null
     }
 }

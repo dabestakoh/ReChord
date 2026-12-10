@@ -316,10 +316,10 @@ internal class AudioTrackTransportSession(
                 track.flush()
             } finally {
                 try {
-                    restoreMixer()
+                    track.release()
                 } finally {
                     try {
-                        track.release()
+                        restoreMixer()
                     } finally {
                         onReleased()
                     }

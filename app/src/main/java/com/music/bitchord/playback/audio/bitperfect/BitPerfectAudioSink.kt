@@ -385,6 +385,7 @@ internal class BitPerfectAudioSink(
                 "time limit hit after ${clock() - since} ms while reopening, fault ${fault.kind.name}; " +
                     "normal output takes over",
             )
+            current?.let { outputs.onFailoverTimeout(it.sampleRate, it.channelCount, it.sourceBits, this) }
             recovering = null
             latch(fault, final = true)
             return true
