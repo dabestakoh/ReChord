@@ -14,6 +14,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.PlaybackParams
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
@@ -173,6 +174,7 @@ internal class DirectAudioTrackTransport private constructor(
                     .setAudioAttributes(ATTRIBUTES)
                     .setAudioFormat(audioFormat)
                     .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_NONE)
                     .setBufferSizeInBytes(bufferBytes)
                     .build()
                 track = built
@@ -190,6 +192,12 @@ internal class DirectAudioTrackTransport private constructor(
                     built.channelCount != channels
                 ) {
                     throw rejected()
+                }
+                if (probeDirectFlag(built) == false) {
+                    Log.w(TAG, "DIRECT_PCM track accepted playbackParams speed change (${rate}Hz/${bits}-bit); may be mixed")
+                    com.music.bitchord.data.AppDiagnostics.recordUsb(
+                        "DIRECT_PCM track accepted playbackParams speed change (may be mixed): ${rate}Hz/${bits}bit",
+                    )
                 }
                 built.setVolume(1f)
                 val transport = DirectAudioTrackTransport(
@@ -242,6 +250,32 @@ internal class DirectAudioTrackTransport private constructor(
 
         private fun isDirectSupported(format: AudioFormat): Boolean =
             runCatching { queryDirectSupport(format) }.getOrDefault(false)
+
+        /**
+         * Diagnostic check before [AudioTrack.play]: Android refuses playback-speed
+         * changes on DIRECT/offloaded tracks (`IllegalArgumentException` /
+         * `IllegalStateException`), whereas a mixed `PERFORMANCE_MODE_NONE` track
+         * accepts them. Returns true if direct, false if mixed, null if inconclusive.
+         */
+        private fun probeDirectFlag(track: AudioTrack): Boolean? {
+            var changed = false
+            return try {
+                track.playbackParams = PlaybackParams().setSpeed(1.01f).setPitch(1.0f)
+                changed = true
+                false
+            } catch (_: IllegalArgumentException) {
+                true
+            } catch (_: IllegalStateException) {
+                true
+            } catch (_: Throwable) {
+                null
+            } finally {
+                if (changed) {
+                    // Never leave the track playing 1% fast: a reset failure aborts open() and releases the track.
+                    track.playbackParams = PlaybackParams().setSpeed(1.0f).setPitch(1.0f)
+                }
+            }
+        }
 
         private fun queryDirectSupport(format: AudioFormat): Boolean =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

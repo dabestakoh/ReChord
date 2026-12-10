@@ -183,4 +183,57 @@ class AudioEndpointRegistryTest {
             ),
         )
     }
+
+    @Test
+    fun carProjectionRequiresBothCarModeAndRemoteSubmixAndDisablesPlanner() {
+        // Android Auto projection (UI_MODE_TYPE_CAR + TYPE_REMOTE_SUBMIX) disables bit-perfect.
+        assertTrue(
+            AudioPathPlanner.isCarProjectionRoute(
+                uiModeType = android.content.res.Configuration.UI_MODE_TYPE_CAR,
+                outputDeviceTypes = listOf(android.media.AudioDeviceInfo.TYPE_REMOTE_SUBMIX),
+            ),
+        )
+        // Normal-mode screen recording / Live Caption (REMOTE_SUBMIX without car mode) does NOT disable bit-perfect.
+        assertFalse(
+            AudioPathPlanner.isCarProjectionRoute(
+                uiModeType = android.content.res.Configuration.UI_MODE_TYPE_NORMAL,
+                outputDeviceTypes = listOf(android.media.AudioDeviceInfo.TYPE_REMOTE_SUBMIX),
+            ),
+        )
+        // Standalone car head unit or car launcher (car mode without REMOTE_SUBMIX) still allows USB/wired DACs.
+        assertFalse(
+            AudioPathPlanner.isCarProjectionRoute(
+                uiModeType = android.content.res.Configuration.UI_MODE_TYPE_CAR,
+                outputDeviceTypes = listOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES),
+            ),
+        )
+        assertFalse(
+            AudioPathPlanner.isCarProjectionRoute(
+                uiModeType = android.content.res.Configuration.UI_MODE_TYPE_CAR,
+                outputDeviceTypes = listOf(android.media.AudioDeviceInfo.TYPE_USB_DEVICE),
+            ),
+        )
+        val plan = com.music.bitchord.playback.audio.bitperfect.route.OutputRoutePlanner.plan(
+            com.music.bitchord.playback.audio.bitperfect.route.RoutingInputs(
+                settings = com.music.bitchord.playback.audio.bitperfect.route.SettingsSnapshot(
+                    mode = BitPerfectMode.USB_DIRECT,
+                    wiredDriver = WiredHiResDriver.AUTO,
+                    convert = false,
+                ),
+                device = com.music.bitchord.playback.audio.bitperfect.route.DeviceSnapshot(
+                    sdkInt = 34,
+                    usbDirect = com.music.bitchord.playback.audio.bitperfect.route.UsbDirectSnapshot(
+                        attachment = "usb:1",
+                        permitted = true,
+                        formatSupported = true,
+                        volumeMode = com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode.HARDWARE,
+                    ),
+                    isCarProjection = true,
+                ),
+                format = com.music.bitchord.playback.audio.bitperfect.route.StreamFormat(44_100, 2, 16),
+            ),
+        )
+        assertEquals(BitPerfectMode.OFF, plan.mode)
+        assertTrue(plan.candidates.isEmpty())
+    }
 }

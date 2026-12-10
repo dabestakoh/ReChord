@@ -60,6 +60,7 @@ internal object OutputRoutePlanner {
             hasWiredHiResDevice = device.wired != null,
             hasBluetoothOutput = device.hasBluetooth,
             sdkInt = device.sdkInt,
+            isCarProjection = device.isCarProjection,
         )
         val steps = Steps(blocked)
         if (format.channels in 1..2 && format.sampleRate > 0 && format.sourceBits > 0) {

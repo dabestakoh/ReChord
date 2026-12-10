@@ -357,6 +357,18 @@ internal object BitPerfectOutput {
             AudioRouting.kindOf(it.type) == AudioRouting.Kind.BLUETOOTH
         } == true
 
+    private fun isCarProjection(context: Context, audio: AudioManager?): Boolean {
+        val uiMode = context.getSystemService(android.app.UiModeManager::class.java)?.currentModeType
+            ?: android.content.res.Configuration.UI_MODE_TYPE_NORMAL
+        val outTypes = runCatching {
+            audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.map { it.type }
+        }.getOrNull().orEmpty()
+        return com.music.bitchord.playback.audio.AudioPathPlanner.isCarProjectionRoute(
+            uiModeType = uiMode,
+            outputDeviceTypes = outTypes,
+        )
+    }
+
     /**
      * Resolves the active bit-perfect driver for the user's configured mode,
      * automatically engaging built-in Hi-Res (AAudio Exclusive) on wired/DAP
@@ -373,6 +385,7 @@ internal object BitPerfectOutput {
         sdkInt: Int = Build.VERSION.SDK_INT,
         wiredHiResDriver: com.music.bitchord.data.settings.WiredHiResDriver = AppSettings.wiredHiResDriver.value,
         newestOutputKind: AudioRouting.Kind? = null,
+        isCarProjection: Boolean = false,
     ): BitPerfectMode = com.music.bitchord.playback.audio.AudioPathPlanner.resolveEffectiveBitPerfectMode(
         configuredMode = configuredMode,
         wiredHiResDriver = wiredHiResDriver,
@@ -383,6 +396,7 @@ internal object BitPerfectOutput {
         hasWiredHiResDevice = hasWiredHiResDevice,
         hasBluetoothOutput = hasBluetoothOutput,
         sdkInt = sdkInt,
+        isCarProjection = isCarProjection,
     )
 
     private fun resolveEffectiveMode(context: Context, audio: AudioManager?): BitPerfectMode {
@@ -399,6 +413,7 @@ internal object BitPerfectOutput {
             hasAndroidUsbDevice = hasAndroidUsb,
             hasWiredHiResDevice = hasWired,
             hasBluetoothOutput = hasBluetoothOutput(audio),
+            isCarProjection = isCarProjection(context, audio),
         )
     }
 
@@ -868,6 +883,7 @@ internal object BitPerfectOutput {
             usbDirectSnapshot(manager, usb, usbSettings, settings, format, mode == BitPerfectMode.USB_DIRECT)
         } else null
         val usbMode = mode == BitPerfectMode.USB_DIRECT || mode == BitPerfectMode.USB_ANDROID
+        val androidUsbDevice = MixerTransport.usbDevice(audio)
         return RoutingInputs(
             settings = settings,
             device = DeviceSnapshot(
@@ -876,10 +892,11 @@ internal object BitPerfectOutput {
                 newestKind = AudioRouting.newestKind,
                 hasBluetooth = hasBluetoothOutput(audio),
                 usbDirect = usbDirect,
-                androidUsb = MixerTransport.usbDevice(audio)?.let { androidUsbSnapshot(audio, it, format, usbMode) },
+                androidUsb = androidUsbDevice?.let { androidUsbSnapshot(audio, it, format, usbMode) },
                 wired = ExclusiveTransport.wiredHiResDevice(audio)?.let {
                     wiredSnapshot(context, it, settings, format, mode == BitPerfectMode.DAP_EXCLUSIVE)
                 },
+                isCarProjection = isCarProjection(context, audio),
             ),
             format = format,
         )
