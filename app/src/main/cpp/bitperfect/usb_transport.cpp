@@ -86,6 +86,10 @@ constexpr auto kPoll = std::chrono::milliseconds(20);
 constexpr auto kRateReadback = std::chrono::milliseconds(200);
 // How long the clock may take to report itself ready; past this, the stream starts anyway.
 constexpr auto kClockLock = std::chrono::milliseconds(500);
+// Startup/retune budget across control transfers and clock-family switches (e.g. XMOS 44.1 <-> 48k),
+// matching the 2.5 s silence cap while fitting a SET_CUR retry now that 1-pin selectors are skipped.
+constexpr auto kConfigDeadline = std::chrono::milliseconds(2500);
+constexpr unsigned int kSetRateTimeoutMs = 1000;
 // One recovery during playback, all attempts together.
 constexpr auto kRecoveryLimit = std::chrono::milliseconds(800);
 
@@ -230,7 +234,7 @@ struct Slot {
 
 class Session {
     using Clock = std::chrono::steady_clock;
-    Clock::time_point configurationDeadline = Clock::now() + std::chrono::seconds(2);
+    Clock::time_point configurationDeadline = Clock::now() + kConfigDeadline;
 
     void checkConfigurationDeadline() const {
         require(Clock::now() < configurationDeadline, "USB startup timed out");
@@ -359,7 +363,7 @@ public:
         slots.clear();
         feedbackSlot.reset();
         chosenIndex = -1;
-        configurationDeadline = Clock::now() + std::chrono::seconds(2);
+        configurationDeadline = Clock::now() + kConfigDeadline;
         start(candidates, true);
     }
 
@@ -452,7 +456,7 @@ public:
         bool moved = false;
         for (auto it = c.selectors.rbegin(); it != c.selectors.rend(); ++it) {
             const auto &selector = *it;
-            if (selector.id == 0) continue;
+            if (selector.id == 0 || selector.singlePin) continue;
             const uint16_t index = static_cast<uint16_t>((selector.id << 8) | c.control);
             uint8_t current = 0;
             if (!force && tryControl(true, 1, 0x100, index, &current, 1, false, kPollTimeoutMs) == 1 &&
@@ -467,8 +471,7 @@ public:
             if (read == LIBUSB_ERROR_NO_DEVICE) throw DeviceGone();
             // A selector that cannot be read back is trusted when it took the write.
             const bool confirmed = read == 1 ? current == selector.pin : written == 1;
-            // Linux ignores a refusal from a one-pin selector: there is nothing to choose.
-            if (!confirmed && !selector.singlePin) throw std::runtime_error("USB clock selector refused");
+            if (!confirmed) throw std::runtime_error("USB clock selector refused");
             moved = moved || written == 1;
         }
         return moved;
@@ -510,6 +513,18 @@ public:
         }
     }
 
+    // Some XMOS DACs briefly time out the first SET_CUR right after Android's
+    // kernel driver detaches or across clock-family switches (44.1 <-> 48 kHz).
+    int writeRateControl(uint16_t index, uint8_t *rate) {
+        int written = tryControl(false, 1, 0x100, index, rate, 4, false, kSetRateTimeoutMs);
+        if (written == LIBUSB_ERROR_TIMEOUT &&
+            Clock::now() + std::chrono::milliseconds(100) < configurationDeadline) {
+            waitForConfiguration(std::chrono::milliseconds(50));
+            written = tryControl(false, 1, 0x100, index, rate, 4, false, kSetRateTimeoutMs);
+        }
+        return written;
+    }
+
     // Selector, rate and alternate, in Linux's order, with fallbacks for
     // SET_IFACE_FIRST DACs and DACs that reset their clock on SET_INTERFACE.
     // [force] writes all of them again, as a recovery needs. True when the DAC
@@ -530,7 +545,7 @@ public:
                                 std::memcmp(current, rate, 4) == 0;
             if (!atRate || force) {
                 stage = "set-rate";
-                int written = tryControl(false, 1, 0x100, index, rate, 4, false);
+                int written = writeRateControl(index, rate);
                 if (written == LIBUSB_ERROR_PIPE) {
                     // Some UAC2 DACs require the active alternate before accepting SET_CUR (Linux SET_IFACE_FIRST).
                     checkConfigurationDeadline();
@@ -538,7 +553,7 @@ public:
                     check(libusb_set_interface_alt_setting(handle, c.interface, c.alternate));
                     altSet = true;
                     stage = "set-rate";
-                    written = tryControl(false, 1, 0x100, index, rate, 4, false);
+                    written = writeRateControl(index, rate);
                 }
                 if (written == 4) {
                     confirmRate(index, rate);
@@ -565,7 +580,7 @@ public:
                 if (postGot == 4) std::memcpy(&postRate, postAlt, 4);
                 if (postGot == 4 && postRate != 0 && postRate != c.format.sampleRate) {
                     stage = "set-rate-post-alt";
-                    const int rewritten = tryControl(false, 1, 0x100, index, rate, 4, false);
+                    const int rewritten = writeRateControl(index, rate);
                     if (rewritten == 4) {
                         confirmRate(index, rate);
                         changed = true;

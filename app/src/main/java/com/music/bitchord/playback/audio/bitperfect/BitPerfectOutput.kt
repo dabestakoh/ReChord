@@ -455,7 +455,7 @@ internal object BitPerfectOutput {
         val directDevice = if (mode == BitPerfectMode.USB_DIRECT) {
             UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)
         } else null
-        applySavedDriver(context)
+        applySavedDriver(context, audio)
         refreshLeadIn(context, audio)
         refreshRateSwitching(context)
         // A parked claim lasts only while Direct USB would still open it the same way.
@@ -1290,7 +1290,7 @@ internal object BitPerfectOutput {
                     }
                     if (!error.awaitsHandback &&
                         (prep.plan.mode == BitPerfectMode.USB_DIRECT || prep.plan.mode == BitPerfectMode.USB_ANDROID) &&
-                        prep.inputs.device.androidUsb == null && normalOutputPending(context)
+                        normalOutputPending(context)
                     ) {
                         throw BitPerfectTransportException(
                             error.message.orEmpty(), error, error.kind, awaitsHandback = true,
@@ -2290,8 +2290,13 @@ internal object BitPerfectOutput {
     private var driverDac: String? = null
 
     /** Applies the USB driver saved for a newly connected DAC, or the default without one. */
-    private fun applySavedDriver(context: Context) {
+    private fun applySavedDriver(context: Context, audio: AudioManager?) {
         val id = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)?.let(::usbDacId)
+        if (id == null && audio != null && MixerTransport.usbDevice(audio) != null) {
+            // Android still lists the USB DAC (e.g. brief USB reset or re-enumeration):
+            // do not treat a transient UsbManager absence as an unplug and revert the mode.
+            return
+        }
         val name = id?.read?.first()
         if (name == driverDac) return
         driverDac = name

@@ -6404,6 +6404,9 @@ private fun BitChordApp(
                 description = stringResource(R.string.bit_perfect_confirm_message),
                 confirmLabel = stringResource(R.string.enable),
                 onConfirm = {
+                    if (mode == BitPerfectMode.USB_DIRECT || mode == BitPerfectMode.USB_ANDROID) {
+                        BitPerfectOutput.chooseUsbDriver(context, mode)
+                    }
                     AppSettings.setBitPerfectMode(mode)
                     confirmBitPerfect = null
                 },

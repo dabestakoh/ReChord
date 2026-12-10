@@ -383,6 +383,11 @@ class PlaybackService : MediaLibraryService() {
         val failedOn = outputRevision
         scope.launch {
             delay(RECOVERY_DELAY_MS)
+            // Never start normal AudioTrack before Android's USB driver finishes re-attaching
+            // a recently released DAC, or playback will route out the phone speaker.
+            withTimeoutOrNull(HANDBACK_WAIT_MS) {
+                while (BitPerfectOutput.normalOutputPending(this@PlaybackService)) delay(50)
+            }
             // A newer output change reroutes and prepares the player itself.
             if (failedOn != outputRevision || failed !== player || !stoppedByOutput(failed)) return@launch
             // A new round of failures begins with the wanted output again.
@@ -2470,6 +2475,7 @@ class PlaybackService : MediaLibraryService() {
         val AUDIO_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_NEVER)
             .build()
 
 

@@ -235,7 +235,9 @@ internal object UsbVolume {
                     target
                 } else {
                     ranges[i].filter { it.min <= target }.maxOfOrNull { it.floor(target) }
-                        ?: throw IllegalStateException("USB volume below supported range")
+                        ?: throw IllegalStateException(
+                            "USB volume below supported range (ch=$channel target=$target min=${ranges[i].minOf { it.min }} max=${ranges[i].maxOf { it.max }})",
+                        )
                 }
                 val selector = 0x200 or channel
                 control.transfer(false, SET_CUR, selector, index, le16(value))
@@ -243,14 +245,18 @@ internal object UsbVolume {
                 control.transfer(true, if (feature.uac2) UAC2_CUR else UAC1_GET_CUR, selector, index, readback)
                 val actual = s16(readback, 0)
                 if (target == Short.MIN_VALUE.toInt()) {
-                    if (actual != value) throw IllegalStateException("USB volume read-back mismatch")
+                    if (actual != value) {
+                        throw IllegalStateException("USB volume read-back mismatch (ch=$channel target=$value actual=$actual)")
+                    }
                 } else {
                     val min = ranges[i].minOf { it.min }
                     val max = ranges[i].maxOf { it.max }
                     val lowerTol = maxOf(ranges[i].maxOf { it.step }.coerceAtLeast(1), 256)
                     val upperTol = minOf(lowerTol, 128)
                     if (actual < min || actual > max || actual < value - lowerTol || actual > value + upperTol) {
-                        throw IllegalStateException("USB volume read-back mismatch")
+                        throw IllegalStateException(
+                            "USB volume read-back mismatch (ch=$channel target=$value actual=$actual min=$min max=$max lowerTol=$lowerTol upperTol=$upperTol)",
+                        )
                     }
                 }
                 loudest = maxOf(loudest, actual)

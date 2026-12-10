@@ -108,6 +108,12 @@ class OutputScenarioTest {
                     pollAt = now + AndroidWarmup.POLL_MS
                     throw BitPerfectTransportException(error.message.orEmpty(), error, error.kind, awaitsHandback = true)
                 }
+                if (!error.awaitsHandback &&
+                    (plan.mode == BitPerfectMode.USB_DIRECT || plan.mode == BitPerfectMode.USB_ANDROID) &&
+                    normalOutputPending()
+                ) {
+                    throw BitPerfectTransportException(error.message.orEmpty(), error, error.kind, awaitsHandback = true)
+                }
                 throw error
             }
         }
@@ -122,7 +128,10 @@ class OutputScenarioTest {
                 val claimed = candidate.driver == USB_DIRECT
                 val kind = refuse[candidate.driver] ?: FailureKind.FORMAT_REJECTED.takeIf { refuseRate == sampleRate }
                 if (kind != null) {
-                    if (claimed) handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
+                    if (claimed) {
+                        androidListed = false
+                        handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
+                    }
                     throw BitPerfectTransportException("refused", kind = kind, awaitsHandback = claimed)
                 }
                 if (claimed) androidListed = false
@@ -504,5 +513,63 @@ class OutputScenarioTest {
         play.pump()
         assertEquals(USB_DIRECT, world.opened.last().driver)
         assertTrue(play.normal.samples.isEmpty())
+    }
+
+    @Test
+    fun directUsbFailedClaimWaitsForHandbackBeforeNormalOutputWhenNoAndroidBitPerfectExists() {
+        // Reproduces Shanling UP6 (+2539s): Android listed the DAC before Direct USB claimed
+        // and detached its kernel driver, and this phone offers no Android bit-perfect profiles.
+        val world = World(BitPerfectMode.USB_DIRECT, sdk = 37).apply {
+            androidListed = true
+            androidOffered = false
+            refuse[USB_DIRECT] = FailureKind.IO
+        }
+        val play = Playback(world)
+        play.start()
+
+        // Must NOT fall straight to normal output while the DAC is mid-handback (would play on speaker).
+        assertFalse(play.offer())
+        assertTrue(play.router.isBitPerfect)
+        assertTrue(play.normal.samples.isEmpty())
+
+        // Still mid-handback at 250 ms: normal output remains held back.
+        world.now = 250L
+        assertFalse(play.offer())
+        assertTrue(play.normal.samples.isEmpty())
+
+        // Once settle elapses and Android lists the USB DAC again, normal output takes over on the DAC.
+        world.now = UsbHandback.FAILED_CLAIM_SETTLE_MS
+        world.androidListed = true
+        play.tick()
+        assertTrue(play.offer())
+        assertFalse(play.router.isBitPerfect)
+        assertEquals(play.allSamples, play.normal.samples)
+    }
+
+    @Test
+    fun directUsbStartupTimeoutIsClearedOnTheNextTrack() {
+        val world = World(BitPerfectMode.USB_DIRECT, sdk = 37).apply {
+            androidListed = true
+            androidOffered = false
+            refuse[USB_DIRECT] = FailureKind.IO
+        }
+        val first = Playback(world)
+        first.start()
+        assertFalse(first.offer())
+        world.now = UsbHandback.FAILED_CLAIM_SETTLE_MS
+        world.androidListed = true
+        first.tick()
+        assertTrue(first.offer())
+        assertFalse(first.router.isBitPerfect)
+
+        // Next track: a transient startup timeout (FailureKind.IO) must not ban USB_DIRECT for 5 minutes.
+        world.refuse.clear()
+        first.router.reset()
+        val second = Playback(world)
+        second.start()
+        assertTrue(second.offer())
+        assertEquals(USB_DIRECT, world.opened.last().driver)
+        assertTrue(second.router.isBitPerfect)
+        assertTrue(second.normal.samples.isEmpty())
     }
 }

@@ -655,7 +655,7 @@ internal class UsbDirectTransport private constructor(
                     // The native message is `<reason>` or `<reason> | <attempts>`; the reason decides.
                     when (OutputDiagnostics.splitNative(error.message).first) {
                         "USB startup timed out" ->
-                            throw BitPerfectTransportException("usb_startup_timeout", error, FailureKind.TIMEOUT)
+                            throw BitPerfectTransportException("usb_startup_timeout", error, FailureKind.IO)
                         // The DAC said its clock lacks the rate: not worth another try at it.
                         RATE_NOT_OFFERED ->
                             throw BitPerfectTransportException("format", error, FailureKind.FORMAT_REJECTED)

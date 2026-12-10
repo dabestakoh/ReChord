@@ -257,7 +257,13 @@ class UsbAudioLogicTest {
         try {
             volume.set(io, -20.0)
             fail("expected a read-back failure")
-        } catch (_: IllegalStateException) {
+        } catch (error: IllegalStateException) {
+            val msg = error.message.orEmpty()
+            assertTrue(msg.contains("ch=0"))
+            assertTrue(msg.contains("target="))
+            assertTrue(msg.contains("actual="))
+            assertTrue(msg.contains("min="))
+            assertTrue(msg.contains("max="))
         }
     }
 
