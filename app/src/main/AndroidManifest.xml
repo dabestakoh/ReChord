@@ -224,6 +224,8 @@
                 <data android:pathPrefix="/browse" />
                 <data android:pathPrefix="/channel" />
                 <data android:pathPrefix="/search" />
+                <data android:pathPrefix="/podcast" />
+                <data android:pathPrefix="/@" />
             </intent-filter>
             <!--
               youtu.be short links, which are a bare video id and nothing else.

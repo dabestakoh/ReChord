@@ -121,6 +121,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         Innertube.appLanguage = { AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag() }
         Innertube.configureParseConcurrency(memoryBudget.innertubeParsePermits)
         com.music.bitchord.data.PlaylistSnapshotCache.configureMemoryLimit(memoryBudget.playlistSnapshotCacheEntries)
+        com.music.bitchord.data.spotify.SpotifySnapshotCache.configureMemoryLimit(memoryBudget.playlistSnapshotCacheEntries)
         migrateScriptOnlyAppLocale()
         LyricsTranslation.cacheDir = cacheDir
         // PlaybackService shares this process, so seeding the cookie here means
@@ -285,6 +286,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         com.music.bitchord.ui.theme.clearArtworkAnalysisCache()
         com.music.bitchord.widget.MediaWidgetArt.clear()
         com.music.bitchord.data.PlaylistSnapshotCache.trimMemory()
+        com.music.bitchord.data.spotify.SpotifySnapshotCache.trimMemory()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

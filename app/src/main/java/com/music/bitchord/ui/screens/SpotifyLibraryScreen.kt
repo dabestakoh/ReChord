@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,9 +44,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.data.spotify.SpotifyLibrary
 import com.music.bitchord.data.spotify.SpotifyPlaylist
-import com.music.bitchord.data.spotify.SpotifyTrack
+import com.music.bitchord.data.spotify.SpotifySnapshotCache
 
 /**
  * The signed-in Spotify account's playlists. A tap opens one as an ordinary
@@ -59,23 +59,17 @@ fun SpotifyLibraryScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val cookie by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
-    var playlists by remember { mutableStateOf<List<SpotifyPlaylist>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val menu by SpotifySnapshotCache.menuState.collectAsStateWithLifecycle()
+    val currentAccount = remember(cookie) { SpotifySnapshotCache.accountKey(cookie) }
+    val matchingMenu = menu.accountKey == currentAccount && currentAccount.isNotEmpty()
+    val playlists = if (matchingMenu) menu.playlists else emptyList()
+    val loading = (matchingMenu && menu.loading || !matchingMenu && cookie.isNotBlank()) && playlists.isEmpty()
+    val error = if (matchingMenu) menu.error else null
 
     LaunchedEffect(cookie) {
-        if (cookie.isBlank()) {
-            playlists = emptyList()
-            error = null
-            return@LaunchedEffect
-        }
-        loading = true
-        error = null
-        runCatching { SpotifyLibrary.playlists() }
-            .onSuccess { playlists = it }
-            .onFailure { error = it.message }
-        loading = false
+        SpotifySnapshotCache.ensureMenuLoaded(context, cookie)
     }
 
     LazyColumn(

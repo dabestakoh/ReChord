@@ -1919,6 +1919,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
+            com.music.bitchord.data.spotify.SpotifySnapshotCache.updates.collect { update ->
+                val cookie = AppSettings.spotifySpdcToken.value
+                if (update.accountKey != com.music.bitchord.data.spotify.SpotifySnapshotCache.accountKey(cookie)) {
+                    return@collect
+                }
+                _detailStack.value = _detailStack.value.map { page ->
+                    if (page.browseId != update.browseId || page.type != BrowseType.PLAYLIST) {
+                        page
+                    } else {
+                        val existing = (page.songs as? UiState.Success)?.data
+                        val nextSongs = when {
+                            update.error != null && existing.isNullOrEmpty() ->
+                                UiState.Error(update.error)
+                            update.complete && update.songs.isEmpty() && existing.isNullOrEmpty() ->
+                                UiState.Error(text(R.string.spotify_empty_tracks))
+                            update.songs.isNotEmpty() -> UiState.Success(update.songs)
+                            else -> page.songs
+                        }
+                        val nextArt = update.coverUrl?.takeIf(String::isNotBlank) ?: page.thumbnailUrl
+                        val nextTitle = update.title?.takeIf(String::isNotBlank) ?: page.title
+                        val nextSub = update.subtitle?.takeIf(String::isNotBlank) ?: page.subtitle
+                        if (nextSongs == page.songs && nextArt == page.thumbnailUrl &&
+                            nextTitle == page.title && nextSub == page.subtitle
+                        ) {
+                            page
+                        } else {
+                            page.copy(
+                                title = nextTitle,
+                                subtitle = nextSub,
+                                thumbnailUrl = nextArt,
+                                songs = nextSongs,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
             PlaylistSnapshotCache.updates.collect { update ->
                 if (update.listener != playlistCacheListener()) return@collect
                 update.owned?.let { setPlaylistOwned(update.browseId, it) }
@@ -3655,8 +3693,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun onAppForegroundReturn(openBrowseId: String?, onLibraryTab: Boolean) {
         PlaylistSnapshotCache.onAppForegroundReturn()
+        com.music.bitchord.data.spotify.SpotifySnapshotCache.onAppForegroundReturn()
         if (openBrowseId != null && PlaylistSnapshotCache.isPlaylist(openBrowseId)) {
             checkPlaylistAfterExternalReturn(openBrowseId)
+        } else if (openBrowseId != null &&
+            com.music.bitchord.data.spotify.SpotifySnapshotCache.isSpotifyPlaylist(openBrowseId)
+        ) {
+            val cookie = AppSettings.spotifySpdcToken.value
+            if (cookie.isNotBlank()) {
+                com.music.bitchord.data.spotify.SpotifySnapshotCache.requestPlaylistSync(
+                    getApplication(),
+                    cookie,
+                    openBrowseId.removePrefix(SPOTIFY_PAGE_PREFIX),
+                    force = false,
+                )
+            }
         } else if (onLibraryTab) {
             val listener = playlistCacheListener() ?: return
             viewModelScope.launch {
@@ -3670,11 +3721,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Online playlist browseIds currently syncing from YouTube Music in the background. */
-    val syncingPlaylists: StateFlow<Set<String>> = PlaylistSnapshotCache.syncingBrowseIds
+    /** Online playlist browseIds currently syncing in the background (YouTube Music + Spotify). */
+    val syncingPlaylists: StateFlow<Set<String>> = combine(
+        PlaylistSnapshotCache.syncingBrowseIds,
+        com.music.bitchord.data.spotify.SpotifySnapshotCache.syncingBrowseIds,
+    ) { yt, sp -> yt + sp }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** Force a fresh server comparison while retaining the current playable rows. */
     fun refreshPlaylist(browseId: String) {
+        if (com.music.bitchord.data.spotify.SpotifySnapshotCache.isSpotifyPlaylist(browseId)) {
+            val cookie = AppSettings.spotifySpdcToken.value
+            if (cookie.isNotBlank()) {
+                val page = _detailStack.value.lastOrNull { it.browseId == browseId }
+                com.music.bitchord.data.spotify.SpotifySnapshotCache.requestPlaylistSync(
+                    getApplication(),
+                    cookie,
+                    browseId.removePrefix(SPOTIFY_PAGE_PREFIX),
+                    title = page?.title,
+                    subtitle = page?.subtitle,
+                    thumbnailUrl = page?.thumbnailUrl,
+                    force = true,
+                )
+            }
+            return
+        }
         if (!PlaylistSnapshotCache.isPlaylist(browseId)) return
         val listener = playlistCacheListener() ?: return
         PlaylistSnapshotCache.requestSync(
@@ -3683,12 +3753,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * A Spotify playlist opened as an ordinary playlist page.
-     *
-     * Spotify's rows go up as soon as they are read, each marked as still
-     * waiting on its YouTube Music version (see [isMatchPending]); the matches
-     * then arrive in order and swap the rows in place, so the page is usable
-     * before the last song has been found.
+     * A Spotify playlist opened as an ordinary playlist page, backed by
+     * [com.music.bitchord.data.spotify.SpotifySnapshotCache] for instant cached opens,
+     * incremental YouTube match reuse, and flicker-free batched updates.
      */
     private fun openSpotifyPage(browseId: String, title: String, subtitle: String, thumbnailUrl: String?) {
         _detailStack.value += DetailPage(
@@ -3700,53 +3767,53 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             type = BrowseType.PLAYLIST,
         )
         viewModelScope.launch {
+            val cookie = AppSettings.spotifySpdcToken.value
+            if (cookie.isBlank()) {
+                _detailStack.value = _detailStack.value.map { page ->
+                    if (page.browseId == browseId && page.songs is UiState.Loading) {
+                        page.copy(songs = UiState.Error(text(R.string.spotify_connect_subtitle)))
+                    } else page
+                }
+                return@launch
+            }
             val playlistId = browseId.removePrefix(SPOTIFY_PAGE_PREFIX)
-            fun open() = _detailStack.value.any { it.browseId == browseId }
-            fun setSongs(songs: UiState<List<Song>>) {
-                _detailStack.value = _detailStack.value.map {
-                    if (it.browseId == browseId) it.copy(songs = songs) else it
+            val cached = com.music.bitchord.data.spotify.SpotifySnapshotCache.readPlaylist(
+                getApplication(),
+                cookie,
+                playlistId,
+            )
+            if (cached != null && cached.entries.isNotEmpty()) {
+                val cachedSongs = cached.toSongs()
+                val bestCover = cached.coverUrl?.takeIf(String::isNotBlank) ?: thumbnailUrl
+                _detailStack.value = _detailStack.value.map { page ->
+                    if (page.browseId == browseId && page.songs is UiState.Loading) {
+                        page.copy(
+                            title = cached.title?.takeIf(String::isNotBlank) ?: page.title,
+                            subtitle = cached.subtitle?.takeIf(String::isNotBlank) ?: page.subtitle,
+                            thumbnailUrl = bestCover,
+                            songs = UiState.Success(cachedSongs),
+                        )
+                    } else page
                 }
-            }
-            // The list only had a thumbnail; the full-size cover replaces it
-            // once this page has asked for it.
-            launch {
-                val cover = runCatching { SpotifyLibrary.cover(playlistId) }.getOrNull() ?: return@launch
-                _detailStack.value = _detailStack.value.map {
-                    if (it.browseId == browseId) it.copy(thumbnailUrl = cover) else it
-                }
-            }
-            val tracks = runCatching {
-                SpotifyLibrary.tracks(playlistId) { soFar ->
-                    setSongs(UiState.Success(soFar.map { it.asPendingSong() }))
-                }
-            }.getOrElse {
-                setSongs(UiState.Error(it.message ?: text(R.string.failed)))
-                return@launch
-            }
-            if (tracks.isEmpty()) {
-                setSongs(UiState.Error(text(R.string.spotify_empty_tracks)))
-                return@launch
-            }
-            val gate = Semaphore(SPOTIFY_MATCH_PARALLELISM)
-            coroutineScope {
-                tracks.forEachIndexed { index, track ->
-                    launch {
-                        gate.withPermit {
-                            if (!open()) return@withPermit
-                            val match = runCatching { SpotifyImporter.matchTrack(track) }.getOrNull()
-                            val found = match?.copy(thumbnailUrl = match.thumbnailUrl ?: track.imageUrl)
-                                ?: track.asPendingSong().let {
-                                    it.copy(videoId = SPOTIFY_MISSING_PREFIX + track.id)
-                                }
-                            _detailStack.value = _detailStack.value.map { page ->
-                                val list = (page.songs as? UiState.Success<List<Song>>)?.data
-                                if (page.browseId == browseId && list != null && index < list.size) {
-                                    page.copy(songs = UiState.Success(list.toMutableList().also { it[index] = found }))
-                                } else page
-                            }
-                        }
-                    }
-                }
+                com.music.bitchord.data.spotify.SpotifySnapshotCache.requestPlaylistSync(
+                    getApplication(),
+                    cookie,
+                    playlistId,
+                    title = title,
+                    subtitle = subtitle,
+                    thumbnailUrl = bestCover,
+                    force = false,
+                )
+            } else {
+                com.music.bitchord.data.spotify.SpotifySnapshotCache.requestPlaylistSync(
+                    getApplication(),
+                    cookie,
+                    playlistId,
+                    title = title,
+                    subtitle = subtitle,
+                    thumbnailUrl = thumbnailUrl,
+                    force = true,
+                )
             }
         }
     }

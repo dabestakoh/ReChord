@@ -90,6 +90,7 @@ internal fun AudioOutputSheet(
     onOpenPipeline: () -> Unit,
     onOpenCast: () -> Unit,
     onListenTogether: () -> Unit,
+    castAllowed: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val outputs = rememberAudioOutputs()
@@ -129,7 +130,13 @@ internal fun AudioOutputSheet(
             if (watch.available || watch.active) {
                 WatchRow(watch = watch, onClick = { PlayerPlatform.host.selectWatchOutput() })
             }
-            if (cast.supported) CastRow(cast = cast, onClick = onOpenCast)
+            if (cast.supported) {
+                CastRow(
+                    cast = cast,
+                    enabled = castAllowed || cast.connectedName != null,
+                    onClick = onOpenCast,
+                )
+            }
             AudioOutputOptionRow(
                 icon = Icons.Rounded.Groups,
                 title = stringResource(Res.string.listen_together),
@@ -249,15 +256,17 @@ fun AudioOutputOptionRow(
  * point it *is* the output, and the rows above it are the way back.
  */
 @Composable
-private fun CastRow(cast: CastUi, onClick: () -> Unit) {
+private fun CastRow(cast: CastUi, enabled: Boolean = true, onClick: () -> Unit) {
     val haptics = rememberHaptics()
     val casting = cast.connectedName != null
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.38f)
             .clip(ROW_SHAPE)
             .background(Color.White.copy(alpha = if (casting) 0.10f else 0.05f))
             .clickable(
+                enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) {

@@ -2118,73 +2118,81 @@ private fun BitChordApp(
         // branches that only push a page are a beat away from a tap on one of
         // its rows, and half-serving a request would spend it.
         val session = controller ?: return@LaunchedEffect
-        when (request) {
-            is LinkRequest.Track -> {
-                val song = YtMusicRepository.trackLinks(request.videoId).getOrNull()
-                if (song == null) {
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.couldnt_open_link),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                } else {
-                    // A link is one song named on purpose, which is exactly the
-                    // case [playRadio] exists for: play it and let AutoPlay
-                    // carry on, rather than queueing something around it.
-                    playRadio(
-                        song,
-                        QueueSource(sharedLinkLabel, PlaybackSourceType.SHARED_LINK, song.videoId),
-                    )
+        try {
+            when (request) {
+                is LinkRequest.Track -> {
+                    val song = YtMusicRepository.trackLinks(request.videoId).getOrNull()
+                    if (song == null) {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.couldnt_open_link),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    } else {
+                        // A link is one song named on purpose, which is exactly the
+                        // case [playRadio] exists for: play it and let AutoPlay
+                        // carry on, rather than queueing something around it.
+                        playRadio(
+                            song,
+                            QueueSource(sharedLinkLabel, PlaybackSourceType.SHARED_LINK, song.videoId),
+                        )
+                        showNowPlaying = true
+                    }
                 }
-            }
-            is LinkRequest.Page -> {
-                dismissPlayer()
-                // Titled by the page itself once it lands — a link carries a
-                // browse id and nothing else. See MainViewModel.openDetail.
-                viewModel.openDetail(request.browseId, title = "")
-            }
-            is LinkRequest.Search -> {
-                val songs = if (!request.play) null else {
-                    YtMusicRepository.search(request.query, SearchFilter.SONGS).getOrNull()
-                        ?.filterIsInstance<SearchResult.Track>()
-                }
-                val top = songs?.firstOrNull()?.song
-                if (top != null) {
-                    playRadio(top, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
-                } else {
-                    // Either the link was a search to look at, or "play X"
-                    // found nothing to start — and the results are a better
-                    // answer to a spoken request than silence is.
+                is LinkRequest.Page -> {
                     dismissPlayer()
                     navigator.clear()
-                    selectedTab = TAB_SEARCH
-                    viewModel.searchFor(request.query)
+                    // Titled by the page itself once it lands — a link carries a
+                    // browse id and nothing else. See MainViewModel.openDetail.
+                    viewModel.openDetail(request.browseId, title = "")
                 }
-            }
-            // "Play music", nothing named. The playback service restores its
-            // bounded queue before the controller connects, so this resumes
-            // both a live session and one recovered after process death.
-            LinkRequest.Resume -> if (session.mediaItemCount > 0) session.play()
-            // A file from a file manager. The read grant that came with the
-            // intent lasts as long as this task; a persistable one, when the
-            // sender offered it, keeps the track playable after a restart.
-            is LinkRequest.LocalFile -> {
-                runCatching {
-                    context.contentResolver.takePersistableUriPermission(
-                        request.uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                is LinkRequest.Search -> {
+                    val songs = if (!request.play) null else {
+                        YtMusicRepository.search(request.query, SearchFilter.SONGS).getOrNull()
+                            ?.filterIsInstance<SearchResult.Track>()
+                    }
+                    val top = songs?.firstOrNull()?.song
+                    if (top != null) {
+                        playRadio(top, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
+                    } else {
+                        // Either the link was a search to look at, or "play X"
+                        // found nothing to start — and the results are a better
+                        // answer to a spoken request than silence is.
+                        dismissPlayer()
+                        navigator.clear()
+                        selectedTab = TAB_SEARCH
+                        viewModel.searchFor(request.query)
+                    }
+                }
+                // "Play music", nothing named. The playback service restores its
+                // bounded queue before the controller connects, so this resumes
+                // both a live session and one recovered after process death.
+                LinkRequest.Resume -> if (session.mediaItemCount > 0) session.play()
+                // A file from a file manager. The read grant that came with the
+                // intent lasts as long as this task; a persistable one, when the
+                // sender offered it, keeps the track playable after a restart.
+                is LinkRequest.LocalFile -> {
+                    runCatching {
+                        context.contentResolver.takePersistableUriPermission(
+                            request.uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    }
+                    val song = LocalMediaRepository.songFromUri(context, request.uri)
+                    playFrom(
+                        listOf(song),
+                        0,
+                        QueueSource(openedFileLabel, PlaybackSourceType.SHARED_LINK, song.localUri),
                     )
+                    showNowPlaying = true
                 }
-                val song = LocalMediaRepository.songFromUri(context, request.uri)
-                playFrom(
-                    listOf(song),
-                    0,
-                    QueueSource(openedFileLabel, PlaybackSourceType.SHARED_LINK, song.localUri),
-                )
-                showNowPlaying = true
             }
+            MusicLink.handled(request)
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            MusicLink.handled(request)
         }
-        MusicLink.handled()
     }
 
     // ---- Album / playlist menu ----

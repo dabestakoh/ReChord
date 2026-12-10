@@ -2223,6 +2223,9 @@ fun NowPlayingScreen(
                     showAudioOutput = false
                     onListenTogether()
                 },
+                castAllowed = song.localUri == null &&
+                    !song.videoId.startsWith("content://") &&
+                    !song.videoId.startsWith("file://"),
             )
         }
         if (showLyricsProviders) {
