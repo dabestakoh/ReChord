@@ -698,7 +698,10 @@ public:
 
     void startControl(std::unique_ptr<ControlRequest> request) {
         try {
-            require(std::chrono::steady_clock::now() < request->deadline, "USB control request expired");
+            const auto remaining = request->deadline - std::chrono::steady_clock::now();
+            require(remaining > std::chrono::steady_clock::duration::zero(), "USB control request expired");
+            const auto remainingMs = std::chrono::ceil<std::chrono::milliseconds>(remaining).count();
+            const unsigned int timeoutMs = static_cast<unsigned int>(std::min<int64_t>(remainingMs, 500));
             if (!controlTransfer) controlTransfer.reset(libusb_alloc_transfer(0));
             require(controlTransfer != nullptr, "USB control allocation failed");
             controlBuffer.resize(LIBUSB_CONTROL_SETUP_SIZE + request->data.size());
@@ -709,7 +712,8 @@ public:
                 static_cast<uint16_t>(request->data.size()));
             if (!request->input) std::copy(request->data.begin(), request->data.end(),
                 controlBuffer.begin() + LIBUSB_CONTROL_SETUP_SIZE);
-            libusb_fill_control_transfer(controlTransfer.get(), handle, controlBuffer.data(), controlComplete, this, 500);
+            libusb_fill_control_transfer(controlTransfer.get(), handle, controlBuffer.data(), controlComplete, this,
+                                         timeoutMs);
             check(libusb_submit_transfer(controlTransfer.get()));
             activeControl = std::move(request);
         } catch (...) {
@@ -1099,9 +1103,10 @@ public:
                                 unreadable = true;
                                 state.stats[4].store(2, std::memory_order_relaxed);
                             }
-                            if (unreadable && clockSuspect && !clockWrongFamily) {
+                            if (unreadable && clockSuspect && !clockWrongFamily && std::abs(clock.layoutShift()) >= 2) {
                                 // A DAC whose GET_CUR stalls while streaming should not silence and crash on
-                                // rescaled feedback; fall back to nominal pacing while keeping WrongFamily strict.
+                                // known layout quirks (shift +/-2 or +/-3: 10.14 in 4 bytes, FS/HS); fall back
+                                // to nominal pacing. Shift +/-1 may be a real 2x/0.5x clock error, so keep it strict.
                                 clock.ignoreUnverifiedFeedback();
                                 clockSuspect = false;
                             }
