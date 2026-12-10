@@ -74,6 +74,7 @@ internal object LocalLibraryIndex {
         val sizeBytes: Long = 0L,
         val coverSignature: String = "",
         val artworkRevisionVersion: Int = 0,
+        val tagSchemaVersion: Int = 0,
     )
 
     @Serializable
@@ -98,6 +99,7 @@ internal object LocalLibraryIndex {
 
     private const val INDEX_V2_NAME = "local-music-index-v2.json"
     private const val INDEX_V1_NAME = "local-music-index-v1.json"
+    private const val TAG_SCHEMA_VERSION = 1
     private const val FIRST_EMIT_COUNT = 10
     private const val FIRST_EMIT_MS = 120L
     private const val PROGRESS_BATCH_SIZE = 25
@@ -1002,7 +1004,8 @@ internal object LocalLibraryIndex {
                             } else if (
                                 !forceFull &&
                                 prior != null &&
-                                revisionUnchanged
+                                revisionUnchanged &&
+                                prior.tagSchemaVersion == TAG_SCHEMA_VERSION
                             ) {
                                 if (prior.coverSignature == coverSig &&
                                     prior.artworkRevisionVersion == LocalArtwork.REVISION_VERSION
@@ -1020,6 +1023,7 @@ internal object LocalLibraryIndex {
                                         sizeBytes = sizeBytes,
                                         coverSignature = coverSig,
                                         artworkRevisionVersion = LocalArtwork.REVISION_VERSION,
+                                        tagSchemaVersion = TAG_SCHEMA_VERSION,
                                     )
                                 }
                             } else {
@@ -1056,6 +1060,7 @@ internal object LocalLibraryIndex {
                                         sizeBytes = sizeBytes,
                                         coverSignature = coverSig,
                                         artworkRevisionVersion = LocalArtwork.REVISION_VERSION,
+                                        tagSchemaVersion = TAG_SCHEMA_VERSION,
                                     )
                                 }
                             }

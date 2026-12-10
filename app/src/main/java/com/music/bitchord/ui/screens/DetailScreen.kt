@@ -441,8 +441,10 @@ fun DetailScreen(
     }
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     val localRoot = LocalGroups.folderOf(page.browseId)
+    val isLocalHub = page.browseId == "local:all"
+    val isLocalCategory = LocalFolderTab.fromCategoryBrowseId(page.browseId) != null
     val localArtistPage = localRoot == "local:all" && LocalGroups.isArtist(page.browseId)
-    val localPage = page.browseId == "local:all" || localRoot == "local:all" ||
+    val localPage = isLocalHub || isLocalCategory || localRoot == "local:all" ||
         page.browseId.startsWith(OfflinePlaylists.PREFIX)
     val locale = LocalConfiguration.current.locales[0]
     val trackAlphabet = remember(locale) { LocalAlphabet(locale, ignoreThe = false) }
@@ -475,19 +477,42 @@ fun DetailScreen(
     val filteredRawSongs = remember(rawSongs, hiResActive) {
         if (hiResActive) rawSongs.filter { it.sourceHiRes } else rawSongs
     }
-    val recent = folder?.state?.tab == LocalFolderTab.RECENTLY_ADDED
-    val recentSongs = remember(filteredRawSongs, recent) {
-        if (recent) recentlyAddedTracks(filteredRawSongs) else filteredRawSongs
-    }
-    val sortCacheKey = "${page.browseId}|${folderSort?.name}|${songSort.name}|$recent|$hiResActive|${locale.toLanguageTag()}"
-    fun computeSorted(source: List<Song>): List<Song> = LocalGroups.getOrComputeSortedSongs(source, sortCacheKey) {
-        val ascending = folderSort == LocalMusicSort.TITLE_ASC || (folderSort == null && songSort == SongSort.TITLE_ASC)
-        val descending = folderSort == LocalMusicSort.TITLE_DESC || (folderSort == null && songSort == SongSort.TITLE_DESC)
-        if (localPage && (ascending || descending)) source.sortedWith { a, b ->
-            if (ascending) trackAlphabet.compare(a.title, b.title) else trackAlphabet.compare(b.title, a.title)
+    val recentPlayedKeys by com.music.bitchord.data.LocalPlayHistory.recentKeys.collectAsStateWithLifecycle()
+    val localPlayCounts by com.music.bitchord.data.LocalPlayHistory.playCounts.collectAsStateWithLifecycle()
+    val activeTab = folder?.state?.tab
+    val recent = activeTab == LocalFolderTab.RECENTLY_ADDED
+    val preservePlayedOrder = activeTab == LocalFolderTab.RECENTLY_PLAYED || activeTab == LocalFolderTab.MOST_PLAYED
+    // Snapshot play-history ordering when entering Recently/Most Played so tapping a row
+    // does not jump tracks out from under the user's finger while browsing the list.
+    val snapshotRecentKeys = remember(page.browseId, activeTab, filteredRawSongs) { recentPlayedKeys }
+    val snapshotPlayCounts = remember(page.browseId, activeTab, filteredRawSongs) { localPlayCounts }
+    val recentSongs = remember(filteredRawSongs, activeTab, snapshotRecentKeys, snapshotPlayCounts) {
+        when (activeTab) {
+            LocalFolderTab.RECENTLY_ADDED -> recentlyAddedTracks(filteredRawSongs)
+            LocalFolderTab.RECENTLY_PLAYED -> com.music.bitchord.data.LocalPlayHistory.resolveRecentlyPlayed(filteredRawSongs, snapshotRecentKeys)
+            LocalFolderTab.MOST_PLAYED -> com.music.bitchord.data.LocalPlayHistory.resolveMostPlayed(filteredRawSongs, snapshotPlayCounts, snapshotRecentKeys)
+            else -> filteredRawSongs
         }
-        else if (folderSort != null) source.sortedForLibrary(folderSort) else source.sortedForDetail(songSort)
     }
+    val staticHubCounts = remember(rawSongs, folder?.playlists?.size, isLocalHub) {
+        if (isLocalHub) computeStaticHubCounts(rawSongs, folder?.playlists?.size ?: 0)
+        else LocalHubCounts()
+    }
+    val hubCounts = remember(staticHubCounts, rawSongs, recentPlayedKeys, localPlayCounts, isLocalHub) {
+        if (isLocalHub) staticHubCounts.withPlayHistory(rawSongs, recentPlayedKeys, localPlayCounts)
+        else LocalHubCounts()
+    }
+    val sortCacheKey = "${page.browseId}|${folderSort?.name}|${songSort.name}|${activeTab?.name}|$hiResActive|${locale.toLanguageTag()}"
+    fun computeSorted(source: List<Song>): List<Song> =
+        if (preservePlayedOrder) source
+        else LocalGroups.getOrComputeSortedSongs(source, sortCacheKey) {
+            val ascending = folderSort == LocalMusicSort.TITLE_ASC || (folderSort == null && songSort == SongSort.TITLE_ASC)
+            val descending = folderSort == LocalMusicSort.TITLE_DESC || (folderSort == null && songSort == SongSort.TITLE_DESC)
+            if (localPage && (ascending || descending)) source.sortedWith { a, b ->
+                if (ascending) trackAlphabet.compare(a.title, b.title) else trackAlphabet.compare(b.title, a.title)
+            }
+            else if (folderSort != null) source.sortedForLibrary(folderSort) else source.sortedForDetail(songSort)
+        }
     val scanProgress = if (folder?.onRefreshIndex != null) {
         val phases = remember {
             com.music.bitchord.data.LocalLibraryIndex.progress
@@ -634,6 +659,20 @@ fun DetailScreen(
     ) {
         fun compute() = if (effectiveQuery.isBlank()) songs.withIndex().toList() else songs.matching(effectiveQuery)
         value = if (songs.size > 400) withContext(Dispatchers.Default) { compute() } else compute()
+    }
+    val hubSearchResult by produceState(
+        initialValue = LocalHubSearchResult(),
+        key1 = rawSongs,
+        key2 = effectiveQuery,
+        key3 = isLocalHub && searching,
+    ) {
+        if (!isLocalHub || !searching || effectiveQuery.isBlank()) {
+            value = LocalHubSearchResult()
+        } else {
+            value = withContext(Dispatchers.Default) {
+                computeLocalHubSearch(rawSongs, effectiveQuery)
+            }
+        }
     }
     // What a tap plays: the filtered set of tracks currently standing in the
     // list. When no filter is active, use `songs` directly (zero wrapper allocations).
@@ -816,7 +855,7 @@ fun DetailScreen(
                 // Reserve the 32.dp right gutter at all times whenever the list has an
                 // alphabetical index (> 1 section) or continuous scroll bar (>= 12 items),
                 // so rows and grid cards never shift horizontally when the rail fades in.
-                val hasFastScroll = if (useScrollBar) totalScrollItems >= 12 else sections > 1
+                val hasFastScroll = if (isLocalHub) false else if (useScrollBar) totalScrollItems >= 12 else sections > 1
                 val wantedGutter = if (localPage && hasFastScroll && !isArtist && reorder == null) 32.dp else 0.dp
                 // Kept as it was while a search is open: the letters come from the
                 // matches, so a few of them leave one section and the gutter would
@@ -840,10 +879,10 @@ fun DetailScreen(
                     (if (!page.description.isNullOrBlank() && page.type == BrowseType.ALBUM) 1 else 0)
                 // The device library keeps where each tab was left across restarts: a
                 // long list should not drop back to the top with every launch.
-                val keepsScroll = folder != null && folderState != null && page.browseId == "local:all"
+                val keepsScroll = folder != null && folderState != null && (page.browseId == "local:all" || isLocalCategory)
                 val scrollPrefs = LocalContext.current.getSharedPreferences("local_music_view", 0)
                 fun keepScroll(scrollTab: LocalFolderTab, index: Int, offset: Int) {
-                    val key = "scroll:local:all:${scrollTab.name}"
+                    val key = "scroll:${page.browseId}:${scrollTab.name}"
                     if (index == 0 && offset == 0) scrollPrefs.edit().remove(key).apply()
                     else scrollPrefs.edit().putString(key, "$index:$offset").apply()
                 }
@@ -984,7 +1023,7 @@ fun DetailScreen(
                         palette = palette,
                         sleeveSize = sleeveSize,
                         fullBleed = fullBleedSleeve,
-                        showSleeve = page.browseId != "local:all" && !localArtistPage,
+                        showSleeve = !isLocalHub && !isLocalCategory && !localArtistPage,
                         compactLandscape = isCompactLandscape && localPage,
                         isSyncing = isPlaylistSyncing,
                         manualRefreshing = manualPlaylistRefreshing,
@@ -1112,21 +1151,19 @@ fun DetailScreen(
             if (!isArtist) aboutItem()
 
             when (val state = page.songs) {
-                is UiState.Loading -> if (page.browseId == "local:all" && folder != null && folderState != null) {
-                    localFolderItems(
+                is UiState.Loading -> if (isLocalHub && folder != null && folderState != null) {
+                    localMusicHubItems(
                         folder = folder,
-                        state = folderState,
-                        songs = emptyList(),
-                        groups = emptyList(),
+                        allSongs = emptyList(),
+                        counts = hubCounts,
                         query = query,
-                        columns = gridColumns,
-                        indexGutter = gutter,
+                        searching = searching,
+                        searchResult = LocalHubSearchResult(),
                         scanProgress = scanProgress,
                         palette = palette,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
-                        onTabReselected = onReselectFolderTab,
-                        onTabSelected = onSelectFolderTab,
+                        onOpenCategory = { t, title -> folder.onOpenCategory?.invoke(t, title) },
                         onSongClick = onSongClick,
                         onSongLongPress = onSongLongPress,
                         onSongSwipe = onSongSwipe,
@@ -1134,23 +1171,21 @@ fun DetailScreen(
                 } else {
                     detailSkeleton(isArtist)
                 }
-                is UiState.Error -> if (page.browseId == "local:all" && folder != null && folderState != null &&
+                is UiState.Error -> if (isLocalHub && folder != null && folderState != null &&
                     (folder.isNotConfigured || scanProgress.isActive)
                 ) {
-                    localFolderItems(
+                    localMusicHubItems(
                         folder = folder,
-                        state = folderState,
-                        songs = emptyList(),
-                        groups = emptyList(),
+                        allSongs = emptyList(),
+                        counts = hubCounts,
                         query = query,
-                        columns = gridColumns,
-                        indexGutter = gutter,
+                        searching = searching,
+                        searchResult = LocalHubSearchResult(),
                         scanProgress = scanProgress,
                         palette = palette,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
-                        onTabReselected = onReselectFolderTab,
-                        onTabSelected = onSelectFolderTab,
+                        onOpenCategory = { t, title -> folder.onOpenCategory?.invoke(t, title) },
                         onSongClick = onSongClick,
                         onSongLongPress = onSongLongPress,
                         onSongSwipe = onSongSwipe,
@@ -1158,7 +1193,24 @@ fun DetailScreen(
                 } else {
                     item { MessageState(state.message) }
                 }
-                is UiState.Success -> if (folder != null && folderState != null) {
+                is UiState.Success -> if (isLocalHub && folder != null && folderState != null) {
+                    localMusicHubItems(
+                        folder = folder,
+                        allSongs = rawSongs,
+                        counts = hubCounts,
+                        query = effectiveQuery,
+                        searching = searching,
+                        searchResult = hubSearchResult,
+                        scanProgress = scanProgress,
+                        palette = palette,
+                        currentSong = currentSong,
+                        isPlaying = isPlaying,
+                        onOpenCategory = { t, title -> folder.onOpenCategory?.invoke(t, title) },
+                        onSongClick = onSongClick,
+                        onSongLongPress = onSongLongPress,
+                        onSongSwipe = onSongSwipe,
+                    )
+                } else if (folder != null && folderState != null) {
                     localFolderItems(
                         folder = folder,
                         state = folderState,
@@ -1175,6 +1227,7 @@ fun DetailScreen(
                         songKeys = localSongKeys,
                         isCurrentSong = currentQueueRow,
                         groupsLoading = folderGroupsLoading || (folderState.tab.isTrackList && localSongsPreparing),
+                        compactTabs = isCompactLandscape,
                         onTabReselected = onReselectFolderTab,
                         onTabSelected = onSelectFolderTab,
                         onSongClick = playFromLibrary,
@@ -1365,7 +1418,7 @@ fun DetailScreen(
                 val canPinTabs = folder != null && folderState != null && folder.tabs.size > 1 &&
                     !folder.isNotConfigured && !folderState.selecting
                 val stickyTopPx = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
-                val showStickyTabs by remember(listState, stickyTopPx, searchBarPx, canPinTabs) {
+                val showStickyTabs by remember(listState, stickyTopPx, searchBarPx, canPinTabs, tabsRowIndex) {
                     derivedStateOf {
                         if (!canPinTabs) {
                             false
@@ -1374,9 +1427,9 @@ fun DetailScreen(
                             if (tabsInfo != null) {
                                 // With a search field above the tabs, the pinned tabs sit
                                 // below the pinned field, so the real ones are taken over there.
-                                tabsInfo.offset < stickyTopPx + searchBarPx
+                                tabsInfo.offset <= stickyTopPx + searchBarPx
                             } else {
-                                listState.firstVisibleItemIndex > 0
+                                listState.firstVisibleItemIndex >= tabsRowIndex
                             }
                         }
                     }
@@ -1415,9 +1468,13 @@ fun DetailScreen(
                         focusSearch = true
                     }
                 }
-                val showLetterIndex by remember(listState, showStickyTabs) {
+                val showLetterIndex by remember(listState, showStickyTabs, canPinTabs, isLocalHub) {
                     derivedStateOf {
-                        showStickyTabs || listState.firstVisibleItemIndex > 0
+                        when {
+                            isLocalHub -> false
+                            canPinTabs -> showStickyTabs
+                            else -> listState.firstVisibleItemIndex > 0
+                        }
                     }
                 }
 
@@ -1426,8 +1483,10 @@ fun DetailScreen(
                 // empty rather than drawing a rail of one.
                 if (gutter > 0.dp && wantedGutter > 0.dp) {
                     val about = !page.description.isNullOrBlank() && page.type == BrowseType.ALBUM
+                    val hasTabNote = (folder?.tabs?.size ?: 0) <= 1 && !searching && queue.isNotEmpty() &&
+                        tab in setOf(LocalFolderTab.RECENTLY_ADDED, LocalFolderTab.RECENTLY_PLAYED, LocalFolderTab.MOST_PLAYED)
                     val start = 1 + (if (searching) 1 else 0) + (if (about) 1 else 0) +
-                        (if ((folder?.tabs?.size ?: 0) > 1) 1 else 0) +
+                        (if ((folder?.tabs?.size ?: 0) > 1 || hasTabNote) 1 else 0) +
                         (if (scanProgress.phase != com.music.bitchord.data.LocalLibraryIndex.ScanPhase.IDLE ||
                                 scanProgress.revokedFolders.isNotEmpty()
                             ) 1 else 0) +
@@ -1441,19 +1500,22 @@ fun DetailScreen(
                     }
                     val pinnedBarHeight = if (isCompactLandscape) 48.dp else 56.dp
                     val pinnedHeaderExtra = when {
-                        showStickyTabs -> pinnedBarHeight + if (pinSearch) SEARCH_BAR_HEIGHT else 0.dp
+                        canPinTabs -> pinnedBarHeight + if (pinSearch) SEARCH_BAR_HEIGHT else 0.dp
                         showPinnedSearch -> SEARCH_BAR_HEIGHT
                         folderState?.selecting == true -> pinnedBarHeight
                         else -> 0.dp
                     }
+                    val railTopInset = topBarContentPadding() + pinnedHeaderExtra
+                    val railScrollOffsetPx = with(LocalDensity.current) { railTopInset.roundToPx() }
                     if (useScrollBar) {
                         LocalFastScrollBar(
                             itemCount = totalScrollItems,
                             columns = columns,
                             list = listState,
                             firstRowIndex = start,
-                            topInset = topBarContentPadding() + pinnedHeaderExtra,
+                            topInset = railTopInset,
                             bottomInset = contentPadding.calculateBottomPadding(),
+                            scrollOffsetPx = railScrollOffsetPx,
                             visible = showLetterIndex,
                             reduceAnimation = reduceAnimation,
                             floatingBarsHeightPx = floatingBarsHeightPx,
@@ -1476,8 +1538,9 @@ fun DetailScreen(
                             positions = positions,
                             list = listState,
                             firstRowIndex = start,
-                            topInset = topBarContentPadding() + pinnedHeaderExtra,
+                            topInset = railTopInset,
                             bottomInset = contentPadding.calculateBottomPadding(),
+                            scrollOffsetPx = railScrollOffsetPx,
                             visible = showLetterIndex,
                             floatingBarsHeightPx = floatingBarsHeightPx,
                             onPreview = { letterPreview = it },

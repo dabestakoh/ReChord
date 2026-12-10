@@ -2075,11 +2075,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 val currentStack = _detailStack.value
-                if (currentStack.any { it.browseId == "local:all" || LocalGroups.folderOf(it.browseId) == "local:all" }) {
+                fun isLocalRootPage(id: String) =
+                    id == "local:all" || com.music.bitchord.ui.screens.LocalFolderTab.fromCategoryBrowseId(id) != null
+                if (currentStack.any { isLocalRootPage(it.browseId) || LocalGroups.folderOf(it.browseId) == "local:all" }) {
                     val updatedStack = withContext(Dispatchers.Default) {
                         currentStack.map { page ->
                             when {
-                                page.browseId == "local:all" -> page.copy(songs = UiState.Success(songs))
+                                isLocalRootPage(page.browseId) -> page.copy(songs = UiState.Success(songs))
                                 LocalGroups.folderOf(page.browseId) == "local:all" ->
                                     page.copy(songs = UiState.Success(LocalGroups.songsOf(page.browseId, songs, useCachedGroup = false)))
                                 else -> page
@@ -2087,7 +2089,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                     val localPages = updatedStack.filter {
-                        it.browseId == "local:all" || LocalGroups.folderOf(it.browseId) == "local:all"
+                        isLocalRootPage(it.browseId) || LocalGroups.folderOf(it.browseId) == "local:all"
                     }.associateBy { it.browseId }
                     _detailStack.update { stack ->
                         stack.map { page ->
@@ -3847,6 +3849,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    /** Opens a Walkman Hub category (`local:cat:<TAB>`) on the navigation stack. */
+    fun openLocalCategory(tab: com.music.bitchord.ui.screens.LocalFolderTab, title: String) {
+        val id = tab.categoryBrowseId()
+        val currentSongs = com.music.bitchord.data.LocalLibraryIndex.songs.value
+        val page = DetailPage(
+            browseId = id,
+            title = title,
+            subtitle = "",
+            thumbnailUrl = null,
+            songs = UiState.Success(currentSongs),
+            type = BrowseType.PLAYLIST,
+        )
+        _detailStack.update { stack ->
+            val top = stack.lastOrNull()?.browseId
+            when {
+                top == id -> stack
+                top?.startsWith(com.music.bitchord.ui.screens.LocalFolderTab.CATEGORY_PREFIX) == true ->
+                    stack.dropLast(1) + page
+                else -> stack + page
+            }
+        }
+    }
+
     /** Renames an open page in place — a device playlist, whose title is the store's. */
     fun retitleDetail(browseId: String, title: String) {
         if (title.isBlank()) return
@@ -3961,7 +3986,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             browseId == "local:downloads" ->
                 nonEmpty(Downloads.getDownloadedSongs(context)) { "No downloaded tracks" }
             browseId == CACHE_FOLDER_BROWSE_ID -> cachedSongsState()
-            browseId == "local:all" -> {
+            browseId == "local:all" || com.music.bitchord.ui.screens.LocalFolderTab.fromCategoryBrowseId(browseId) != null -> {
                 val mode = AppSettings.localMusicScanMode.value
                 if (mode == com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED) {
                     UiState.Success(emptyList())

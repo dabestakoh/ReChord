@@ -93,6 +93,7 @@ internal fun LocalLetterIndex(
     firstRowIndex: Int,
     topInset: Dp,
     bottomInset: Dp,
+    scrollOffsetPx: Int = 0,
     visible: Boolean = true,
     floatingBarsHeightPx: () -> Int = { 0 },
     onPreview: (String?) -> Unit,
@@ -112,7 +113,11 @@ internal fun LocalLetterIndex(
     )
     fun jump(index: Int) {
         val row = letters.getOrNull(index)?.let(positions::get) ?: return
-        scope.launch { if (row < list.layoutInfo.totalItemsCount) list.scrollToItem(row) }
+        scope.launch {
+            if (row < list.layoutInfo.totalItemsCount) {
+                list.scrollToItem(row, -scrollOffsetPx)
+            }
+        }
     }
     val density = LocalDensity.current
     val topInsetPx = with(density) { (topInset + 4.dp).roundToPx() }
@@ -255,6 +260,7 @@ internal fun LocalFastScrollBar(
     firstRowIndex: Int,
     topInset: Dp,
     bottomInset: Dp,
+    scrollOffsetPx: Int = 0,
     visible: Boolean = true,
     reduceAnimation: Boolean = false,
     floatingBarsHeightPx: () -> Int = { 0 },
@@ -272,11 +278,14 @@ internal fun LocalFastScrollBar(
 
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
-    val listFraction by remember(list, firstRowIndex, totalRows) {
+    val listFraction by remember(list, firstRowIndex, totalRows, scrollOffsetPx) {
         derivedStateOf {
-            val visibleRows = list.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+            val visibleItems = list.layoutInfo.visibleItemsInfo
+            val visibleRows = visibleItems.size.coerceAtLeast(1)
             val scrollRange = (totalRows - visibleRows).coerceAtLeast(1)
-            val rowOffset = (list.firstVisibleItemIndex - firstRowIndex).coerceIn(0, scrollRange)
+            val topVisibleIndex = visibleItems.firstOrNull { it.offset + it.size > scrollOffsetPx }?.index
+                ?: list.firstVisibleItemIndex
+            val rowOffset = (topVisibleIndex - firstRowIndex).coerceIn(0, scrollRange)
             (rowOffset.toFloat() / scrollRange.toFloat()).coerceIn(0f, 1f)
         }
     }
@@ -309,7 +318,7 @@ internal fun LocalFastScrollBar(
         updatePreview(labelProvider(itemIdx))
         scope.launch {
             if (targetRow < list.layoutInfo.totalItemsCount) {
-                list.scrollToItem(targetRow)
+                list.scrollToItem(targetRow, -scrollOffsetPx)
             }
         }
     }

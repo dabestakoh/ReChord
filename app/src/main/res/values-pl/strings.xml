@@ -1736,7 +1736,15 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">Dodaj do Polubionych utworów</string>
+    <string name="local_tab_genres">Gatunki</string>
+    <string name="local_tab_years">Lata</string>
+    <string name="local_recently_played">Ostatnio odtwarzane</string>
+    <string name="local_recently_played_note">Ostatnio odtwarzane: %1$d utworów</string>
+    <string name="local_most_played">Najczęściej odtwarzane</string>
+    <string name="local_most_played_note">Top %1$d najczęściej odtwarzanych utworów</string>
+    <string name="local_unknown_genre">Nieznany gatunek</string>
+    <string name="local_unknown_year">Nieznany rok</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

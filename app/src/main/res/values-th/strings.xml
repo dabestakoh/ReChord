@@ -1663,7 +1663,15 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">เพิ่มไปยังเพลงที่ชอบ</string>
+    <string name="local_tab_genres">แนวเพลง</string>
+    <string name="local_tab_years">ปี</string>
+    <string name="local_recently_played">เล่นล่าสุด</string>
+    <string name="local_recently_played_note">เพลงล่าสุดที่เล่น %1$d เพลง</string>
+    <string name="local_most_played">เล่นบ่อยที่สุด</string>
+    <string name="local_most_played_note">%1$d อันดับเพลงที่เล่นบ่อยที่สุด</string>
+    <string name="local_unknown_genre">ไม่ทราบแนวเพลง</string>
+    <string name="local_unknown_year">ไม่ทราบปี</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

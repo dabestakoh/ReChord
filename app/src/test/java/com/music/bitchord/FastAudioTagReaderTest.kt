@@ -196,4 +196,17 @@ class FastAudioTagReaderTest {
         org.junit.Assert.assertFalse(FastAudioTagReader.isHiResAudio("mp3", 96_000, 24))
         org.junit.Assert.assertFalse(FastAudioTagReader.isHiResAudio("flac", null, null))
     }
+
+    @Test
+    fun parsesGenreYearAndReplayGainHelpers() {
+        assertEquals(1999, FastAudioTagReader.parseYear("1999-05-12"))
+        assertEquals(2024, FastAudioTagReader.parseYear("2024"))
+        org.junit.Assert.assertNull(FastAudioTagReader.parseYear("0"))
+        assertEquals("Rock", FastAudioTagReader.cleanId3Genre("(17)Rock"))
+        org.junit.Assert.assertNull(FastAudioTagReader.cleanId3Genre("(17)"))
+        assertEquals(-6.45f, FastAudioTagReader.parseReplayGainDb("-6.45 dB")!!, 0.001f)
+        assertEquals(2.1f, FastAudioTagReader.parseReplayGainDb("+2.10 dB")!!, 0.001f)
+        assertEquals(0.98812f, FastAudioTagReader.parseReplayGainPeak("0.98812")!!, 0.0001f)
+        org.junit.Assert.assertNull(FastAudioTagReader.parseReplayGainPeak("-1.0"))
+    }
 }

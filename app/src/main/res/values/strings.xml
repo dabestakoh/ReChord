@@ -1581,7 +1581,15 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">Add to Liked songs</string>
+    <string name="local_tab_genres">Genres</string>
+    <string name="local_tab_years">Years</string>
+    <string name="local_recently_played">Recently Played</string>
+    <string name="local_recently_played_note">Latest %1$d songs played</string>
+    <string name="local_most_played">Most Played</string>
+    <string name="local_most_played_note">Top %1$d most played songs</string>
+    <string name="local_unknown_genre">Unknown Genre</string>
+    <string name="local_unknown_year">Unknown Year</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

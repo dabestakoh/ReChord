@@ -1657,7 +1657,15 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">添加到我喜欢的歌曲</string>
+    <string name="local_tab_genres">流派</string>
+    <string name="local_tab_years">年份</string>
+    <string name="local_recently_played">最近播放</string>
+    <string name="local_recently_played_note">最近播放的 %1$d 首歌曲</string>
+    <string name="local_most_played">最常播放</string>
+    <string name="local_most_played_note">播放次数最多的 %1$d 首歌曲</string>
+    <string name="local_unknown_genre">未知流派</string>
+    <string name="local_unknown_year">未知年份</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

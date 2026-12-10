@@ -53,6 +53,8 @@ object LocalGroups {
     private const val ALBUM_ARTIST = "album-artist"
     private const val RELEASE = "release"
     private const val FOLDER = "folder"
+    private const val GENRE = "genre"
+    private const val YEAR = "year"
 
     fun albumPageId(folderId: String, name: String): String = pageId(ALBUM, folderId, name)
 
@@ -61,13 +63,17 @@ object LocalGroups {
     /** One directory on the device, by its full path — see [foldersOf]. */
     fun directoryPageId(folderId: String, path: String): String = pageId(FOLDER, folderId, path)
 
+    fun genrePageId(folderId: String, name: String): String = pageId(GENRE, folderId, name)
+
+    fun yearPageId(folderId: String, year: String): String = pageId(YEAR, folderId, year)
+
     // `local:group:album:downloads:Some: Name` — the folder id is always
     // `local:<word>`, so only its word is stored and the name, which may hold
     // colons of its own, is everything after it.
     private fun pageId(kind: String, folderId: String, name: String) =
         "$PREFIX$kind:${folderId.removePrefix("local:")}:$name"
 
-    private val KINDS = setOf(ALBUM, ARTIST, FOLDER, ALBUM_ARTIST, RELEASE)
+    private val KINDS = setOf(ALBUM, ARTIST, FOLDER, ALBUM_ARTIST, RELEASE, GENRE, YEAR)
 
     private class Parsed(val kind: String, val folderId: String, val name: String)
 
@@ -88,7 +94,7 @@ object LocalGroups {
                 ALBUM, RELEASE -> BrowseType.ALBUM
                 // A directory is a list somebody put together by hand, which is
                 // what a playlist is too — and it plays like one.
-                FOLDER -> BrowseType.PLAYLIST
+                FOLDER, GENRE, YEAR -> BrowseType.PLAYLIST
                 else -> BrowseType.OTHER
             }
         }
@@ -108,6 +114,8 @@ object LocalGroups {
             RELEASE -> folderSongs.filter { it.releaseKey() == group.name }.sortedForAlbum()
             ALBUM_ARTIST -> folderSongs.filter { it.albumCredit() == group.name }.sortedByTitle()
             FOLDER -> folderSongs.filter { it.directory() == group.name }.sortedByTitle()
+            GENRE -> folderSongs.filter { it.genreKey() == group.name }.sortedByTitle()
+            YEAR -> folderSongs.filter { it.yearKey() == group.name }.sortedByTitle()
             else -> folderSongs.filter { it.artist == group.name }.sortedByTitle()
         }
     }
@@ -224,6 +232,18 @@ object LocalGroups {
             RELEASE -> album(group.folderId, songs.firstOrNull()?.albumName.orEmpty(), songs).copy(browseId = browseId)
             ALBUM_ARTIST -> artist(group.folderId, group.name, songs).copy(browseId = browseId)
             FOLDER -> folder(group.folderId, group.name, songs, volumeLabels, externalFallback)
+            GENRE -> {
+                val title = if (group.name == UNKNOWN_GENRE_KEY) {
+                    "Unknown Genre"
+                } else {
+                    songs.firstNotNullOfOrNull { it.localGenre?.trim()?.takeIf(String::isNotEmpty) } ?: group.name
+                }
+                genreGroup(group.folderId, group.name, title, songs)
+            }
+            YEAR -> {
+                val title = if (group.name == UNKNOWN_YEAR_KEY) "Unknown Year" else group.name
+                yearGroup(group.folderId, group.name, title, songs)
+            }
             else -> artist(group.folderId, group.name, songs)
         }
     }
@@ -262,6 +282,60 @@ object LocalGroups {
         type = BrowseType.PLAYLIST,
         songs = songs.sortedByTitle(),
     )
+
+    fun genresOf(
+        folderId: String,
+        songs: List<Song>,
+        unknownLabel: String = "Unknown Genre",
+    ): List<LocalGroup> =
+        songs.groupBy { it.genreKey() }
+            .map { (key, group) ->
+                val title = if (key == UNKNOWN_GENRE_KEY) unknownLabel else group.firstNotNullOfOrNull { it.localGenre?.trim()?.takeIf(String::isNotEmpty) } ?: unknownLabel
+                genreGroup(folderId, key, title, group)
+            }
+            .sortedWith(compareBy<LocalGroup> { it.browseId.endsWith(":$UNKNOWN_GENRE_KEY") }.thenBy { it.title.lowercase(Locale.ROOT) })
+
+    fun yearsOf(
+        folderId: String,
+        songs: List<Song>,
+        unknownLabel: String = "Unknown Year",
+    ): List<LocalGroup> =
+        songs.groupBy { it.yearKey() }
+            .map { (key, group) ->
+                val title = if (key == UNKNOWN_YEAR_KEY) unknownLabel else key
+                yearGroup(folderId, key, title, group)
+            }
+            .sortedWith(
+                compareBy<LocalGroup> { it.browseId.endsWith(":$UNKNOWN_YEAR_KEY") }
+                    .thenByDescending { it.title.toIntOrNull() ?: Int.MIN_VALUE },
+            )
+
+    private fun genreGroup(folderId: String, key: String, title: String, songs: List<Song>) = LocalGroup(
+        browseId = genrePageId(folderId, key),
+        title = title,
+        subtitle = "",
+        thumbnailUrl = LocalArtwork.albumCover(songs),
+        type = BrowseType.PLAYLIST,
+        songs = songs.sortedByTitle(),
+    )
+
+    private fun yearGroup(folderId: String, key: String, title: String, songs: List<Song>) = LocalGroup(
+        browseId = yearPageId(folderId, key),
+        title = title,
+        subtitle = "",
+        thumbnailUrl = LocalArtwork.albumCover(songs),
+        type = BrowseType.PLAYLIST,
+        songs = songs.sortedByTitle(),
+    )
+
+    private const val UNKNOWN_GENRE_KEY = "__unknown_genre__"
+    private const val UNKNOWN_YEAR_KEY = "__unknown_year__"
+
+    private fun Song.genreKey(): String =
+        localGenre?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT) ?: UNKNOWN_GENRE_KEY
+
+    private fun Song.yearKey(): String =
+        localYear?.takeIf { it > 0 }?.toString() ?: UNKNOWN_YEAR_KEY
 
     private fun Song.albumCredit() = localAlbumArtist ?: artist
 
@@ -353,6 +427,8 @@ object LocalGroups {
     }
 
     /** The directory a device file sits in, or null when its path isn't known. */
+    internal fun directoryOf(song: Song): String? = song.directory()
+
     private fun Song.directory(): String? =
         localPath?.replace('\\', '/')?.substringBeforeLast('/', "")?.takeIf { it.isNotEmpty() }
 

@@ -1,0 +1,507 @@
+package com.music.bitchord.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.RecentActors
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.music.bitchord.R
+import com.music.bitchord.data.LocalGroup
+import com.music.bitchord.data.LocalGroups
+import com.music.bitchord.data.matchesSearch
+import com.music.bitchord.data.LocalLibraryIndex
+import com.music.bitchord.data.LocalPlayHistory
+import com.music.bitchord.data.RECENT_LIMIT
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.playingRowMatcher
+import com.music.bitchord.ui.components.PAGE_GUTTER
+import com.music.bitchord.ui.components.SongRow
+import com.music.bitchord.ui.theme.ArtworkPalette
+
+@Immutable
+internal data class LocalHubCounts(
+    val songs: Int = 0,
+    val hiRes: Int = 0,
+    val albums: Int = 0,
+    val artists: Int = 0,
+    val albumArtists: Int = 0,
+    val genres: Int = 0,
+    val years: Int = 0,
+    val folders: Int = 0,
+    val playlists: Int = 0,
+    val recentlyAdded: Int = 0,
+    val recentlyPlayed: Int = 0,
+    val mostPlayed: Int = 0,
+)
+
+internal data class LocalHubSearchResult(
+    val artists: List<LocalGroup> = emptyList(),
+    val albums: List<LocalGroup> = emptyList(),
+    val songs: List<Song> = emptyList(),
+)
+
+internal fun computeLocalHubSearch(allSongs: List<Song>, query: String): LocalHubSearchResult {
+    if (query.isBlank() || allSongs.isEmpty()) return LocalHubSearchResult()
+    val term = com.music.bitchord.data.SearchTerm(query)
+    val matchedSongs = allSongs.filter { it.matchesSearch(term) }
+    val matchedAlbums = LocalGroups.albumsOf("local:all", allSongs, emptyList())
+        .filter { term.matches(it.title) || term.matches(it.subtitle) }
+        .take(8)
+    val matchedArtists = LocalGroups.artistsOf("local:all", allSongs)
+        .filter { term.matches(it.title) }
+        .take(6)
+    return LocalHubSearchResult(
+        artists = matchedArtists,
+        albums = matchedAlbums,
+        songs = matchedSongs,
+    )
+}
+
+internal fun computeStaticHubCounts(
+    songs: List<Song>,
+    playlistsCount: Int,
+): LocalHubCounts {
+    var hiRes = 0
+    val albums = HashSet<String>(minOf(songs.size, 256))
+    val artists = HashSet<String>(minOf(songs.size, 256))
+    val albumArtists = HashSet<String>(minOf(songs.size, 256))
+    val genres = HashSet<String>(64)
+    val years = HashSet<Int>(64)
+    val folders = HashSet<String>(128)
+    var hasUnknownGenre = false
+    var hasUnknownYear = false
+    for (s in songs) {
+        if (s.sourceHiRes) hiRes++
+        s.albumName?.takeIf { it.isNotBlank() }?.let { albums += it }
+        if (s.artist.isNotBlank()) artists += s.artist
+        (s.localAlbumArtist ?: s.artist).takeIf { it.isNotBlank() }?.let { albumArtists += it }
+        val g = s.localGenre?.trim()?.takeIf { it.isNotEmpty() }
+        if (g != null) genres += g.lowercase(java.util.Locale.ROOT) else hasUnknownGenre = true
+        val y = s.localYear?.takeIf { it > 0 }
+        if (y != null) years += y else hasUnknownYear = true
+        LocalGroups.directoryOf(s)?.let { folders += it }
+    }
+    return LocalHubCounts(
+        songs = songs.size,
+        hiRes = hiRes,
+        albums = albums.size,
+        artists = artists.size,
+        albumArtists = albumArtists.size,
+        genres = genres.size + if (hasUnknownGenre) 1 else 0,
+        years = years.size + if (hasUnknownYear) 1 else 0,
+        folders = folders.size,
+        playlists = playlistsCount,
+        recentlyAdded = minOf(songs.size, RECENT_LIMIT),
+    )
+}
+
+internal fun LocalHubCounts.withPlayHistory(
+    songs: List<Song>,
+    recentKeys: List<String>,
+    playCounts: Map<String, Int>,
+): LocalHubCounts = copy(
+    recentlyPlayed = LocalPlayHistory.resolveRecentlyPlayed(songs, recentKeys, RECENT_LIMIT).size,
+    mostPlayed = LocalPlayHistory.resolveMostPlayed(songs, playCounts, recentKeys, RECENT_LIMIT).size,
+)
+
+internal fun computeLocalHubCounts(
+    songs: List<Song>,
+    playlistsCount: Int,
+    recentKeys: List<String>,
+    playCounts: Map<String, Int>,
+): LocalHubCounts = computeStaticHubCounts(songs, playlistsCount).withPlayHistory(songs, recentKeys, playCounts)
+
+private data class HubTileSpec(
+    val tab: LocalFolderTab,
+    val icon: ImageVector,
+    val subtitle: @Composable () -> String,
+)
+
+/**
+ * Sony Walkman-inspired 2-column category tile grid for Local Music (`local:all`),
+ * adapting to 3 columns on landscape/medium screens and 4 columns on wide tablets.
+ * When [searching] is true and [query] is non-blank, renders live grouped search
+ * results across local Artists, Albums, and Songs.
+ */
+internal fun LazyListScope.localMusicHubItems(
+    folder: LocalFolder,
+    allSongs: List<Song>,
+    counts: LocalHubCounts,
+    query: String,
+    searching: Boolean,
+    searchResult: LocalHubSearchResult,
+    scanProgress: LocalLibraryIndex.ScanProgress,
+    palette: ArtworkPalette,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    onOpenCategory: (LocalFolderTab, String) -> Unit,
+    onSongClick: (List<Song>, Int) -> Unit,
+    onSongLongPress: (Song) -> Unit,
+    onSongSwipe: (Song) -> Unit,
+) {
+    if (folder.isNotConfigured && !scanProgress.isActive && allSongs.isEmpty() && query.isBlank()) {
+        item(key = "local-setup-optin") {
+            LocalMusicSetupView(
+                palette = palette,
+                onSearchAll = folder.onSearchAllFolders,
+                onSearchSpecific = folder.onSearchSpecificFolders,
+            )
+        }
+        return
+    }
+
+    if (scanProgress.phase != LocalLibraryIndex.ScanPhase.IDLE || scanProgress.revokedFolders.isNotEmpty()) {
+        item(key = "local-scan-status") {
+            LocalScanProgressBanner(
+                progress = LocalLibraryIndex.progress.collectAsStateWithLifecycle().value,
+                palette = palette,
+                onRetry = folder.onRefreshIndex,
+                onCancel = folder.onCancelScan,
+                onManageFolders = folder.onManageFolders,
+            )
+        }
+    }
+    if (folder.onManageFolders != null) {
+        item(key = "local-bg-status") {
+            LocalBackgroundStatusLine(
+                palette = palette,
+                scanActive = scanProgress.isActive,
+            )
+        }
+    }
+
+    if (searching && query.isNotBlank()) {
+        val matchedSongs = searchResult.songs
+        val matchedAlbums = searchResult.albums
+        val matchedArtists = searchResult.artists
+
+        if (matchedArtists.isEmpty() && matchedAlbums.isEmpty() && matchedSongs.isEmpty()) {
+            item(key = "hub-search-empty") {
+                com.music.bitchord.ui.components.MessageState(
+                    stringResource(R.string.nothing_matches, query.trim()),
+                )
+            }
+            return
+        }
+
+        if (matchedArtists.isNotEmpty()) {
+            item(key = "hub-search-artists-hdr") {
+                HubSectionHeader(stringResource(R.string.artists), palette)
+            }
+            items(matchedArtists, key = { "hub-art:${it.browseId}" }) { group ->
+                LocalGroupSearchRow(
+                    group = group,
+                    palette = palette,
+                    onClick = { folder.onOpenGroup(group) },
+                    onMore = { folder.onGroupLongPress(group) },
+                )
+            }
+        }
+        if (matchedAlbums.isNotEmpty()) {
+            item(key = "hub-search-albums-hdr") {
+                HubSectionHeader(stringResource(R.string.albums), palette)
+            }
+            items(matchedAlbums, key = { "hub-alb:${it.browseId}" }) { group ->
+                LocalGroupSearchRow(
+                    group = group,
+                    palette = palette,
+                    onClick = { folder.onOpenGroup(group) },
+                    onMore = { folder.onGroupLongPress(group) },
+                )
+            }
+        }
+        if (matchedSongs.isNotEmpty()) {
+            item(key = "hub-search-songs-hdr") {
+                HubSectionHeader(stringResource(R.string.songs), palette)
+            }
+            val isCurrentRow = playingRowMatcher(matchedSongs, currentSong)
+            items(matchedSongs.size, key = { "hub-song:${matchedSongs[it].videoId}:$it" }) { index ->
+                val song = matchedSongs[index]
+                SongRow(
+                    song = song,
+                    isCurrent = isCurrentRow(song),
+                    isPlaying = isCurrentRow(song) && isPlaying,
+                    searchPlayingStyle = true,
+                    activeTint = palette.accent,
+                    subtitleColor = palette.onBackgroundVariant,
+                    rowBackground = androidx.compose.ui.graphics.Color.Transparent,
+                    downloadedTint = null,
+                    showDuration = false,
+                    onClick = { onSongClick(matchedSongs, index) },
+                    onLongPress = { onSongLongPress(song) },
+                    onMore = { onSongLongPress(song) },
+                    onSwipeToQueue = { onSongSwipe(song) },
+                )
+            }
+        }
+        return
+    }
+
+    item(key = "hub-tile-grid") {
+        val tiles = listOf(
+            HubTileSpec(LocalFolderTab.SONGS, Icons.Rounded.MusicNote) {
+                pluralStringResource(R.plurals.song_count_plural, counts.songs, counts.songs)
+            },
+            HubTileSpec(LocalFolderTab.HI_RES, Icons.Rounded.GraphicEq) {
+                pluralStringResource(R.plurals.song_count_plural, counts.hiRes, counts.hiRes)
+            },
+            HubTileSpec(LocalFolderTab.ALBUMS, Icons.Rounded.Album) {
+                pluralStringResource(R.plurals.album_count, counts.albums, counts.albums)
+            },
+            HubTileSpec(LocalFolderTab.ARTISTS, Icons.Rounded.Person) {
+                counts.artists.toString()
+            },
+            HubTileSpec(LocalFolderTab.ALBUM_ARTISTS, Icons.Rounded.RecentActors) {
+                counts.albumArtists.toString()
+            },
+            HubTileSpec(LocalFolderTab.GENRES, Icons.Rounded.Category) {
+                counts.genres.toString()
+            },
+            HubTileSpec(LocalFolderTab.YEARS, Icons.Rounded.CalendarToday) {
+                counts.years.toString()
+            },
+            HubTileSpec(LocalFolderTab.FOLDERS, Icons.Rounded.Folder) {
+                counts.folders.toString()
+            },
+            HubTileSpec(LocalFolderTab.PLAYLISTS, Icons.AutoMirrored.Rounded.QueueMusic) {
+                counts.playlists.toString()
+            },
+            HubTileSpec(LocalFolderTab.RECENTLY_ADDED, Icons.Rounded.NewReleases) {
+                pluralStringResource(R.plurals.song_count_plural, counts.recentlyAdded, counts.recentlyAdded)
+            },
+            HubTileSpec(LocalFolderTab.RECENTLY_PLAYED, Icons.Rounded.History) {
+                pluralStringResource(R.plurals.song_count_plural, counts.recentlyPlayed, counts.recentlyPlayed)
+            },
+            HubTileSpec(LocalFolderTab.MOST_PLAYED, Icons.Rounded.TrendingUp) {
+                pluralStringResource(R.plurals.song_count_plural, counts.mostPlayed, counts.mostPlayed)
+            },
+        )
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = PAGE_GUTTER, vertical = 4.dp),
+        ) {
+            val cols = when {
+                maxWidth >= 840.dp -> 4
+                maxWidth >= 560.dp -> 3
+                else -> 2
+            }
+            val rows = tiles.chunked(cols)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                rows.forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        row.forEach { tile ->
+                            val title = tile.tab.label()
+                            WalkmanHubTile(
+                                icon = tile.icon,
+                                title = title,
+                                subtitle = tile.subtitle(),
+                                palette = palette,
+                                onClick = { onOpenCategory(tile.tab, title) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(cols - row.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (folder.onManageFolders != null) {
+        item(key = "hub-manage-folders") {
+            val shape = RoundedCornerShape(14.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
+                    .clickable(onClick = folder.onManageFolders)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FolderOpen,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = stringResource(R.string.local_manage_folders),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WalkmanHubTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    palette: ArtworkPalette,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val surfaceColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(surfaceColor)
+            .border(0.75.dp, borderColor, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.accent,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.onBackgroundVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun HubSectionHeader(title: String, palette: ArtworkPalette) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = palette.onBackgroundVariant,
+        modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 14.dp, bottom = 6.dp),
+    )
+}
+
+@Composable
+private fun LocalGroupSearchRow(
+    group: LocalGroup,
+    palette: ArtworkPalette,
+    onClick: () -> Unit,
+    onMore: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = if (group.type == com.music.bitchord.data.model.BrowseType.ALBUM) {
+                Icons.Rounded.Album
+            } else {
+                Icons.Rounded.LibraryMusic
+            },
+            contentDescription = null,
+            tint = palette.onBackgroundVariant,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = group.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = pluralStringResource(R.plurals.song_count_plural, group.songs.size, group.songs.size),
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.onBackgroundVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        androidx.compose.material3.IconButton(onClick = onMore) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = stringResource(R.string.local_more_actions),
+                tint = palette.onBackgroundVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}

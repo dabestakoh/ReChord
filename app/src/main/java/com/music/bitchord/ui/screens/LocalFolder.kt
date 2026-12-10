@@ -158,6 +158,8 @@ class LocalFolder(
      */
     val selectable: Boolean = false,
     val onOpenGroup: (LocalGroup) -> Unit,
+    /** Opens a Walkman Hub category (`local:cat:<TAB>`) from the Local Music Hub (`local:all`). */
+    val onOpenCategory: ((LocalFolderTab, String) -> Unit)? = null,
     /** An album or artist held — its menu, with the rows it covers in hand. */
     val onGroupLongPress: (LocalGroup) -> Unit,
     val onDelete: ((List<Song>) -> Unit)? = null,
@@ -204,7 +206,11 @@ enum class LocalFolderTab {
     ALBUMS,
     ARTISTS,
     ALBUM_ARTISTS,
+    GENRES,
+    YEARS,
     RECENTLY_ADDED,
+    RECENTLY_PLAYED,
+    MOST_PLAYED,
 
     /** Playlists made on this device, of files on this device. */
     PLAYLISTS,
@@ -214,20 +220,36 @@ enum class LocalFolderTab {
     ;
 
     val isTrackList: Boolean
-        get() = this == SONGS || this == HI_RES || this == RECENTLY_ADDED
+        get() = this == SONGS || this == HI_RES || this == RECENTLY_ADDED ||
+            this == RECENTLY_PLAYED || this == MOST_PLAYED
 
     val sortOptions: List<LocalMusicSort>
         get() = when (this) {
             PLAYLISTS -> listOf(LocalMusicSort.TITLE_ASC, LocalMusicSort.TITLE_DESC)
+            RECENTLY_PLAYED, MOST_PLAYED -> emptyList()
             else -> LocalMusicSort.entries
         }
 
+    fun categoryBrowseId(): String = "$CATEGORY_PREFIX$name"
+
     companion object {
+        const val CATEGORY_PREFIX = "local:cat:"
+
+        fun fromCategoryBrowseId(browseId: String?): LocalFolderTab? {
+            if (browseId == null || !browseId.startsWith(CATEGORY_PREFIX)) return null
+            val raw = browseId.removePrefix(CATEGORY_PREFIX)
+            return entries.firstOrNull { it.name == raw }
+        }
+
         /** Every folder's: the three readings any set of tracks has. */
         val BASIC = listOf(SONGS, ARTISTS, ALBUMS)
 
         /** Local Music's: the whole device, so its playlists and directories too. */
-        val DEVICE = listOf(SONGS, HI_RES, ALBUMS, ARTISTS, ALBUM_ARTISTS, FOLDERS, PLAYLISTS, RECENTLY_ADDED)
+        val DEVICE = listOf(
+            SONGS, HI_RES, ALBUMS, ARTISTS, ALBUM_ARTISTS,
+            GENRES, YEARS, FOLDERS, PLAYLISTS,
+            RECENTLY_ADDED, RECENTLY_PLAYED, MOST_PLAYED,
+        )
     }
 }
 
@@ -355,23 +377,33 @@ fun rememberLocalFolderGroups(
     val locale = LocalConfiguration.current.locales[0]
     val context = LocalContext.current
     val externalFallback = stringResource(R.string.local_storage_external)
+    val unknownGenreLabel = stringResource(R.string.local_unknown_genre)
+    val unknownYearLabel = stringResource(R.string.local_unknown_year)
     val volumeLabels = remember(songs, locale) { LocalStorageVolumes.externalDisplayLabels(context) }
+    val groupRoot = if (LocalFolderTab.fromCategoryBrowseId(browseId) != null) {
+        "local:all"
+    } else {
+        LocalGroups.folderOf(browseId) ?: browseId
+    }
     fun cacheKey(
         targetTab: LocalFolderTab,
         source: Triple<List<Song>, List<DownloadedCollection>, List<LocalGroup>>,
     ): String =
-        "$browseId|${targetTab.name}|$hiResTag|${System.identityHashCode(source.second)}|${System.identityHashCode(source.third)}|${singlesTitle.orEmpty()}|${locale.toLanguageTag()}|${volumeLabels.hashCode()}"
+        "$groupRoot|${targetTab.name}|$hiResTag|${System.identityHashCode(source.second)}|${System.identityHashCode(source.third)}|${singlesTitle.orEmpty()}|${locale.toLanguageTag()}|${volumeLabels.hashCode()}"
 
     val hiResOnly = folder.state.hiResOnly
     val input = Triple(songs, folder.collections, folder.playlists)
     fun computeRaw(targetTab: LocalFolderTab, source: Triple<List<Song>, List<DownloadedCollection>, List<LocalGroup>>): List<LocalGroup> {
         val (tracks, collections, playlists) = source
         return when (targetTab) {
-            LocalFolderTab.SONGS, LocalFolderTab.HI_RES, LocalFolderTab.RECENTLY_ADDED -> emptyList()
-            LocalFolderTab.ALBUM_ARTISTS -> LocalGroups.artistsOf(browseId, tracks, albumArtists = true)
-            LocalFolderTab.ARTISTS -> LocalGroups.artistsOf(browseId, tracks)
+            LocalFolderTab.SONGS, LocalFolderTab.HI_RES, LocalFolderTab.RECENTLY_ADDED,
+            LocalFolderTab.RECENTLY_PLAYED, LocalFolderTab.MOST_PLAYED -> emptyList()
+            LocalFolderTab.ALBUM_ARTISTS -> LocalGroups.artistsOf(groupRoot, tracks, albumArtists = true)
+            LocalFolderTab.ARTISTS -> LocalGroups.artistsOf(groupRoot, tracks)
+            LocalFolderTab.GENRES -> LocalGroups.genresOf(groupRoot, tracks, unknownGenreLabel)
+            LocalFolderTab.YEARS -> LocalGroups.yearsOf(groupRoot, tracks, unknownYearLabel)
             LocalFolderTab.ALBUMS -> LocalGroups.albumsOf(
-                LocalGroups.folderOf(browseId) ?: browseId,
+                groupRoot,
                 tracks,
                 collections,
                 singlesTitle,
@@ -387,7 +419,7 @@ fun rememberLocalFolderGroups(
                 }
                 base.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
             }
-            LocalFolderTab.FOLDERS -> LocalGroups.foldersOf(browseId, tracks, volumeLabels, externalFallback)
+            LocalFolderTab.FOLDERS -> LocalGroups.foldersOf(groupRoot, tracks, volumeLabels, externalFallback)
         }
     }
 
@@ -483,6 +515,8 @@ internal fun LazyListScope.localFolderItems(
     songKeys: List<String> = emptyList(),
     isCurrentSong: ((Song) -> Boolean)? = null,
     groupsLoading: Boolean = false,
+    tabsPinned: Boolean = false,
+    compactTabs: Boolean = false,
     onTabReselected: (LocalFolderTab) -> Unit = {},
     onTabSelected: (LocalFolderTab) -> Unit = { state.tab = it },
     onSongClick: (List<Song>, Int) -> Unit,
@@ -503,6 +537,12 @@ internal fun LazyListScope.localFolderItems(
     }
 
     val tabs = folder.tabs
+    val tabNoteRes = when (state.tab) {
+        LocalFolderTab.RECENTLY_ADDED -> R.string.local_recently_added_note
+        LocalFolderTab.RECENTLY_PLAYED -> R.string.local_recently_played_note
+        LocalFolderTab.MOST_PLAYED -> R.string.local_most_played_note
+        else -> null
+    }
     if (tabs.size > 1) item(key = "folder-tabs") {
         // The note is part of this row, not a row of its own: the A-Z rail and
         // the tab jumps count the rows above the list, and one more would shift them.
@@ -512,19 +552,26 @@ internal fun LazyListScope.localFolderItems(
                 selectedIndex = tabs.indexOf(state.tab).coerceAtLeast(0),
                 onSelect = { onTabSelected(tabs[it]) },
                 onReselect = { onTabReselected(tabs[it]) },
-                modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 14.dp),
+                modifier = Modifier
+                    .padding(horizontal = PAGE_GUTTER, vertical = if (compactTabs) 4.dp else 8.dp),
             )
-            if (state.tab == LocalFolderTab.RECENTLY_ADDED && !searching && songs.isNotEmpty()) {
+            if (tabNoteRes != null && !searching && songs.isNotEmpty()) {
                 Text(
-                    text = stringResource(
-                        R.string.local_recently_added_note,
-                        com.music.bitchord.data.RECENT_LIMIT,
-                    ),
+                    text = stringResource(tabNoteRes, com.music.bitchord.data.RECENT_LIMIT),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.onBackgroundVariant,
-                    modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 10.dp),
+                    modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 2.dp, bottom = 10.dp),
                 )
             }
+        }
+    } else if (tabNoteRes != null && !searching && songs.isNotEmpty()) {
+        item(key = "folder-tab-note") {
+            Text(
+                text = stringResource(tabNoteRes, com.music.bitchord.data.RECENT_LIMIT),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.onBackgroundVariant,
+                modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 10.dp),
+            )
         }
     }
 
@@ -608,26 +655,29 @@ internal fun LazyListScope.localFolderItems(
         if (folder.selectable) state.select(song) else onSongLongPress(song)
     }
     val groupClick: (LocalGroup) -> Unit = { group ->
-        if (state.selecting && group.type != BrowseType.OTHER) state.toggle(group) else folder.onOpenGroup(group)
+        if (state.selecting) state.toggle(group) else folder.onOpenGroup(group)
     }
     val groupHold: (LocalGroup) -> Unit = { group ->
-        if (folder.selectable && group.type != BrowseType.OTHER) state.select(group) else folder.onGroupLongPress(group)
+        if (folder.selectable) state.select(group) else folder.onGroupLongPress(group)
     }
 
     val isCurrentRow = isCurrentSong ?: playingRowMatcher(songs, currentSong)
     when (state.tab) {
-        LocalFolderTab.SONGS, LocalFolderTab.HI_RES, LocalFolderTab.RECENTLY_ADDED -> if (grid) {
+        LocalFolderTab.SONGS, LocalFolderTab.HI_RES, LocalFolderTab.RECENTLY_ADDED,
+        LocalFolderTab.RECENTLY_PLAYED, LocalFolderTab.MOST_PLAYED -> if (grid) {
             val keys = if (songKeys.size == songs.size) songKeys else com.music.bitchord.ui.components.uniqueKeys(songs) { "local-song:${it.videoId}" }
             gridRows(songs.indices.toList(), columns, indexGutter, key = { keys[it] }) { index ->
                 val song = songs[index]
                 SongGridCard(
                     song = song,
                     selected = song.videoId in state.selectedIds,
+                    selecting = state.selecting,
                     isCurrent = isCurrentRow(song),
                     isPlaying = isCurrentRow(song) && isPlaying,
                     palette = palette,
                     onClick = { songClick(index) },
                     onLongPress = { songHold(song) },
+                    onMore = { onSongLongPress(song) },
                 )
             }
         } else {
@@ -663,25 +713,44 @@ internal fun LazyListScope.localFolderItems(
 
         LocalFolderTab.ARTISTS, LocalFolderTab.ALBUM_ARTISTS -> if (grid) {
             gridRows(groups, columns, indexGutter, key = { it.browseId }) { group ->
-                ArtistGridCard(group, palette, onClick = { groupClick(group) }, onLongPress = { groupHold(group) })
+                ArtistGridCard(
+                    group = group,
+                    palette = palette,
+                    selected = group.browseId in state.selectedGroups,
+                    selecting = state.selecting,
+                    onClick = { groupClick(group) },
+                    onLongPress = { groupHold(group) },
+                    onMore = { folder.onGroupLongPress(group) },
+                )
             }
         } else {
             items(groups, key = { it.browseId }, contentType = { "local-artist" }) { group ->
                 Column(Modifier.fillMaxWidth().padding(end = indexGutter)) {
-                    ArtistRow(group, palette, onClick = { groupClick(group) }, onLongPress = { groupHold(group) })
+                    ArtistRow(
+                        group = group,
+                        palette = palette,
+                        selected = group.browseId in state.selectedGroups,
+                        selecting = state.selecting,
+                        onClick = { groupClick(group) },
+                        onLongPress = { groupHold(group) },
+                        onMore = { folder.onGroupLongPress(group) },
+                    )
                     FolderDivider(palette)
                 }
             }
         }
 
-        LocalFolderTab.ALBUMS, LocalFolderTab.PLAYLISTS, LocalFolderTab.FOLDERS -> if (grid) {
+        LocalFolderTab.ALBUMS, LocalFolderTab.PLAYLISTS, LocalFolderTab.FOLDERS,
+        LocalFolderTab.GENRES, LocalFolderTab.YEARS -> if (grid) {
             gridRows(groups, columns, indexGutter, key = { it.browseId }) { group ->
                 AlbumGridCard(
                     group = group,
                     palette = palette,
                     selected = group.browseId in state.selectedGroups,
+                    selecting = state.selecting,
                     onClick = groupClick,
                     onLongPress = { groupHold(group) },
+                    onMore = { folder.onGroupLongPress(group) },
                 )
             }
         } else {
@@ -691,8 +760,10 @@ internal fun LazyListScope.localFolderItems(
                         group = group,
                         palette = palette,
                         selected = group.browseId in state.selectedGroups,
+                        selecting = state.selecting,
                         onClick = groupClick,
                         onLongPress = { groupHold(group) },
+                        onMore = { folder.onGroupLongPress(group) },
                     )
                     FolderDivider(palette)
                 }
@@ -711,7 +782,11 @@ internal fun LocalFolderTab.label(): String = stringResource(
         LocalFolderTab.PLAYLISTS -> R.string.playlists
         LocalFolderTab.FOLDERS -> R.string.folders
         LocalFolderTab.ALBUM_ARTISTS -> R.string.local_album_artists
+        LocalFolderTab.GENRES -> R.string.local_tab_genres
+        LocalFolderTab.YEARS -> R.string.local_tab_years
         LocalFolderTab.RECENTLY_ADDED -> R.string.local_recently_added
+        LocalFolderTab.RECENTLY_PLAYED -> R.string.local_recently_played
+        LocalFolderTab.MOST_PLAYED -> R.string.local_most_played
     },
 )
 
@@ -721,7 +796,7 @@ internal fun LocalFolderTab.label(): String = stringResource(
  * folders" actions below it, adapting cleanly to Landscape DAPs and Car Head-Units.
  */
 @Composable
-private fun LocalMusicSetupView(
+internal fun LocalMusicSetupView(
     palette: ArtworkPalette,
     onSearchAll: (() -> Unit)?,
     onSearchSpecific: (() -> Unit)?,
@@ -849,7 +924,7 @@ private fun LocalMusicSetupView(
  * storage is temporarily unmounted / SAF permissions have expired.
  */
 @Composable
-private fun LocalScanProgressBanner(
+internal fun LocalScanProgressBanner(
     progress: LocalLibraryIndex.ScanProgress,
     palette: ArtworkPalette,
     onRetry: (() -> Unit)?,
@@ -1028,7 +1103,7 @@ private fun LocalScanProgressBanner(
 }
 
 @Composable
-private fun LocalBackgroundStatusLine(
+internal fun LocalBackgroundStatusLine(
     palette: ArtworkPalette,
     scanActive: Boolean,
 ) {
@@ -1214,11 +1289,13 @@ private val CARD_SHAPE = RoundedCornerShape(12.dp)
 private fun SongGridCard(
     song: Song,
     selected: Boolean,
+    selecting: Boolean,
     isCurrent: Boolean,
     isPlaying: Boolean,
     palette: ArtworkPalette,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
+    onMore: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -1254,6 +1331,12 @@ private fun SongGridCard(
                     modifier = Modifier.size(28.dp),
                 )
             }
+            GridCardCornerAction(
+                selected = selected,
+                selecting = selecting,
+                onMore = onMore,
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+            )
         }
         Spacer(Modifier.height(8.dp))
         ExplicitSongTitle(
@@ -1293,18 +1376,22 @@ private fun ArtistAvatar(group: LocalGroup, modifier: Modifier) {
 private fun ArtistRow(
     group: LocalGroup,
     palette: ArtworkPalette,
+    selected: Boolean,
+    selecting: Boolean,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
+    onMore: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(selectionFill(selected))
             .longPressMenuClickable(
                 onClick = onClick,
                 onLongClick = onLongPress,
                 liftPadding = PaddingValues(horizontal = PAGE_GUTTER),
             )
-            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
+            .padding(start = PAGE_GUTTER, end = if (selecting) PAGE_GUTTER else 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArtistAvatar(group, Modifier.size(52.dp))
@@ -1315,7 +1402,7 @@ private fun ArtistRow(
             palette = palette,
             modifier = Modifier.weight(1f),
         )
-        TrailingGlyph(selected = false, palette = palette)
+        RowTrailingAction(selected = selected, selecting = selecting, palette = palette, onMore = onMore)
     }
 }
 
@@ -1324,17 +1411,29 @@ private fun ArtistRow(
 private fun ArtistGridCard(
     group: LocalGroup,
     palette: ArtworkPalette,
+    selected: Boolean,
+    selecting: Boolean,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
+    onMore: () -> Unit,
 ) {
     Column(
         modifier = Modifier
             .clip(CARD_SHAPE)
+            .background(selectionFill(selected))
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ArtistAvatar(group, Modifier.fillMaxWidth(0.88f).aspectRatio(1f))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            ArtistAvatar(group, Modifier.fillMaxWidth(0.88f).aspectRatio(1f))
+            GridCardCornerAction(
+                selected = selected,
+                selecting = selecting,
+                onMore = onMore,
+                modifier = Modifier.align(Alignment.TopEnd).padding(2.dp),
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             text = group.title,
@@ -1408,9 +1507,11 @@ private fun AlbumGridCard(
     group: LocalGroup,
     palette: ArtworkPalette,
     selected: Boolean,
+    selecting: Boolean,
     /** Handed the group with the cover this card found, so its page opens on the same one. */
     onClick: (LocalGroup) -> Unit,
     onLongPress: () -> Unit,
+    onMore: () -> Unit,
 ) {
     val art = group.coverArt()
     Column(
@@ -1436,6 +1537,12 @@ private fun AlbumGridCard(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            GridCardCornerAction(
+                selected = selected,
+                selecting = selecting,
+                onMore = onMore,
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+            )
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -1461,8 +1568,10 @@ private fun AlbumRow(
     group: LocalGroup,
     palette: ArtworkPalette,
     selected: Boolean,
+    selecting: Boolean,
     onClick: (LocalGroup) -> Unit,
     onLongPress: () -> Unit,
+    onMore: () -> Unit,
 ) {
     val art = group.coverArt()
     val shape = RoundedCornerShape(8.dp)
@@ -1475,7 +1584,7 @@ private fun AlbumRow(
                 onLongClick = onLongPress,
                 liftPadding = PaddingValues(horizontal = PAGE_GUTTER),
             )
-            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
+            .padding(start = PAGE_GUTTER, end = if (selecting) PAGE_GUTTER else 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(52.dp).clip(shape).thumbnailBorder(shape)) {
@@ -1496,7 +1605,76 @@ private fun AlbumRow(
             palette = palette,
             modifier = Modifier.weight(1f),
         )
-        TrailingGlyph(selected = selected, palette = palette)
+        RowTrailingAction(selected = selected, selecting = selecting, palette = palette, onMore = onMore)
+    }
+}
+
+@Composable
+private fun RowTrailingAction(
+    selected: Boolean,
+    selecting: Boolean,
+    palette: ArtworkPalette,
+    onMore: () -> Unit,
+) {
+    if (selecting) {
+        Icon(
+            imageVector = Icons.Rounded.CheckCircle,
+            contentDescription = if (selected) stringResource(R.string.selected) else null,
+            tint = if (selected) MaterialTheme.colorScheme.primary else palette.onBackgroundVariant.copy(alpha = 0.28f),
+            modifier = Modifier.size(22.dp),
+        )
+    } else {
+        IconButton(onClick = onMore) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = stringResource(R.string.local_more_actions),
+                tint = palette.onBackgroundVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GridCardCornerAction(
+    selected: Boolean,
+    selecting: Boolean,
+    onMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (selecting) {
+        if (selected) {
+            Box(
+                modifier = modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = stringResource(R.string.selected),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable(onClick = onMore),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = stringResource(R.string.local_more_actions),
+                tint = Color.White,
+                modifier = Modifier.size(16.dp),
+            )
+        }
     }
 }
 

@@ -3228,17 +3228,12 @@ private fun BitChordApp(
                             val folder = if (page.browseId.isDeviceFolder() || localArtist) {
                                 val isDownloads = page.browseId == "local:downloads"
                                 val isCache = page.browseId == CACHE_FOLDER_BROWSE_ID
-                                // The whole device: the one folder that is an offline
-                                // player in its own right, with playlists of its own
-                                // and the directories the files are kept in.
-                                val isDevice = page.browseId == "local:all"
+                                val localCategory = LocalFolderTab.fromCategoryBrowseId(page.browseId)
+                                val isDeviceHub = page.browseId == "local:all"
+                                // The whole device: the Walkman Hub (`local:all`) and each
+                                // pill-free category page (`local:cat:<TAB>`) under it.
+                                val isDevice = isDeviceHub || localCategory != null
                                 val folderSongs = (page.songs as? UiState.Success)?.data.orEmpty()
-                                // Only the Downloads folder has releases behind it: Local
-                                // Music is files this app never asked for, so there is
-                                // nothing on record about how they were grouped. Keyed on
-                                // the record as well as the list, so downloading an album
-                                // while its folder is open adds the folder rather than
-                                // waiting for the page to be reopened.
                                 val downloadCollections = remember(folderSongs, savedCollections, isDownloads) {
                                     if (isDownloads) Downloads.collectionsAmong(folderSongs) else emptyList()
                                 }
@@ -3257,7 +3252,7 @@ private fun BitChordApp(
                                                 val saved = preferences.getString("view:${page.browseId}:${group.name}", null)
                                                 LibraryViewType.entries.firstOrNull { it.name == saved }?.let { group to it }
                                             }.toMap()
-                                            // Where each tab of the device library was left, so a restart
+                                            // Where each category of the device library was left, so returning
                                             // does not drop a long list back to the top.
                                             if (isDevice) savedScrollByTab = LocalFolderTab.entries.mapNotNull { group ->
                                                 preferences.getString("scroll:${page.browseId}:${group.name}", null)
@@ -3269,16 +3264,11 @@ private fun BitChordApp(
                                                         if (i != null && o != null && i >= 0) group to (i to o) else null
                                                     }
                                             }.toMap()
-                                            if (localArtist) tab = LocalFolderTab.ALBUMS
-                                            else if (isDevice) tab = context.getSharedPreferences("local_music_view", 0)
-                                                .getString("tab", null)?.let { name ->
-                                                    LocalFolderTab.DEVICE.firstOrNull { it.name == name }
-                                                } ?: LocalFolderTab.SONGS
-                                        }
-                                    }.also { state ->
-                                        if (isDevice) LaunchedEffect(state.tab) {
-                                            context.getSharedPreferences("local_music_view", 0).edit()
-                                                .putString("tab", state.tab.name).apply()
+                                            tab = when {
+                                                localCategory != null -> localCategory
+                                                localArtist -> LocalFolderTab.ALBUMS
+                                                else -> LocalFolderTab.SONGS
+                                            }
                                         }
                                     },
                                     sort = folderSortOf(page.browseId),
@@ -3286,6 +3276,7 @@ private fun BitChordApp(
                                     collections = downloadCollections,
                                     selectable = isDownloads || isCache || isDevice,
                                     onOpenGroup = viewModel::openLocalGroup,
+                                    onOpenCategory = if (isDeviceHub) viewModel::openLocalCategory else null,
                                     onGroupLongPress = { group ->
                                         openBrowseMenu(
                                             BrowseTarget(
@@ -3318,7 +3309,8 @@ private fun BitChordApp(
                                     onDownload = if (isCache) downloadFromCache else null,
                                     onRemoveFromCache = if (isCache) removeFromCache else null,
                                     tabs = when {
-                                        isDevice -> LocalFolderTab.DEVICE
+                                        localCategory != null -> listOf(localCategory)
+                                        isDeviceHub -> LocalFolderTab.DEVICE
                                         localArtist -> listOf(LocalFolderTab.ALBUMS)
                                         else -> LocalFolderTab.BASIC
                                     },
@@ -5991,6 +5983,8 @@ private fun BitChordApp(
                 viewModel = viewModel,
                 onOpenFolderPicker = { showLocalFolderPicker = true },
                 onOpenClearConfirm = { showClearLocalConfirm = true },
+                onCreatePlaylist = { creatingOfflinePlaylist = true },
+                onImportPlaylist = importLocalPlaylist,
                 onSortApplied = { detailListState.requestScrollToItem(0) },
                 onDismiss = { folderMenuOpen = false },
             )
@@ -6518,21 +6512,27 @@ private fun FolderMenuOverlay(
     viewModel: MainViewModel,
     onOpenFolderPicker: () -> Unit,
     onOpenClearConfirm: () -> Unit,
+    onCreatePlaylist: () -> Unit,
+    onImportPlaylist: () -> Unit,
     onSortApplied: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     BackHandler { onDismiss() }
     val downloadsFolder = menuFolder == "local:downloads"
-    val tab = folderState?.tab ?: LocalFolderTab.SONGS
-    val isConfiguredLocal = menuFolder == "local:all" &&
+    val isHub = menuFolder == "local:all"
+    val catTab = LocalFolderTab.fromCategoryBrowseId(menuFolder)
+    val tab = catTab ?: folderState?.tab ?: LocalFolderTab.SONGS
+    val isConfiguredLocal = isHub &&
         localMusicScanMode != com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED
-    val canFilterHiRes = folderState != null && tab != LocalFolderTab.HI_RES &&
-        (menuFolder == "local:all" || com.music.bitchord.data.LocalGroups.folderOf(menuFolder) == "local:all")
+    val canFilterHiRes = !isHub && folderState != null &&
+        tab != LocalFolderTab.HI_RES && tab != LocalFolderTab.PLAYLISTS &&
+        (catTab != null || com.music.bitchord.data.LocalGroups.folderOf(menuFolder) == "local:all")
+    val activeSorts = if (isHub) emptyList() else tab.sortOptions
     FrostedFolderMenu(
         hazeState = hazeState,
         sort = folderState?.sortFor(tab, folderSort) ?: folderSort,
-        sorts = tab.sortOptions,
+        sorts = activeSorts,
         hiResOnly = folderState?.hiResOnly == true,
         onToggleHiResOnly = if (canFilterHiRes) ({
             val next = !folderState.hiResOnly
@@ -6540,6 +6540,14 @@ private fun FolderMenuOverlay(
             context.getSharedPreferences("local_music_view", 0).edit()
                 .putBoolean("hires:$menuFolder", next).apply()
             onDismiss()
+        }) else null,
+        onCreatePlaylist = if (catTab == LocalFolderTab.PLAYLISTS) ({
+            onDismiss()
+            onCreatePlaylist()
+        }) else null,
+        onImportPlaylist = if (catTab == LocalFolderTab.PLAYLISTS) ({
+            onDismiss()
+            onImportPlaylist()
         }) else null,
         onRefresh = if (isConfiguredLocal) ({
             onDismiss()
@@ -6549,7 +6557,7 @@ private fun FolderMenuOverlay(
             onDismiss()
             viewModel.forceFullLocalRescan()
         }) else null,
-        onManageFolders = if (menuFolder == "local:all") ({
+        onManageFolders = if (isHub || catTab == LocalFolderTab.FOLDERS) ({
             onDismiss()
             onOpenFolderPicker()
         }) else null,
@@ -6569,7 +6577,7 @@ private fun FolderMenuOverlay(
             onSortApplied()
             onDismiss()
         },
-        onToggleViewType = {
+        onToggleViewType = if (isHub) null else ({
             val next = if (viewType == LibraryViewType.GRID) LibraryViewType.LIST else LibraryViewType.GRID
             if (folderState != null) {
                 folderState.viewTypes = folderState.viewTypes + (tab to next)
@@ -6578,7 +6586,7 @@ private fun FolderMenuOverlay(
             } else if (downloadsFolder) AppSettings.setDownloadedMusicViewType(next)
             else AppSettings.setLocalMusicViewType(next)
             onDismiss()
-        },
+        }),
         onDismiss = onDismiss,
     )
 }
@@ -6591,22 +6599,30 @@ private fun FrostedFolderMenu(
     sorts: List<LocalMusicSort>,
     hiResOnly: Boolean = false,
     onToggleHiResOnly: (() -> Unit)? = null,
+    onCreatePlaylist: (() -> Unit)? = null,
+    onImportPlaylist: (() -> Unit)? = null,
     onRefresh: (() -> Unit)?,
     onFullRescan: (() -> Unit)? = null,
     onManageFolders: (() -> Unit)? = null,
     onClearLibrary: (() -> Unit)? = null,
     onSort: (LocalMusicSort) -> Unit,
-    onToggleViewType: () -> Unit,
+    onToggleViewType: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     FrostedMenuPanel(hazeState = hazeState, onDismiss = onDismiss) {
         val grid = viewType == LibraryViewType.GRID
-        FrostedMenuRow(
-            label = stringResource(if (grid) R.string.switch_to_list_view else R.string.switch_to_grid_view),
-            checked = false,
-            onClick = onToggleViewType,
-            icon = if (grid) BitChordIcons.ListView else BitChordIcons.GridView,
-        )
+        val hasViewSection = onToggleViewType != null || onToggleHiResOnly != null
+        val hasSortSection = sorts.isNotEmpty()
+        val hasActionsSection = onCreatePlaylist != null || onImportPlaylist != null ||
+            onRefresh != null || onFullRescan != null || onManageFolders != null || onClearLibrary != null
+        onToggleViewType?.let { toggleView ->
+            FrostedMenuRow(
+                label = stringResource(if (grid) R.string.switch_to_list_view else R.string.switch_to_grid_view),
+                checked = false,
+                onClick = toggleView,
+                icon = if (grid) BitChordIcons.ListView else BitChordIcons.GridView,
+            )
+        }
         onToggleHiResOnly?.let { toggleHiRes ->
             FrostedMenuRow(
                 label = stringResource(R.string.local_filter_hi_res_only),
@@ -6614,11 +6630,13 @@ private fun FrostedFolderMenu(
                 onClick = toggleHiRes,
             )
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(vertical = 4.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-        )
+        if (hasViewSection && hasSortSection) {
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 4.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+        }
         sorts.forEach { option ->
             FrostedMenuRow(
                 label = option.localizedLabel(),
@@ -6626,12 +6644,28 @@ private fun FrostedFolderMenu(
                 onClick = { onSort(option) },
             )
         }
-        if (onRefresh != null || onFullRescan != null || onManageFolders != null || onClearLibrary != null) {
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 4.dp),
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-            )
+        if (hasActionsSection) {
+            if (hasViewSection || hasSortSection) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
+            }
+            onCreatePlaylist?.let { create ->
+                FrostedMenuRow(
+                    label = stringResource(R.string.new_playlist),
+                    checked = false,
+                    onClick = create,
+                )
+            }
+            onImportPlaylist?.let { importFile ->
+                FrostedMenuRow(
+                    label = stringResource(R.string.import_playlist),
+                    checked = false,
+                    onClick = importFile,
+                )
+            }
             onRefresh?.let { refresh ->
                 FrostedMenuRow(
                     label = stringResource(R.string.local_refresh_index),

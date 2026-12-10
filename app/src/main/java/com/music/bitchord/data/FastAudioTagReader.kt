@@ -29,6 +29,12 @@ object FastAudioTagReader {
         val sampleRateHz: Int? = null,
         val bitsPerSample: Int? = null,
         val channels: Int? = null,
+        val genre: String? = null,
+        val year: Int? = null,
+        val replayGainTrackDb: Float? = null,
+        val replayGainAlbumDb: Float? = null,
+        val replayGainTrackPeak: Float? = null,
+        val replayGainAlbumPeak: Float? = null,
     )
 
     private val LOSSLESS_EXTENSIONS = setOf("flac", "wav", "aiff", "aif", "wv", "ape", "alac", "dsf", "dff")
@@ -68,6 +74,8 @@ object FastAudioTagReader {
             "dsf" -> readDsf(stream, fileSize)
             "wav" -> readWav(stream)
             "aiff", "aif" -> readAiff(stream)
+            "ogg", "oga", "opus" -> readOgg(stream)
+            "m4a", "mp4", "alac", "aac" -> readMp4(stream)
             else -> null
         }
     }
@@ -218,6 +226,12 @@ object FastAudioTagReader {
         var sampleRateHz: Int? = null
         var bitsPerSample: Int? = null
         var channels: Int? = null
+        var genre: String? = null
+        var year: Int? = null
+        var rgTrackDb: Float? = null
+        var rgAlbumDb: Float? = null
+        var rgTrackPeak: Float? = null
+        var rgAlbumPeak: Float? = null
 
         var bytesRead = 4
         while (bytesRead < MAX_HEADER_BYTES) {
@@ -260,6 +274,12 @@ object FastAudioTagReader {
                 albumArtist = comments["ALBUMARTIST"] ?: comments["ALBUM ARTIST"] ?: albumArtist
                 trackNumber = parseNumber(comments["TRACKNUMBER"]) ?: trackNumber
                 discNumber = parseNumber(comments["DISCNUMBER"]) ?: discNumber
+                genre = comments["GENRE"] ?: genre
+                year = parseYear(comments["DATE"] ?: comments["YEAR"] ?: comments["ORIGINALDATE"]) ?: year
+                rgTrackDb = parseReplayGainDb(comments["REPLAYGAIN_TRACK_GAIN"]) ?: rgTrackDb
+                rgAlbumDb = parseReplayGainDb(comments["REPLAYGAIN_ALBUM_GAIN"]) ?: rgAlbumDb
+                rgTrackPeak = parseReplayGainPeak(comments["REPLAYGAIN_TRACK_PEAK"]) ?: rgTrackPeak
+                rgAlbumPeak = parseReplayGainPeak(comments["REPLAYGAIN_ALBUM_PEAK"]) ?: rgAlbumPeak
                 if (durationMs != null) break // Got both STREAMINFO and VORBIS_COMMENT.
             } else {
                 // Skip PADDING, PICTURE, SEEKTABLE, etc. without allocating huge buffers.
@@ -281,6 +301,12 @@ object FastAudioTagReader {
             sampleRateHz = sampleRateHz,
             bitsPerSample = bitsPerSample,
             channels = channels,
+            genre = genre,
+            year = year,
+            replayGainTrackDb = rgTrackDb,
+            replayGainAlbumDb = rgAlbumDb,
+            replayGainTrackPeak = rgTrackPeak,
+            replayGainAlbumPeak = rgAlbumPeak,
         )
     }
 
@@ -378,6 +404,12 @@ object FastAudioTagReader {
         var albumArtist: String? = null
         var trackNumber: Int? = null
         var discNumber: Int? = null
+        var genre: String? = null
+        var year: Int? = null
+        var rgTrackDb: Float? = null
+        var rgAlbumDb: Float? = null
+        var rgTrackPeak: Float? = null
+        var rgAlbumPeak: Float? = null
 
         while (offset + 10 <= body.size) {
             if (body[offset] == 0.toByte()) break // Padding reached.
@@ -393,11 +425,23 @@ object FastAudioTagReader {
                 "TPE2" -> decodeId3Text(body, offset, frameSize)?.let { albumArtist = it }
                 "TRCK" -> parseNumber(decodeId3Text(body, offset, frameSize))?.let { trackNumber = it }
                 "TPOS" -> parseNumber(decodeId3Text(body, offset, frameSize))?.let { discNumber = it }
+                "TCON" -> cleanId3Genre(decodeId3Text(body, offset, frameSize))?.let { genre = it }
+                "TDRC", "TYER" -> parseYear(decodeId3Text(body, offset, frameSize))?.let { year = it }
+                "TXXX" -> decodeId3Txxx(body, offset, frameSize)?.let { (desc, value) ->
+                    when (desc.uppercase(Locale.ROOT)) {
+                        "REPLAYGAIN_TRACK_GAIN" -> parseReplayGainDb(value)?.let { rgTrackDb = it }
+                        "REPLAYGAIN_ALBUM_GAIN" -> parseReplayGainDb(value)?.let { rgAlbumDb = it }
+                        "REPLAYGAIN_TRACK_PEAK" -> parseReplayGainPeak(value)?.let { rgTrackPeak = it }
+                        "REPLAYGAIN_ALBUM_PEAK" -> parseReplayGainPeak(value)?.let { rgAlbumPeak = it }
+                    }
+                }
             }
             offset += frameSize
         }
 
-        if (title == null && artist == null && album == null && albumArtist == null) return null
+        if (title == null && artist == null && album == null && albumArtist == null &&
+            genre == null && year == null && rgTrackDb == null && rgAlbumDb == null
+        ) return null
         return FastTags(
             title = title,
             artist = artist,
@@ -405,6 +449,12 @@ object FastAudioTagReader {
             albumArtist = albumArtist,
             trackNumber = trackNumber,
             discNumber = discNumber,
+            genre = genre,
+            year = year,
+            replayGainTrackDb = rgTrackDb,
+            replayGainAlbumDb = rgAlbumDb,
+            replayGainTrackPeak = rgTrackPeak,
+            replayGainAlbumPeak = rgAlbumPeak,
         )
     }
 
@@ -444,6 +494,8 @@ object FastAudioTagReader {
         var artist: String? = null
         var album: String? = null
         var trackNumber: Int? = null
+        var genre: String? = null
+        var year: Int? = null
 
         var scanned = 12
         while (scanned < MAX_HEADER_BYTES) {
@@ -492,6 +544,8 @@ object FastAudioTagReader {
                                 "IART" -> artist = value ?: artist
                                 "IPRD" -> album = value ?: album
                                 "ITRK" -> trackNumber = parseNumber(value) ?: trackNumber
+                                "IGNR" -> genre = value ?: genre
+                                "ICRD" -> year = parseYear(value) ?: year
                             }
                             pos += sz + (sz and 1)
                         }
@@ -518,6 +572,8 @@ object FastAudioTagReader {
             sampleRateHz = sampleRateHz,
             bitsPerSample = bitsPerSample,
             channels = channels,
+            genre = genre,
+            year = year,
         )
     }
 
@@ -596,6 +652,257 @@ object FastAudioTagReader {
             channels = channels,
         )
     }
+
+    // ── Ogg Vorbis / Opus (OggS pages -> VorbisComment / OpusTags) ───────
+
+    internal fun readOgg(stream: InputStream): FastTags? {
+        val buf = readUpTo(stream, 64 * 1024)
+        if (buf.size < 32) return null
+        if (buf[0] != 'O'.code.toByte() || buf[1] != 'g'.code.toByte() ||
+            buf[2] != 'g'.code.toByte() || buf[3] != 'S'.code.toByte()
+        ) return null
+
+        val opusIdx = indexOfBytes(buf, byteArrayOf('O'.code.toByte(), 'p'.code.toByte(), 'u'.code.toByte(), 's'.code.toByte(), 'T'.code.toByte(), 'a'.code.toByte(), 'g'.code.toByte(), 's'.code.toByte()))
+        val vorbisIdx = if (opusIdx < 0) indexOfBytes(buf, byteArrayOf(0x03, 'v'.code.toByte(), 'o'.code.toByte(), 'r'.code.toByte(), 'b'.code.toByte(), 'i'.code.toByte(), 's'.code.toByte())) else -1
+        val commentOffset = when {
+            opusIdx >= 0 -> opusIdx + 8
+            vorbisIdx >= 0 -> vorbisIdx + 7
+            else -> return null
+        }
+        if (commentOffset + 8 > buf.size) return null
+        val comments = parseVorbisComment(buf.copyOfRange(commentOffset, buf.size))
+        if (comments.isEmpty()) return null
+
+        val r128Track = comments["R128_TRACK_GAIN"]?.trim()?.toIntOrNull()?.let { it / 256.0f + 5.0f }
+        val r128Album = comments["R128_ALBUM_GAIN"]?.trim()?.toIntOrNull()?.let { it / 256.0f + 5.0f }
+        return FastTags(
+            title = comments["TITLE"],
+            artist = comments["ARTIST"],
+            album = comments["ALBUM"],
+            albumArtist = comments["ALBUMARTIST"] ?: comments["ALBUM ARTIST"],
+            trackNumber = parseNumber(comments["TRACKNUMBER"]),
+            discNumber = parseNumber(comments["DISCNUMBER"]),
+            genre = comments["GENRE"],
+            year = parseYear(comments["DATE"] ?: comments["YEAR"]),
+            replayGainTrackDb = parseReplayGainDb(comments["REPLAYGAIN_TRACK_GAIN"]) ?: r128Track,
+            replayGainAlbumDb = parseReplayGainDb(comments["REPLAYGAIN_ALBUM_GAIN"]) ?: r128Album,
+            replayGainTrackPeak = parseReplayGainPeak(comments["REPLAYGAIN_TRACK_PEAK"]),
+            replayGainAlbumPeak = parseReplayGainPeak(comments["REPLAYGAIN_ALBUM_PEAK"]),
+        )
+    }
+
+    // ── MP4 / M4A (moov -> udta -> meta -> ilst atoms) ────────────────────
+
+    internal fun readMp4(stream: InputStream): FastTags? {
+        val buf = readUpTo(stream, MAX_HEADER_BYTES)
+        if (buf.size < 16) return null
+        val ilstStart = indexOfBytes(buf, byteArrayOf('i'.code.toByte(), 'l'.code.toByte(), 's'.code.toByte(), 't'.code.toByte()))
+        if (ilstStart < 4) return null
+        val ilstSize = be32(buf, ilstStart - 4)
+        if (ilstSize <= 8) return null
+        val ilstEnd = (ilstStart - 4 + ilstSize).coerceAtMost(buf.size)
+
+        var title: String? = null
+        var artist: String? = null
+        var album: String? = null
+        var albumArtist: String? = null
+        var genre: String? = null
+        var year: Int? = null
+        var trackNumber: Int? = null
+        var discNumber: Int? = null
+        var rgTrackDb: Float? = null
+        var rgAlbumDb: Float? = null
+        var rgTrackPeak: Float? = null
+        var rgAlbumPeak: Float? = null
+
+        var pos = ilstStart + 4
+        while (pos + 8 <= ilstEnd) {
+            val atomSize = be32(buf, pos)
+            if (atomSize < 8 || pos + atomSize > ilstEnd) break
+            val atomType = String(buf, pos + 4, 4, Charsets.ISO_8859_1)
+            val atomEnd = pos + atomSize
+            when (atomType) {
+                "\u00A9nam" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { title = it }
+                "\u00A9ART" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { artist = it }
+                "\u00A9alb" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { album = it }
+                "aART" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { albumArtist = it }
+                "\u00A9gen" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { genre = it }
+                "\u00A9day" -> parseYear(readMp4DataText(buf, pos + 8, atomEnd))?.let { year = it }
+                "trkn" -> readMp4PairFirst(buf, pos + 8, atomEnd)?.let { trackNumber = it }
+                "disk" -> readMp4PairFirst(buf, pos + 8, atomEnd)?.let { discNumber = it }
+                "----" -> readMp4Freeform(buf, pos + 8, atomEnd)?.let { (name, value) ->
+                    when (name.uppercase(Locale.ROOT)) {
+                        "REPLAYGAIN_TRACK_GAIN" -> parseReplayGainDb(value)?.let { rgTrackDb = it }
+                        "REPLAYGAIN_ALBUM_GAIN" -> parseReplayGainDb(value)?.let { rgAlbumDb = it }
+                        "REPLAYGAIN_TRACK_PEAK" -> parseReplayGainPeak(value)?.let { rgTrackPeak = it }
+                        "REPLAYGAIN_ALBUM_PEAK" -> parseReplayGainPeak(value)?.let { rgAlbumPeak = it }
+                    }
+                }
+            }
+            pos = atomEnd
+        }
+
+        if (title == null && artist == null && album == null && genre == null &&
+            year == null && rgTrackDb == null && rgAlbumDb == null
+        ) return null
+        return FastTags(
+            title = title,
+            artist = artist,
+            album = album,
+            albumArtist = albumArtist,
+            trackNumber = trackNumber,
+            discNumber = discNumber,
+            genre = genre,
+            year = year,
+            replayGainTrackDb = rgTrackDb,
+            replayGainAlbumDb = rgAlbumDb,
+            replayGainTrackPeak = rgTrackPeak,
+            replayGainAlbumPeak = rgAlbumPeak,
+        )
+    }
+
+    private fun readMp4DataText(buf: ByteArray, start: Int, end: Int): String? {
+        var pos = start
+        while (pos + 16 <= end) {
+            val sz = be32(buf, pos)
+            if (sz < 16 || pos + sz > end) break
+            if (String(buf, pos + 4, 4, Charsets.ISO_8859_1) == "data") {
+                return String(buf, pos + 16, sz - 16, Charsets.UTF_8)
+                    .trim { it == '\u0000' || it.isWhitespace() }
+                    .takeIf { it.isNotEmpty() }
+            }
+            pos += sz
+        }
+        return null
+    }
+
+    private fun readMp4PairFirst(buf: ByteArray, start: Int, end: Int): Int? {
+        var pos = start
+        while (pos + 20 <= end) {
+            val sz = be32(buf, pos)
+            if (sz < 20 || pos + sz > end) break
+            if (String(buf, pos + 4, 4, Charsets.ISO_8859_1) == "data") {
+                val n = ((buf[pos + 18].toInt() and 0xFF) shl 8) or (buf[pos + 19].toInt() and 0xFF)
+                return n.takeIf { it in 1..999 }
+            }
+            pos += sz
+        }
+        return null
+    }
+
+    private fun readMp4Freeform(buf: ByteArray, start: Int, end: Int): Pair<String, String>? {
+        var name: String? = null
+        var value: String? = null
+        var pos = start
+        while (pos + 12 <= end) {
+            val sz = be32(buf, pos)
+            if (sz < 12 || pos + sz > end) break
+            val type = String(buf, pos + 4, 4, Charsets.ISO_8859_1)
+            when (type) {
+                "name" -> name = String(buf, pos + 12, sz - 12, Charsets.UTF_8).trim { it == '\u0000' || it.isWhitespace() }
+                "data" -> if (sz > 16) {
+                    value = String(buf, pos + 16, sz - 16, Charsets.UTF_8).trim { it == '\u0000' || it.isWhitespace() }
+                }
+            }
+            pos += sz
+        }
+        return if (!name.isNullOrEmpty() && !value.isNullOrEmpty()) name to value else null
+    }
+
+    private fun decodeId3Txxx(data: ByteArray, offset: Int, length: Int): Pair<String, String>? {
+        if (length <= 2) return null
+        val encoding = data[offset].toInt() and 0xFF
+        val bodyStart = offset + 1
+        val bodyEnd = offset + length
+        val isUtf16 = encoding == 1 || encoding == 2
+        val charset = when (encoding) {
+            0 -> Charsets.ISO_8859_1
+            1 -> Charsets.UTF_16
+            2 -> Charsets.UTF_16BE
+            else -> Charsets.UTF_8
+        }
+        var split = -1
+        if (isUtf16) {
+            var i = bodyStart
+            while (i + 1 < bodyEnd) {
+                if (data[i] == 0.toByte() && data[i + 1] == 0.toByte()) {
+                    split = i
+                    break
+                }
+                i += 2
+            }
+        } else {
+            for (i in bodyStart until bodyEnd) {
+                if (data[i] == 0.toByte()) {
+                    split = i
+                    break
+                }
+            }
+        }
+        if (split <= bodyStart) return null
+        val valStart = split + if (isUtf16) 2 else 1
+        if (valStart >= bodyEnd) return null
+        val desc = runCatching {
+            String(data, bodyStart, split - bodyStart, charset).trim { it == '\u0000' || it.isWhitespace() }
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+        val value = runCatching {
+            String(data, valStart, bodyEnd - valStart, charset).trim { it == '\u0000' || it.isWhitespace() }
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+        return desc to value
+    }
+
+    internal fun parseYear(raw: String?): Int? {
+        val text = raw?.trim() ?: return null
+        val match = YEAR_REGEX.find(text) ?: return null
+        return match.value.toIntOrNull()?.takeIf { it in 1000..2999 }
+    }
+
+    internal fun cleanId3Genre(raw: String?): String? {
+        val text = raw?.trim()?.takeIf { it.isNotEmpty() && it != "<unknown>" } ?: return null
+        val stripped = text.replace(ID3_GENRE_NUM_PREFIX, "").trim()
+        return stripped.takeIf { it.isNotEmpty() }
+    }
+
+    internal fun parseReplayGainDb(raw: String?): Float? {
+        val text = raw?.trim() ?: return null
+        val cleaned = text.replace("dB", "", ignoreCase = true).trim()
+        val parsed = cleaned.toFloatOrNull() ?: return null
+        if (!parsed.isFinite() || parsed < -40f || parsed > 40f) return null
+        return parsed
+    }
+
+    internal fun parseReplayGainPeak(raw: String?): Float? {
+        val parsed = raw?.trim()?.toFloatOrNull() ?: return null
+        if (!parsed.isFinite() || parsed <= 0f || parsed > 4f) return null
+        return parsed
+    }
+
+    private fun readUpTo(stream: InputStream, maxBytes: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream(minOf(maxBytes, 16 * 1024))
+        val chunk = ByteArray(8 * 1024)
+        var remaining = maxBytes
+        while (remaining > 0) {
+            val n = stream.read(chunk, 0, minOf(chunk.size, remaining))
+            if (n <= 0) break
+            out.write(chunk, 0, n)
+            remaining -= n
+        }
+        return out.toByteArray()
+    }
+
+    private fun indexOfBytes(haystack: ByteArray, needle: ByteArray): Int {
+        if (needle.isEmpty() || haystack.size < needle.size) return -1
+        outer@ for (i in 0..(haystack.size - needle.size)) {
+            for (j in needle.indices) {
+                if (haystack[i + j] != needle[j]) continue@outer
+            }
+            return i
+        }
+        return -1
+    }
+
+    private val YEAR_REGEX = Regex("\\b(1\\d{3}|2\\d{3})\\b")
+    private val ID3_GENRE_NUM_PREFIX = Regex("^\\(\\d+\\)\\s*")
 
     // ── Byte helpers ──────────────────────────────────────────────────────
 

@@ -1730,7 +1730,15 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">Добавить в Понравившиеся треки</string>
+    <string name="local_tab_genres">Жанры</string>
+    <string name="local_tab_years">Годы</string>
+    <string name="local_recently_played">Недавно воспроизведённые</string>
+    <string name="local_recently_played_note">Последние воспроизведённые треки: %1$d</string>
+    <string name="local_most_played">Часто воспроизводимые</string>
+    <string name="local_most_played_note">Топ %1$d самых популярных треков</string>
+    <string name="local_unknown_genre">Неизвестный жанр</string>
+    <string name="local_unknown_year">Неизвестный год</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

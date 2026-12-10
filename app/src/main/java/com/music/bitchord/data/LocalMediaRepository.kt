@@ -513,6 +513,8 @@ object LocalMediaRepository {
         var durationMs = fastTags?.durationMs ?: 0L
         var trackNumber = fastTags?.trackNumber
         var discNumber = fastTags?.discNumber
+        var genre = fastTags?.genre
+        var year = fastTags?.year
         var hasVideo = false
 
         // Fall back to MediaMetadataRetriever for containers FastAudioTagReader
@@ -550,6 +552,13 @@ object LocalMediaRepository {
                         )
                         discNumber = discNumber ?: trackNumberFromTag(
                             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER),
+                        )
+                        genre = genre ?: FastAudioTagReader.cleanId3Genre(
+                            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE).cleanTag(),
+                        )
+                        year = year ?: FastAudioTagReader.parseYear(
+                            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
+                                ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE),
                         )
                     }
                 } finally {
@@ -606,6 +615,12 @@ object LocalMediaRepository {
             localChannels = channels,
             localFormat = formatLabel,
             localFileSizeBytes = item.sizeBytes.takeIf { it > 0L },
+            localGenre = genre,
+            localYear = year,
+            localReplayGainTrackDb = fastTags?.replayGainTrackDb,
+            localReplayGainAlbumDb = fastTags?.replayGainAlbumDb,
+            localReplayGainTrackPeak = fastTags?.replayGainTrackPeak,
+            localReplayGainAlbumPeak = fastTags?.replayGainAlbumPeak,
         )
         return LocalArtwork.decorateOne(
             song = baseSong,
@@ -623,7 +638,7 @@ object LocalMediaRepository {
         val ext = song.localPath?.substringAfterLast('.', "")?.lowercase(Locale.ROOT).orEmpty()
         val formatLabel = ext.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT)
         val file = song.localPath?.let(::File)?.takeIf { it.canRead() }
-        val fast = if (file != null && ext in setOf("flac", "wav", "aiff", "aif", "dsf")) {
+        val fast = if (file != null && ext in setOf("flac", "mp3", "ogg", "oga", "opus", "m4a", "mp4", "alac", "aac", "wav", "aiff", "aif", "dsf")) {
             FastAudioTagReader.readFile(file)
         } else {
             null
@@ -639,6 +654,12 @@ object LocalMediaRepository {
             localChannels = ch,
             localFormat = formatLabel ?: song.localFormat,
             localFileSizeBytes = sizeBytes.takeIf { it > 0L } ?: song.localFileSizeBytes,
+            localGenre = song.localGenre ?: fast?.genre,
+            localYear = song.localYear ?: fast?.year,
+            localReplayGainTrackDb = song.localReplayGainTrackDb ?: fast?.replayGainTrackDb,
+            localReplayGainAlbumDb = song.localReplayGainAlbumDb ?: fast?.replayGainAlbumDb,
+            localReplayGainTrackPeak = song.localReplayGainTrackPeak ?: fast?.replayGainTrackPeak,
+            localReplayGainAlbumPeak = song.localReplayGainAlbumPeak ?: fast?.replayGainAlbumPeak,
         )
     }
 
@@ -687,7 +708,7 @@ object LocalMediaRepository {
 
         context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            if (Build.VERSION.SDK_INT >= 30) AUDIO_PROJECTION else AUDIO_PROJECTION.dropLast(1).toTypedArray(),
+            if (Build.VERSION.SDK_INT >= 30) AUDIO_PROJECTION_API30 else AUDIO_PROJECTION_BASE,
             selection,
             selectionArgs,
             sortOrder,
@@ -924,7 +945,7 @@ object LocalMediaRepository {
     private fun canonicalKey(path: String): String =
         runCatching { File(path).canonicalPath }.getOrDefault(path).normalizedPath()
 
-    private val AUDIO_PROJECTION = arrayOf(
+    private val AUDIO_PROJECTION_BASE = arrayOf(
         MediaStore.Audio.Media._ID,
         MediaStore.Audio.Media.DISPLAY_NAME,
         MediaStore.Audio.Media.TITLE,
@@ -936,11 +957,16 @@ object LocalMediaRepository {
         MediaStore.Audio.Media.DATE_ADDED,
         MediaStore.Audio.Media.DATE_MODIFIED,
         MediaStore.Audio.Media.TRACK,
+        MediaStore.Audio.Media.YEAR,
+    )
+
+    private val AUDIO_PROJECTION_API30 = AUDIO_PROJECTION_BASE + arrayOf(
         "album_artist",
+        "genre",
     )
 
     /**
-     * Where [AUDIO_PROJECTION]'s columns landed in one cursor, looked up once
+     * Where [AUDIO_PROJECTION_BASE]/[AUDIO_PROJECTION_API30]'s columns landed in one cursor, looked up once
      * rather than per row — and the one reading of a row into a [Song], so a
      * file opened from a file manager comes out exactly as the same file does
      * in Local Music. That sameness is what lets a like or a playlist entry
@@ -958,7 +984,9 @@ object LocalMediaRepository {
         val dateAdded = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
         val dateModified = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
         val track = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
+        val year = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
         val albumArtist = cursor.getColumnIndex("album_artist")
+        val genre = cursor.getColumnIndex("genre")
 
         fun song(cursor: Cursor, videoIdByUri: Map<String, String>): Song {
             val rowId = cursor.getLong(id)
@@ -988,6 +1016,8 @@ object LocalMediaRepository {
                 trackNumber = trackNumber,
                 localAlbumArtist = albumArtist.takeIf { it >= 0 }?.let { cursor.getString(it).cleanTag() },
                 localDiscNumber = track.takeIf { it >= 0 }?.let { cursor.getInt(it) / 1000 }?.takeIf { it > 0 },
+                localGenre = genre.takeIf { it >= 0 }?.let { FastAudioTagReader.cleanId3Genre(cursor.getString(it).cleanTag()) },
+                localYear = year.takeIf { it >= 0 && !cursor.isNull(it) }?.let { cursor.getInt(it).takeIf { y -> y in 1000..2999 } },
             )
         }
     }
@@ -1097,7 +1127,7 @@ object LocalMediaRepository {
                 Triple(MediaStore.getMediaUri(context, uri) ?: return@runCatching null, null, null)
             else -> return@runCatching null
         }
-        resolver.query(target, if (Build.VERSION.SDK_INT >= 30) AUDIO_PROJECTION else AUDIO_PROJECTION.dropLast(1).toTypedArray(), selection, args, null)?.use { cursor ->
+        resolver.query(target, if (Build.VERSION.SDK_INT >= 30) AUDIO_PROJECTION_API30 else AUDIO_PROJECTION_BASE, selection, args, null)?.use { cursor ->
             if (!cursor.moveToFirst()) return@use null
             val videoIdByUri = Downloads.videoIdByUri()
             AudioColumns(cursor).song(cursor, videoIdByUri)
@@ -1293,6 +1323,8 @@ object LocalMediaRepository {
         var trackNumber: Int? = null
         var albumArtist: String? = null
         var discNumber: Int? = null
+        var genre: String? = null
+        var year: Int? = null
         var embeddedArt: String? = null
 
         runCatching {
@@ -1312,6 +1344,13 @@ object LocalMediaRepository {
                 trackNumber = trackNumberFromTag(metaTrack)
                 albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST).cleanTag()
                 discNumber = trackNumberFromTag(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER))
+                genre = FastAudioTagReader.cleanId3Genre(
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE).cleanTag(),
+                )
+                year = FastAudioTagReader.parseYear(
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
+                        ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE),
+                )
                 if (scanned?.artworkUrl == null) {
                     embeddedArt = cachedEmbeddedArt(
                         java.io.File(context.cacheDir, EMBEDDED_ART_DIR),
@@ -1337,6 +1376,8 @@ object LocalMediaRepository {
             trackNumber = trackNumber,
             localAlbumArtist = albumArtist,
             localDiscNumber = discNumber,
+            localGenre = genre,
+            localYear = year,
         )
     }
 

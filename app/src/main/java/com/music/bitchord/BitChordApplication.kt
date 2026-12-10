@@ -186,6 +186,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices.installForegroundPrompt(this)
         ListenTogether.init(this)
         LastPlayed.init(this)
+        com.music.bitchord.data.LocalPlayHistory.init(this)
         BoundedContextPersistence.init(this)
         com.music.bitchord.playback.PartyPersonalQueueStash.init(this)
         OriginalVersion.init(this)
