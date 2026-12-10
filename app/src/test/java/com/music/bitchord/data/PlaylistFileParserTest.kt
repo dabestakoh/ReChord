@@ -178,4 +178,37 @@ class PlaylistFileParserTest {
         val cp1252 = "Caf\u00E9.flac".toByteArray(java.nio.charset.Charset.forName("windows-1252"))
         assertEquals("Caf\u00E9.flac", PlaylistFileParser.decodePlaylistBytes(cp1252))
     }
+
+    @Test
+    fun `formatM3u8 writes valid EXTINF and excludes cue from auto import`() {
+        org.junit.Assert.assertFalse("cue" in PlaylistFileParser.AUTO_IMPORT_PLAYLIST_EXTENSIONS)
+        org.junit.Assert.assertTrue("m3u8" in PlaylistFileParser.AUTO_IMPORT_PLAYLIST_EXTENSIONS)
+        val tracks = listOf(
+            Song(
+                videoId = "1",
+                title = "Track One",
+                artist = "Artist A",
+                thumbnailUrl = null,
+                durationText = "3:45",
+                localUri = "content://1",
+                localPath = "/storage/emulated/0/Music/01.flac",
+            ),
+            Song(
+                videoId = "2",
+                title = "Track Two",
+                artist = "Artist B",
+                thumbnailUrl = null,
+                durationText = "1:02:05",
+                localUri = "content://2",
+                localPath = null,
+            ),
+        )
+        val m3u8 = PlaylistFileParser.formatM3u8(tracks)
+        val lines = m3u8.lines().filter { it.isNotEmpty() }
+        assertEquals("#EXTM3U", lines[0])
+        assertEquals("#EXTINF:225,Artist A - Track One", lines[1])
+        assertEquals("/storage/emulated/0/Music/01.flac", lines[2])
+        assertEquals("#EXTINF:3725,Artist B - Track Two", lines[3])
+        assertEquals("content://2", lines[4])
+    }
 }

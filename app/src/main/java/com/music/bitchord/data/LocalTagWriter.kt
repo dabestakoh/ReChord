@@ -74,6 +74,8 @@ object LocalTagWriter {
             localAlbumArtist = tags.albumArtist.trim().ifBlank { null },
             trackNumber = tags.trackNumber,
             localDiscNumber = tags.discNumber,
+            localGenre = tags.genre.trim().ifBlank { null },
+            localYear = FastAudioTagReader.parseYear(tags.year),
         )
         val ext = songExtension(song)
         val file = song.localPath?.let(::File)?.takeIf { it.exists() && it.isFile }
@@ -135,6 +137,8 @@ object LocalTagWriter {
                 albumArtist = updatedSong.localAlbumArtist,
                 trackNumber = tags.trackNumber,
                 discNumber = tags.discNumber,
+                genre = updatedSong.localGenre,
+                year = updatedSong.localYear,
             ),
         )
         LocalLibraryIndex.updateSongInPlace(context, updatedSong)

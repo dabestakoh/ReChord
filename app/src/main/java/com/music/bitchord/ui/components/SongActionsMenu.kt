@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -139,6 +141,7 @@ fun SongActionsMenu(
      */
     onRemoveFromLibrary: (() -> Unit)? = null,
     onEditTags: (() -> Unit)? = null,
+    onOpenFolder: (() -> Unit)? = null,
     onDeleteFromDevice: (() -> Unit)? = null,
     showSleepTimer: Boolean = false,
     /**
@@ -451,6 +454,17 @@ fun SongActionsMenu(
                 accent = palette.accent,
                 description = song.artist.takeIf { it.isNotBlank() },
             ) { onOpenArtist(id) }
+        }
+        onOpenFolder?.let { openDir ->
+            val folderLabel = song.localPath?.replace('\\', '/')?.substringBeforeLast('/', "")
+                ?.substringAfterLast('/')?.takeIf { it.isNotEmpty() }
+            ActionRow(
+                icon = androidx.compose.material.icons.Icons.Rounded.Folder,
+                label = stringResource(R.string.local_open_folder),
+                accent = palette.accent,
+                description = folderLabel,
+                onClick = openDir,
+            )
         }
         ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
             showingSongInfo = true

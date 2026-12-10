@@ -189,6 +189,14 @@ enum class LocalMusicSort {
     TITLE_DESC,
     DATE_ADDED,
     DATE_ADDED_OLDEST,
+    ARTIST_ASC,
+    ALBUM_ASC,
+    YEAR_DESC,
+    YEAR_ASC,
+    DURATION_DESC,
+    DURATION_ASC,
+    FILENAME_ASC,
+    SAMPLE_RATE_DESC,
 }
 
 /** Whether Local Music uses the A–Z letter index rail or a continuous fast scroll bar. */
@@ -230,6 +238,8 @@ data class LocalTagOverride(
     val albumArtist: String? = null,
     val trackNumber: Int? = null,
     val discNumber: Int? = null,
+    val genre: String? = null,
+    val year: Int? = null,
 )
 
 /**

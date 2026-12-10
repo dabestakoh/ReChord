@@ -225,9 +225,49 @@ enum class LocalFolderTab {
 
     val sortOptions: List<LocalMusicSort>
         get() = when (this) {
+            SONGS, HI_RES -> listOf(
+                LocalMusicSort.TITLE_ASC,
+                LocalMusicSort.TITLE_DESC,
+                LocalMusicSort.ARTIST_ASC,
+                LocalMusicSort.ALBUM_ASC,
+                LocalMusicSort.YEAR_DESC,
+                LocalMusicSort.YEAR_ASC,
+                LocalMusicSort.DATE_ADDED,
+                LocalMusicSort.DATE_ADDED_OLDEST,
+                LocalMusicSort.DURATION_DESC,
+                LocalMusicSort.DURATION_ASC,
+                LocalMusicSort.FILENAME_ASC,
+                LocalMusicSort.SAMPLE_RATE_DESC,
+            )
+            ALBUMS -> listOf(
+                LocalMusicSort.TITLE_ASC,
+                LocalMusicSort.TITLE_DESC,
+                LocalMusicSort.ARTIST_ASC,
+                LocalMusicSort.YEAR_DESC,
+                LocalMusicSort.YEAR_ASC,
+                LocalMusicSort.DATE_ADDED,
+                LocalMusicSort.DATE_ADDED_OLDEST,
+            )
+            ARTISTS, ALBUM_ARTISTS, GENRES, FOLDERS -> listOf(
+                LocalMusicSort.TITLE_ASC,
+                LocalMusicSort.TITLE_DESC,
+                LocalMusicSort.DATE_ADDED,
+                LocalMusicSort.DATE_ADDED_OLDEST,
+            )
+            YEARS -> listOf(
+                LocalMusicSort.YEAR_DESC,
+                LocalMusicSort.YEAR_ASC,
+                LocalMusicSort.DATE_ADDED,
+                LocalMusicSort.DATE_ADDED_OLDEST,
+            )
             PLAYLISTS -> listOf(LocalMusicSort.TITLE_ASC, LocalMusicSort.TITLE_DESC)
+            RECENTLY_ADDED -> listOf(
+                LocalMusicSort.DATE_ADDED,
+                LocalMusicSort.DATE_ADDED_OLDEST,
+                LocalMusicSort.TITLE_ASC,
+                LocalMusicSort.TITLE_DESC,
+            )
             RECENTLY_PLAYED, MOST_PLAYED -> emptyList()
-            else -> LocalMusicSort.entries
         }
 
     fun categoryBrowseId(): String = "$CATEGORY_PREFIX$name"
@@ -276,6 +316,7 @@ class LocalFolderState {
     fun sortFor(view: LocalFolderTab, legacySongsSort: LocalMusicSort = LocalMusicSort.TITLE_ASC): LocalMusicSort =
         groupSorts[view] ?: when (view) {
             LocalFolderTab.RECENTLY_ADDED -> LocalMusicSort.DATE_ADDED
+            LocalFolderTab.YEARS -> LocalMusicSort.YEAR_DESC
             LocalFolderTab.SONGS -> legacySongsSort
             else -> LocalMusicSort.TITLE_ASC
         }
@@ -419,7 +460,7 @@ fun rememberLocalFolderGroups(
                 }
                 base.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
             }
-            LocalFolderTab.FOLDERS -> LocalGroups.foldersOf(groupRoot, tracks, volumeLabels, externalFallback)
+            LocalFolderTab.FOLDERS -> LocalGroups.folderRootsOf(groupRoot, tracks, volumeLabels, externalFallback)
         }
     }
 
@@ -458,8 +499,9 @@ fun rememberLocalFolderGroups(
             sortedFor(tab, input, sortFor(tab))
         } else null
 
-    val syncFiltered = remember(cachedForTab, query) {
+    val syncFiltered = remember(cachedForTab, query, tab) {
         when {
+            tab == LocalFolderTab.FOLDERS && query.isNotBlank() -> null
             cachedForTab == null -> null
             query.isBlank() -> cachedForTab
             cachedForTab.size <= 400 -> {
@@ -476,10 +518,17 @@ fun rememberLocalFolderGroups(
         input = input,
         initialRows = syncFiltered,
     ) { pending ->
-        val base = sortedFor(tab, pending, sort)
-        if (query.isBlank()) base else {
+        if (tab == LocalFolderTab.FOLDERS && query.isNotBlank()) {
+            // Search across ALL nested folders so typing a subfolder name always finds it.
             val term = com.music.bitchord.data.SearchTerm(query)
-            base.filter { term.matches(it.title) || term.matches(it.subtitle) }
+            LocalGroups.foldersOf(groupRoot, pending.first, volumeLabels, externalFallback)
+                .filter { term.matches(it.title) || term.matches(it.subtitle) }
+        } else {
+            val base = sortedFor(tab, pending, sort)
+            if (query.isBlank()) base else {
+                val term = com.music.bitchord.data.SearchTerm(query)
+                base.filter { term.matches(it.title) || term.matches(it.subtitle) }
+            }
         }
     }
     val result = if (songs.isEmpty() && tab != LocalFolderTab.PLAYLISTS) syncFiltered.orEmpty() else prepared
@@ -1238,6 +1287,62 @@ internal fun rememberLocalPlaylistImportLauncher(): () -> Unit {
     }
 }
 
+/** SAF Save-document launcher for exporting a local playlist as UTF-8 `.m3u8`. */
+@Composable
+internal fun rememberLocalPlaylistExportLauncher(): (String, String, List<Song>) -> Unit {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var pendingBrowseId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingName by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Playlist") }
+    var pendingFallbackSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("audio/x-mpegurl"),
+    ) { uri ->
+        val browseId = pendingBrowseId
+        val name = pendingName
+        val fallbackSongs = pendingFallbackSongs
+        pendingBrowseId = null
+        pendingFallbackSongs = emptyList()
+        if (uri == null) return@rememberLauncherForActivityResult
+        // Re-resolve live playlist tracks from OfflinePlaylists so Activity recreation during SAF dialog still exports.
+        val songs = browseId?.let { OfflinePlaylists.get(it)?.songs }?.takeIf { it.isNotEmpty() } ?: fallbackSongs
+        if (songs.isEmpty()) {
+            android.widget.Toast.makeText(
+                context,
+                context.getString(R.string.export_playlist_failed),
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val ok = com.music.bitchord.data.PlaylistFileParser.exportToUri(context, uri, songs)
+            val msg = if (ok) {
+                context.getString(R.string.export_playlist_success, name)
+            } else {
+                context.getString(R.string.export_playlist_failed)
+            }
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    return { browseId, title, songs ->
+        if (songs.isNotEmpty()) {
+            val safeName = title.trim().ifEmpty { "Playlist" }.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            pendingBrowseId = browseId
+            pendingName = title.trim().ifEmpty { "Playlist" }
+            pendingFallbackSongs = songs
+            runCatching { launcher.launch("$safeName.m3u8") }.onFailure {
+                pendingBrowseId = null
+                pendingFallbackSongs = emptyList()
+                android.widget.Toast.makeText(
+                    context,
+                    context.getString(R.string.export_playlist_failed),
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+}
+
 /**
  * [items] as rows of [columns] cards, each row one item of the page's list.
  * A short last row keeps its cards the width of the rest rather than
@@ -1967,4 +2072,12 @@ internal fun LocalMusicSort.localizedLabel(): String = when (this) {
     LocalMusicSort.TITLE_DESC -> stringResource(R.string.sort_title_descending)
     LocalMusicSort.DATE_ADDED -> stringResource(R.string.sort_date_added)
     LocalMusicSort.DATE_ADDED_OLDEST -> stringResource(R.string.sort_date_added_oldest)
+    LocalMusicSort.ARTIST_ASC -> stringResource(R.string.sort_artist)
+    LocalMusicSort.ALBUM_ASC -> stringResource(R.string.sort_album)
+    LocalMusicSort.YEAR_DESC -> stringResource(R.string.sort_year_newest)
+    LocalMusicSort.YEAR_ASC -> stringResource(R.string.sort_year_oldest)
+    LocalMusicSort.DURATION_DESC -> stringResource(R.string.sort_duration_longest)
+    LocalMusicSort.DURATION_ASC -> stringResource(R.string.sort_duration_shortest)
+    LocalMusicSort.FILENAME_ASC -> stringResource(R.string.sort_filename)
+    LocalMusicSort.SAMPLE_RATE_DESC -> stringResource(R.string.sort_sample_rate)
 }

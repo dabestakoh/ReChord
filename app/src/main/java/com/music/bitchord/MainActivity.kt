@@ -852,6 +852,7 @@ private fun BitChordApp(
     var offlinePlaylistTarget by remember { mutableStateOf<List<Song>>(emptyList()) }
     var creatingOfflinePlaylist by remember { mutableStateOf(false) }
     val importLocalPlaylist = com.music.bitchord.ui.screens.rememberLocalPlaylistImportLauncher()
+    val exportLocalPlaylist = com.music.bitchord.ui.screens.rememberLocalPlaylistExportLauncher()
     var showSpotifyImportDialog by remember { mutableStateOf(false) }
     // Which album or playlist the collection menu is open on, or null when it
     // is shut. One slot for every surface that can open it — the shelves on
@@ -956,7 +957,7 @@ private fun BitChordApp(
     // The reorder list lives on its playlist's page; leaving that page by any
     // route — Back, a tab, another page over it — puts the list away with it.
     LaunchedEffect(detail?.browseId) {
-        if (reorderTarget?.browseId != detail?.browseId) reorderTarget = null
+        if (reorderTarget?.effectiveBrowseId() != detail?.browseId) reorderTarget = null
     }
 
     SystemBarIcons(
@@ -3439,7 +3440,7 @@ private fun BitChordApp(
                                 )
                             }
                             // This page's songs being rearranged, drawn in place of its list.
-                            val reordering = reorderTarget?.takeIf { it.browseId == page.browseId }
+                            val reordering = reorderTarget?.takeIf { it.effectiveBrowseId() == page.browseId }
                             DetailScreen(
                                 page = page,
                                 currentSong = player.song,
@@ -3530,6 +3531,19 @@ private fun BitChordApp(
                                 onRefreshPlaylist = if (com.music.bitchord.data.PlaylistSnapshotCache.isPlaylist(page.browseId)) {
                                     { viewModel.refreshPlaylist(page.browseId) }
                                 } else null,
+                                onOpenLocalGroup = { group ->
+                                    if (group.songs.isEmpty()) {
+                                        viewModel.openDetail(
+                                            browseId = group.browseId,
+                                            title = group.title,
+                                            subtitle = group.subtitle,
+                                            thumbnailUrl = group.thumbnailUrl,
+                                            type = group.type,
+                                        )
+                                    } else {
+                                        viewModel.openLocalGroup(group)
+                                    }
+                                },
                                 reorder = if (reordering != null) {
                                     { palette ->
                                         DetailReorderContent(
@@ -4783,6 +4797,14 @@ private fun BitChordApp(
                 } else {
                     null
                 },
+                onOpenFolder = if (song.localPath != null) {
+                    {
+                        songActions = null
+                        openLocalFolderFor(viewModel, song)
+                    }
+                } else {
+                    null
+                },
                 onDeleteFromDevice = if (song.localUri != null && (song.videoId.startsWith("content://") || song.videoId.startsWith("file://"))) {
                     {
                         songActions = null
@@ -5677,6 +5699,35 @@ private fun BitChordApp(
                                 onFailure = { UiState.Error(context.getString(R.string.failed)) },
                             )
                         }
+                    }
+                } ?: OfflinePlaylists.get(target.browseId)?.takeIf { it.songs.size > 1 }?.let { offline ->
+                    {
+                        browseActions = null
+                        val offlineUserPlaylist = UserPlaylist(
+                            playlistId = offline.browseId,
+                            title = offline.title,
+                            subtitle = "",
+                            thumbnailUrl = target.thumbnailUrl,
+                        )
+                        if (detail?.browseId != offline.browseId) {
+                            viewModel.openDetail(
+                                browseId = offline.browseId,
+                                title = offline.title,
+                                subtitle = "",
+                                thumbnailUrl = target.thumbnailUrl,
+                                type = BrowseType.PLAYLIST,
+                            )
+                        }
+                        detailSearching = false
+                        reorderTarget = offlineUserPlaylist
+                        reorderEntries = UiState.Success(offline.songs)
+                        reorderSaving = false
+                    }
+                },
+                onExportPlaylist = OfflinePlaylists.get(target.browseId)?.takeIf { it.songs.isNotEmpty() }?.let { offline ->
+                    {
+                        browseActions = null
+                        exportLocalPlaylist(offline.browseId, offline.title, offline.songs)
                     }
                 },
                 onDelete = playlist?.let { p ->
@@ -7033,6 +7084,7 @@ private fun DetailReorderContent(
     onNotice: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     ReorderPlaylistPage(
         playlist = reordering,
         entries = reorderEntries,
@@ -7053,17 +7105,49 @@ private fun DetailReorderContent(
             }
         } else null,
         onSave = { original, reordered ->
-            onSetSaving(true)
-            viewModel.reorderPlaylist(reordering, original, reordered) { saved ->
-                onSetSaving(false)
-                onNotice(
-                    context.getString(
-                        if (saved) R.string.playlist_reordered else R.string.reorder_failed,
-                    ),
-                )
-                if (saved) onClearIfSame()
+            if (OfflinePlaylists.isOfflinePlaylist(reordering.playlistId)) {
+                onSetSaving(true)
+                scope.launch {
+                    val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        OfflinePlaylists.reorder(reordering.playlistId, reordered, originalSnapshot = original)
+                    }
+                    onSetSaving(false)
+                    onNotice(
+                        context.getString(
+                            if (saved) R.string.playlist_reordered else R.string.reorder_failed,
+                        ),
+                    )
+                    if (saved) onClearIfSame()
+                }
+            } else {
+                onSetSaving(true)
+                viewModel.reorderPlaylist(reordering, original, reordered) { saved ->
+                    onSetSaving(false)
+                    onNotice(
+                        context.getString(
+                            if (saved) R.string.playlist_reordered else R.string.reorder_failed,
+                        ),
+                    )
+                    if (saved) onClearIfSame()
+                }
             }
         },
+    )
+}
+
+private fun UserPlaylist.effectiveBrowseId(): String =
+    if (OfflinePlaylists.isOfflinePlaylist(playlistId)) playlistId else browseId
+
+private fun openLocalFolderFor(viewModel: MainViewModel, song: Song) {
+    val dir = LocalGroups.directoryOf(song) ?: return
+    val title = dir.substringAfterLast('/').ifEmpty { dir }
+    // Open by directory browseId so MainViewModel computes recursive songs off the UI thread.
+    viewModel.openDetail(
+        browseId = LocalGroups.directoryPageId("local:all", dir),
+        title = title,
+        subtitle = "",
+        thumbnailUrl = null,
+        type = BrowseType.PLAYLIST,
     )
 }
 

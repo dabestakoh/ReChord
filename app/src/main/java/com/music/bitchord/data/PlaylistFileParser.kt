@@ -7,6 +7,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.net.URLDecoder
 import java.util.Locale
 
@@ -398,6 +399,111 @@ internal object PlaylistFileParser {
     }
 
     private const val MAX_PLAYLIST_BYTES = 4 * 1024 * 1024
+
+    /** Extensions eligible for automatic scan-time playlist import (`.cue` is intentionally excluded). */
+    val AUTO_IMPORT_PLAYLIST_EXTENSIONS: Set<String> = setOf("m3u", "m3u8", "pls", "xspf", "wpl")
+
+    /**
+     * Auto-imports discovered `.m3u/.m3u8/.pls/.xspf/.wpl` files into [OfflinePlaylists]
+     * after a local scan completes. Skips `.cue` files, dismissed sources, and unchanged files.
+     */
+    suspend fun autoImportDiscovered(
+        context: Context,
+        playlistFiles: List<LocalMediaRepository.DiscoveredPlaylistFile>,
+        library: List<Song>,
+    ): Int = withContext(Dispatchers.IO) {
+        if (playlistFiles.isEmpty() || library.isEmpty()) return@withContext 0
+        var imported = 0
+        for (item in playlistFiles) {
+            val ext = item.displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+            if (ext !in AUTO_IMPORT_PLAYLIST_EXTENSIONS) continue
+            val sourceKey = item.path ?: item.uri
+            if (OfflinePlaylists.isSourceDismissed(sourceKey)) continue
+            val existing = OfflinePlaylists.findBySource(sourceKey)
+            if (existing != null && (existing.userModified || item.lastModifiedMs <= 0L || existing.sourceModifiedMs == item.lastModifiedMs)) {
+                continue
+            }
+            val bytes = readBoundedPlaylistBytes(context, item.path, item.uri) ?: continue
+            val content = decodePlaylistBytes(bytes)
+            val parsed = parse(content, item.displayName)
+            val result = matchAgainstLibrary(parsed, library, item.displayName)
+            if (result.matched.isEmpty()) continue
+            if (OfflinePlaylists.upsertAutoImported(
+                    sourceKey = sourceKey,
+                    sourceModifiedMs = item.lastModifiedMs,
+                    title = result.title,
+                    songs = result.matched,
+                ) != null
+            ) {
+                imported++
+            }
+        }
+        imported
+    }
+
+    private fun readBoundedPlaylistBytes(context: Context, path: String?, uri: String): ByteArray? {
+        val stream = runCatching {
+            val f = path?.let(::File)?.takeIf { it.exists() && it.isFile && it.canRead() }
+            if (f != null) {
+                if (f.length() > MAX_PLAYLIST_BYTES) return null
+                f.inputStream()
+            } else {
+                context.contentResolver.openInputStream(Uri.parse(uri))
+            }
+        }.getOrNull() ?: return null
+        return runCatching {
+            stream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_PLAYLIST_BYTES) return@use null
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
+            }
+        }.getOrNull()
+    }
+
+    /** Serializes [songs] as standard UTF-8 `#EXTM3U` lines with `#EXTINF` metadata. */
+    fun formatM3u8(songs: List<Song>): String = buildString {
+        append("#EXTM3U\n")
+        for (song in songs) {
+            val location = song.localPath?.takeIf { it.isNotBlank() }
+                ?: song.localUri?.takeIf { it.isNotBlank() }
+                ?: continue
+            val durationSec = parseDurationSeconds(song.durationText) ?: -1
+            val artist = song.artist.replace('\n', ' ').replace('\r', ' ').trim()
+            val title = song.title.replace('\n', ' ').replace('\r', ' ').trim()
+            append("#EXTINF:").append(durationSec).append(',').append(artist).append(" - ").append(title).append('\n')
+            append(location.replace('\n', ' ').replace('\r', ' ')).append('\n')
+        }
+    }
+
+    /** Writes [songs] as UTF-8 `.m3u8` to a user-picked SAF document [uri]. */
+    suspend fun exportToUri(context: Context, uri: Uri, songs: List<Song>): Boolean = withContext(Dispatchers.IO) {
+        val payload = formatM3u8(songs)
+        runCatching {
+            context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                out.write(payload.toByteArray(Charsets.UTF_8))
+                out.flush()
+                true
+            } ?: false
+        }.getOrDefault(false)
+    }
+
+    private fun parseDurationSeconds(text: String?): Int? {
+        if (text.isNullOrBlank()) return null
+        val parts = text.trim().split(':').mapNotNull { it.toIntOrNull() }
+        return when (parts.size) {
+            2 -> parts[0] * 60 + parts[1]
+            3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+            else -> null
+        }
+    }
 
     internal fun decodePlaylistBytes(bytes: ByteArray): String {
         if (bytes.size >= 3 &&

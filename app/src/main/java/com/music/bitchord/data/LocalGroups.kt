@@ -113,7 +113,14 @@ object LocalGroups {
             ALBUM -> folderSongs.filter { it.albumName == group.name }.sortedForAlbum()
             RELEASE -> folderSongs.filter { it.releaseKey() == group.name }.sortedForAlbum()
             ALBUM_ARTIST -> folderSongs.filter { it.albumCredit() == group.name }.sortedByTitle()
-            FOLDER -> folderSongs.filter { it.directory() == group.name }.sortedByTitle()
+            FOLDER -> {
+                val target = group.name.replace('\\', '/').trimEnd('/').ifEmpty { "/" }
+                val prefix = if (target == "/") "/" else "$target/"
+                folderSongs.filter { song ->
+                    val dir = song.directory() ?: return@filter false
+                    dir == target || dir.startsWith(prefix)
+                }.sortedByTitle()
+            }
             GENRE -> folderSongs.filter { it.genreKey() == group.name }.sortedByTitle()
             YEAR -> folderSongs.filter { it.yearKey() == group.name }.sortedByTitle()
             else -> folderSongs.filter { it.artist == group.name }.sortedByTitle()
@@ -261,7 +268,7 @@ object LocalGroups {
         browseId = artistPageId(folderId, name),
         title = name,
         subtitle = "",
-        thumbnailUrl = null,
+        thumbnailUrl = LocalArtwork.albumCover(songs),
         type = BrowseType.OTHER,
         songs = songs.sortedByTitle(),
     )
@@ -426,6 +433,166 @@ object LocalGroups {
         return listOf(title, albumCredit(), root).joinToString("") { "${it.length}:$it" }
     }
 
+    /** Hierarchical view of a single directory in the Nested Folder Tree. */
+    data class FolderTreeNode(
+        val path: String,
+        val title: String,
+        val breadcrumbs: List<Pair<String, String>>,
+        val childFolders: List<LocalGroup>,
+        val directSongs: List<Song>,
+        val allRecursiveSongs: List<Song>,
+    )
+
+    /**
+     * Top-level folder roots for the Folders category, collapsing empty single-child
+     * storage prefixes (e.g. `/storage/emulated/0`) down to the first meaningful
+     * branching or track-holding directories so users browse hierarchically without
+     * tapping through empty wrapper directories.
+     */
+    fun folderRootsOf(
+        folderId: String,
+        songs: List<Song>,
+        volumeLabels: Map<String, String> = emptyMap(),
+        externalFallback: String = "External Storage",
+    ): List<LocalGroup> {
+        val byDir = songs.groupBy { it.directory() }.filterKeys { it != null }
+            .mapKeys { it.key!! }
+        if (byDir.isEmpty()) return emptyList()
+
+        // Group directories by their storage volume root so internal and SD/USB stay separate.
+        fun volumeRootOf(dir: String): String {
+            if (dir == "/storage/emulated/0" || dir.startsWith("/storage/emulated/0/")) return "/storage/emulated/0"
+            dir.externalRoot(volumeLabels, externalFallback)?.let { return it.first }
+            return "/"
+        }
+
+        val roots = mutableListOf<LocalGroup>()
+        val byVolume = byDir.entries.groupBy { volumeRootOf(it.key) }
+        for ((volRoot, entries) in byVolume) {
+            val allInVol = entries.flatMap { it.value }
+            val dirPaths = entries.map { it.key }
+            // Find the deepest common prefix inside this volume, then list its immediate children
+            // if no audio lives directly in that prefix; otherwise list the prefix itself.
+            val common = deepestCommonDir(dirPaths, volRoot)
+            val directAtCommon = byDir[common].orEmpty()
+            val childDirs = immediateChildDirPaths(common, dirPaths)
+            if (directAtCommon.isEmpty() && childDirs.isNotEmpty()) {
+                for (childPath in childDirs) {
+                    val recursive = songsUnderDir(childPath, byDir)
+                    roots += folderNodeGroup(folderId, childPath, recursive, volumeLabels, externalFallback)
+                }
+            } else {
+                roots += folderNodeGroup(folderId, common, allInVol, volumeLabels, externalFallback)
+            }
+        }
+        return roots.sortedWith(compareBy<LocalGroup> { it.title.lowercase(Locale.ROOT) }.thenBy { it.subtitle })
+    }
+
+    /** Computes immediate child subfolders, direct tracks, recursive tracks, and breadcrumbs for [dirPath]. */
+    fun folderTreeOf(
+        folderId: String,
+        dirPath: String,
+        allSongs: List<Song>,
+        volumeLabels: Map<String, String> = emptyMap(),
+        externalFallback: String = "External Storage",
+        internalLabel: String = "Internal Storage",
+    ): FolderTreeNode {
+        val norm = dirPath.replace('\\', '/').trimEnd('/').ifEmpty { "/" }
+        val byDir = allSongs.groupBy { it.directory() }.filterKeys { it != null }.mapKeys { it.key!! }
+        val directSongs = byDir[norm].orEmpty().sortedByTitle()
+        val allRecursive = songsUnderDir(norm, byDir)
+        val childPaths = immediateChildDirPaths(norm, byDir.keys)
+        val childGroups = childPaths.map { child ->
+            folderNodeGroup(folderId, child, songsUnderDir(child, byDir), volumeLabels, externalFallback)
+        }.sortedWith(compareBy<LocalGroup> { it.title.lowercase(Locale.ROOT) })
+
+        val breadcrumbs = buildBreadcrumbs(norm, volumeLabels, externalFallback, internalLabel)
+        val title = breadcrumbs.lastOrNull()?.second
+            ?: norm.substringAfterLast('/').ifEmpty { norm }
+        return FolderTreeNode(
+            path = norm,
+            title = title,
+            breadcrumbs = breadcrumbs,
+            childFolders = childGroups,
+            directSongs = directSongs,
+            allRecursiveSongs = allRecursive,
+        )
+    }
+
+    /** Returns the raw directory path encoded in a `local:group:folder:...` browseId, or null. */
+    fun directoryPathOf(browseId: String?): String? =
+        browseId?.let(::parse)?.takeIf { it.kind == FOLDER }?.name
+
+    private fun songsUnderDir(dirPath: String, byDir: Map<String, List<Song>>): List<Song> {
+        val prefix = if (dirPath == "/") "/" else "$dirPath/"
+        val out = ArrayList<Song>()
+        for ((d, list) in byDir) {
+            if (d == dirPath || d.startsWith(prefix)) out.addAll(list)
+        }
+        return out.sortedByTitle()
+    }
+
+    private fun immediateChildDirPaths(parent: String, allDirs: Collection<String>): List<String> {
+        val prefix = if (parent == "/") "/" else "$parent/"
+        val children = LinkedHashSet<String>()
+        for (d in allDirs) {
+            if (d.startsWith(prefix) && d.length > prefix.length) {
+                val remainder = d.substring(prefix.length)
+                val seg = remainder.substringBefore('/')
+                if (seg.isNotEmpty()) {
+                    children += if (parent == "/") "/$seg" else "$parent/$seg"
+                }
+            }
+        }
+        return children.toList()
+    }
+
+    private fun deepestCommonDir(paths: List<String>, floor: String): String {
+        if (paths.isEmpty()) return floor
+        if (paths.size == 1) return paths.first()
+        val split = paths.map { it.trimEnd('/').split('/').filter(String::isNotEmpty) }
+        val minLen = split.minOf { it.size }
+        val common = mutableListOf<String>()
+        for (i in 0 until minLen) {
+            val seg = split[0][i]
+            if (split.all { it[i] == seg }) common += seg else break
+        }
+        val candidate = if (common.isEmpty()) "/" else "/" + common.joinToString("/")
+        return if (candidate.length < floor.length && paths.all { it == floor || it.startsWith("$floor/") }) floor else candidate
+    }
+
+    private fun buildBreadcrumbs(
+        dirPath: String,
+        volumeLabels: Map<String, String>,
+        externalFallback: String,
+        internalLabel: String = "Internal Storage",
+    ): List<Pair<String, String>> {
+        val crumbs = mutableListOf<Pair<String, String>>()
+        val (volRoot, volLabel) = when {
+            dirPath == "/storage/emulated/0" || dirPath.startsWith("/storage/emulated/0/") ->
+                "/storage/emulated/0" to internalLabel
+            else -> dirPath.externalRoot(volumeLabels, externalFallback) ?: ("/" to "/")
+        }
+        crumbs += volRoot to volLabel
+        val rel = dirPath.removePrefix(volRoot).trim('/')
+        if (rel.isNotEmpty()) {
+            var acc = volRoot.trimEnd('/')
+            for (seg in rel.split('/')) {
+                acc = "$acc/$seg"
+                crumbs += acc to seg
+            }
+        }
+        return crumbs
+    }
+
+    private fun folderNodeGroup(
+        folderId: String,
+        path: String,
+        songs: List<Song>,
+        volumeLabels: Map<String, String>,
+        externalFallback: String,
+    ): LocalGroup = folder(folderId, path, songs, volumeLabels, externalFallback)
+
     /** The directory a device file sits in, or null when its path isn't known. */
     internal fun directoryOf(song: Song): String? = song.directory()
 
@@ -518,8 +685,27 @@ internal fun List<LocalGroup>.sortedLocalGroups(
     val byTitle = Comparator<LocalGroup> { first, second -> alphabet.compare(first.title, second.title) }
         .thenBy { it.browseId }
     return when (order) {
-        LocalMusicSort.TITLE_ASC -> sortedWith(byTitle)
+        LocalMusicSort.TITLE_ASC, LocalMusicSort.FILENAME_ASC -> sortedWith(byTitle)
         LocalMusicSort.TITLE_DESC -> sortedWith(byTitle.reversed())
+        LocalMusicSort.ARTIST_ASC -> sortedWith(
+            compareBy<LocalGroup> { it.subtitle.lowercase(Locale.ROOT) }.then(byTitle),
+        )
+        LocalMusicSort.ALBUM_ASC -> sortedWith(byTitle)
+        LocalMusicSort.YEAR_DESC -> map { g -> g to (g.songs.mapNotNull { it.localYear }.maxOrNull() ?: Int.MIN_VALUE) }
+            .sortedWith(compareByDescending<Pair<LocalGroup, Int>> { it.second }.thenComparator { a, b -> byTitle.compare(a.first, b.first) })
+            .map { it.first }
+        LocalMusicSort.YEAR_ASC -> map { g -> g to (g.songs.mapNotNull { it.localYear }.minOrNull() ?: Int.MAX_VALUE) }
+            .sortedWith(compareBy<Pair<LocalGroup, Int>> { it.second }.thenComparator { a, b -> byTitle.compare(a.first, b.first) })
+            .map { it.first }
+        LocalMusicSort.DURATION_DESC -> map { g -> g to g.songs.sumOf { parseDurationSeconds(it.durationText) ?: 0 } }
+            .sortedWith(compareByDescending<Pair<LocalGroup, Int>> { it.second }.thenComparator { a, b -> byTitle.compare(a.first, b.first) })
+            .map { it.first }
+        LocalMusicSort.DURATION_ASC -> map { g -> g to g.songs.sumOf { parseDurationSeconds(it.durationText) ?: 0 } }
+            .sortedWith(compareBy<Pair<LocalGroup, Int>> { it.second }.thenComparator { a, b -> byTitle.compare(a.first, b.first) })
+            .map { it.first }
+        LocalMusicSort.SAMPLE_RATE_DESC -> map { g -> g to (g.songs.mapNotNull { it.localSampleRateHz }.maxOrNull() ?: 0) }
+            .sortedWith(compareByDescending<Pair<LocalGroup, Int>> { it.second }.thenComparator { a, b -> byTitle.compare(a.first, b.first) })
+            .map { it.first }
         LocalMusicSort.DATE_ADDED, LocalMusicSort.DATE_ADDED_OLDEST -> {
             val dated = map { group ->
                 val newest = group.songs.mapNotNull { song ->
@@ -540,9 +726,6 @@ internal fun List<LocalGroup>.sortedLocalGroups(
 
 /** A device folder's running order, per the sort its top bar menu picked. */
 fun List<Song>.sortedForLibrary(order: LocalMusicSort): List<Song> {
-    // The same alphabet the title sort and the A-Z rail use, so "Éclat" sits
-    // among the E's whichever way the list is sorted, and songs added in the
-    // same moment (a copied album) fall in the same order too.
     val alphabet = LocalAlphabet(Locale.getDefault(), ignoreThe = false)
     val byTitle = Comparator<Song> { first, second -> alphabet.compare(first.title, second.title) }
     return when (order) {
@@ -556,6 +739,53 @@ fun List<Song>.sortedForLibrary(order: LocalMusicSort): List<Song> {
             compareBy<Song> { it.localDateAddedSeconds ?: Long.MAX_VALUE }
                 .then(byTitle).thenBy { it.videoId },
         )
+        LocalMusicSort.ARTIST_ASC -> sortedWith(
+            Comparator<Song> { a, b -> alphabet.compare(a.artist, b.artist) }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        LocalMusicSort.ALBUM_ASC -> sortedWith(
+            compareBy<Song> { it.albumName.isNullOrBlank() }
+                .thenComparator { a, b -> alphabet.compare(a.albumName.orEmpty(), b.albumName.orEmpty()) }
+                .thenBy { it.localDiscNumber ?: 1 }
+                .thenBy { it.trackNumber ?: Int.MAX_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        LocalMusicSort.YEAR_DESC -> sortedWith(
+            compareByDescending<Song> { it.localYear ?: Int.MIN_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        LocalMusicSort.YEAR_ASC -> sortedWith(
+            compareBy<Song> { it.localYear ?: Int.MAX_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        LocalMusicSort.DURATION_DESC -> sortedWith(
+            compareByDescending<Song> { parseDurationSeconds(it.durationText) ?: -1 }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        LocalMusicSort.DURATION_ASC -> sortedWith(
+            compareBy<Song> { parseDurationSeconds(it.durationText) ?: Int.MAX_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        LocalMusicSort.FILENAME_ASC -> sortedWith(
+            compareBy<Song, String>(String.CASE_INSENSITIVE_ORDER) {
+                it.localPath?.substringAfterLast('/') ?: it.title
+            }.then(byTitle).thenBy { it.videoId },
+        )
+        LocalMusicSort.SAMPLE_RATE_DESC -> sortedWith(
+            compareByDescending<Song> { it.localSampleRateHz ?: 0 }
+                .thenByDescending { it.localBitsPerSample ?: 0 }
+                .then(byTitle).thenBy { it.videoId },
+        )
+    }
+}
+
+private fun parseDurationSeconds(text: String?): Int? {
+    if (text.isNullOrBlank()) return null
+    val parts = text.trim().split(':').mapNotNull { it.toIntOrNull() }
+    return when (parts.size) {
+        2 -> parts[0] * 60 + parts[1]
+        3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+        else -> null
     }
 }
 

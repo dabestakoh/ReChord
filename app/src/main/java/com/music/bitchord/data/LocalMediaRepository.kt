@@ -264,11 +264,19 @@ object LocalMediaRepository {
         val sidecarCovers: List<LocalArtwork.SidecarCover> = emptyList(),
     )
 
+    internal data class DiscoveredPlaylistFile(
+        val uri: String,
+        val path: String?,
+        val displayName: String,
+        val lastModifiedMs: Long,
+    )
+
     internal data class DiscoveryResult(
         val files: List<DiscoveredAudioFile>,
         val mediaStoreSignature: String?,
         val revokedSafFolders: List<String>,
         val unavailableVolumes: Boolean,
+        val playlistFiles: List<DiscoveredPlaylistFile> = emptyList(),
     )
 
     /** Lightweight `< 5ms` MediaStore fingerprint to skip unchanged full cursor reads. */
@@ -325,12 +333,19 @@ object LocalMediaRepository {
             val videoIdByUri = Downloads.videoIdByUri()
 
             val discovered = ArrayList<DiscoveredAudioFile>(512)
+            val discoveredPlaylists = ArrayList<DiscoveredPlaylistFile>(32)
             val seenCanonicalPaths = HashSet<String>(1024)
+            val seenPlaylistKeys = HashSet<String>(32)
             val seenUris = HashSet<String>(1024)
             val revokedSaf = mutableListOf<String>()
             var unavailableVolumes = false
             var lastReported = 0
             var lastReportMs = 0L
+
+            fun addPlaylistFile(item: DiscoveredPlaylistFile) {
+                val key = item.path?.let(::canonicalKey) ?: item.uri
+                if (seenPlaylistKeys.add(key)) discoveredPlaylists.add(item)
+            }
 
             fun reportIfNeeded() {
                 checkActive()
@@ -408,6 +423,7 @@ object LocalMediaRepository {
                                 filterNonMusic = filterNonMusic,
                                 isCancelled = isCancelled,
                                 onFile = ::addDiscovered,
+                                onPlaylistFile = ::addPlaylistFile,
                             )
                         } else {
                             if (!LocalStorageVolumes.hasPersistedSafPermission(context, folder.id)) {
@@ -422,6 +438,7 @@ object LocalMediaRepository {
                                 cancelSignal = cancelSignal,
                                 isCancelled = isCancelled,
                                 onFile = ::addDiscovered,
+                                onPlaylistFile = ::addPlaylistFile,
                             )
                         }
                     } else {
@@ -437,6 +454,7 @@ object LocalMediaRepository {
                             filterNonMusic = filterNonMusic,
                             isCancelled = isCancelled,
                             onFile = ::addDiscovered,
+                            onPlaylistFile = ::addPlaylistFile,
                         )
                     }
                 }
@@ -455,6 +473,7 @@ object LocalMediaRepository {
                         filterNonMusic = filterNonMusic,
                         isCancelled = isCancelled,
                         onFile = ::addDiscovered,
+                        onPlaylistFile = ::addPlaylistFile,
                     )
                 }
             }
@@ -467,6 +486,7 @@ object LocalMediaRepository {
                 mediaStoreSignature = sig,
                 revokedSafFolders = revokedSaf,
                 unavailableVolumes = unavailableVolumes,
+                playlistFiles = discoveredPlaylists,
             )
         } catch (oce: android.os.OperationCanceledException) {
             throw kotlinx.coroutines.CancellationException(oce.message)
@@ -747,6 +767,7 @@ object LocalMediaRepository {
         filterNonMusic: Boolean,
         isCancelled: () -> Boolean = { false },
         onFile: (DiscoveredAudioFile) -> Unit,
+        onPlaylistFile: (DiscoveredPlaylistFile) -> Unit = {},
     ) {
         val stack = ArrayDeque<Pair<File, Int>>()
         val visitedDirs = HashSet<String>()
@@ -791,6 +812,20 @@ object LocalMediaRepository {
                     stack.addLast(entry to depth + 1)
                 } else if (entry.isFile) {
                     val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                    if (ext in PlaylistFileParser.AUTO_IMPORT_PLAYLIST_EXTENSIONS) {
+                        val filePath = entry.path
+                        if (isPathAllowed(filePath, filterNonMusic)) {
+                            onPlaylistFile(
+                                DiscoveredPlaylistFile(
+                                    uri = Uri.fromFile(entry).toString(),
+                                    path = filePath,
+                                    displayName = name,
+                                    lastModifiedMs = entry.lastModified(),
+                                ),
+                            )
+                        }
+                        continue
+                    }
                     if (ext !in localMusicExtensions) continue
                     val filePath = entry.path
                     if (!isPathAllowed(filePath, filterNonMusic)) continue
@@ -818,6 +853,7 @@ object LocalMediaRepository {
         cancelSignal: android.os.CancellationSignal? = null,
         isCancelled: () -> Boolean = { false },
         onFile: (DiscoveredAudioFile) -> Unit,
+        onPlaylistFile: (DiscoveredPlaylistFile) -> Unit = {},
     ) {
         val treeUri = runCatching { Uri.parse(folder.id) }.getOrNull() ?: return
         val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return
@@ -878,6 +914,20 @@ object LocalMediaRepository {
                         } else {
                             if (mime?.startsWith("video/", ignoreCase = true) == true) continue
                             val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                            if (ext in PlaylistFileParser.AUTO_IMPORT_PLAYLIST_EXTENSIONS) {
+                                if (isPathAllowed(childPath, filterNonMusic)) {
+                                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId).toString()
+                                    onPlaylistFile(
+                                        DiscoveredPlaylistFile(
+                                            uri = docUri,
+                                            path = null,
+                                            displayName = name,
+                                            lastModifiedMs = mod,
+                                        ),
+                                    )
+                                }
+                                continue
+                            }
                             if (ext !in localMusicExtensions) continue
                             if (!isPathAllowed(childPath, filterNonMusic)) continue
                             val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId).toString()

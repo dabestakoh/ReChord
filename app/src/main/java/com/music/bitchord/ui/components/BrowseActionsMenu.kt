@@ -137,6 +137,8 @@ fun BrowseActionsMenu(
      * playlist the account only saved.
      */
     onReorder: (() -> Unit)? = null,
+    /** Exports a local playlist as a standard UTF-8 `.m3u8` file via SAF Save picker. */
+    onExportPlaylist: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
     /**
      * Removes the files this release was downloaded as, when it was downloaded
@@ -300,6 +302,9 @@ fun BrowseActionsMenu(
             }
             onReorder?.let {
                 ActionRow(SfIcons.Reorder, stringResource(R.string.reorder_songs), onClick = it)
+            }
+            onExportPlaylist?.let {
+                ActionRow(SfIcons.Share, stringResource(R.string.export_playlist), onClick = it)
             }
             if (onDelete != null) {
                 if (confirmingDelete) {

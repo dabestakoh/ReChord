@@ -181,6 +181,8 @@ internal object LocalLibraryIndex {
                 localAlbumArtist = ov.albumArtist ?: song.localAlbumArtist,
                 trackNumber = ov.trackNumber ?: song.trackNumber,
                 localDiscNumber = ov.discNumber ?: song.localDiscNumber,
+                localGenre = ov.genre ?: song.localGenre,
+                localYear = ov.year ?: song.localYear,
             )
         }
     }
@@ -1131,6 +1133,14 @@ internal object LocalLibraryIndex {
         // Passing the full library lets an interrupted/thermally-paused pass resume
         // later and avoids the old 96-cover partial-cache regression.
         warmArtwork(context, finalSongs, gen)
+        if (discovery.playlistFiles.isNotEmpty() && finalSongs.isNotEmpty()) {
+            try {
+                PlaylistFileParser.autoImportDiscovered(context, discovery.playlistFiles, finalSongs)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     private fun publishSongs(gen: Long, songs: List<Song>) = synchronized(jobsLock) {

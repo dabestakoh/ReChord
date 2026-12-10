@@ -2,6 +2,7 @@ package com.music.bitchord
 
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.LocalPlayHistory
+import com.music.bitchord.data.sortedForLibrary
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.download.DownloadedCollection
@@ -112,7 +113,7 @@ class LocalGroupsTest {
         assertEquals(listOf("My Card", "Rock"), named.map { it.title })
         assertEquals(listOf("", "My Card / Music"), named.map { it.subtitle })
         assertEquals(LocalGroups.directoryPageId("local:all", root), named.first().browseId)
-        assertEquals(listOf("root"), LocalGroups.songsOf(named.first().browseId, tracks).map { it.videoId })
+        assertEquals(listOf("nested", "root"), LocalGroups.songsOf(named.first().browseId, tracks).map { it.videoId })
 
         val unnamed = LocalGroups.foldersOf("local:all", tracks, mapOf(root to "1A2B-3C4D"))
         assertEquals(listOf("External Storage", "Rock"), unnamed.map { it.title })
@@ -231,5 +232,50 @@ class LocalGroupsTest {
         assertEquals("Unknown Genre", LocalGroups.groupOf(unknownGenreId, listOf(tracks[1]))?.title)
         val unknownYearId = LocalGroups.yearPageId("local:all", "__unknown_year__")
         assertEquals("Unknown Year", LocalGroups.groupOf(unknownYearId, listOf(tracks[1]))?.title)
+    }
+
+    @Test
+    fun nestedFolderTree_separatesChildSubfoldersAndDirectSongsAndBreadcrumbs() {
+        val tracks = listOf(
+            file("top", "Top", "/storage/emulated/0/Music/top.flac"),
+            file("rock1", "Rock1", "/storage/emulated/0/Music/Rock/a.flac"),
+            file("rock2", "Rock2", "/storage/emulated/0/Music/Rock/Live/b.flac"),
+            file("jazz1", "Jazz1", "/storage/emulated/0/Music/Jazz/c.flac"),
+        )
+        val roots = LocalGroups.folderRootsOf("local:all", tracks)
+        assertEquals(listOf("Music"), roots.map { it.title })
+        assertEquals(4, roots.first().songs.size)
+
+        val musicNode = LocalGroups.folderTreeOf("local:all", "/storage/emulated/0/Music", tracks)
+        assertEquals(listOf("Internal Storage", "Music"), musicNode.breadcrumbs.map { it.second })
+        assertEquals(listOf("Jazz", "Rock"), musicNode.childFolders.map { it.title })
+        assertEquals(listOf("top"), musicNode.directSongs.map { it.videoId })
+        assertEquals(4, musicNode.allRecursiveSongs.size)
+
+        val rockNode = LocalGroups.folderTreeOf("local:all", "/storage/emulated/0/Music/Rock", tracks)
+        assertEquals(listOf("Internal Storage", "Music", "Rock"), rockNode.breadcrumbs.map { it.second })
+        assertEquals(listOf("Live"), rockNode.childFolders.map { it.title })
+        assertEquals(listOf("rock1"), rockNode.directSongs.map { it.videoId })
+        assertEquals(2, rockNode.allRecursiveSongs.size)
+    }
+
+    @Test
+    fun extendedLocalMusicSort_sortsByArtistYearDurationFilenameAndSampleRate() {
+        val s1 = Song(
+            videoId = "1", title = "Zeta", artist = "Beta", albumName = "B-Alb", thumbnailUrl = null,
+            durationText = "2:00", localYear = 2010, localSampleRateHz = 44_100, localPath = "/m/b.flac",
+        )
+        val s2 = Song(
+            videoId = "2", title = "Alpha", artist = "Alpha", albumName = "A-Alb", thumbnailUrl = null,
+            durationText = "5:30", localYear = 2024, localSampleRateHz = 192_000, localPath = "/m/a.flac",
+        )
+        val list = listOf(s1, s2)
+        assertEquals(listOf("2", "1"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.ARTIST_ASC).map { it.videoId })
+        assertEquals(listOf("2", "1"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.YEAR_DESC).map { it.videoId })
+        assertEquals(listOf("1", "2"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.YEAR_ASC).map { it.videoId })
+        assertEquals(listOf("2", "1"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.DURATION_DESC).map { it.videoId })
+        assertEquals(listOf("1", "2"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.DURATION_ASC).map { it.videoId })
+        assertEquals(listOf("2", "1"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.FILENAME_ASC).map { it.videoId })
+        assertEquals(listOf("2", "1"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.SAMPLE_RATE_DESC).map { it.videoId })
     }
 }
