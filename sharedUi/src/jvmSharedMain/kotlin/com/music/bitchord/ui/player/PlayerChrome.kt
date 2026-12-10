@@ -29,10 +29,10 @@ internal val LocalChromeSoftened = compositionLocalOf { false }
  * How strong a control's "full" white is while the blend is on. Solid white comes
  * out of [additiveChrome] as solid white, with none of the backdrop in it.
  */
-internal const val CHROME_FULL_ALPHA = 0.73f
+internal const val CHROME_FULL_ALPHA = 0.82f
 
 /** How far below its plain strength blended content is drawn, so more of the backdrop comes through. */
-private const val CHROME_ALPHA_DROP = 0.15f
+private const val CHROME_ALPHA_DROP = 0.08f
 
 /** White at [alpha], or that less [CHROME_ALPHA_DROP] while the blend is on. */
 @Composable
@@ -51,7 +51,7 @@ internal val VibrantChromeInk = Color(0xFF999999).copy(alpha = 1f - CHROME_ALPHA
  * Dodge multiplies, and nothing times black is still black. Laid under the dodge
  * so a glyph on a pure black backdrop is lifted with it rather than vanishing.
  */
-private const val VIBRANT_CHROME_FLOOR = 0.12f
+private const val VIBRANT_CHROME_FLOOR = 0.28f
 
 /**
  * Adds the content onto the backdrop, so the artwork's colour comes through the

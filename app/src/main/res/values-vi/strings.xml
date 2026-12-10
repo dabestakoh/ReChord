@@ -1706,4 +1706,8 @@
     <string name="keep_screen_on_off">Tắt</string>
     <string name="keep_screen_on_now_playing">Đang phát</string>
     <string name="keep_screen_on_always">Luôn bật</string>
+    <string name="library_scroll_style_title">Cuộn nhanh thư viện</string>
+    <string name="library_scroll_style_subtitle">Chọn giữa chỉ mục chữ cái A–Z hoặc thanh cuộn liên tục</string>
+    <string name="library_scroll_style_alphabet">Bảng chữ cái (A–Z)</string>
+    <string name="library_scroll_style_bar">Thanh cuộn</string>
 </resources>

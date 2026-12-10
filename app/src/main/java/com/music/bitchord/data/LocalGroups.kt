@@ -515,7 +515,7 @@ fun List<Song>.useTrackTags(): Boolean {
 
 
 /** How many of the newest songs the Recently Added tab lists. */
-internal const val RECENT_LIMIT = 100
+internal const val RECENT_LIMIT = 200
 
 /** Choose the recent set before applying any display sort or search filter. */
 internal fun recentlyAddedTracks(songs: List<Song>): List<Song> =

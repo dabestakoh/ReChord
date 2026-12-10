@@ -1839,4 +1839,8 @@
     <string name="keep_screen_on_off">Выкл</string>
     <string name="keep_screen_on_now_playing">Сейчас играет</string>
     <string name="keep_screen_on_always">Всегда</string>
+    <string name="library_scroll_style_title">Быстрая прокрутка библиотеки</string>
+    <string name="library_scroll_style_subtitle">Выберите буквенный указатель A–Z или непрерывную полосу прокрутки</string>
+    <string name="library_scroll_style_alphabet">Алфавит (A–Z)</string>
+    <string name="library_scroll_style_bar">Полоса прокрутки</string>
 </resources>

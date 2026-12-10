@@ -805,15 +805,19 @@ fun DetailScreen(
                     else if (grouped) folderGroups.map { it.title } else queue.map { it.title }
                 }
                 val indexAlphabet = if (grouped) groupAlphabet else trackAlphabet
-                val baseLetterOffsets = remember(names, indexAlphabet) {
-                    localLetterPositions(names, 0, 1, indexAlphabet)
+                val libraryScrollStyle by AppSettings.libraryScrollStyle.collectAsStateWithLifecycle()
+                val useScrollBar = libraryScrollStyle == com.music.bitchord.data.settings.LibraryScrollStyle.SCROLL_BAR
+                val totalScrollItems = if (grouped) folderGroups.size else queue.size
+                val baseLetterOffsets = remember(names, indexAlphabet, useScrollBar) {
+                    if (useScrollBar) emptyMap() else localLetterPositions(names, 0, 1, indexAlphabet)
                 }
                 val sections = baseLetterOffsets.size
                 var letterPreview by remember(page.browseId, tab) { mutableStateOf<String?>(null) }
                 // Reserve the 32.dp right gutter at all times whenever the list has an
-                // alphabetical index (> 1 section), so rows and grid cards never shift
-                // horizontally when the A-Z rail fades in as the user starts scrolling.
-                val wantedGutter = if (localPage && sections > 1 && !isArtist && reorder == null) 32.dp else 0.dp
+                // alphabetical index (> 1 section) or continuous scroll bar (>= 12 items),
+                // so rows and grid cards never shift horizontally when the rail fades in.
+                val hasFastScroll = if (useScrollBar) totalScrollItems >= 12 else sections > 1
+                val wantedGutter = if (localPage && hasFastScroll && !isArtist && reorder == null) 32.dp else 0.dp
                 // Kept as it was while a search is open: the letters come from the
                 // matches, so a few of them leave one section and the gutter would
                 // switch off, widening every row sideways as the text is typed.
@@ -1441,20 +1445,47 @@ fun DetailScreen(
                         folderState?.selecting == true -> pinnedBarHeight
                         else -> 0.dp
                     }
-                    LocalLetterIndex(
-                        positions = positions,
-                        list = listState,
-                        firstRowIndex = start,
-                        topInset = topBarContentPadding() + pinnedHeaderExtra,
-                        bottomInset = contentPadding.calculateBottomPadding(),
-                        visible = showLetterIndex,
-                        floatingBarsHeightPx = floatingBarsHeightPx,
-                        onPreview = { letterPreview = it },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(end = if (maxWidth > maxHeight) 8.dp else 6.dp)
-                            .width(24.dp),
-                    )
+                    if (useScrollBar) {
+                        LocalFastScrollBar(
+                            itemCount = totalScrollItems,
+                            columns = columns,
+                            list = listState,
+                            firstRowIndex = start,
+                            topInset = topBarContentPadding() + pinnedHeaderExtra,
+                            bottomInset = contentPadding.calculateBottomPadding(),
+                            visible = showLetterIndex,
+                            reduceAnimation = reduceAnimation,
+                            floatingBarsHeightPx = floatingBarsHeightPx,
+                            previewLabelForIndex = { idx ->
+                                if (alphabetic) {
+                                    val title = if (grouped) folderGroups.getOrNull(idx)?.title else queue.getOrNull(idx)?.title
+                                    title?.let(indexAlphabet::label) ?: "${((idx + 1) * 100 / totalScrollItems.coerceAtLeast(1))}%"
+                                } else {
+                                    "${((idx + 1) * 100 / totalScrollItems.coerceAtLeast(1))}%"
+                                }
+                            },
+                            onPreview = { letterPreview = it },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(end = if (maxWidth > maxHeight) 8.dp else 6.dp)
+                                .width(24.dp),
+                        )
+                    } else {
+                        LocalLetterIndex(
+                            positions = positions,
+                            list = listState,
+                            firstRowIndex = start,
+                            topInset = topBarContentPadding() + pinnedHeaderExtra,
+                            bottomInset = contentPadding.calculateBottomPadding(),
+                            visible = showLetterIndex,
+                            floatingBarsHeightPx = floatingBarsHeightPx,
+                            onPreview = { letterPreview = it },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(end = if (maxWidth > maxHeight) 8.dp else 6.dp)
+                                .width(24.dp),
+                        )
+                    }
                 }
 
                 letterPreview?.takeIf { gutter > 0.dp }?.let { label ->

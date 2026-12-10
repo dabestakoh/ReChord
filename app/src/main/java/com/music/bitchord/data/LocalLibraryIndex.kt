@@ -11,6 +11,8 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LocalMusicScanMode
 import com.music.bitchord.download.Downloads
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -40,8 +42,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 
 internal object LocalLibraryIndex {
 
@@ -537,6 +542,7 @@ internal object LocalLibraryIndex {
         }
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     private fun read(context: Context): SavedV2? {
         pendingSave?.let { return it }
         cached?.let { return it }
@@ -545,17 +551,28 @@ internal object LocalLibraryIndex {
             if (!mutableClearing.value && scanGeneration.get() == now && cached == null) cached = saved
             pendingSave ?: cached ?: saved
         }
-        val v2 = runCatching {
-            val raw = fileV2(context).readFully().decodeToString()
-            json.decodeFromString(SavedV2.serializer(), raw)
-        }.getOrNull()
+        val v2 = try {
+            fileV2(context).openRead().use { input ->
+                BufferedInputStream(input, 16 * 1024).use { buffered ->
+                    json.decodeFromStream(SavedV2.serializer(), buffered)
+                }
+            }
+        } catch (_: Throwable) {
+            null
+        }
         if (v2 != null) return rememberRead(v2)
         // Migrate v1 cache seamlessly so existing users see their library immediately.
         val v1File = fileV1(context)
         if (v1File.exists()) {
-            val v1 = runCatching {
-                json.decodeFromString(SavedV1.serializer(), v1File.readText())
-            }.getOrNull()
+            val v1 = try {
+                v1File.inputStream().use { input ->
+                    BufferedInputStream(input, 16 * 1024).use { buffered ->
+                        json.decodeFromStream(SavedV1.serializer(), buffered)
+                    }
+                }
+            } catch (_: Throwable) {
+                null
+            }
             if (v1 != null) {
                 val migrated = SavedV2(
                     source = sourceKey(),
@@ -572,15 +589,18 @@ internal object LocalLibraryIndex {
         return null
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     private fun writeDisk(context: Context, saved: SavedV2, canCommit: () -> Boolean = { !mutableClearing.value }): Boolean {
         if (!canCommit()) return false
         val atomic = fileV2(context)
         return try {
-            val bytes = json.encodeToString(SavedV2.serializer(), saved).encodeToByteArray()
-            if (!canCommit()) return false
             val stream = atomic.startWrite()
             try {
-                stream.write(bytes)
+                // Stream directly to disk instead of building a giant in-memory JSON String
+                // (avoids OutOfMemoryError on 8,000+ track libraries).
+                val buffered = BufferedOutputStream(stream, 16 * 1024)
+                json.encodeToStream(SavedV2.serializer(), saved, buffered)
+                buffered.flush()
                 stream.fd.sync()
                 synchronized(jobsLock) {
                     if (!canCommit()) {
@@ -590,13 +610,16 @@ internal object LocalLibraryIndex {
                     atomic.finishWrite(stream)
                     cached = saved
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 atomic.failWrite(stream)
                 throw e
             }
             true
         } catch (e: Exception) {
             Log.w("LocalLibraryIndex", "Could not save Local Music index", e)
+            false
+        } catch (e: OutOfMemoryError) {
+            Log.w("LocalLibraryIndex", "Out of memory saving Local Music index", e)
             false
         }
     }

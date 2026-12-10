@@ -1767,4 +1767,8 @@
     <string name="keep_screen_on_off">Desactivado</string>
     <string name="keep_screen_on_now_playing">Reproduciendo ahora</string>
     <string name="keep_screen_on_always">Siempre</string>
+    <string name="library_scroll_style_title">Desplazamiento rápido</string>
+    <string name="library_scroll_style_subtitle">Elige entre el índice alfabético A–Z o una barra de desplazamiento continua</string>
+    <string name="library_scroll_style_alphabet">Alfabeto (A–Z)</string>
+    <string name="library_scroll_style_bar">Barra de desplazamiento</string>
 </resources>

@@ -19,20 +19,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.player.playerMenuSurface
 import com.music.bitchord.ui.utils.containSheetGestures
-import com.music.bitchord.ui.player.LocalPlayerFrost
 import dev.chrisbanes.haze.HazeState
 
 private val POPUP_CARD_SHAPE = RoundedCornerShape(ALERT_CORNER)
@@ -64,9 +60,6 @@ internal fun AudioPopupCard(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val frost = LocalPlayerFrost.current
-
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -86,18 +79,7 @@ internal fun AudioPopupCard(
         Column(
             modifier = Modifier
                 .width(minOf(POPUP_WIDTH, maxWidth))
-                .clip(POPUP_CARD_SHAPE)
-                .then(
-                    // The ⋯ menu's frost — see [PlayerDrawer], whose drawers
-                    // these popups open from.
-                    when {
-                        reduceDynamicBlur -> Modifier.background(MenuFrostDark)
-                        frost != null -> with(frost) {
-                            Modifier.frostPanel(POPUP_CARD_SHAPE, MenuFrostDark.copy(alpha = MENU_FROST_ALPHA))
-                        }
-                        else -> Modifier.liveMenuFrost(hazeState, MenuFrostDark)
-                    }
-                )
+                .playerMenuSurface(POPUP_CARD_SHAPE, hazeState)
                 // Swallows the tap before it reaches the scrim behind, so
                 // touching the card itself never dismisses it.
                 .clickable(

@@ -223,7 +223,12 @@ fun Modifier.menuBackdropFrost(backdrop: Backdrop, shape: Shape, fill: Color): M
     },
     highlight = null,
     shadow = null,
-    onDrawSurface = { drawRect(fill) },
+    onDrawSurface = {
+        // When a SnapshotBackdrop has not captured a still yet, draw an opaque slab
+        // so drawers/menus never flash transparent before the blurred frost is ready.
+        val opaqueFallback = backdrop is SnapshotBackdrop && !backdrop.hasStill
+        drawRect(if (opaqueFallback) fill.copy(alpha = 1f) else fill)
+    },
     // Sampled small: the blur hides the upscale, and the effect then runs over
     // a fraction of the pixels.
     backdropScale = MENU_BACKDROP_SCALE,

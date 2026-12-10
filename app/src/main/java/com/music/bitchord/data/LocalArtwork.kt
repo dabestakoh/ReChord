@@ -346,18 +346,22 @@ internal object LocalArtwork {
         val complete = AtomicBoolean(true)
         val aborted = AtomicBoolean(false)
         val doneCount = AtomicInteger(0)
-        val permits = Semaphore(PREWARM_CONCURRENCY)
+        val nextIndex = AtomicInteger(0)
+        val workerCount = PREWARM_CONCURRENCY.coerceAtMost(missing.size)
         try {
             coroutineScope {
-                missing.mapIndexed { index, url ->
+                (0 until workerCount).map {
                     async {
-                        permits.withPermit {
-                            if (aborted.get()) return@withPermit
+                        while (true) {
+                            if (aborted.get()) break
+                            val index = nextIndex.getAndIncrement()
+                            if (index >= missing.size) break
+                            val url = missing[index]
                             yield()
                             awaitScrollIdle()
                             if (index % PREWARM_BATCH == 0 && !canWarmArtwork(context)) {
                                 aborted.set(true)
-                                return@withPermit
+                                break
                             }
                             thumbnailLock(url).withLock {
                                 if (!knownMissing(context, url) && thumbnailIsMissing(cache, url)) {
@@ -467,32 +471,45 @@ internal object LocalArtwork {
         )
     }
 
-    private fun decodeCover(bytes: ByteArray, thumbnail: Boolean): ByteArray? {
+    private fun decodeCover(bytes: ByteArray, thumbnail: Boolean): ByteArray? = try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val longest = maxOf(bounds.outWidth, bounds.outHeight)
-        val sample = Integer.highestOneBit((longest / THUMB_PX).coerceAtLeast(1))
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
-            inSampleSize = sample
-        }) ?: return null
-        if (!thumbnail) {
-            bitmap.recycle()
-            return bytes
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            null
+        } else {
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+            val sample = Integer.highestOneBit((longest / THUMB_PX).coerceAtLeast(1))
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+                inSampleSize = sample
+                // Opaque JPEG thumbnails need half the decode memory with RGB_565.
+                if (thumbnail && bounds.outMimeType == "image/jpeg") {
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+            })
+            if (bitmap == null) {
+                null
+            } else if (!thumbnail) {
+                bitmap.recycle()
+                bytes
+            } else {
+                var resized: Bitmap? = null
+                try {
+                    val ratio = (THUMB_PX.toFloat() / maxOf(bitmap.width, bitmap.height)).coerceAtMost(1f)
+                    val target = if (ratio == 1f) bitmap else Bitmap.createScaledBitmap(
+                        bitmap, (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                        (bitmap.height * ratio).toInt().coerceAtLeast(1), true,
+                    ).also { resized = it }
+                    val output = ByteArrayOutputStream()
+                    val format = if (target.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                    if (target.compress(format, 80, output)) output.toByteArray() else null
+                } finally {
+                    resized?.takeIf { it !== bitmap }?.recycle()
+                    bitmap.recycle()
+                }
+            }
         }
-        val ratio = (THUMB_PX.toFloat() / maxOf(bitmap.width, bitmap.height)).coerceAtMost(1f)
-        val resized = if (ratio == 1f) bitmap else Bitmap.createScaledBitmap(
-            bitmap, (bitmap.width * ratio).toInt().coerceAtLeast(1),
-            (bitmap.height * ratio).toInt().coerceAtLeast(1), true,
-        )
-        return try {
-            val output = ByteArrayOutputStream()
-            val format = if (resized.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-            if (resized.compress(format, 80, output)) output.toByteArray() else null
-        } finally {
-            if (resized !== bitmap) resized.recycle()
-            bitmap.recycle()
-        }
+    } catch (_: OutOfMemoryError) {
+        null
     }
 
     private fun read(context: Context, source: String): ByteArray? = when {

@@ -191,6 +191,12 @@ enum class LocalMusicSort {
     DATE_ADDED_OLDEST,
 }
 
+/** Whether Local Music uses the A–Z letter index rail or a continuous fast scroll bar. */
+enum class LibraryScrollStyle {
+    ALPHABET,
+    SCROLL_BAR,
+}
+
 /** Whether Local Music has been configured and how it scans storage. */
 enum class LocalMusicScanMode {
     NOT_CONFIGURED,
@@ -842,6 +848,7 @@ object AppSettings {
     val localMusicFolders = MutableStateFlow<List<LocalScanFolder>>(emptyList())
     val localMusicExcludedFolders = MutableStateFlow<List<LocalScanFolder>>(emptyList())
     val localLegacyScanMode = MutableStateFlow(LocalLegacyScanMode.AUTO)
+    val libraryScrollStyle = MutableStateFlow(LibraryScrollStyle.ALPHABET)
     /** Minimum audio duration in seconds (0..60, step 5) when [filterNonMusicAudio] is enabled. */
     val localMusicMinDurationSec = MutableStateFlow(DEFAULT_LOCAL_MIN_DURATION_SEC)
     /** Local song URIs hidden via "Remove from library" (survives rescans, never deletes files). */
@@ -1416,6 +1423,9 @@ object AppSettings {
         localLegacyScanMode.value = prefs.getString(KEY_LOCAL_LEGACY_SCAN_MODE, null)
             ?.let { saved -> LocalLegacyScanMode.entries.firstOrNull { it.name == saved } }
             ?: LocalLegacyScanMode.AUTO
+        libraryScrollStyle.value = prefs.getString(KEY_LIBRARY_SCROLL_STYLE, null)
+            ?.let { saved -> LibraryScrollStyle.entries.firstOrNull { it.name == saved } }
+            ?: LibraryScrollStyle.ALPHABET
         localMusicMinDurationSec.value = normalizeLocalMinDurationSec(
             prefs.getInt(KEY_LOCAL_MUSIC_MIN_DURATION_SEC, DEFAULT_LOCAL_MIN_DURATION_SEC),
         )
@@ -2604,6 +2614,13 @@ object AppSettings {
         }
     }
 
+    fun setLibraryScrollStyle(value: LibraryScrollStyle) {
+        libraryScrollStyle.value = value
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(KEY_LIBRARY_SCROLL_STYLE, value.name).apply()
+        }
+    }
+
     fun setLocalMusicFolders(folders: List<LocalScanFolder>) {
         val cleaned = folders.distinctBy { "${it.isTreeUri}:${it.id}" }
         localMusicFolders.value = cleaned
@@ -3205,6 +3222,7 @@ object AppSettings {
     private const val KEY_DISCORD_BUTTON_2_VISIBLE = "discord_button_2_visible"
     private const val KEY_DISCORD_INFO_DISMISSED = "discord_info_dismissed"
     private const val KEY_LAST_VERSION_CODE = "last_version_code"
+    private const val KEY_LIBRARY_SCROLL_STYLE = "library_scroll_style"
 }
 
 

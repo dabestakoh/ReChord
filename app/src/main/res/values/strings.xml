@@ -1670,4 +1670,8 @@
     <string name="download_template_err_missing_unique">The file name part must include {title}.</string>
     <string name="saved_to_custom_folder">Saved to %1$s</string>
     <string name="saved_privately">Saved privately</string>
+    <string name="library_scroll_style_title">Library fast scroll</string>
+    <string name="library_scroll_style_subtitle">Choose between the A–Z letter index or a continuous scroll bar</string>
+    <string name="library_scroll_style_alphabet">Alphabet (A–Z)</string>
+    <string name="library_scroll_style_bar">Scroll bar</string>
 </resources>

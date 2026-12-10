@@ -1795,4 +1795,8 @@
     <string name="keep_screen_on_off">Aus</string>
     <string name="keep_screen_on_now_playing">Aktuelle Wiedergabe</string>
     <string name="keep_screen_on_always">Immer</string>
+    <string name="library_scroll_style_title">Bibliothek-Schnelllauf</string>
+    <string name="library_scroll_style_subtitle">Zwischen A–Z-Buchstabenindex oder durchgehender Bildlaufleiste wählen</string>
+    <string name="library_scroll_style_alphabet">Alphabet (A–Z)</string>
+    <string name="library_scroll_style_bar">Bildlaufleiste</string>
 </resources>

@@ -1800,4 +1800,8 @@
     <string name="keep_screen_on_off">Desativado</string>
     <string name="keep_screen_on_now_playing">Tocando agora</string>
     <string name="keep_screen_on_always">Sempre</string>
+    <string name="library_scroll_style_title">Rolagem rápida da biblioteca</string>
+    <string name="library_scroll_style_subtitle">Escolha entre o índice alfabético A–Z ou uma barra de rolagem contínua</string>
+    <string name="library_scroll_style_alphabet">Alfabeto (A–Z)</string>
+    <string name="library_scroll_style_bar">Barra de rolagem</string>
 </resources>

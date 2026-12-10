@@ -1761,4 +1761,8 @@
     <string name="keep_screen_on_off">關閉</string>
     <string name="keep_screen_on_now_playing">正在播放</string>
     <string name="keep_screen_on_always">永遠</string>
+    <string name="library_scroll_style_title">資料庫快速捲動</string>
+    <string name="library_scroll_style_subtitle">選擇 A–Z 字母索引或連續捲動軸</string>
+    <string name="library_scroll_style_alphabet">字母索引 (A–Z)</string>
+    <string name="library_scroll_style_bar">捲動軸</string>
 </resources>

@@ -1796,4 +1796,8 @@
     <string name="keep_screen_on_off">Désactivé</string>
     <string name="keep_screen_on_now_playing">Lecture en cours</string>
     <string name="keep_screen_on_always">Toujours</string>
+    <string name="library_scroll_style_title">Défilement rapide</string>
+    <string name="library_scroll_style_subtitle">Choisir entre l\'index alphabétique A–Z ou une barre de défilement continue</string>
+    <string name="library_scroll_style_alphabet">Alphabet (A–Z)</string>
+    <string name="library_scroll_style_bar">Barre de défilement</string>
 </resources>

@@ -1795,4 +1795,8 @@
     <string name="keep_screen_on_off">बंद</string>
     <string name="keep_screen_on_now_playing">अभी चल रहा है</string>
     <string name="keep_screen_on_always">हमेशा</string>
+    <string name="library_scroll_style_title">लाइब्रेरी फ़ास्ट स्क्रॉल</string>
+    <string name="library_scroll_style_subtitle">A–Z अक्षर सूचकांक या निरंतर स्क्रॉल बार में से चुनें</string>
+    <string name="library_scroll_style_alphabet">वर्णमाला (A–Z)</string>
+    <string name="library_scroll_style_bar">स्क्रॉल बार</string>
 </resources>

@@ -1734,4 +1734,8 @@
     <string name="keep_screen_on_off">Disattivato</string>
     <string name="keep_screen_on_now_playing">In riproduzione</string>
     <string name="keep_screen_on_always">Sempre</string>
+    <string name="library_scroll_style_title">Scorrimento rapido libreria</string>
+    <string name="library_scroll_style_subtitle">Scegli tra l\'indice alfabetico A–Z o una barra di scorrimento continua</string>
+    <string name="library_scroll_style_alphabet">Alfabeto (A–Z)</string>
+    <string name="library_scroll_style_bar">Barra di scorrimento</string>
 </resources>

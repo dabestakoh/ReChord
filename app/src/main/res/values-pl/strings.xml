@@ -1845,4 +1845,8 @@
     <string name="keep_screen_on_off">Wyłączone</string>
     <string name="keep_screen_on_now_playing">Teraz odtwarzane</string>
     <string name="keep_screen_on_always">Zawsze</string>
+    <string name="library_scroll_style_title">Szybkie przewijanie biblioteki</string>
+    <string name="library_scroll_style_subtitle">Wybierz indeks liter A–Z lub ciągły pasek przewijania</string>
+    <string name="library_scroll_style_alphabet">Alfabet (A–Z)</string>
+    <string name="library_scroll_style_bar">Pasek przewijania</string>
 </resources>

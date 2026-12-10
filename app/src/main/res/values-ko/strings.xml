@@ -1642,4 +1642,8 @@
     <string name="keep_screen_on_off">끄기</string>
     <string name="keep_screen_on_now_playing">재생 중</string>
     <string name="keep_screen_on_always">항상</string>
+    <string name="library_scroll_style_title">라이브러리 빠른 스크롤</string>
+    <string name="library_scroll_style_subtitle">A–Z 문자 인덱스 또는 연속 스크롤 막대 중 선택</string>
+    <string name="library_scroll_style_alphabet">알파벳 (A–Z)</string>
+    <string name="library_scroll_style_bar">스크롤 막대</string>
 </resources>

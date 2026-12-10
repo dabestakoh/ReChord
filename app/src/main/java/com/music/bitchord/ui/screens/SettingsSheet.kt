@@ -345,6 +345,7 @@ fun SettingsScreen(
     val localMusicFolders by AppSettings.localMusicFolders.collectAsStateWithLifecycle()
     val localMusicExcludedFolders by AppSettings.localMusicExcludedFolders.collectAsStateWithLifecycle()
     val localLegacyScanMode by AppSettings.localLegacyScanMode.collectAsStateWithLifecycle()
+    val libraryScrollStyle by AppSettings.libraryScrollStyle.collectAsStateWithLifecycle()
     val localMusicMinDurationSec by AppSettings.localMusicMinDurationSec.collectAsStateWithLifecycle()
     var showLocalFolderPicker by remember { mutableStateOf(false) }
     var confirmClearLocalLibrary by remember { mutableStateOf(false) }
@@ -1785,6 +1786,29 @@ fun SettingsScreen(
                 )
             }
             val filterNonMusicAudioTitle = stringResource(R.string.filter_non_music_audio)
+            val scrollStyleTitle = stringResource(R.string.library_scroll_style_title)
+            row(scrollStyleTitle, "scroll", "bar", "alphabet", "index", "fast", "a-z") {
+                Column {
+                    SettingsRow(
+                        icon = SfIcons.Tune,
+                        title = scrollStyleTitle,
+                        subtitle = stringResource(R.string.library_scroll_style_subtitle),
+                    )
+                    val styles = listOf(
+                        com.music.bitchord.data.settings.LibraryScrollStyle.ALPHABET,
+                        com.music.bitchord.data.settings.LibraryScrollStyle.SCROLL_BAR,
+                    )
+                    SegmentedControl(
+                        options = listOf(
+                            stringResource(R.string.library_scroll_style_alphabet),
+                            stringResource(R.string.library_scroll_style_bar),
+                        ),
+                        selectedIndex = styles.indexOf(libraryScrollStyle).coerceAtLeast(0),
+                        onSelect = { AppSettings.setLibraryScrollStyle(styles[it]) },
+                        modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+                    )
+                }
+            }
             row(filterNonMusicAudioTitle, "podcast", "recording", "voice") {
                 SettingsRow(
                     icon = SfIcons.FilterAlt,
