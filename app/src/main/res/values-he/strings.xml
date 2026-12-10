@@ -1713,6 +1713,16 @@
     <string name="export_playlist">ייצא רשימת השמעה (.m3u8)</string>
     <string name="export_playlist_success">״%1$s״ יוצאה</string>
     <string name="export_playlist_failed">לא ניתן לייצא את רשימת ההשמעה</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">נירמול עוצמה לקבצים מקומיים לפי תגיות ReplayGain. נעקף אוטומטית בהשמעת Bit-Perfect.</string>
+    <string name="replaygain_mode_off">כבוי</string>
+    <string name="replaygain_mode_track">רצועה</string>
+    <string name="replaygain_mode_album">אלבום</string>
+    <string name="replaygain_mode_smart">חכם</string>
+    <string name="replaygain_preamp">קדם-מגבר ReplayGain</string>
+    <string name="replaygain_preamp_subtitle">הגברה נוספת יחד עם תגיות ReplayGain</string>
+    <string name="replaygain_prevent_clipping">מניעת קליפינג</string>
+    <string name="replaygain_prevent_clipping_subtitle">הנמכה אוטומטית אם השיא של הקובץ עלול לעוות</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

@@ -1679,6 +1679,16 @@
     <string name="export_playlist">Ekspor playlist (.m3u8)</string>
     <string name="export_playlist_success">“%1$s” diekspor</string>
     <string name="export_playlist_failed">Tidak dapat mengekspor playlist</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">Normalisasi file lokal menggunakan tag ReplayGain. Otomatis dilewati saat pemutaran Bit-Perfect.</string>
+    <string name="replaygain_mode_off">Mati</string>
+    <string name="replaygain_mode_track">Lagu</string>
+    <string name="replaygain_mode_album">Album</string>
+    <string name="replaygain_mode_smart">Pintar</string>
+    <string name="replaygain_preamp">Preamp ReplayGain</string>
+    <string name="replaygain_preamp_subtitle">Gain tambahan yang diterapkan bersama tag ReplayGain</string>
+    <string name="replaygain_prevent_clipping">Cegah kliping</string>
+    <string name="replaygain_prevent_clipping_subtitle">Turunkan gain otomatis jika puncak file melebihi batas penuh</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

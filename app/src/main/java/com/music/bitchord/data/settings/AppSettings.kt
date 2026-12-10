@@ -205,6 +205,14 @@ enum class LibraryScrollStyle {
     SCROLL_BAR,
 }
 
+/** ReplayGain normalization strategy for local files carrying RG tags (bypassed during Bit-Perfect output). */
+enum class ReplayGainMode {
+    OFF,
+    TRACK,
+    ALBUM,
+    SMART,
+}
+
 /** Whether Local Music has been configured and how it scans storage. */
 enum class LocalMusicScanMode {
     NOT_CONFIGURED,
@@ -451,6 +459,9 @@ object AppSettings {
 
     /** Skip loudness normalization while the active output is the phone's own speaker. */
     val loudnessOffOnSpeaker = MutableStateFlow(true)
+    val replayGainMode = MutableStateFlow(ReplayGainMode.OFF)
+    val replayGainPreampDb = MutableStateFlow(0f)
+    val replayGainPreventClipping = MutableStateFlow(true)
 
     /**
      * Whether a source offering a Dolby Atmos rendition is allowed to serve it.
@@ -1230,6 +1241,11 @@ object AppSettings {
         convertForLimitedDac.value = prefs.getBoolean(KEY_CONVERT_FOR_LIMITED_DAC, true)
         loudnessNormalization.value = prefs.getBoolean(KEY_LOUDNESS_NORMALIZATION, false)
         loudnessOffOnSpeaker.value = prefs.getBoolean(KEY_LOUDNESS_OFF_ON_SPEAKER, true)
+        replayGainMode.value = prefs.getString(KEY_REPLAYGAIN_MODE, null)
+            ?.let { raw -> ReplayGainMode.entries.firstOrNull { it.name == raw } }
+            ?: ReplayGainMode.OFF
+        replayGainPreampDb.value = prefs.getFloat(KEY_REPLAYGAIN_PREAMP_DB, 0f).coerceIn(-6f, 6f)
+        replayGainPreventClipping.value = prefs.getBoolean(KEY_REPLAYGAIN_PREVENT_CLIPPING, true)
         dolbyAtmos.value = prefs.getBoolean(KEY_DOLBY_ATMOS, true)
         directSourceStream.value = prefs.getBoolean(KEY_DIRECT_SOURCE_STREAM, false)
         val savedSeamlessUpgrade = prefs.getBoolean(KEY_SEAMLESS_QUALITY_UPGRADE, false)
@@ -2311,6 +2327,23 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_LOUDNESS_NORMALIZATION, value).apply()
     }
 
+    fun setReplayGainMode(mode: ReplayGainMode) {
+        replayGainMode.value = mode
+        prefs.edit().putString(KEY_REPLAYGAIN_MODE, mode.name).apply()
+    }
+
+    fun setReplayGainPreampDb(db: Float) {
+        // Snap cleanly to 0.5 dB steps within [-6.0, +6.0].
+        val snapped = (kotlin.math.round(db.coerceIn(-6f, 6f) * 2f) / 2f)
+        replayGainPreampDb.value = snapped
+        prefs.edit().putFloat(KEY_REPLAYGAIN_PREAMP_DB, snapped).apply()
+    }
+
+    fun setReplayGainPreventClipping(value: Boolean) {
+        replayGainPreventClipping.value = value
+        prefs.edit().putBoolean(KEY_REPLAYGAIN_PREVENT_CLIPPING, value).apply()
+    }
+
     fun setExportDownloads(value: Boolean) {
         setDownloadSaveMode(if (value) DownloadSaveMode.MUSIC else DownloadSaveMode.PRIVATE)
     }
@@ -3003,6 +3036,9 @@ object AppSettings {
     private const val KEY_USB_ALLOW_FIXED_VOLUME = "usb_allow_fixed_volume"
     private const val KEY_CONVERT_FOR_LIMITED_DAC = "convert_for_limited_dac"
     private const val KEY_LOUDNESS_NORMALIZATION = "loudness_normalization"
+    private const val KEY_REPLAYGAIN_MODE = "replaygain_mode"
+    private const val KEY_REPLAYGAIN_PREAMP_DB = "replaygain_preamp_db"
+    private const val KEY_REPLAYGAIN_PREVENT_CLIPPING = "replaygain_prevent_clipping"
     private const val KEY_LOUDNESS_OFF_ON_SPEAKER = "loudness_off_on_speaker"
     private const val KEY_DOLBY_ATMOS = "dolby_atmos"
     private const val KEY_DIRECT_SOURCE_STREAM = "direct_source_stream"

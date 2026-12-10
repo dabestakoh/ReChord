@@ -1758,6 +1758,16 @@
     <string name="export_playlist">Eksportuj playlistę (.m3u8)</string>
     <string name="export_playlist_success">Wyeksportowano „%1$s”</string>
     <string name="export_playlist_failed">Nie udało się wyeksportować playlisty</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">Normalizuj pliki lokalne na podstawie tagów ReplayGain. Automatycznie pomijane w trybie Bit-Perfect.</string>
+    <string name="replaygain_mode_off">Wył.</string>
+    <string name="replaygain_mode_track">Utwór</string>
+    <string name="replaygain_mode_album">Album</string>
+    <string name="replaygain_mode_smart">Inteligentny</string>
+    <string name="replaygain_preamp">Przedwzmacniacz ReplayGain</string>
+    <string name="replaygain_preamp_subtitle">Dodatkowe wzmocnienie stosowane wraz z tagami ReplayGain</string>
+    <string name="replaygain_prevent_clipping">Zapobiegaj przesterowaniu</string>
+    <string name="replaygain_prevent_clipping_subtitle">Automatycznie obniż wzmocnienie, jeśli szczyt pliku przekroczy pełną skalę</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

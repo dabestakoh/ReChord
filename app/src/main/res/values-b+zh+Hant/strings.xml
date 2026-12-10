@@ -1674,6 +1674,16 @@
     <string name="export_playlist">匯出播放清單 (.m3u8)</string>
     <string name="export_playlist_success">已匯出「%1$s」</string>
     <string name="export_playlist_failed">無法匯出播放清單</string>
+    <string name="replaygain_title">ReplayGain 音量增益</string>
+    <string name="replaygain_subtitle">使用內嵌 ReplayGain 標籤平衡本機檔案音量。啟用 Bit-Perfect 播放時會自動繞過。</string>
+    <string name="replaygain_mode_off">關閉</string>
+    <string name="replaygain_mode_track">單曲</string>
+    <string name="replaygain_mode_album">專輯</string>
+    <string name="replaygain_mode_smart">智慧</string>
+    <string name="replaygain_preamp">ReplayGain 前置增益</string>
+    <string name="replaygain_preamp_subtitle">配合 ReplayGain 標籤套用的額外增益</string>
+    <string name="replaygain_prevent_clipping">防止削波失真</string>
+    <string name="replaygain_prevent_clipping_subtitle">若檔案峰值超出滿量程則自動降低增益</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

@@ -1708,6 +1708,16 @@
     <string name="export_playlist">प्लेलिस्ट निर्यात करें (.m3u8)</string>
     <string name="export_playlist_success">“%1$s” निर्यात की गई</string>
     <string name="export_playlist_failed">प्लेलिस्ट निर्यात नहीं हो सकी</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">एम्बेडेड ReplayGain टैग का उपयोग करके लोकल फ़ाइलों का वॉल्यूम संतुलित करें। Bit-Perfect प्लेबैक के दौरान स्वचालित रूप से बायपास होता है।</string>
+    <string name="replaygain_mode_off">बंद</string>
+    <string name="replaygain_mode_track">ट्रैक</string>
+    <string name="replaygain_mode_album">एल्बम</string>
+    <string name="replaygain_mode_smart">स्मार्ट</string>
+    <string name="replaygain_preamp">ReplayGain प्रीएम्प</string>
+    <string name="replaygain_preamp_subtitle">ReplayGain टैग के साथ लागू अतिरिक्त गेन</string>
+    <string name="replaygain_prevent_clipping">क्लिपिंग रोकें</string>
+    <string name="replaygain_prevent_clipping_subtitle">फ़ाइल का पीक सीमा से अधिक होने पर गेन स्वचालित रूप से कम करें</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

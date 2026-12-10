@@ -1555,6 +1555,16 @@
     <string name="export_playlist">재생목록 내보내기 (.m3u8)</string>
     <string name="export_playlist_success">“%1$s” 내보냄</string>
     <string name="export_playlist_failed">재생목록을 내보낼 수 없습니다</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">내장된 ReplayGain 태그로 로컬 파일 음량을 균일하게 맞춥니다. 비트 퍼펙트 재생 중에는 자동으로 우회됩니다.</string>
+    <string name="replaygain_mode_off">꺼짐</string>
+    <string name="replaygain_mode_track">트랙</string>
+    <string name="replaygain_mode_album">앨범</string>
+    <string name="replaygain_mode_smart">스마트</string>
+    <string name="replaygain_preamp">ReplayGain 프리앰프</string>
+    <string name="replaygain_preamp_subtitle">ReplayGain 태그와 함께 적용되는 추가 게인</string>
+    <string name="replaygain_prevent_clipping">클리핑 방지</string>
+    <string name="replaygain_prevent_clipping_subtitle">파일 피크가 최대치를 초과하면 게인을 자동으로 낮춥니다</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

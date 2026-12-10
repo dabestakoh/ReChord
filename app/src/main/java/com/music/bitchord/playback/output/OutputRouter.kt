@@ -214,6 +214,7 @@ internal class OutputRouter(
             delegateSupportsPcm24 = false,
             processingEnabled = AppSettings.equalizerEnabled.value ||
                 AppSettings.loudnessNormalization.value ||
+                AppSettings.replayGainMode.value != com.music.bitchord.data.settings.ReplayGainMode.OFF ||
                 AppSettings.spatialAudio.value,
         )
 

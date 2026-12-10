@@ -1603,6 +1603,16 @@
     <string name="export_playlist">Export playlist (.m3u8)</string>
     <string name="export_playlist_success">Exported “%1$s”</string>
     <string name="export_playlist_failed">Could not export playlist</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">Normalize local files using embedded ReplayGain tags. Automatically bypassed during Bit-Perfect playback.</string>
+    <string name="replaygain_mode_off">Off</string>
+    <string name="replaygain_mode_track">Track</string>
+    <string name="replaygain_mode_album">Album</string>
+    <string name="replaygain_mode_smart">Smart</string>
+    <string name="replaygain_preamp">ReplayGain preamp</string>
+    <string name="replaygain_preamp_subtitle">Extra gain applied alongside ReplayGain tags</string>
+    <string name="replaygain_prevent_clipping">Prevent clipping</string>
+    <string name="replaygain_prevent_clipping_subtitle">Lower gain automatically if a file’s peak would exceed full scale</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

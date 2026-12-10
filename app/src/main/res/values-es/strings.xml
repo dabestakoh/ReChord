@@ -1680,6 +1680,16 @@
     <string name="export_playlist">Exportar lista (.m3u8)</string>
     <string name="export_playlist_success">«%1$s» exportada</string>
     <string name="export_playlist_failed">No se pudo exportar la lista</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">Normaliza archivos locales con etiquetas ReplayGain. Se omite automáticamente durante la reproducción Bit-Perfect.</string>
+    <string name="replaygain_mode_off">Desactivado</string>
+    <string name="replaygain_mode_track">Pista</string>
+    <string name="replaygain_mode_album">Álbum</string>
+    <string name="replaygain_mode_smart">Inteligente</string>
+    <string name="replaygain_preamp">Preamplificación ReplayGain</string>
+    <string name="replaygain_preamp_subtitle">Ganancia adicional aplicada junto a las etiquetas ReplayGain</string>
+    <string name="replaygain_prevent_clipping">Evitar saturación</string>
+    <string name="replaygain_prevent_clipping_subtitle">Reduce la ganancia automáticamente si un pico supera el límite</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

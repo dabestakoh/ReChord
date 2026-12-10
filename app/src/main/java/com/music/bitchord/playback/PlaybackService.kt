@@ -2329,6 +2329,15 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         scope.launch {
+            combine(
+                AppSettings.replayGainMode,
+                AppSettings.replayGainPreampDb,
+                AppSettings.replayGainPreventClipping,
+            ) { _, _, _ -> Unit }.drop(1).collect {
+                dsp.setupLoudness(player?.currentMediaItem?.mediaId)
+            }
+        }
+        scope.launch {
             // Same route the player's output caption reads, so "on speaker"
             // means the same thing here as there.
             combine(

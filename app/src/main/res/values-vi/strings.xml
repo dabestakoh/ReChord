@@ -1619,6 +1619,16 @@
     <string name="export_playlist">Xuất danh sách phát (.m3u8)</string>
     <string name="export_playlist_success">Đã xuất “%1$s”</string>
     <string name="export_playlist_failed">Không thể xuất danh sách phát</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">Cân bằng âm lượng tệp cục bộ bằng thẻ ReplayGain nhúng sẵn. Tự động bỏ qua khi phát Bit-Perfect.</string>
+    <string name="replaygain_mode_off">Tắt</string>
+    <string name="replaygain_mode_track">Bài hát</string>
+    <string name="replaygain_mode_album">Album</string>
+    <string name="replaygain_mode_smart">Thông minh</string>
+    <string name="replaygain_preamp">Tiền khuếch đại ReplayGain</string>
+    <string name="replaygain_preamp_subtitle">Mức tăng bổ sung áp dụng cùng thẻ ReplayGain</string>
+    <string name="replaygain_prevent_clipping">Chống vỡ tiếng (clipping)</string>
+    <string name="replaygain_prevent_clipping_subtitle">Tự động giảm mức tăng nếu đỉnh âm thanh vượt quá ngưỡng tối đa</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

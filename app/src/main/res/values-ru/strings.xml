@@ -1752,6 +1752,16 @@
     <string name="export_playlist">Экспорт плейлиста (.m3u8)</string>
     <string name="export_playlist_success">Плейлист «%1$s» экспортирован</string>
     <string name="export_playlist_failed">Не удалось экспортировать плейлист</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">Нормализация громкости локальных файлов по встроенным тегам ReplayGain. Автоматически отключается в режиме Bit-Perfect.</string>
+    <string name="replaygain_mode_off">Выкл.</string>
+    <string name="replaygain_mode_track">Трек</string>
+    <string name="replaygain_mode_album">Альбом</string>
+    <string name="replaygain_mode_smart">Умный</string>
+    <string name="replaygain_preamp">Предусиление ReplayGain</string>
+    <string name="replaygain_preamp_subtitle">Дополнительное усиление вместе с тегами ReplayGain</string>
+    <string name="replaygain_prevent_clipping">Предотвращать клиппинг</string>
+    <string name="replaygain_prevent_clipping_subtitle">Автоматически снижать усиление, если пик файла превышает максимум</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

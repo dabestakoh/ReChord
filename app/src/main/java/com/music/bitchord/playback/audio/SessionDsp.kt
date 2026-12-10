@@ -91,13 +91,17 @@ internal class SessionDsp(
 
     /** Points the session player's loudness at the track now queued after it. */
     fun followQueue(exoPlayer: ExoPlayer) {
+        updateAlbumContexts(exoPlayer)
         activeLoudness().nextMediaId = nextMediaIdOf(exoPlayer)
     }
 
     /** Points the spare player's loudness at the track it is being armed with. */
     fun armSpare(mediaId: String, nextMediaId: String?) = spareLoudness().track(mediaId, nextMediaId)
 
-    fun armSpare(mediaId: String, standby: ExoPlayer) = armSpare(mediaId, nextMediaIdOf(standby))
+    fun armSpare(mediaId: String, standby: ExoPlayer) {
+        updateAlbumContexts(standby)
+        armSpare(mediaId, nextMediaIdOf(standby))
+    }
 
     fun setBlendTrim(trim: Float) {
         first.loudness.setBlendTrim(trim)
@@ -173,7 +177,25 @@ internal class SessionDsp(
         ?.let { 10.0.pow(it / 2000.0).toFloat() }
         ?: 1f
 
+    private fun replayGainDb(mediaId: String?): Float? {
+        val mode = AppSettings.replayGainMode.value
+        if (mode == com.music.bitchord.data.settings.ReplayGainMode.OFF) return null
+        val id = mediaId?.takeIf { it.isNotBlank() } ?: return null
+        val info = ReplayGainStore.infoFor(id) ?: return null
+        return ReplayGainStore.computeGainDb(
+            info = info,
+            mode = mode,
+            isAlbumContext = ReplayGainStore.isAlbumContextFor(id),
+            preampDb = AppSettings.replayGainPreampDb.value,
+            preventClipping = AppSettings.replayGainPreventClipping.value,
+        )
+    }
+
     private fun loudnessGainMb(mediaId: String?): Int? {
+        // Prefer embedded ReplayGain tags on local files when ReplayGain is enabled.
+        replayGainDb(mediaId)?.let { rgDb ->
+            return (rgDb * 100.0).roundToInt().coerceIn(MIN_REPLAYGAIN_MB, MAX_REPLAYGAIN_MB)
+        }
         if (!AppSettings.loudnessNormalization.value) return null
         if (AppSettings.loudnessOffOnSpeaker.value &&
             AudioOutputStatus.current.value.routeKind == AudioRouting.Kind.PHONE
@@ -193,8 +215,40 @@ internal class SessionDsp(
      */
     fun setupLoudness(mediaId: String?) {
         val exoPlayer = player() ?: return
+        updateAlbumContexts(exoPlayer)
         activeLoudness().track(mediaId, nextMediaIdOf(exoPlayer))
         publishLoudnessFor(mediaId)
+    }
+
+    private fun updateAlbumContexts(exoPlayer: ExoPlayer) {
+        val cur = exoPlayer.currentMediaItemIndex
+        if (cur in 0 until exoPlayer.mediaItemCount) {
+            val id = exoPlayer.getMediaItemAt(cur).mediaId
+            ReplayGainStore.setAlbumContext(id, isAlbumContextAt(exoPlayer, cur))
+        }
+        val next = exoPlayer.nextMediaItemIndex
+        if (next != C.INDEX_UNSET && next in 0 until exoPlayer.mediaItemCount) {
+            val nextId = exoPlayer.getMediaItemAt(next).mediaId
+            ReplayGainStore.setAlbumContext(nextId, isAlbumContextAt(exoPlayer, next))
+        }
+    }
+
+    private fun isAlbumContextAt(exoPlayer: ExoPlayer, index: Int): Boolean {
+        if (exoPlayer.shuffleModeEnabled) return false
+        val count = exoPlayer.mediaItemCount
+        if (count < 2 || index !in 0 until count) return false
+        val item = exoPlayer.getMediaItemAt(index)
+        val album = item.mediaMetadata.albumTitle?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val artist = (item.mediaMetadata.albumArtist ?: item.mediaMetadata.artist)?.toString()?.trim().orEmpty()
+        fun matchesNeighbor(neighborIndex: Int): Boolean {
+            if (neighborIndex == index || neighborIndex !in 0 until count) return false
+            val other = exoPlayer.getMediaItemAt(neighborIndex)
+            val otherAlbum = other.mediaMetadata.albumTitle?.toString()?.trim() ?: return false
+            if (!album.equals(otherAlbum, ignoreCase = true)) return false
+            val otherArtist = (other.mediaMetadata.albumArtist ?: other.mediaMetadata.artist)?.toString()?.trim().orEmpty()
+            return artist.isEmpty() || otherArtist.isEmpty() || artist.equals(otherArtist, ignoreCase = true)
+        }
+        return matchesNeighbor(index - 1) || matchesNeighbor(index + 1)
     }
 
     /** The track [exoPlayer] will move onto gaplessly, if any. */
@@ -205,6 +259,11 @@ internal class SessionDsp(
     }
 
     private fun publishLoudnessFor(mediaId: String?) {
+        val rgDb = replayGainDb(mediaId)
+        if (rgDb != null) {
+            AudioOutputStatus.publishLoudness(gainDb = rgDb, lufs = null)
+            return
+        }
         val gainMb = loudnessGainMb(mediaId)
         val lufs = mediaId?.takeIf { it.isNotBlank() }?.let(StreamResolver::loudnessDbFor)
         if (gainMb == null || lufs == null) {
@@ -237,6 +296,8 @@ internal class SessionDsp(
         /** Bounds on a track's normalization gain, in millibels: the range the platform LoudnessEnhancer this replaced accepted. */
         const val MIN_LOUDNESS_GAIN_MB = -1500
         const val MAX_LOUDNESS_GAIN_MB = 300
+        const val MIN_REPLAYGAIN_MB = -2000
+        const val MAX_REPLAYGAIN_MB = 1200
         /** How long [scheduleLoudnessRetry] waits for a still-resolving figure. */
         const val LOUDNESS_RETRY_MS = 6_000L
     }

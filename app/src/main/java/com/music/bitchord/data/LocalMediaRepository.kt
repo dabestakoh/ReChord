@@ -1413,7 +1413,16 @@ object LocalMediaRepository {
             }
         }
 
-        return Song(
+        val ext = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        val fastTags = if (ext.isNotEmpty()) {
+            runCatching {
+                context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
+                    FastAudioTagReader.readStream(stream, ext)
+                }
+            }.getOrNull()
+        } else null
+
+        val result = Song(
             videoId = uriStr,
             title = title,
             artist = artist,
@@ -1426,9 +1435,15 @@ object LocalMediaRepository {
             trackNumber = trackNumber,
             localAlbumArtist = albumArtist,
             localDiscNumber = discNumber,
-            localGenre = genre,
-            localYear = year,
+            localGenre = genre ?: fastTags?.genre,
+            localYear = year ?: fastTags?.year,
+            localReplayGainTrackDb = fastTags?.replayGainTrackDb,
+            localReplayGainAlbumDb = fastTags?.replayGainAlbumDb,
+            localReplayGainTrackPeak = fastTags?.replayGainTrackPeak,
+            localReplayGainAlbumPeak = fastTags?.replayGainAlbumPeak,
         )
+        com.music.bitchord.playback.audio.ReplayGainStore.register(result)
+        return result
     }
 
     internal fun cachedEmbeddedArt(dir: java.io.File, key: String, picture: ByteArray?): String? {

@@ -1679,6 +1679,16 @@
     <string name="export_playlist">导出播放列表 (.m3u8)</string>
     <string name="export_playlist_success">已导出“%1$s”</string>
     <string name="export_playlist_failed">无法导出播放列表</string>
+    <string name="replaygain_title">ReplayGain 音量增益</string>
+    <string name="replaygain_subtitle">使用内嵌 ReplayGain 标签平衡本地文件音量。开启独占源码输出时将自动绕过。</string>
+    <string name="replaygain_mode_off">关闭</string>
+    <string name="replaygain_mode_track">单曲</string>
+    <string name="replaygain_mode_album">专辑</string>
+    <string name="replaygain_mode_smart">智能</string>
+    <string name="replaygain_preamp">ReplayGain 前置增益</string>
+    <string name="replaygain_preamp_subtitle">配合 ReplayGain 标签使用的额外增益</string>
+    <string name="replaygain_prevent_clipping">防止削波失真</string>
+    <string name="replaygain_prevent_clipping_subtitle">若文件峰值超出满量程则自动降低增益</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

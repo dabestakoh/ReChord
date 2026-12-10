@@ -1685,6 +1685,16 @@
     <string name="export_playlist">ส่งออกเพลย์ลิสต์ (.m3u8)</string>
     <string name="export_playlist_success">ส่งออก “%1$s” แล้ว</string>
     <string name="export_playlist_failed">ไม่สามารถส่งออกเพลย์ลิสต์ได้</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">ปรับระดับเสียงไฟล์ในเครื่องให้สมดุลด้วยแท็ก ReplayGain ระบบจะข้ามอัตโนมัติเมื่อเล่นแบบ Bit-Perfect</string>
+    <string name="replaygain_mode_off">ปิด</string>
+    <string name="replaygain_mode_track">เพลง</string>
+    <string name="replaygain_mode_album">อัลบั้ม</string>
+    <string name="replaygain_mode_smart">อัจฉริยะ</string>
+    <string name="replaygain_preamp">พรีแอมป์ ReplayGain</string>
+    <string name="replaygain_preamp_subtitle">เกนเสริมที่ใช้ร่วมกับแท็ก ReplayGain</string>
+    <string name="replaygain_prevent_clipping">ป้องกันเสียงแตก (Clipping)</string>
+    <string name="replaygain_prevent_clipping_subtitle">ลดเกนอัตโนมัติหากยอดคลื่นของไฟล์เกินขีดจำกัด</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

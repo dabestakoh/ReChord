@@ -1665,6 +1665,16 @@
     <string name="export_playlist">Çalma listesini dışa aktar (.m3u8)</string>
     <string name="export_playlist_success">“%1$s” dışa aktarıldı</string>
     <string name="export_playlist_failed">Çalma listesi dışa aktarılamadı</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">Yerel dosyaları gömülü ReplayGain etiketleriyle normalleştirir. Bit-Perfect oynatmada otomatik olarak devre dışı bırakılır.</string>
+    <string name="replaygain_mode_off">Kapalı</string>
+    <string name="replaygain_mode_track">Parça</string>
+    <string name="replaygain_mode_album">Albüm</string>
+    <string name="replaygain_mode_smart">Akıllı</string>
+    <string name="replaygain_preamp">ReplayGain ön yükseltici</string>
+    <string name="replaygain_preamp_subtitle">ReplayGain etiketleriyle birlikte uygulanan ek kazanç</string>
+    <string name="replaygain_prevent_clipping">Kırpılmayı önle</string>
+    <string name="replaygain_prevent_clipping_subtitle">Dosyanın tepe değeri sınırı aşarsa kazancı otomatik düşür</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

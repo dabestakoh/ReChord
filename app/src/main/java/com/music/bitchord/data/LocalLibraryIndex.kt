@@ -145,6 +145,16 @@ internal object LocalLibraryIndex {
     private val mutableSongs = MutableStateFlow<List<Song>>(emptyList())
     val songs: StateFlow<List<Song>> = mutableSongs.asStateFlow()
 
+    init {
+        // Single StateFlow collector (natively conflated) keeps ReplayGainStore synced across scans,
+        // tag edits, ignores, removals, and clear() without holding index locks.
+        indexScope.launch(Dispatchers.Default) {
+            songs.collect { snapshot ->
+                com.music.bitchord.playback.audio.ReplayGainStore.syncFromLibrary(snapshot)
+            }
+        }
+    }
+
     internal fun sourceKey(): String = buildString {
         append(AppSettings.localMusicScanMode.value.name)
         append('|')

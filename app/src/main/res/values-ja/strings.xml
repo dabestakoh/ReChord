@@ -1680,6 +1680,16 @@
     <string name="export_playlist">プレイリストを書き出す (.m3u8)</string>
     <string name="export_playlist_success">「%1$s」を書き出しました</string>
     <string name="export_playlist_failed">プレイリストを書き出せませんでした</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">埋め込みReplayGainタグを使ってローカル曲の音量を揃えます。ビットパーフェクト再生時は自動的にバイパスされます。</string>
+    <string name="replaygain_mode_off">オフ</string>
+    <string name="replaygain_mode_track">トラック</string>
+    <string name="replaygain_mode_album">アルバム</string>
+    <string name="replaygain_mode_smart">スマート</string>
+    <string name="replaygain_preamp">ReplayGainプリアンプ</string>
+    <string name="replaygain_preamp_subtitle">ReplayGainタグと合わせて適用する追加ゲイン</string>
+    <string name="replaygain_prevent_clipping">クリッピングを防止</string>
+    <string name="replaygain_prevent_clipping_subtitle">ピークが最大レベルを超える場合、自動的にゲインを下げます</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>

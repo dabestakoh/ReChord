@@ -1040,6 +1040,10 @@ fun SettingsScreen(
                     }
                 }
             }
+            val replayGainTitle = stringResource(R.string.replaygain_title)
+            row(replayGainTitle, "replaygain", "gain", "preamp", "clipping", "local", "album", "track", "volume") {
+                ReplayGainSettingsControls(bitPerfectReady = bitPerfectReady)
+            }
             val playResetsShuffleTitle = stringResource(R.string.play_resets_shuffle)
             row(playResetsShuffleTitle, "shuffle", "play", "album", "playlist", "order") {
                 SettingsRow(
@@ -2493,6 +2497,65 @@ private fun DownloadQuality.localizedLabel(): String = stringResource(
         DownloadQuality.LOSSLESS -> R.string.lossless
     },
 )
+
+@Composable
+private fun ReplayGainSettingsControls(bitPerfectReady: Boolean) {
+    val mode by AppSettings.replayGainMode.collectAsStateWithLifecycle()
+    val preampDb by AppSettings.replayGainPreampDb.collectAsStateWithLifecycle()
+    val preventClipping by AppSettings.replayGainPreventClipping.collectAsStateWithLifecycle()
+    val modes = listOf(
+        com.music.bitchord.data.settings.ReplayGainMode.OFF,
+        com.music.bitchord.data.settings.ReplayGainMode.TRACK,
+        com.music.bitchord.data.settings.ReplayGainMode.ALBUM,
+        com.music.bitchord.data.settings.ReplayGainMode.SMART,
+    )
+    val labels = listOf(
+        stringResource(R.string.replaygain_mode_off),
+        stringResource(R.string.replaygain_mode_track),
+        stringResource(R.string.replaygain_mode_album),
+        stringResource(R.string.replaygain_mode_smart),
+    )
+    BypassedByBitPerfect(bitPerfectReady) {
+        Column(Modifier.fillMaxWidth()) {
+            SettingsRow(
+                icon = SfIcons.GraphicEq,
+                title = stringResource(R.string.replaygain_title),
+                subtitle = stringResource(R.string.replaygain_subtitle),
+            )
+            SegmentedControl(
+                options = labels,
+                selectedIndex = modes.indexOf(mode).coerceAtLeast(0),
+                onSelect = { AppSettings.setReplayGainMode(modes[it]) },
+                modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+            )
+            if (mode != com.music.bitchord.data.settings.ReplayGainMode.OFF) {
+                val formattedPreamp = if (preampDb >= 0f) {
+                    String.format(java.util.Locale.US, "+%.1f dB", preampDb)
+                } else {
+                    String.format(java.util.Locale.US, "%.1f dB", preampDb)
+                }
+                SliderRow(
+                    icon = SfIcons.Tune,
+                    title = stringResource(R.string.replaygain_preamp),
+                    subtitle = stringResource(R.string.replaygain_preamp_subtitle),
+                    value = formattedPreamp,
+                    sliderValue = preampDb,
+                    onSliderValue = AppSettings::setReplayGainPreampDb,
+                    valueRange = -6f..6f,
+                    steps = 23,
+                )
+                SettingsSubRow(
+                    icon = SfIcons.VolumeUp,
+                    title = stringResource(R.string.replaygain_prevent_clipping),
+                    subtitle = stringResource(R.string.replaygain_prevent_clipping_subtitle),
+                    checked = preventClipping,
+                    onCheckedChange = AppSettings::setReplayGainPreventClipping,
+                    titleMaxLines = 2,
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun KeepScreenOnSettingsRow(title: String) {
