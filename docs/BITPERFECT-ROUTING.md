@@ -143,6 +143,7 @@ The exported log (`AppDiagnostics.report`) carries a separate USB ring of 64 lin
 - The attach does not start the handback (`handback.recent` feeds `OutputTriggerPolicy.foldsUsbHandoff`, which would fold a genuine plug into a handoff).
 - A wait that ends writes one line: `Android offered the DAC's outputs after waiting N ms` or `Android offered no output for the DAC after waiting N ms`.
 - This is a hypothesis built from the build 146 log of one phone (the plan was made 100 ms after the release) and Android's documented attach wait; the delay after a libusb release is not documented. The two lines above show whether it helped.
+- **Build 151 proof (SDK 37, DAC `2fc6:f0b9`):** Even after waiting 2.2–2.45 s post-release, Android still reported `mixer bitperfect 0 of 36 | probe 16=no 24=no 32=no`, proving that phone genuinely lacks both Android bit-perfect mixer and Direct PCM. To avoid repeating a 2.5 s silence stall on every `USB_DIRECT` → `USB_ANDROID` switch on such devices, `UsbArrival` caches `unsupportedDeviceId` for the current USB attachment (cleared on unplug or if Android later offers an exclusive output); subsequent switches still wait for `normalOutputPending` (~100–300 ms) so audio lands on the USB DAC rather than the phone speaker.
 
 ### Findings of the code audits (build 147)
 

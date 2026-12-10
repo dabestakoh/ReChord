@@ -373,7 +373,11 @@ internal class BitPerfectAudioSink(
             Log.w(TAG, "Waiting for the DAC to return: ${cause.message}")
             current = input
             suspended = false
-            recovering = TransportFailure(cause.kind, cause.message.orEmpty())
+            recovering = TransportFailure(
+                cause.kind,
+                cause.message.orEmpty(),
+                policy = recovering?.policy == true && cause.kind == FailureKind.FORMAT_REJECTED,
+            )
             if (failingSinceMs == null) failingSinceMs = clock()
             false
         }

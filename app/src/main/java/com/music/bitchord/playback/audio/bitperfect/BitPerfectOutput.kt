@@ -1056,7 +1056,9 @@ internal object BitPerfectOutput {
             if (retry.candidates.isNotEmpty()) plan = retry
         }
         // While the DAC is between drivers, or Android has not offered its outputs yet, absence proves nothing.
-        if (!normalOutputPending(context) && !androidWarming(context, plan)) {
+        val warming = androidWarming(context, plan)
+        if (!normalOutputPending(context) && !warming) {
+            recordAndroidSupportFact(context, audio, plan)
             routeExhausted = OutputRoutePlanner.exhausted(plan, inputs.format.channels, routeExhausted)
             recomputeReady()
         }
@@ -1202,7 +1204,7 @@ internal object BitPerfectOutput {
             val plan = plan(context, inputs)
             offerBlockedApproval(context, plan)
             val warming = androidWarming(context, plan)
-            noteWarmupEnd(reopen, plan, warming)
+            noteWarmupEnd(context, audio, reopen, plan, warming)
             if (plan.ignoredTransient) {
                 OutputDiagnostics.recordOnce(
                     "retrying outputs held back after an earlier fault: ${OutputDiagnostics.ladder(plan).joinToString(",")}",
@@ -1446,15 +1448,63 @@ internal object BitPerfectOutput {
     private fun usbAttachedNow(context: Context) =
         UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null
 
+    private fun attachedUsbDeviceId(context: Context): Int? =
+        UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)?.deviceId
+
+    /** True when Android routes media to the listed USB DAC but exposes zero bit-perfect mixer and Direct PCM profiles. */
+    private fun androidUsbLacksExclusiveOutput(audio: AudioManager?): Boolean {
+        if (audio == null || Build.VERSION.SDK_INT < 29 || hasActiveDirectUsb) return false
+        val usbAudio = MixerTransport.usbDevice(audio) ?: return false
+        if (!mediaTargetsUsb(audio)) return false
+        val hasMixer = Build.VERSION.SDK_INT >= 34 &&
+            !MixerTransport.bitPerfectProfiles(audio, usbAudio).isNullOrEmpty()
+        if (hasMixer) return false
+        val hasDirect = DirectAudioTrackTransport.candidateDepths().any { depth ->
+            DirectAudioTrackTransport.supports(48_000, 2, depth) ||
+                DirectAudioTrackTransport.supports(44_100, 2, depth)
+        }
+        return !hasDirect
+    }
+
+    private fun recordAndroidSupportFact(context: Context, audio: AudioManager?, plan: RoutePlan) {
+        val deviceId = attachedUsbDeviceId(context) ?: return
+        val hasAndroidExclusive = plan.candidates.any {
+            it.driver == BitPerfectDriver.ANDROID_MIXER || it.driver == BitPerfectDriver.DIRECT_PCM
+        }
+        if (hasAndroidExclusive) {
+            usbArrival.clearAndroidUnsupported(deviceId)
+        } else if (plan.candidates.isEmpty() &&
+            (plan.mode == BitPerfectMode.USB_ANDROID || plan.mode == BitPerfectMode.USB_DIRECT) &&
+            androidUsbLacksExclusiveOutput(audio)
+        ) {
+            usbArrival.markAndroidUnsupported(deviceId)
+        }
+    }
+
     /** Whether [plan] is empty only because Android may not offer the DAC's outputs yet. */
-    private fun androidWarming(context: Context, plan: RoutePlan) =
-        AndroidWarmup.waits(plan.mode, usbAttachedNow(context), plan.candidates.isNotEmpty(), androidWarmupSince())
+    private fun androidWarming(context: Context, plan: RoutePlan): Boolean {
+        val deviceId = attachedUsbDeviceId(context)
+        return AndroidWarmup.waits(
+            mode = plan.mode,
+            usbAttached = deviceId != null,
+            planHasOutput = plan.candidates.isNotEmpty(),
+            sinceChangeMs = androidWarmupSince(),
+            knownUnsupported = usbArrival.isAndroidUnsupported(deviceId),
+        )
+    }
 
     /** One line when a wait for Android's outputs ends, so a log shows whether it was worth it. */
-    private fun noteWarmupEnd(reopen: ReopenState, plan: RoutePlan, warming: Boolean) {
+    private fun noteWarmupEnd(
+        context: Context,
+        audio: AudioManager,
+        reopen: ReopenState,
+        plan: RoutePlan,
+        warming: Boolean,
+    ) {
         val began = reopen.androidWaitStartedAtMs ?: return
         if (warming && plan.candidates.isEmpty()) return
         reopen.androidWaitStartedAtMs = null
+        recordAndroidSupportFact(context, audio, plan)
         val waited = android.os.SystemClock.elapsedRealtime() - began
         com.music.bitchord.data.AppDiagnostics.recordUsb(
             if (plan.candidates.isNotEmpty()) {

@@ -90,4 +90,31 @@ class AndroidWarmupTest {
         assertEquals(70L, AndroidWarmup.sinceChange(70L, null))
         assertNull(AndroidWarmup.sinceChange(null, null))
     }
+
+    @Test
+    fun knownUnsupportedSkipsRepeatWarmupWaitUntilDetachOrDeviceChange() {
+        assertFalse(AndroidWarmup.waits(BitPerfectMode.USB_ANDROID, usbAttached = true, planHasOutput = false, sinceChangeMs = 100L, knownUnsupported = true))
+        val arrival = UsbArrival()
+        arrival.look(7, 1_000L)
+        assertFalse(arrival.isAndroidUnsupported(7))
+        arrival.markAndroidUnsupported(7)
+        assertTrue(arrival.isAndroidUnsupported(7))
+        assertFalse(arrival.isAndroidUnsupported(8))
+
+        // Clearing when Android offers an exclusive output resets the marker.
+        arrival.clearAndroidUnsupported(7)
+        assertFalse(arrival.isAndroidUnsupported(7))
+
+        // Physical detach clears the marker so a replug gets a fresh warmup window.
+        arrival.markAndroidUnsupported(7)
+        arrival.onDetached(7)
+        assertFalse(arrival.isAndroidUnsupported(7))
+
+        // Switching to a different USB device also clears the marker.
+        arrival.look(9, 2_000L)
+        arrival.markAndroidUnsupported(9)
+        arrival.look(10, 3_000L)
+        assertFalse(arrival.isAndroidUnsupported(9))
+        assertFalse(arrival.isAndroidUnsupported(10))
+    }
 }

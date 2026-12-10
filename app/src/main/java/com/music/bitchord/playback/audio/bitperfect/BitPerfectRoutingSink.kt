@@ -345,7 +345,10 @@ internal class BitPerfectRoutingSink(
     private fun beginHandoff(error: Exception) {
         if (failedOver) return
         failedOver = true
-        com.music.bitchord.data.AppDiagnostics.record("Exclusive audio fallback", error)
+        val policySwitch = bitPerfect.pendingFailure()?.policy == true
+        if (!policySwitch) {
+            com.music.bitchord.data.AppDiagnostics.record("Exclusive audio fallback", error)
+        }
         com.music.bitchord.data.AppDiagnostics.recordUsb(fallbackNote(bitPerfect.lastFault, error, SystemClock.elapsedRealtime()))
         Log.w(TAG, "Bit-perfect output failed; continuing on normal output", error)
         val pcm = bitPerfect.beginHandoff()
