@@ -1555,7 +1555,7 @@
     <string name="unlock_feature_lyrics">Songtext-Stile</string>
     <string name="unlock_feature_vinyl_motion">Tonarm- und Plattenabwurf-Animation am Vinyl-Player</string>
     <string name="unlock_feature_colors">Albumcover-Farben für Vinyl- und Poster-Steuerung</string>
-    <string name="unlock_support_note">ReChord ist kostenlos und Open Source. Unterstütze die Entwicklung auf Buy Me a Coffee — gib dort deine E-Mail-Adresse an, wenn du als Dankeschön einen Freischaltcode möchtest.</string>
+    <string name="unlock_support_note">ReChord ist kostenlos und Open Source. Wenn dir die App gefällt, kannst du die Weiterentwicklung auf Buy Me a Coffee unterstützen.</string>
     <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">Blendet die Songtextzeile im Player aus</string>
     <string name="show_total_duration">Gesamtdauer anzeigen</string>

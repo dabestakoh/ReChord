@@ -129,7 +129,7 @@ See [ReChord Engineering Standards](docs/RECHORD-STANDARDS.md) and [Contributing
 
 ## Support ReChord
 
-ReChord is free, open-source, and built with care for music lovers and audiophiles. If it makes your daily listening better, consider supporting development on [Buy Me a Coffee](https://buymeacoffee.com/dabestakoh) — it helps cover testing hardware and ongoing updates. Supporters who include their email on Buy Me a Coffee also receive an access code for the optional visual extras (Vinyl Studio finishes, Poster lyrics, and animation styles).
+ReChord is free, open-source, and built with care for music lovers and audiophiles. If it makes your daily listening better, consider supporting development on [Buy Me a Coffee](https://buymeacoffee.com/dabestakoh) — it helps cover testing hardware and ongoing updates.
 
 <a href="https://buymeacoffee.com/dabestakoh"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20ReChord-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=000000" alt="Buy Me a Coffee" /></a>
 

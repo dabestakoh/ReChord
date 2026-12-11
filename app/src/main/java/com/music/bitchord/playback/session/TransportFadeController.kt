@@ -4,6 +4,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.media3.common.Player
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import kotlin.math.PI
 import kotlin.math.cos
 
@@ -32,6 +35,7 @@ internal class TransportFadeController(
     private var activeMode: Mode = Mode.NONE
     private var activePlayer: Player? = null
     private var pendingCommit: (() -> Unit)? = null
+    private var pendingFuture: SettableFuture<Unit>? = null
     private var touchedVolume: Boolean = false
 
     val hasPendingPause: Boolean get() = activeMode == Mode.FADE_OUT_PAUSE && pendingCommit != null
@@ -47,12 +51,14 @@ internal class TransportFadeController(
         }
         val prevMode = activeMode
         val prevCommit = pendingCommit
+        val prevFuture = detachPendingFuture()
         cancelPendingOnly()
 
         if (prevMode == Mode.FADE_OUT_PAUSE) {
             // User tapped Play mid-pause-fade: cancel the pause and smoothly ramp back up.
             val from = player.volume.coerceIn(0f, 1f)
             startPlayback()
+            prevFuture?.set(Unit)
             if (from >= 0.99f) {
                 finishAtUnity(player)
                 return
@@ -69,12 +75,14 @@ internal class TransportFadeController(
             prevCommit()
             val from = player.volume.coerceIn(0f, 1f)
             startPlayback()
+            prevFuture?.set(Unit)
             val span = (dur * (1f - from)).toLong().coerceAtLeast(STEP_MS)
             startRamp(player, from, 1f, span, Mode.FADE_IN) {
                 finishAtUnity(player)
             }
             return
         }
+        prevFuture?.set(Unit)
 
         if (player.isPlaying) {
             if (touchedVolume) finishAtUnity(player)
@@ -90,59 +98,69 @@ internal class TransportFadeController(
         }
     }
 
-    fun fadeOutPause(player: Player, commitPause: () -> Unit) {
+    fun fadeOutPause(player: Player, commitPause: () -> Unit): ListenableFuture<*> {
         val dur = durationMsProvider().coerceIn(0, MAX_FADE_MS)
         if (dur <= 0 || isOutputBypassed() || isExternalVolumeOwner() || !player.playWhenReady) {
             cancelAndRestore(player, commitPending = true)
             commitPause()
-            return
+            return Futures.immediateVoidFuture()
         }
         if (activeMode == Mode.FADE_OUT_PAUSE) {
             // Second pause tap while fading out finishes immediately.
+            val prevFuture = detachPendingFuture()
             cancelPendingOnly()
             commitPause()
             finishAtUnity(player)
-            return
+            prevFuture?.set(Unit)
+            return Futures.immediateVoidFuture()
         }
         if (activeMode == Mode.FADE_OUT_SKIP) {
             // Carry out the pending skip before pausing.
+            val prevFuture = detachPendingFuture()
             val skip = pendingCommit
             cancelPendingOnly()
             skip?.invoke()
             commitPause()
             finishAtUnity(player)
-            return
+            prevFuture?.set(Unit)
+            return Futures.immediateVoidFuture()
         }
         cancelPendingOnly()
         val from = player.volume.coerceIn(0f, 1f)
         if (from <= 0.01f) {
             commitPause()
             finishAtUnity(player)
-            return
+            return Futures.immediateVoidFuture()
         }
         val span = (dur * from).toLong().coerceAtLeast(STEP_MS)
+        val future = SettableFuture.create<Unit>()
         touchedVolume = true
         activePlayer = player
         pendingCommit = commitPause
+        pendingFuture = future
         startRamp(player, from, 0f, span, Mode.FADE_OUT_PAUSE) {
             val action = pendingCommit
             pendingCommit = null
+            if (pendingFuture === future) pendingFuture = null
             action?.invoke()
             finishAtUnity(player)
+            future.set(Unit)
         }
+        return future
     }
 
-    fun fadeSkip(player: Player, performSkip: () -> Unit) {
+    fun fadeSkip(player: Player, performSkip: () -> Unit): ListenableFuture<*> {
         val dur = durationMsProvider().coerceIn(0, MAX_FADE_MS)
         if (dur <= 0 || isOutputBypassed() || isExternalVolumeOwner() || !player.playWhenReady) {
             cancelAndRestore(player, commitPending = true)
             performSkip()
-            return
+            return Futures.immediateVoidFuture()
         }
         val halfMs = (dur / 2).coerceIn(MIN_SKIP_HALF_MS, MAX_SKIP_HALF_MS).toLong()
         if (activeMode == Mode.FADE_OUT_SKIP) {
             // Rapid repeated taps execute BOTH the pending skip and the new skip immediately
             // so 2 taps skip 2 tracks without stacking fade-out delays.
+            val prevFuture = detachPendingFuture()
             val firstSkip = pendingCommit
             cancelPendingOnly()
             touchedVolume = true
@@ -150,6 +168,7 @@ internal class TransportFadeController(
             player.volume = 0f
             firstSkip?.invoke()
             performSkip()
+            prevFuture?.set(Unit)
             if (player.playWhenReady && !isOutputBypassed() && !isExternalVolumeOwner()) {
                 startRamp(player, 0f, 1f, halfMs, Mode.FADE_IN) {
                     finishAtUnity(player)
@@ -157,26 +176,34 @@ internal class TransportFadeController(
             } else {
                 finishAtUnity(player)
             }
-            return
+            return Futures.immediateVoidFuture()
         }
         if (activeMode == Mode.FADE_OUT_PAUSE) {
-            // User skipped while pausing: execute the pause first or skip immediately at unity.
+            // User skipped while pausing: execute the pause first, then skip immediately at unity.
+            val prevFuture = detachPendingFuture()
             val pause = pendingCommit
             cancelPendingOnly()
             pause?.invoke()
             finishAtUnity(player)
             performSkip()
-            return
+            prevFuture?.set(Unit)
+            return Futures.immediateVoidFuture()
         }
         cancelPendingOnly()
         val from = player.volume.coerceIn(0f, 1f)
+        val future = SettableFuture.create<Unit>()
         touchedVolume = true
         activePlayer = player
         pendingCommit = performSkip
+        pendingFuture = future
         startRamp(player, from, 0f, halfMs, Mode.FADE_OUT_SKIP) {
             val action = pendingCommit
             pendingCommit = null
+            if (pendingFuture === future) pendingFuture = null
             action?.invoke()
+            // Complete the future right after the skip commits so SimpleBasePlayer's placeholder
+            // matches the real ExoPlayer media item with zero A->B->A->B bounce while fading in.
+            future.set(Unit)
             if (player.playWhenReady && !isOutputBypassed() && !isExternalVolumeOwner()) {
                 player.volume = 0f
                 startRamp(player, 0f, 1f, halfMs, Mode.FADE_IN) {
@@ -186,6 +213,7 @@ internal class TransportFadeController(
                 finishAtUnity(player)
             }
         }
+        return future
     }
 
     /**
@@ -196,6 +224,7 @@ internal class TransportFadeController(
     fun cancelAndRestore(player: Player? = null, commitPending: Boolean = true): Boolean {
         val wasPendingPause = activeMode == Mode.FADE_OUT_PAUSE && pendingCommit != null
         val deferred = if (commitPending) pendingCommit else null
+        val prevFuture = detachPendingFuture()
         cancelPendingOnly()
         val target = player ?: activePlayer
         activePlayer = null
@@ -206,6 +235,7 @@ internal class TransportFadeController(
                 runCatching { target.volume = 1f }
             }
         }
+        prevFuture?.set(Unit)
         return commitPending && wasPendingPause
     }
 
@@ -219,11 +249,14 @@ internal class TransportFadeController(
         cancelAndRestore(player, commitPending = !dropSkip)
     }
 
+    private fun detachPendingFuture(): SettableFuture<Unit>? = pendingFuture.also { pendingFuture = null }
+
     private fun cancelPendingOnly() {
         activeJob?.cancel()
         activeJob = null
         activeMode = Mode.NONE
         pendingCommit = null
+        detachPendingFuture()?.set(Unit)
     }
 
     private fun finishAtUnity(player: Player) {

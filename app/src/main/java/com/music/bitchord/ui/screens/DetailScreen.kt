@@ -205,6 +205,7 @@ import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HEADER_ART_PX
+import com.music.bitchord.data.model.PLAYER_ART_MEMORY_CACHE_KEY_EXTRA
 import com.music.bitchord.data.model.PLAYER_ART_PX
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.HomeShelf
@@ -4337,6 +4338,7 @@ private fun rememberHighResArtRequest(
                 .data(it)
                 .size(maxPx, maxPx)
                 .precision(coil3.size.Precision.INEXACT)
+                .memoryCacheKeyExtra(PLAYER_ART_MEMORY_CACHE_KEY_EXTRA, maxPx.toString())
                 .build()
         }
     }

@@ -1560,7 +1560,7 @@
     <string name="unlock_feature_lyrics">סגנונות מילים</string>
     <string name="unlock_feature_vinyl_motion">אנימציית זרוע הפטיפון ונפילת התקליט בנגן הוויניל</string>
     <string name="unlock_feature_colors">צבעי עטיפת האלבום לבקרי הוויניל והפוסטר</string>
-    <string name="unlock_support_note">ReChord היא אפליקציה חינמית ובקוד פתוח. אפשר לתמוך בפיתוח ב-Buy Me a Coffee — צרפו שם את כתובת האימייל שלכם אם תרצו לקבל קוד פתיחה כתודה.</string>
+    <string name="unlock_support_note">ReChord היא אפליקציה חינמית ובקוד פתוח. אם אתם נהנים ממנה, אפשר לתמוך בהמשך הפיתוח ב-Buy Me a Coffee.</string>
     <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">מסתיר את שורת מילות השיר בנגן</string>
     <string name="show_total_duration">הצגת משך כולל</string>

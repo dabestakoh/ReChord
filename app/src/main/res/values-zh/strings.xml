@@ -1528,7 +1528,7 @@
     <string name="unlock_feature_lyrics">歌词样式</string>
     <string name="unlock_feature_vinyl_motion">黑胶播放器上的唱臂与唱片落下动画</string>
     <string name="unlock_feature_colors">黑胶和 Poster 控件的专辑封面配色</string>
-    <string name="unlock_support_note">ReChord 是免费的开源应用。欢迎在 Buy Me a Coffee 支持开发——如果您想获赠解锁码作为感谢，请在那里留下您的电子邮箱。</string>
+    <string name="unlock_support_note">ReChord 是免费的开源应用。如果您喜欢使用它，欢迎在 Buy Me a Coffee 支持持续开发。</string>
     <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">隐藏播放器上的歌词行</string>
     <string name="show_total_duration">显示总时长</string>

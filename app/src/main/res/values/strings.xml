@@ -1457,7 +1457,7 @@
     <string name="unlock_feature_lyrics">Lyrics styles</string>
     <string name="unlock_feature_vinyl_motion">Tonearm and record-drop animation on the Vinyl player</string>
     <string name="unlock_feature_colors">Album-art colours for Vinyl and Poster controls</string>
-    <string name="unlock_support_note">ReChord is free and open-source. Support development on Buy Me a Coffee — include your email there if you\'d like an unlock code as a thank-you.</string>
+    <string name="unlock_support_note">ReChord is free and open-source. If you enjoy using it, you can support ongoing development on Buy Me a Coffee.</string>
     <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">Hides the lyrics line on the main player screen</string>
     <string name="show_total_duration">Show total duration</string>

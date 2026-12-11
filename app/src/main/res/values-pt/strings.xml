@@ -1560,7 +1560,7 @@
     <string name="unlock_feature_lyrics">Estilos de letra</string>
     <string name="unlock_feature_vinyl_motion">Animação do braço e da queda do disco no player de vinil</string>
     <string name="unlock_feature_colors">Cores da capa do álbum para os controles de Vinil e Poster</string>
-    <string name="unlock_support_note">O ReChord é gratuito e de código aberto. Apoie o desenvolvimento no Buy Me a Coffee — inclua seu e-mail lá se quiser receber um código de desbloqueio como agradecimento.</string>
+    <string name="unlock_support_note">O ReChord é gratuito e de código aberto. Se você gosta de usá-lo, pode apoiar o desenvolvimento contínuo no Buy Me a Coffee.</string>
     <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">Oculta a linha da letra no player</string>
     <string name="show_total_duration">Mostrar duração total</string>

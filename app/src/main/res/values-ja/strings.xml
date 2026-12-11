@@ -1529,7 +1529,7 @@
     <string name="unlock_feature_lyrics">歌詞のスタイル</string>
     <string name="unlock_feature_vinyl_motion">ビニールプレーヤーのトーンアームとレコード落下アニメーション</string>
     <string name="unlock_feature_colors">ビニールとポスターのコントロールのアルバムアート配色</string>
-    <string name="unlock_support_note">ReChord は無料のオープンソースアプリです。Buy Me a Coffee で開発を支援していただけます。お礼のロック解除コードをご希望の場合は、そちらにメールアドレスをご記入ください。</string>
+    <string name="unlock_support_note">ReChord は無料のオープンソースアプリです。気に入っていただけましたら、Buy Me a Coffee で継続的な開発をご支援いただけます。</string>
     <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">プレーヤーの歌詞の行を非表示にします</string>
     <string name="show_total_duration">合計時間を表示</string>

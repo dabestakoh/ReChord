@@ -294,4 +294,55 @@ class TransportFadeControllerTest {
         assertTrue("Direct seek must not silently drop a pending pause", paused)
         assertEquals(1f, player.volume, 1e-4f)
     }
+
+    @Test
+    fun fadeFuturesStayPendingUntilCommitAndResolveImmediatelyOnInterruption() {
+        val clock = FakeClockAndScheduler()
+        val player = FakePlayerState().apply { playWhenReady = true; isPlaying = true }
+        val controller = TransportFadeController(
+            durationMsProvider = { 400 },
+            isOutputBypassed = { false },
+            isExternalVolumeOwner = { false },
+            schedule = clock.scheduler,
+            clockMs = { clock.nowMs },
+        )
+
+        // Skip fade future completes right when performSkip commits (not before, and before fade-in finishes).
+        var skipped = false
+        val skipFuture = controller.fadeSkip(player.proxy) { skipped = true }
+        assertTrue(!skipFuture.isDone)
+        clock.advanceBy(100)
+        assertTrue(!skipFuture.isDone)
+        assertTrue(!skipped)
+        clock.advanceBy(120)
+        assertTrue(skipped)
+        assertTrue("Skip future must complete once skip commits so SimpleBasePlayer never bounces", skipFuture.isDone)
+        clock.advanceBy(300)
+        assertEquals(1f, player.volume, 1e-4f)
+
+        // Pause fade future completes right when commitPause executes.
+        var paused = false
+        val pauseFuture = controller.fadeOutPause(player.proxy) {
+            paused = true
+            player.playWhenReady = false
+            player.isPlaying = false
+        }
+        assertTrue(!pauseFuture.isDone)
+        clock.advanceBy(200)
+        assertTrue(!pauseFuture.isDone)
+        clock.advanceBy(250)
+        assertTrue(paused)
+        assertTrue(pauseFuture.isDone)
+
+        // Interrupting a pause fade with Play resolves the superseded pause future immediately.
+        player.playWhenReady = true
+        player.isPlaying = true
+        val interruptedPause = controller.fadeOutPause(player.proxy) { player.playWhenReady = false }
+        assertTrue(!interruptedPause.isDone)
+        clock.advanceBy(100)
+        controller.fadeInPlay(player.proxy) { player.playWhenReady = true; player.isPlaying = true }
+        assertTrue("Interrupted pause future must resolve immediately so SimpleBasePlayer never stalls", interruptedPause.isDone)
+        clock.advanceBy(500)
+        assertEquals(1f, player.volume, 1e-4f)
+    }
 }

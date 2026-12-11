@@ -1512,7 +1512,7 @@
     <string name="unlock_feature_lyrics">Şarkı sözü stilleri</string>
     <string name="unlock_feature_vinyl_motion">Vinil oynatıcıda pikap kolu ve plak düşme animasyonu</string>
     <string name="unlock_feature_colors">Vinil ve Poster denetimleri için albüm kapağı renkleri</string>
-    <string name="unlock_support_note">ReChord ücretsiz ve açık kaynaklıdır. Buy Me a Coffee üzerinden geliştirmeyi destekleyebilirsiniz — teşekkür olarak kilit açma kodu isterseniz orada e-posta adresinizi belirtin.</string>
+    <string name="unlock_support_note">ReChord ücretsiz ve açık kaynaklıdır. Kullanmaktan keyif alıyorsanız Buy Me a Coffee üzerinden geliştirme sürecini destekleyebilirsiniz.</string>
     <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">Oynatıcıdaki şarkı sözü satırını gizler</string>
     <string name="show_total_duration">Toplam süreyi göster</string>

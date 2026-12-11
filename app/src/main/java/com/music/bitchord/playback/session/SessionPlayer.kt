@@ -7,6 +7,8 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.session.DefaultMediaNotificationProvider
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.playback.CrossfadeController
@@ -426,14 +428,18 @@ internal class SessionPlayer(
     }
 
     override fun pause() {
-        if (lockedTransport(false)) return
+        pauseAsync()
+    }
+
+    internal fun pauseAsync(): ListenableFuture<*> {
+        if (lockedTransport(false)) return Futures.immediateVoidFuture()
         onAutoMixInterruptingIntent()
         if (cast.active) {
             cast.pause()
-            return
+            return Futures.immediateVoidFuture()
         }
         onPlayIntent(false)
-        transportFade.fadeOutPause(wrappedPlayer) {
+        return transportFade.fadeOutPause(wrappedPlayer) {
             super.pause()
         }
     }
@@ -545,13 +551,17 @@ internal class SessionPlayer(
     }
 
     override fun seekToPrevious() {
-        if (locked()) return
+        seekToPreviousAsync()
+    }
+
+    internal fun seekToPreviousAsync(): ListenableFuture<*> {
+        if (locked()) return Futures.immediateVoidFuture()
         onAutoMixInterruptingIntent()
         if (cast.active) {
             castPrevious()
-            return
+            return Futures.immediateVoidFuture()
         }
-        transportFade.fadeSkip(wrappedPlayer) { super.seekToPrevious() }
+        return transportFade.fadeSkip(wrappedPlayer) { super.seekToPrevious() }
     }
 
     override fun seekToDefaultPosition() {
@@ -708,27 +718,39 @@ internal class SessionPlayer(
     }
 
     override fun seekToPreviousMediaItem() {
-        if (locked()) return
+        seekToPreviousMediaItemAsync()
+    }
+
+    internal fun seekToPreviousMediaItemAsync(): ListenableFuture<*> {
+        if (locked()) return Futures.immediateVoidFuture()
         onUserIntent()
         crossfade.onSkipRequested()
         if (cast.active) {
             castPrevious()
-            return
+            return Futures.immediateVoidFuture()
         }
-        transportFade.fadeSkip(wrappedPlayer) { wrappedPlayer.seekToPreviousMediaItem() }
+        return transportFade.fadeSkip(wrappedPlayer) { wrappedPlayer.seekToPreviousMediaItem() }
     }
 
     override fun seekToNextMediaItem() {
-        if (locked()) return
+        seekToNextMediaItemAsync()
+    }
+
+    internal fun seekToNextMediaItemAsync(): ListenableFuture<*> {
+        if (locked()) return Futures.immediateVoidFuture()
         onUserIntent()
         crossfade.onSkipRequested()
-        transportFade.fadeSkip(wrappedPlayer) { wrappedPlayer.seekToNextMediaItem() }
+        return transportFade.fadeSkip(wrappedPlayer) { wrappedPlayer.seekToNextMediaItem() }
     }
 
     override fun seekToNext() {
-        if (locked()) return
+        seekToNextAsync()
+    }
+
+    internal fun seekToNextAsync(): ListenableFuture<*> {
+        if (locked()) return Futures.immediateVoidFuture()
         onUserIntent()
         crossfade.onSkipRequested()
-        transportFade.fadeSkip(wrappedPlayer) { wrappedPlayer.seekToNext() }
+        return transportFade.fadeSkip(wrappedPlayer) { wrappedPlayer.seekToNext() }
     }
 }

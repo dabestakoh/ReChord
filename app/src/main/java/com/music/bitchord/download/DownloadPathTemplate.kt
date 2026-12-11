@@ -265,6 +265,8 @@ object DownloadPathTemplate {
         val albumTitle = from?.takeIf { !it.playlist }?.title?.takeIf { it.isNotBlank() }
         val albumArtist = from?.takeIf { !it.playlist }?.let { extractAlbumArtistFromSubtitle(it.subtitle) }
         val origin = from?.toOrigin()
+        val metadata = Downloads.savedMetadataSnapshot()
+        val recordingIndex = Downloads.buildRecordingIndex(metadata)
         return requested.mapIndexedNotNull { index, song ->
             val enriched = song.copy(
                 thumbnailUrl = if (song.thumbnailUrl.isNullOrBlank() && cover != null) cover else song.thumbnailUrl,
@@ -273,7 +275,14 @@ object DownloadPathTemplate {
                 trackNumber = song.trackNumber ?: (index + 1).takeIf { from != null },
             )
             val targetFolder = Downloads.targetFolderFor(enriched, origin)
-            if (Downloads.copyInFolder(enriched.videoId, targetFolder, savedCopies) { !Downloads.isMissingLocalFile(it) } != null) {
+            val existing = Downloads.existingCopy(
+                song = enriched,
+                preferredFolder = targetFolder,
+                copies = savedCopies,
+                metadata = metadata,
+                recordingIndex = recordingIndex,
+            ) { !Downloads.isMissingLocalFile(it) }
+            if (existing != null && existing.sameVideoId) {
                 return@mapIndexedNotNull null
             }
             enriched

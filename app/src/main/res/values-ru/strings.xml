@@ -1595,7 +1595,7 @@
     <string name="unlock_feature_lyrics">Стили текстов</string>
     <string name="unlock_feature_vinyl_motion">Анимация тонарма и опускания пластинки в виниловом плеере</string>
     <string name="unlock_feature_colors">Цвета обложки альбома для элементов управления Vinyl и Poster</string>
-    <string name="unlock_support_note">ReChord — бесплатное приложение с открытым исходным кодом. Поддержите разработку на Buy Me a Coffee и укажите там свою почту, если хотите получить код разблокировки в благодарность.</string>
+    <string name="unlock_support_note">ReChord — бесплатное приложение с открытым исходным кодом. Если оно вам нравится, вы можете поддержать дальнейшую разработку на Buy Me a Coffee.</string>
     <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">Скрывает строку текста в плеере</string>
     <string name="show_total_duration">Показывать общую длительность</string>

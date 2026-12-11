@@ -59,11 +59,30 @@ internal object LocalArtwork {
     )
     private val artworkDispatcher = Dispatchers.IO.limitedParallelism(2)
     private const val THUMB_PX = 256
+    private const val FULL_MEDIASTORE_PX = 1200
     /** Rows and cards use the cached thumbnail; headers and the player read the full cover. */
     private const val THUMB_FETCH_MAX_PX = CARD_ART_PX
 
     internal fun usesThumbnail(widthPx: Int?, heightPx: Int?): Boolean =
         widthPx != null && heightPx != null && widthPx <= THUMB_FETCH_MAX_PX && heightPx <= THUMB_FETCH_MAX_PX
+
+    internal fun cacheKey(url: String, widthPx: Int?, heightPx: Int?): String? {
+        if (!url.startsWith(PREFIX)) return null
+        return if (usesThumbnail(widthPx, heightPx)) "$url#thumb" else "$url#full"
+    }
+
+    /**
+     * Separates cached 256 px list thumbnails (`#thumb`) from full-resolution embedded/folder
+     * covers (`#full`) in Coil's memory cache so opening an Album/Artist page never reuses a
+     * blurry thumbnail previously decoded for a grid card.
+     */
+    class Keyer : coil3.key.Keyer<coil3.Uri> {
+        override fun key(data: coil3.Uri, options: Options): String? {
+            val width = (options.size.width as? Dimension.Pixels)?.px
+            val height = (options.size.height as? Dimension.Pixels)?.px
+            return cacheKey(data.toString(), width, height)
+        }
+    }
     private const val THUMB_CACHE_BYTES = 256L * 1024 * 1024
     private const val THUMB_CACHE_DIR = "local-thumbnails"
     private const val TRASH_SUFFIX = ".trash-"
@@ -489,9 +508,10 @@ internal object LocalArtwork {
         if (thumbnails != null && knownMissing(context, url)) return null
         var confirmedAbsent = true
         val sources = url.removePrefix(PREFIX).split('|').drop(1)
+        val fullRes = thumbnails == null
         for (encoded in sources) {
             val source = Uri.decode(encoded)
-            val result = runCatching { read(context, source) }
+            val result = runCatching { read(context, source, fullRes = fullRes) }
             val bytes = result.getOrNull()
             if (result.isFailure || bytes != null) confirmedAbsent = false
             if (bytes != null) decodeCover(bytes, thumbnails != null)?.let { return it }
@@ -553,7 +573,7 @@ internal object LocalArtwork {
         null
     }
 
-    private fun read(context: Context, source: String): ByteArray? = when {
+    private fun read(context: Context, source: String, fullRes: Boolean = false): ByteArray? = when {
         source.startsWith("embedded:") -> {
             val raw = source.removePrefix("embedded:")
             val mediaUri = raw.substringBefore("|path:")
@@ -562,7 +582,7 @@ internal object LocalArtwork {
         }
         source.startsWith("mediastore:") -> {
             val mediaUri = source.removePrefix("mediastore:")
-            readMediaStoreThumbnail(context, mediaUri)
+            readMediaStoreThumbnail(context, mediaUri, targetPx = if (fullRes) FULL_MEDIASTORE_PX else THUMB_PX)
         }
         source.startsWith("file:") -> {
             val file = File(source.removePrefix("file:"))
@@ -700,10 +720,10 @@ internal object LocalArtwork {
         }
     }
 
-    private fun readMediaStoreThumbnail(context: Context, mediaUri: String): ByteArray? {
+    private fun readMediaStoreThumbnail(context: Context, mediaUri: String, targetPx: Int = THUMB_PX): ByteArray? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         val bitmap = try {
-            context.contentResolver.loadThumbnail(Uri.parse(mediaUri), Size(THUMB_PX, THUMB_PX), null)
+            context.contentResolver.loadThumbnail(Uri.parse(mediaUri), Size(targetPx, targetPx), null)
         } catch (_: Throwable) {
             return null
         }

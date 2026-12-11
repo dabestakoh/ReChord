@@ -172,9 +172,17 @@ internal class StableSessionPlayer(
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         // play()/pause(), not the playWhenReady setter: SessionPlayer gives
-        // play() a party-deferral and Cast path of its own.
-        if (playWhenReady) delegate.play() else delegate.pause()
-        return done()
+        // play() a party-deferral and Cast path of its own, and pauseAsync()
+        // holds SimpleBasePlayer's optimistic paused state until fade-out commits.
+        if (playWhenReady) {
+            delegate.play()
+            return done()
+        }
+        val session = delegate as? com.music.bitchord.playback.session.SessionPlayer
+        return session?.pauseAsync() ?: run {
+            delegate.pause()
+            done()
+        }
     }
 
     override fun handlePrepare(): ListenableFuture<*> {
@@ -315,25 +323,29 @@ internal class StableSessionPlayer(
         seekCommand: Int,
     ): ListenableFuture<*> {
         val d = delegate
-        when (seekCommand) {
-            Player.COMMAND_SEEK_TO_NEXT -> d.seekToNext()
-            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> d.seekToNextMediaItem()
-            Player.COMMAND_SEEK_TO_PREVIOUS -> d.seekToPrevious()
-            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> d.seekToPreviousMediaItem()
-            Player.COMMAND_SEEK_BACK -> d.seekBack()
-            Player.COMMAND_SEEK_FORWARD -> d.seekForward()
-            Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM -> d.seekTo(positionMs)
-            Player.COMMAND_SEEK_TO_DEFAULT_POSITION ->
+        val session = d as? com.music.bitchord.playback.session.SessionPlayer
+        return when (seekCommand) {
+            Player.COMMAND_SEEK_TO_NEXT -> session?.seekToNextAsync() ?: run { d.seekToNext(); done() }
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> session?.seekToNextMediaItemAsync() ?: run { d.seekToNextMediaItem(); done() }
+            Player.COMMAND_SEEK_TO_PREVIOUS -> session?.seekToPreviousAsync() ?: run { d.seekToPrevious(); done() }
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> session?.seekToPreviousMediaItemAsync() ?: run { d.seekToPreviousMediaItem(); done() }
+            Player.COMMAND_SEEK_BACK -> { d.seekBack(); done() }
+            Player.COMMAND_SEEK_FORWARD -> { d.seekForward(); done() }
+            Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM -> { d.seekTo(positionMs); done() }
+            Player.COMMAND_SEEK_TO_DEFAULT_POSITION -> {
                 if (mediaItemIndex == C.INDEX_UNSET || mediaItemIndex == d.currentMediaItemIndex) {
                     d.seekToDefaultPosition()
                 } else {
                     d.seekToDefaultPosition(mediaItemIndex)
                 }
-            else ->
+                done()
+            }
+            else -> {
                 if (mediaItemIndex == C.INDEX_UNSET) d.seekTo(positionMs)
                 else d.seekTo(mediaItemIndex, positionMs)
+                done()
+            }
         }
-        return done()
     }
 }
 
