@@ -1525,6 +1525,8 @@
     <string name="unlock_feature_lyrics">Styles de paroles</string>
     <string name="unlock_feature_vinyl_motion">Animation du bras et de la chute du disque sur le lecteur vinyle</string>
     <string name="unlock_feature_colors">Couleurs de pochette pour les commandes Vinyle et Poster</string>
+    <string name="unlock_support_note">ReChord est gratuit et open source. Soutenez le développement sur Buy Me a Coffee — indiquez-y votre adresse e-mail si vous souhaitez recevoir un code de déblocage en remerciement.</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">Masque la ligne de paroles dans le lecteur</string>
     <string name="show_total_duration">Afficher la durée totale</string>
     <string name="show_total_duration_subtitle">Affiche la durée complète du titre au lieu du temps restant</string>

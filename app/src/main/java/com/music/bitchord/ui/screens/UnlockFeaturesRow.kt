@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -29,9 +30,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
@@ -74,6 +77,7 @@ internal fun UnlockFeaturesRow() {
 @Composable
 private fun UnlockCodeDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var input by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
@@ -138,6 +142,27 @@ private fun UnlockCodeDialog(onDismiss: () -> Unit) {
                         Text(stringResource(R.string.unlock_paste))
                     }
                 }
+                HorizontalDivider(
+                    modifier = Modifier.padding(top = 8.dp, bottom = 10.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                Text(
+                    text = stringResource(R.string.unlock_support_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(
+                    enabled = !checking,
+                    onClick = { runCatching { uriHandler.openUri(BUY_ME_A_COFFEE_URL) } },
+                    modifier = Modifier.align(Alignment.Start),
+                ) {
+                    Text(
+                        text = stringResource(R.string.unlock_support_action),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         },
         confirmButton = {
@@ -187,6 +212,8 @@ private fun clipboardText(context: Context): String? {
     val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.primaryClip
     return clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
 }
+
+private const val BUY_ME_A_COFFEE_URL = "https://buymeacoffee.com/dabestakoh"
 
 /** Sits where a locked setting's chevron would be. */
 @Composable

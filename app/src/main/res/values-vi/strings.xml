@@ -1441,6 +1441,8 @@
     <string name="unlock_feature_lyrics">Kiểu lời bài hát</string>
     <string name="unlock_feature_vinyl_motion">Hoạt ảnh cần đàn và đĩa rơi trên trình phát Vinyl</string>
     <string name="unlock_feature_colors">Màu bìa album cho điều khiển Vinyl và Poster</string>
+    <string name="unlock_support_note">ReChord hoàn toàn miễn phí và mã nguồn mở. Bạn có thể ủng hộ phát triển trên Buy Me a Coffee — hãy để lại email ở đó nếu muốn nhận mã mở khóa như lời cảm ơn.</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">Ẩn dòng lời bài hát trên trình phát</string>
     <string name="show_total_duration">Hiện tổng thời lượng</string>
     <string name="show_total_duration_subtitle">Hiện toàn bộ thời lượng bài hát thay vì thời gian còn lại</string>

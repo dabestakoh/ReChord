@@ -1507,6 +1507,8 @@
     <string name="unlock_feature_lyrics">รูปแบบเนื้อเพลง</string>
     <string name="unlock_feature_vinyl_motion">แอนิเมชันแขนเครื่องเล่นและการหล่นของแผ่นในเครื่องเล่นไวนิล</string>
     <string name="unlock_feature_colors">สีปกอัลบั้มสำหรับตัวควบคุมไวนิลและ Poster</string>
+    <string name="unlock_support_note">ReChord เป็นแอปโอเพนซอร์สฟรี สามารถสนับสนุนการพัฒนาได้ที่ Buy Me a Coffee และระบุอีเมลของคุณไว้ที่นั่นหากต้องการรับรหัสปลดล็อกแทนคำขอบคุณ</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">ซ่อนบรรทัดเนื้อเพลงบนหน้าเครื่องเล่น</string>
     <string name="show_total_duration">แสดงความยาวทั้งหมด</string>
     <string name="show_total_duration_subtitle">แสดงความยาวเต็มของเพลงแทนเวลาที่เหลือ</string>

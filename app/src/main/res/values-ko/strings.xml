@@ -1377,6 +1377,8 @@
     <string name="unlock_feature_lyrics">가사 스타일</string>
     <string name="unlock_feature_vinyl_motion">바이닐 플레이어의 톤암 및 레코드 낙하 애니메이션</string>
     <string name="unlock_feature_colors">바이닐 및 Poster 컨트롤의 앨범 아트 색상</string>
+    <string name="unlock_support_note">ReChord는 무료 오픈소스 앱입니다. Buy Me a Coffee에서 개발을 후원할 수 있으며, 감사 표시로 잠금 해제 코드를 받고 싶다면 이메일 주소를 함께 남겨주세요.</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">플레이어의 가사 줄을 숨깁니다</string>
     <string name="show_total_duration">전체 재생 시간 표시</string>
     <string name="show_total_duration_subtitle">남은 시간 대신 곡의 전체 길이를 표시합니다</string>

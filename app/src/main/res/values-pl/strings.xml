@@ -1564,6 +1564,8 @@
     <string name="unlock_feature_lyrics">Style tekstów</string>
     <string name="unlock_feature_vinyl_motion">Animacja ramienia i opadania płyty w odtwarzaczu winylowym</string>
     <string name="unlock_feature_colors">Kolory okładki dla sterowania Winylem i Posterem</string>
+    <string name="unlock_support_note">ReChord jest darmowy i open source. Wesprzyj rozwój w serwisie Buy Me a Coffee — podaj tam swój adres e-mail, jeśli chcesz otrzymać kod odblokowujący w podziękowaniu.</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">Ukrywa wiersz tekstu w odtwarzaczu</string>
     <string name="show_total_duration">Pokazuj całkowity czas</string>
     <string name="show_total_duration_subtitle">Pokazuje pełną długość utworu zamiast pozostałego czasu</string>

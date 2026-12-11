@@ -5,12 +5,14 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-F43F5E?style=flat-square" alt="License GPL-3.0" /></a>
     <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-1F2937?style=flat-square" alt="Android 8.0+" />
     <a href="https://github.com/dabestakoh/ReChord/actions/workflows/preview-apk.yml"><img src="https://img.shields.io/badge/Preview-Develop%20APK-374151?style=flat-square" alt="Develop Preview APK" /></a>
+    <a href="https://buymeacoffee.com/dabestakoh"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=000000" alt="Buy Me a Coffee" /></a>
   </p>
   <p>
     <a href="https://github.com/dabestakoh/ReChord/releases">Releases</a> ·
     <a href="https://github.com/dabestakoh/ReChord/actions/workflows/preview-apk.yml">Preview Builds</a> ·
     <a href="https://github.com/dabestakoh/ReChord/issues">Issues</a> ·
-    <a href="docs/RECHORD-STANDARDS.md">Engineering Standards</a>
+    <a href="docs/RECHORD-STANDARDS.md">Engineering Standards</a> ·
+    <a href="https://buymeacoffee.com/dabestakoh">Buy Me a Coffee</a>
   </p>
 </div>
 
@@ -122,6 +124,14 @@ Preview and Release use separate app data. In-place updates require a matching s
 3. Build `:app:assembleDevRelease` (or `:app:assembleDevDebug`) for Preview, or `:app:assembleProdRelease` for Release.
 
 See [ReChord Engineering Standards](docs/RECHORD-STANDARDS.md) and [Contributing Guide](CONTRIBUTING.md).
+
+---
+
+## Support ReChord
+
+ReChord is free, open-source, and built with care for music lovers and audiophiles. If it makes your daily listening better, consider supporting development on [Buy Me a Coffee](https://buymeacoffee.com/dabestakoh) — it helps cover testing hardware and ongoing updates. Supporters who include their email on Buy Me a Coffee also receive an access code for the optional visual extras (Vinyl Studio finishes, Poster lyrics, and animation styles).
+
+<a href="https://buymeacoffee.com/dabestakoh"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20ReChord-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=000000" alt="Buy Me a Coffee" /></a>
 
 ---
 

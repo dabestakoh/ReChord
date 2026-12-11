@@ -1524,6 +1524,8 @@
     <string name="unlock_feature_lyrics">गीत-बोल की शैलियाँ</string>
     <string name="unlock_feature_vinyl_motion">विनाइल प्लेयर पर टोनआर्म और रिकॉर्ड-ड्रॉप एनिमेशन</string>
     <string name="unlock_feature_colors">विनाइल और Poster नियंत्रणों के लिए एल्बम-आर्ट के रंग</string>
+    <string name="unlock_support_note">ReChord निःशुल्क और ओपन-सोर्स है। Buy Me a Coffee पर विकास का समर्थन करें — यदि आप धन्यवाद के रूप में अनलॉक कोड चाहते हैं तो वहां अपना ईमेल लिखें।</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">प्लेयर पर लिरिक्स की लाइन छिपाता है</string>
     <string name="show_total_duration">कुल अवधि दिखाएँ</string>
     <string name="show_total_duration_subtitle">बचे हुए समय की जगह गाने की पूरी अवधि दिखाता है</string>
