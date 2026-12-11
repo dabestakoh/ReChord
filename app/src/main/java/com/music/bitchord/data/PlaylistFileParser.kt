@@ -5,8 +5,10 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.music.bitchord.R
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.durationMillis
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import java.io.File
 import java.net.URLDecoder
 import java.util.Locale
@@ -30,6 +32,15 @@ internal object PlaylistFileParser {
     data class ParsedPlaylist(
         val title: String?,
         val entries: List<Entry>,
+        val albumArtist: String? = null,
+        val year: Int? = null,
+        val genre: String? = null,
+    )
+
+    data class CueSheetSource(
+        val displayName: String,
+        val parentPath: String?,
+        val content: String,
     )
 
     data class MatchResult(
@@ -175,13 +186,30 @@ internal object PlaylistFileParser {
     internal fun parseCue(content: String): ParsedPlaylist {
         var albumTitle: String? = null
         var albumPerformer: String? = null
+        var albumYear: Int? = null
+        var albumGenre: String? = null
         var currentFile: String? = null
         var currentTrack: RawCueTrack? = null
         val tracks = mutableListOf<RawCueTrack>()
 
         for (rawLine in content.lineSequence()) {
             val line = rawLine.trim()
-            if (line.isEmpty() || line.startsWith("REM ", ignoreCase = true)) continue
+            if (line.isEmpty()) continue
+            if (line.startsWith("REM ", ignoreCase = true)) {
+                val rem = line.substring(4).trim()
+                when {
+                    rem.startsWith("DATE ", ignoreCase = true) && albumYear == null -> {
+                        val rawDate = unquoteCue(rem.substring(5))
+                        albumYear = rawDate?.let {
+                            Regex("""\b(1\d{3}|2\d{3})\b""").find(it)?.groupValues?.get(1)?.toIntOrNull()
+                        }
+                    }
+                    rem.startsWith("GENRE ", ignoreCase = true) && albumGenre == null -> {
+                        albumGenre = unquoteCue(rem.substring(6))?.takeIf { it.isNotBlank() }
+                    }
+                }
+                continue
+            }
             when {
                 line.startsWith("FILE ", ignoreCase = true) -> {
                     val newFile = parseCueFileTarget(line)
@@ -232,7 +260,7 @@ internal object PlaylistFileParser {
         }
         currentTrack?.let { tracks += it }
 
-        // Count tracks per FILE to distinguish single-file album sheets from multi-file sheets.
+        // Count tracks per FILE to distinguish single-file/multi-side album sheets from 1-file-per-track sheets.
         val countByFile = tracks.groupingBy { it.file.lowercase(Locale.ROOT) }.eachCount()
         val entries = tracks.mapIndexed { i, track ->
             val sharedFile = (countByFile[track.file.lowercase(Locale.ROOT)] ?: 0) > 1
@@ -249,7 +277,13 @@ internal object PlaylistFileParser {
                 clipEndMs = endMs,
             )
         }
-        return ParsedPlaylist(albumTitle, entries)
+        return ParsedPlaylist(
+            title = albumTitle,
+            entries = entries,
+            albumArtist = albumPerformer,
+            year = albumYear,
+            genre = albumGenre,
+        )
     }
 
     internal fun parseCueTimestampMs(mmssff: String): Long? {
@@ -327,21 +361,25 @@ internal object PlaylistFileParser {
         }
 
         for (song in library) {
-            val normalizedPath = normalizeLocation(song.localPath ?: song.localUri.orEmpty())
-            if (normalizedPath.isNotEmpty()) {
-                val canonical = canonicalizeSegments(normalizedPath)
-                if (canonical.isNotEmpty()) {
-                    byFullPath.putIfAbsent(canonical, song)
-                }
-                val segs = normalizedPath.split('/').filter { it.isNotEmpty() }
-                if (segs.size >= 3) {
-                    putUnique(bySuffix3, "${segs[segs.size - 3]}/${segs[segs.size - 2]}/${segs.last()}", song)
-                }
-                if (segs.size >= 2) {
-                    putUnique(bySuffix2, "${segs[segs.size - 2]}/${segs.last()}", song)
-                }
-                if (segs.isNotEmpty()) {
-                    putUnique(byFileName, segs.last(), song)
+            // Only index unsplit physical files in path/filename maps so .m3u and manual .cue
+            // imports never bind to a split track clip instead of the full audio file.
+            if (song.clipStartMs == null) {
+                val normalizedPath = normalizeLocation(song.localPath ?: song.localUri.orEmpty())
+                if (normalizedPath.isNotEmpty()) {
+                    val canonical = canonicalizeSegments(normalizedPath)
+                    if (canonical.isNotEmpty()) {
+                        byFullPath.putIfAbsent(canonical, song)
+                    }
+                    val segs = normalizedPath.split('/').filter { it.isNotEmpty() }
+                    if (segs.size >= 3) {
+                        putUnique(bySuffix3, "${segs[segs.size - 3]}/${segs[segs.size - 2]}/${segs.last()}", song)
+                    }
+                    if (segs.size >= 2) {
+                        putUnique(bySuffix2, "${segs[segs.size - 2]}/${segs.last()}", song)
+                    }
+                    if (segs.isNotEmpty()) {
+                        putUnique(byFileName, segs.last(), song)
+                    }
                 }
             }
             val normTitle = song.title.trim().lowercase(Locale.ROOT)
@@ -372,6 +410,7 @@ internal object PlaylistFileParser {
                 ?: (if (segs.size >= 2) bySuffix2["${segs[segs.size - 2]}/${segs.last()}"] else null)
                 ?: segs.lastOrNull()?.let { byFileName[it] }
                 ?: run {
+                    if (entry.clipStartMs != null) return@run null
                     val t = entry.title?.trim()?.lowercase(Locale.ROOT).orEmpty()
                     val a = entry.artist?.trim()?.lowercase(Locale.ROOT).orEmpty()
                     when {
@@ -383,24 +422,9 @@ internal object PlaylistFileParser {
                 ?: return@forEachIndexed
 
             if (entry.clipStartMs != null) {
-                val trackNum = entry.trackNumber ?: (idx + 1)
-                var uniqueId = "${hit.videoId}#cue:$trackNum"
-                if (!usedCueIds.add(uniqueId)) {
-                    uniqueId = "${hit.videoId}#cue:${trackNum}_$idx"
-                    usedCueIds.add(uniqueId)
+                if (hit.clipStartMs == null) {
+                    matched += buildCueTrackSong(hit, parsed, entry, idx, usedCueIds)
                 }
-                val clipDurationText = entry.clipEndMs
-                    ?.let { end -> formatDurationMs((end - entry.clipStartMs).coerceAtLeast(0L)) }
-                    ?: hit.durationText
-                matched += hit.copy(
-                    videoId = uniqueId,
-                    title = entry.title ?: hit.title,
-                    artist = entry.artist ?: hit.artist,
-                    trackNumber = trackNum,
-                    durationText = clipDurationText,
-                    clipStartMs = entry.clipStartMs,
-                    clipEndMs = entry.clipEndMs,
-                )
             } else {
                 matched += hit
             }
@@ -439,6 +463,245 @@ internal object PlaylistFileParser {
         }
         val joined = out.joinToString("/")
         return if (leadingSlash) "/$joined" else joined
+    }
+
+    private fun buildCueTrackSong(
+        hit: Song,
+        parsed: ParsedPlaylist,
+        entry: Entry,
+        idx: Int,
+        usedCueIds: MutableSet<String>,
+    ): Song {
+        val trackNum = entry.trackNumber ?: (idx + 1)
+        var uniqueId = "${hit.videoId}#cue:$trackNum"
+        if (!usedCueIds.add(uniqueId)) {
+            uniqueId = "${hit.videoId}#cue:${trackNum}_$idx"
+            usedCueIds.add(uniqueId)
+        }
+        val startMs = entry.clipStartMs
+        val clipDurationText = when {
+            startMs != null && entry.clipEndMs != null ->
+                formatDurationMs((entry.clipEndMs - startMs).coerceAtLeast(0L))
+            startMs != null -> {
+                val parentMs = hit.durationText.durationMillis()
+                if (parentMs > startMs) formatDurationMs(parentMs - startMs) else hit.durationText
+            }
+            else -> hit.durationText
+        }
+        val cueAlbum = parsed.title?.takeIf { it.isNotBlank() }
+        val cueAlbumArtist = parsed.albumArtist?.takeIf { it.isNotBlank() }
+        val cueTitle = entry.title?.takeIf { it.isNotBlank() }
+        val cueArtist = entry.artist?.takeIf { it.isNotBlank() } ?: cueAlbumArtist
+        return hit.copy(
+            videoId = uniqueId,
+            title = cueTitle ?: hit.title,
+            artist = cueArtist ?: hit.artist,
+            albumName = cueAlbum ?: hit.albumName,
+            localAlbumArtist = cueAlbumArtist ?: hit.localAlbumArtist,
+            trackNumber = trackNum,
+            localYear = parsed.year ?: hit.localYear,
+            localGenre = parsed.genre ?: hit.localGenre,
+            durationText = clipDurationText,
+            clipStartMs = startMs,
+            clipEndMs = entry.clipEndMs,
+        )
+    }
+
+    /**
+     * Compact delta describing how `.cue` albums expand container files in a library.
+     * Persisted alongside raw physical entries so the saved index never duplicates untouched songs.
+     */
+    @Serializable
+    internal data class CueExpansionPlan(
+        val consumedContainerKeys: Set<String> = emptySet(),
+        val replacementsByAnchor: Map<String, List<Song>> = emptyMap(),
+    ) {
+        fun isEmpty(): Boolean = consumedContainerKeys.isEmpty()
+
+        fun applyTo(library: List<Song>): List<Song> {
+            if (consumedContainerKeys.isEmpty()) return library
+            val expanded = ArrayList<Song>(library.size + replacementsByAnchor.values.sumOf { it.size })
+            val emittedAnchors = HashSet<String>(replacementsByAnchor.size)
+            for (song in library) {
+                val key = song.localUri ?: song.videoId
+                val replacement = replacementsByAnchor[key]
+                if (replacement != null && emittedAnchors.add(key)) {
+                    expanded.addAll(replacement)
+                } else if (key !in consumedContainerKeys) {
+                    expanded.add(song)
+                }
+            }
+            for ((anchor, songs) in replacementsByAnchor) {
+                if (anchor !in emittedAnchors) expanded.addAll(songs)
+            }
+            return expanded
+        }
+    }
+
+    /**
+     * Builds a compact [CueExpansionPlan] for single-file and multi-side `.cue` albums without
+     * re-reading or re-decoding the underlying audio files. Returns `null` when no `.cue` splits
+     * any container audio file into multiple tracks.
+     */
+    internal fun planCueExpansions(
+        library: List<Song>,
+        cueSheets: List<CueSheetSource>,
+    ): CueExpansionPlan? {
+        if (library.isEmpty() || cueSheets.isEmpty()) return null
+
+        fun parentDirOf(song: Song): String? {
+            val raw = song.localPath?.takeIf { it.isNotBlank() } ?: return null
+            val norm = normalizeLocation(raw)
+            val slash = norm.lastIndexOf('/')
+            return if (slash > 0) canonicalizeSegments(norm.substring(0, slash)) else null
+        }
+
+        fun fileNameOf(song: Song): String? {
+            val raw = song.localPath?.takeIf { it.isNotBlank() } ?: song.localUri ?: return null
+            val norm = normalizeLocation(raw)
+            return norm.substringAfterLast('/').takeIf { it.isNotEmpty() }
+        }
+
+        val songsByDir = HashMap<String, MutableList<Song>>()
+        for (song in library) {
+            if (song.clipStartMs != null) continue
+            val dir = parentDirOf(song) ?: continue
+            songsByDir.getOrPut(dir) { ArrayList() }.add(song)
+        }
+
+        data class PreparedCuePlan(
+            val sheet: CueSheetSource,
+            val folderKey: String,
+            val parsed: ParsedPlaylist,
+            val matchedByEntry: List<Pair<Entry, Song>>,
+            val targetContainerKeys: Set<String>,
+            val hasMultiTrackSide: Boolean,
+        )
+
+        fun containerKey(song: Song): String = song.localUri ?: song.videoId
+
+        fun resolveCueTarget(
+            entryLocation: String,
+            folderKey: String,
+            folderSongs: List<Song>,
+            byFileName: Map<String, Song>,
+            byUniqueStem: Map<String, Song?>,
+        ): Song? {
+            val normLoc = normalizeLocation(entryLocation)
+            val wantedName = normLoc.substringAfterLast('/').takeIf { it.isNotEmpty() } ?: return null
+            byFileName[wantedName]?.let { return it }
+            // Common ripper quirk: .cue header says `FILE "SideA.wav" WAVE` for a `.flac`/`.ape`/`.wv` file.
+            val wantedStem = wantedName.substringBeforeLast('.')
+            if (wantedStem.isNotEmpty()) {
+                byUniqueStem[wantedStem]?.let { return it }
+            }
+            // Subfolder-relative path inside the same tree (e.g. `CD1/SideA.flac`).
+            if (!isAbsoluteNormalized(normLoc) && '/' in normLoc) {
+                val resolved = canonicalizeSegments("$folderKey/$normLoc")
+                return folderSongs.firstOrNull { song ->
+                    song.localPath?.let { canonicalizeSegments(normalizeLocation(it)) == resolved } == true
+                }
+            }
+            return null
+        }
+
+        val plans = ArrayList<PreparedCuePlan>()
+        for (sheet in cueSheets) {
+            val folderKey = sheet.parentPath?.takeIf { it.isNotBlank() }
+                ?.let { canonicalizeSegments(normalizeLocation(it)) }
+                ?: continue
+            val folderSongs = songsByDir[folderKey] ?: continue
+            val parsed = parseCue(sheet.content.removePrefix("\uFEFF"))
+            if (parsed.entries.isEmpty()) continue
+
+            val byFileName = HashMap<String, Song>(folderSongs.size)
+            val byUniqueStem = HashMap<String, Song?>(folderSongs.size)
+            for (s in folderSongs) {
+                val name = fileNameOf(s) ?: continue
+                byFileName.putIfAbsent(name, s)
+                val stem = name.substringBeforeLast('.')
+                if (stem.isNotEmpty()) {
+                    if (!byUniqueStem.containsKey(stem)) byUniqueStem[stem] = s else byUniqueStem[stem] = null
+                }
+            }
+
+            val pairs = ArrayList<Pair<Entry, Song>>(parsed.entries.size)
+            val targets = LinkedHashSet<String>()
+            var hasClip = false
+            for (entry in parsed.entries) {
+                val hit = resolveCueTarget(entry.location, folderKey, folderSongs, byFileName, byUniqueStem) ?: continue
+                if (entry.clipStartMs != null) hasClip = true
+                pairs += entry to hit
+                targets += containerKey(hit)
+            }
+            // Only expand .cue sheets that actually split at least one container audio file into
+            // multiple tracks (pairs.size > targets.size); leave standard 1-track-per-file EAC rips alone.
+            if (pairs.size > targets.size && hasClip && targets.isNotEmpty()) {
+                plans += PreparedCuePlan(
+                    sheet = sheet,
+                    folderKey = folderKey,
+                    parsed = parsed,
+                    matchedByEntry = pairs,
+                    targetContainerKeys = targets,
+                    hasMultiTrackSide = hasClip,
+                )
+            }
+        }
+        if (plans.isEmpty()) return null
+
+        // Prefer the richest .cue sheet in each folder when duplicate .cue files exist.
+        plans.sortWith(
+            compareByDescending<PreparedCuePlan> { it.matchedByEntry.size }
+                .thenBy { it.sheet.displayName.lowercase(Locale.ROOT) },
+        )
+
+        val consumedContainers = LinkedHashSet<String>()
+        val replacementAtFirstContainer = LinkedHashMap<String, List<Song>>()
+        val usedCueIds = HashSet<String>()
+
+        for (plan in plans) {
+            // Skip any overlapping .cue sheet whose container files were already expanded.
+            if (plan.targetContainerKeys.any { it in consumedContainers }) continue
+            val splitSongs = plan.matchedByEntry.mapIndexed { idx, (entry, hit) ->
+                buildCueTrackSong(hit, plan.parsed, entry, idx, usedCueIds)
+            }
+            if (splitSongs.isEmpty()) continue
+            val anchor = plan.targetContainerKeys.first()
+            consumedContainers.addAll(plan.targetContainerKeys)
+            replacementAtFirstContainer[anchor] = splitSongs
+        }
+        if (consumedContainers.isEmpty()) return null
+        return CueExpansionPlan(
+            consumedContainerKeys = consumedContainers,
+            replacementsByAnchor = replacementAtFirstContainer,
+        )
+    }
+
+    /** Convenience helper returning the expanded song list directly. */
+    internal fun expandLibraryWithCueSheets(
+        library: List<Song>,
+        cueSheets: List<CueSheetSource>,
+    ): List<Song> = planCueExpansions(library, cueSheets)?.applyTo(library) ?: library
+
+    /** Reads discovered `.cue` files on [Dispatchers.IO] and builds a compact [CueExpansionPlan]. */
+    internal suspend fun planCueExpansionsForLibrary(
+        context: Context,
+        cueFiles: List<LocalMediaRepository.DiscoveredPlaylistFile>,
+        library: List<Song>,
+    ): CueExpansionPlan? = withContext(Dispatchers.IO) {
+        if (cueFiles.isEmpty() || library.isEmpty()) return@withContext null
+        val sheets = ArrayList<CueSheetSource>(cueFiles.size)
+        for (item in cueFiles) {
+            val bytes = readBoundedPlaylistBytes(context, item.path, item.uri) ?: continue
+            val content = decodePlaylistBytes(bytes)
+            val parentDir = item.path?.replace('\\', '/')?.substringBeforeLast('/', "")?.takeIf { it.isNotEmpty() }
+            sheets += CueSheetSource(
+                displayName = item.displayName,
+                parentPath = parentDir,
+                content = content,
+            )
+        }
+        if (sheets.isEmpty()) null else planCueExpansions(library, sheets)
     }
 
     private fun formatDurationMs(ms: Long): String {
@@ -557,6 +820,12 @@ internal object PlaylistFileParser {
     }
 
     internal fun decodePlaylistBytes(bytes: ByteArray): String {
+        if (bytes.size >= 2) {
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            if (b0 == 0xFF && b1 == 0xFE) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+            if (b0 == 0xFE && b1 == 0xFF) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+        }
         if (bytes.size >= 3 &&
             bytes[0] == 0xEF.toByte() &&
             bytes[1] == 0xBB.toByte() &&
@@ -564,17 +833,146 @@ internal object PlaylistFileParser {
         ) {
             return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
         }
-        val utf8Decoder = Charsets.UTF_8.newDecoder()
-            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
-        return try {
-            utf8Decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString()
-        } catch (_: java.nio.charset.CharacterCodingException) {
-            String(bytes, java.nio.charset.Charset.forName("windows-1252"))
+        decodeStrict(bytes, Charsets.UTF_8)?.let { return it }
+
+        // Only probe Cyrillic/CJK legacy charsets when consecutive high-bit bytes exist,
+        // so single-byte Western European Latin (Café, Über, Björk) stays cleanly on windows-1252.
+        if (hasHighBitBytePairs(bytes)) {
+            val localeLang = Locale.getDefault().language.lowercase(Locale.ROOT)
+            if (looksLikeWindows1251(bytes, localeLang) && java.nio.charset.Charset.isSupported("windows-1251")) {
+                return String(bytes, java.nio.charset.Charset.forName("windows-1251"))
+            }
+
+            val rawQuoteCount = bytes.count { it == 0x22.toByte() }
+            fun decodePreservingQuotes(charsetName: String): String? {
+                if (!java.nio.charset.Charset.isSupported(charsetName)) return null
+                val decoded = decodeStrict(bytes, java.nio.charset.Charset.forName(charsetName)) ?: return null
+                if (decoded.count { it == '"' } != rawQuoteCount) return null
+                return decoded
+            }
+
+            // Japanese Shift_JIS: require Hiragana/Fullwidth Katakana (or ja locale + Kanji)
+            // and reject half-width katakana so GB18030/EUC-KR payloads are never misclassified.
+            decodePreservingQuotes("Shift_JIS")?.let { sjis ->
+                val stats = analyzeCjkText(sjis)
+                if (stats.halfWidthKatakana == 0 && (stats.kana > 0 || (localeLang == "ja" && stats.cjk >= 2))) {
+                    return sjis
+                }
+            }
+
+            // Compare EUC-KR vs GB18030 explicitly instead of blindly picking whichever succeeds first.
+            val eucKr = decodePreservingQuotes("EUC-KR")
+            val gb18030 = decodePreservingQuotes("GB18030")
+            val krStats = eucKr?.let(::analyzeCjkText)
+            val gbStats = gb18030?.let(::analyzeCjkText)
+            val krValid = krStats != null && krStats.hangul > 0 && krStats.nonAscii > 0 &&
+                (krStats.hangul.toDouble() / krStats.nonAscii) >= 0.5
+            val gbValid = gbStats != null && gbStats.cjk >= 2 && gbStats.nonAscii > 0 &&
+                (gbStats.cjk.toDouble() / gbStats.nonAscii) >= 0.5
+
+            when {
+                krValid && !gbValid -> return eucKr!!
+                gbValid && !krValid -> return gb18030!!
+                krValid && gbValid -> {
+                    val krHangulRatio = krStats!!.hangul.toDouble() / krStats.nonAscii
+                    val krCommonRatio = krStats.commonHangul.toDouble() / krStats.hangul.coerceAtLeast(1)
+                    if (krHangulRatio >= 0.75 && (krCommonRatio >= 0.5 || localeLang == "ko")) {
+                        return eucKr!!
+                    }
+                    return gb18030!!
+                }
+            }
         }
+        return String(bytes, java.nio.charset.Charset.forName("windows-1252"))
     }
 
-    /** Reads [uri] on [Dispatchers.IO], matches against [LocalLibraryIndex.songs], and saves to [OfflinePlaylists]. */
+    private val CYRILLIC_LOCALES = setOf("ru", "uk", "be", "bg", "sr", "mk")
+    private const val COMMON_HANGUL =
+        "가나다라마바사아자차카타파하이니리미비시지히고노도로모보소오조호구누두루무부수우주후" +
+            "그느드르므브스으즈흐개게네데레메베세에제해의와워요유여야은는을를인한만안간난단란" +
+            "반산잔감남담삼암잠밤편지랑람맘날말달살알잘정성영명경평생행빛꿈꽃별물불눈손" +
+            "사랑노래시간세상우리너마음기억하늘바다바람"
+
+    private data class CjkStats(
+        val nonAscii: Int,
+        val cjk: Int,
+        val kana: Int,
+        val halfWidthKatakana: Int,
+        val hangul: Int,
+        val commonHangul: Int,
+    )
+
+    private fun analyzeCjkText(text: String): CjkStats {
+        var nonAscii = 0
+        var cjk = 0
+        var kana = 0
+        var halfWidth = 0
+        var hangul = 0
+        var commonHangul = 0
+        for (ch in text) {
+            val code = ch.code
+            if (code >= 0x80) nonAscii++
+            when (code) {
+                in 0x3040..0x30FF -> kana++
+                in 0xFF61..0xFF9F -> halfWidth++
+                in 0xAC00..0xD7A3 -> {
+                    hangul++
+                    if (ch in COMMON_HANGUL) commonHangul++
+                }
+                in 0x4E00..0x9FFF -> cjk++
+            }
+        }
+        return CjkStats(nonAscii, cjk, kana, halfWidth, hangul, commonHangul)
+    }
+
+    private fun looksLikeWindows1251(bytes: ByteArray, localeLang: String): Boolean {
+        var highCount = 0
+        var cyrillicByteCount = 0
+        var lowerCyrillicCount = 0
+        var hasOddRun = false
+        var runLen = 0
+        for (raw in bytes) {
+            val b = raw.toInt() and 0xFF
+            if (b >= 0x80) {
+                highCount++
+                runLen++
+                if (b in 0xC0..0xFF || b == 0xA8 || b == 0xB8) {
+                    cyrillicByteCount++
+                    if (b in 0xE0..0xFF || b == 0xB8) lowerCyrillicCount++
+                }
+            } else {
+                if (runLen >= 3 && runLen % 2 == 1) hasOddRun = true
+                runLen = 0
+            }
+        }
+        if (runLen >= 3 && runLen % 2 == 1) hasOddRun = true
+        if (highCount < 3) return false
+        val cyrillicRatio = cyrillicByteCount.toDouble() / highCount
+        if (cyrillicRatio < 0.85) return false
+        val lowerRatio = lowerCyrillicCount.toDouble() / highCount
+        return hasOddRun || lowerRatio >= 0.55 || localeLang in CYRILLIC_LOCALES
+    }
+
+    private fun decodeStrict(bytes: ByteArray, charset: java.nio.charset.Charset): String? = try {
+        charset.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(bytes))
+            .toString()
+    } catch (_: java.nio.charset.CharacterCodingException) {
+        null
+    }
+
+    private fun hasHighBitBytePairs(bytes: ByteArray): Boolean {
+        for (i in 0 until bytes.size - 1) {
+            val a = bytes[i].toInt() and 0xFF
+            val b = bytes[i + 1].toInt() and 0xFF
+            if (a >= 0x80 && b >= 0x80) return true
+        }
+        return false
+    }
+
+    /** Reads [uri] on [Dispatchers.IO], matches against unsplit physical library songs, and saves to [OfflinePlaylists]. */
     suspend fun importFromUri(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
         val fileName = queryDisplayName(context, uri) ?: uri.lastPathSegment ?: "Playlist"
         val bytes = runCatching {
@@ -595,7 +993,7 @@ internal object PlaylistFileParser {
 
         val content = decodePlaylistBytes(bytes)
         val parsed = parse(content, fileName)
-        val result = matchAgainstLibrary(parsed, LocalLibraryIndex.songs.value, fileName)
+        val result = matchAgainstLibrary(parsed, LocalLibraryIndex.rawPhysicalSongs(context), fileName)
         if (result.matched.isEmpty()) {
             return@withContext context.getString(R.string.import_playlist_empty, result.title)
         }

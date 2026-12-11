@@ -86,7 +86,14 @@ internal object LocalLibraryIndex {
         val mediaStoreSignature: String? = null,
         val entries: List<CachedEntry> = emptyList(),
         val rejectedFiles: Map<String, FileRevision> = emptyMap(),
-    )
+        val cueSignature: String = "",
+        val cueExpansion: PlaylistFileParser.CueExpansionPlan? = null,
+    ) {
+        fun publishedSongs(): List<Song> {
+            val raw = entries.map { it.song }
+            return cueExpansion?.applyTo(raw) ?: raw
+        }
+    }
 
     @Serializable
     private data class FileRevision(val modifiedMs: Long, val sizeBytes: Long)
@@ -190,13 +197,24 @@ internal object LocalLibraryIndex {
     private fun fileV2(context: Context) = AtomicFile(File(context.filesDir, INDEX_V2_NAME))
     private fun fileV1(context: Context) = File(context.filesDir, INDEX_V1_NAME)
 
+    private fun songStableKey(song: Song): String =
+        if (song.clipStartMs != null) song.videoId else (song.localUri ?: song.videoId)
+
+    private fun cueSignatureOf(cues: List<LocalMediaRepository.DiscoveredPlaylistFile>): String {
+        if (cues.isEmpty()) return ""
+        return cues.asSequence()
+            .map { "${it.path ?: it.uri}|${it.lastModifiedMs}" }
+            .sorted()
+            .joinToString("\n")
+    }
+
     internal fun applyTagOverrides(
         songs: List<Song>,
         overrides: Map<String, com.music.bitchord.data.settings.LocalTagOverride> = AppSettings.localMusicTagOverrides.value,
     ): List<Song> {
         if (overrides.isEmpty()) return songs
         return songs.map { song ->
-            val key = song.localUri ?: song.videoId
+            val key = songStableKey(song)
             val ov = overrides[key] ?: overrides[song.videoId] ?: return@map song
             song.copy(
                 title = ov.title?.takeIf { it.isNotBlank() } ?: song.title,
@@ -213,8 +231,8 @@ internal object LocalLibraryIndex {
 
     internal fun filterIgnored(songs: List<Song>, ignored: Set<String> = AppSettings.localMusicIgnoredUris.value): List<Song> {
         val visible = if (ignored.isEmpty()) songs else songs.filter { song ->
-            val key = song.localUri ?: song.videoId
-            key !in ignored && song.videoId !in ignored
+            val uri = song.localUri
+            (uri == null || uri !in ignored) && song.videoId !in ignored
         }
         return applyTagOverrides(visible)
     }
@@ -222,25 +240,39 @@ internal object LocalLibraryIndex {
     /** Updates a single edited song immediately in memory and disk index without rescanning. */
     suspend fun updateSongInPlace(context: Context, updated: Song, newLastModifiedMs: Long? = null) = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        val matchKey = updated.localUri ?: updated.videoId
+        val matchKey = songStableKey(updated)
+        val isCueTrack = updated.clipStartMs != null
+        fun matchesSong(s: Song): Boolean =
+            if (isCueTrack) s.videoId == updated.videoId
+            else songStableKey(s) == matchKey || s.videoId == updated.videoId
         lock.withLock {
             if (mutableClearing.value) return@withLock
             mutableSongs.value = mutableSongs.value.map { s ->
-                if ((s.localUri ?: s.videoId) == matchKey || s.videoId == updated.videoId) updated else s
+                if (matchesSong(s)) updated else s
             }
             val saved = read(appContext) ?: return@withLock
-            val nextEntries = saved.entries.map { entry ->
-                val k = entry.song.localUri ?: entry.song.videoId
-                if (k == matchKey || entry.song.videoId == updated.videoId) {
-                    entry.copy(
-                        song = updated,
-                        lastModifiedMs = newLastModifiedMs ?: entry.lastModifiedMs,
-                    )
-                } else {
-                    entry
+            val nextEntries = if (isCueTrack) {
+                saved.entries
+            } else {
+                saved.entries.map { entry ->
+                    if (matchesSong(entry.song)) {
+                        entry.copy(
+                            song = updated,
+                            lastModifiedMs = newLastModifiedMs ?: entry.lastModifiedMs,
+                        )
+                    } else {
+                        entry
+                    }
                 }
             }
-            persistIndex(appContext, saved.copy(entries = nextEntries))
+            val nextExpansion = saved.cueExpansion?.let { plan ->
+                plan.copy(
+                    replacementsByAnchor = plan.replacementsByAnchor.mapValues { (_, list) ->
+                        list.map { s -> if (matchesSong(s)) updated else s }
+                    },
+                )
+            }
+            persistIndex(appContext, saved.copy(entries = nextEntries, cueExpansion = nextExpansion))
         }
     }
 
@@ -260,13 +292,22 @@ internal object LocalLibraryIndex {
             val nextEntries = saved.entries.filterNot { entry ->
                 (entry.song.localUri != null && entry.song.localUri in keys) || entry.song.videoId in keys
             }
-            persistIndex(appContext, saved.copy(entries = nextEntries))
+            val nextExpansion = saved.cueExpansion?.let { plan ->
+                val filteredMap = plan.replacementsByAnchor.mapValues { (_, list) ->
+                    list.filterNot { s -> (s.localUri != null && s.localUri in keys) || s.videoId in keys }
+                }.filterValues { it.isNotEmpty() }
+                if (filteredMap.isEmpty()) null else plan.copy(
+                    consumedContainerKeys = plan.consumedContainerKeys - keys,
+                    replacementsByAnchor = filteredMap,
+                )
+            }
+            persistIndex(appContext, saved.copy(entries = nextEntries, cueExpansion = nextExpansion))
         }
     }
 
     /** Hides [songs] from Local Music without deleting audio files; survives rescans. */
     fun hideSongs(songs: Collection<Song>) {
-        val uris = songs.mapNotNull { it.localUri ?: it.videoId.takeIf { id -> id.isNotBlank() } }
+        val uris = songs.mapNotNull { songStableKey(it).takeIf { id -> id.isNotBlank() } }
         if (uris.isEmpty()) return
         AppSettings.addIgnoredLocalSongUris(uris)
         mutableSongs.value = filterIgnored(mutableSongs.value)
@@ -277,7 +318,17 @@ internal object LocalLibraryIndex {
         AppSettings.clearIgnoredLocalSongUris()
         val saved = read(context.applicationContext)
         if (saved != null && saved.entries.isNotEmpty()) {
-            mutableSongs.value = filterIgnored(saved.entries.map { it.song })
+            mutableSongs.value = filterIgnored(saved.publishedSongs())
+        }
+    }
+
+    /** Returns raw unsplit physical library songs for playlist/CUE matching so paths never bind to clips. */
+    internal suspend fun rawPhysicalSongs(context: Context): List<Song> = withContext(Dispatchers.IO) {
+        val saved = read(context.applicationContext)
+        if (saved != null && saved.entries.isNotEmpty()) {
+            filterIgnored(saved.entries.map { it.song })
+        } else {
+            mutableSongs.value.filter { it.clipStartMs == null }
         }
     }
 
@@ -301,7 +352,7 @@ internal object LocalLibraryIndex {
             val gen = scanGeneration.get()
             val saved = read(context)
             if (saved != null && saved.entries.isNotEmpty()) {
-                val loaded = filterIgnored(saved.entries.map { it.song })
+                val loaded = filterIgnored(saved.publishedSongs())
                 synchronized(jobsLock) {
                     if (scanGeneration.get() == gen && !mutableClearing.value && mutableSongs.value.isEmpty()) {
                         mutableSongs.value = loaded
@@ -794,12 +845,12 @@ internal object LocalLibraryIndex {
         // drop the songs of removed folders instantly instead of blanking the list.
         if (sameSource) {
             if (mutableSongs.value.isEmpty() && oldEntries.isNotEmpty() && !isCancelledNow()) {
-                publishSongs(gen, filterIgnored(oldEntries.map { it.song }))
+                publishSongs(gen, filterIgnored(previous!!.publishedSongs()))
             }
         } else if (previous != null) {
             val folders = AppSettings.localMusicFolders.value
             val excluded = AppSettings.localMusicExcludedFolders.value
-            val kept = previous.entries.map { it.song }.filter {
+            val kept = previous.publishedSongs().filter {
                 LocalMediaRepository.isSongInScope(it, mode, folders, excluded)
             }
             val visibleKept = filterIgnored(kept)
@@ -818,16 +869,27 @@ internal object LocalLibraryIndex {
             return
         }
 
-        // Fast-path: pure MediaStore ALL_FOLDERS with unchanged COUNT/MAX(date_modified)/MAX(_id).
+        // Fast-path: pure MediaStore ALL_FOLDERS with unchanged COUNT/MAX(date_modified)/MAX(_id)
+        // AND unchanged sibling .cue sheets (so newly added, edited, or removed .cue files still trigger expansion).
         if (isSilentCheck && reasons.keys == setOf(RefreshReason.SETTINGS_OR_PERMISSION) &&
             sameSource && mode == LocalMusicScanMode.ALL_FOLDERS && !useLegacy
         ) {
             val currentSig = LocalMediaRepository.mediaStoreSignature(context)
             ensureGeneration()
             if (currentSig != null && currentSig == previous?.mediaStoreSignature && oldEntries.isNotEmpty()) {
-                lastCompletedScanMs = System.currentTimeMillis()
-                warmArtwork(context, filterIgnored(oldEntries.map { it.song }), gen)
-                return
+                val probedCueSig = cueSignatureOf(
+                    LocalMediaRepository.probeSiblingCueFilesForPaths(
+                        paths = oldEntries.map { it.song.localPath },
+                        filterNonMusic = AppSettings.filterNonMusicAudio.value,
+                        isCancelled = ::isCancelledNow,
+                    ),
+                )
+                ensureGeneration()
+                if (probedCueSig == previous.cueSignature) {
+                    lastCompletedScanMs = System.currentTimeMillis()
+                    warmArtwork(context, filterIgnored(previous.publishedSongs()), gen)
+                    return
+                }
             }
         }
 
@@ -879,10 +941,11 @@ internal object LocalLibraryIndex {
         }
 
         val total = discovery.files.size
-        // Compare against previous?.entries (not oldEntries, which is empty after a
+        val currentCueSignature = cueSignatureOf(discovery.cueFiles)
+        // Compare against previous?.publishedSongs() (not oldEntries, which is empty after a
         // sourceKey change such as toggling .nomedia or updating the app) so the
         // completion notice reports real deltas instead of claiming the whole library was added.
-        val previousUris = previous?.entries.orEmpty().mapTo(HashSet()) { it.song.localUri }
+        val previousKeys = previous?.publishedSongs().orEmpty().mapTo(HashSet()) { songStableKey(it) }
         if (total == 0) {
             ensureGeneration()
             val emptySaved = SavedV2(key, discovery.mediaStoreSignature, emptyList())
@@ -891,7 +954,7 @@ internal object LocalLibraryIndex {
             updateScanProgress(gen, ScanProgress(revokedFolders = discovery.revokedSafFolders))
             lastCompletedScanMs = System.currentTimeMillis()
             if (!isSilentCheck) {
-                mutableScanCompletions.tryEmit(ScanCompletion(total = 0, added = 0, removed = previousUris.size))
+                mutableScanCompletions.tryEmit(ScanCompletion(total = 0, added = 0, removed = previousKeys.size))
             }
             return
         }
@@ -914,6 +977,7 @@ internal object LocalLibraryIndex {
         }
 
         if (isSilentCheck && sameSource &&
+            currentCueSignature == previous?.cueSignature &&
             total == oldEntries.size + previouslyRejected.size &&
             discovery.files.all { item ->
                 ensureGeneration()
@@ -929,7 +993,7 @@ internal object LocalLibraryIndex {
             if (unchanged != previous || pendingSave != null) persistIndex(context, unchanged) { !isCancelledNow() }
             lastCompletedScanMs = System.currentTimeMillis()
             updateScanProgress(gen, ScanProgress(revokedFolders = discovery.revokedSafFolders))
-            warmArtwork(context, filterIgnored(unchanged.entries.map { it.song }), gen)
+            warmArtwork(context, filterIgnored(unchanged.publishedSongs()), gen)
             return
         }
 
@@ -1189,8 +1253,22 @@ internal object LocalLibraryIndex {
         }
 
         val finalEntries = orderedResults.filterNotNull()
-        val finalSongs = filterIgnored(finalEntries.map { it.song })
-        val saved = SavedV2(key, discovery.mediaStoreSignature, finalEntries, rejected.toMap())
+        val rawSongs = finalEntries.map { it.song }
+        val cueExpansion = if (discovery.cueFiles.isNotEmpty() && rawSongs.isNotEmpty()) {
+            PlaylistFileParser.planCueExpansionsForLibrary(context, discovery.cueFiles, rawSongs)
+        } else {
+            null
+        }
+        val expandedRaw = cueExpansion?.applyTo(rawSongs) ?: rawSongs
+        val finalSongs = filterIgnored(expandedRaw)
+        val saved = SavedV2(
+            source = key,
+            mediaStoreSignature = discovery.mediaStoreSignature,
+            entries = finalEntries,
+            rejectedFiles = rejected.toMap(),
+            cueSignature = currentCueSignature,
+            cueExpansion = cueExpansion,
+        )
         checkpointJob?.join()
         ensureGeneration()
         if (saved != previous || pendingSave != null || checkpointJob != null) {
@@ -1209,18 +1287,18 @@ internal object LocalLibraryIndex {
         lastCompletedScanMs = System.currentTimeMillis()
         updateScanProgress(gen, ScanProgress(revokedFolders = discovery.revokedSafFolders))
         if (!isSilentCheck) {
-            val newUrisSet = finalSongs.mapTo(HashSet(finalSongs.size)) { it.localUri }
-            val added = newUrisSet.count { it !in previousUris }
-            val removed = previousUris.count { it !in newUrisSet }
+            val newKeysSet = finalSongs.mapTo(HashSet(finalSongs.size)) { songStableKey(it) }
+            val added = newKeysSet.count { it !in previousKeys }
+            val removed = previousKeys.count { it !in newKeysSet }
             mutableScanCompletions.tryEmit(ScanCompletion(total = finalSongs.size, added = added, removed = removed))
         }
         // The worker itself checks the disk cache and reports only genuine misses.
         // Passing the full library lets an interrupted/thermally-paused pass resume
         // later and avoids the old 96-cover partial-cache regression.
         warmArtwork(context, finalSongs, gen)
-        if (discovery.playlistFiles.isNotEmpty() && finalSongs.isNotEmpty()) {
+        if (discovery.playlistFiles.isNotEmpty() && rawSongs.isNotEmpty()) {
             try {
-                PlaylistFileParser.autoImportDiscovered(context, discovery.playlistFiles, finalSongs)
+                PlaylistFileParser.autoImportDiscovered(context, discovery.playlistFiles, filterIgnored(rawSongs))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {

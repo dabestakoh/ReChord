@@ -53,6 +53,7 @@ object LocalTagWriter {
     private const val MAX_MP4_BYTES = 64L * 1024 * 1024
 
     fun supportsDirectFileWrite(song: Song): Boolean {
+        if (song.clipStartMs != null) return false
         val ext = songExtension(song) ?: return false
         return ext in DIRECT_WRITE_EXTS
     }
@@ -79,7 +80,7 @@ object LocalTagWriter {
         )
         val ext = songExtension(song)
         val file = song.localPath?.let(::File)?.takeIf { it.exists() && it.isFile }
-        val directSupported = ext in DIRECT_WRITE_EXTS &&
+        val directSupported = song.clipStartMs == null && ext in DIRECT_WRITE_EXTS &&
             (ext !in setOf("m4a", "mp4") || (file != null && file.length() <= MAX_MP4_BYTES))
 
         if (!directSupported) {
@@ -127,7 +128,7 @@ object LocalTagWriter {
     }
 
     private suspend fun saveAppOnly(context: Context, updatedSong: Song, tags: EditableTags): SaveResult {
-        val key = updatedSong.localUri ?: updatedSong.videoId
+        val key = if (updatedSong.clipStartMs != null) updatedSong.videoId else (updatedSong.localUri ?: updatedSong.videoId)
         AppSettings.setLocalTagOverride(
             key,
             LocalTagOverride(

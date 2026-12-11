@@ -89,11 +89,17 @@ object LocalFileOps {
      */
     suspend fun deleteFromDevice(context: Context, songs: List<Song>): DeleteResult = withContext(Dispatchers.IO) {
         if (songs.isEmpty()) return@withContext DeleteResult.Deleted(emptyList())
+        // Split .cue tracks share one container file (e.g. SideA.flac); never delete the
+        // underlying multi-track audio file when deleting an individual split track.
+        val deletable = songs.filter { it.clipStartMs == null }
+        if (deletable.isEmpty()) {
+            return@withContext DeleteResult.Failed("Split .cue tracks cannot be deleted individually")
+        }
         val appContext = context.applicationContext
 
         if (hasAllFilesAccess()) {
-            val deleted = ArrayList<Song>(songs.size)
-            for (song in songs) {
+            val deleted = ArrayList<Song>(deletable.size)
+            for (song in deletable) {
                 if (deleteSingleDirectly(appContext, song)) {
                     deleted.add(song)
                 }
@@ -105,7 +111,7 @@ object LocalFileOps {
         }
 
         // Scoped storage (API 30+ without All-Files access): try SAF first, else batch MediaStore.createDeleteRequest
-        val safSongs = songs.filter { it.localUri?.startsWith("content://com.android.externalstorage") == true }
+        val safSongs = deletable.filter { it.localUri?.startsWith("content://com.android.externalstorage") == true }
         val deletedSaf = ArrayList<Song>()
         for (song in safSongs) {
             val ok = runCatching {
@@ -113,7 +119,7 @@ object LocalFileOps {
             }.getOrDefault(false)
             if (ok) deletedSaf.add(song)
         }
-        val remaining = songs - deletedSaf.toSet()
+        val remaining = deletable - deletedSaf.toSet()
         if (remaining.isEmpty()) {
             cleanupAfterDelete(appContext, deletedSaf)
             return@withContext DeleteResult.Deleted(deletedSaf)
