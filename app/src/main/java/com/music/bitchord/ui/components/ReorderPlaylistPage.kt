@@ -73,8 +73,29 @@ import com.music.bitchord.data.playlist.dedupeSongsByVideoId
 import com.music.bitchord.ui.theme.ArtworkPalette
 import kotlinx.coroutines.delay
 
-private fun reorderEntryKey(song: Song): String =
+internal data class ReorderEntry(
+    val key: String,
+    val song: Song,
+)
+
+private fun reorderEntryBaseKey(song: Song): String =
     song.setVideoId?.takeIf(String::isNotBlank) ?: song.videoId
+
+/**
+ * Assigns a stable, unique row key per playlist entry so duplicate tracks without
+ * distinct [Song.setVideoId]s (such as Spotify-imported local playlists) never
+ * collide in Compose's [LazyColumn].
+ */
+internal fun buildReorderEntries(songs: List<Song>): List<ReorderEntry> {
+    val seen = HashMap<String, Int>(songs.size)
+    return songs.map { song ->
+        val base = reorderEntryBaseKey(song)
+        val count = (seen[base] ?: 0) + 1
+        seen[base] = count
+        val uniqueKey = if (count == 1) base else "$base#$count"
+        ReorderEntry(key = uniqueKey, song = song)
+    }
+}
 
 /**
  * Rearranges one of the account's playlists (or Liked Music): every entry has
@@ -100,16 +121,17 @@ fun ReorderPlaylistPage(
     BackHandler(onBack = onClose)
     val context = LocalContext.current
     val initial = (entries as? UiState.Success)?.data.orEmpty()
-    var baseline by remember(playlist.browseId) { mutableStateOf(initial) }
-    val order = remember(playlist.browseId) { mutableStateListOf<Song>().apply { addAll(initial) } }
+    val initialEntries = remember(initial) { buildReorderEntries(initial) }
+    var baseline by remember(playlist.browseId) { mutableStateOf(initialEntries) }
+    val order = remember(playlist.browseId) { mutableStateListOf<ReorderEntry>().apply { addAll(initialEntries) } }
     var isDragging by remember(playlist.browseId) { mutableStateOf(false) }
-    val changed = order.map(::reorderEntryKey) != baseline.map(::reorderEntryKey)
+    val changed = order.map { it.key } != baseline.map { it.key }
 
-    LaunchedEffect(initial) {
-        if (initial.isNotEmpty() && !isDragging && !changed) {
-            baseline = initial
+    LaunchedEffect(initialEntries) {
+        if (initialEntries.isNotEmpty() && !isDragging && !changed) {
+            baseline = initialEntries
             order.clear()
-            order.addAll(initial)
+            order.addAll(initialEntries)
         }
     }
 
@@ -117,15 +139,16 @@ fun ReorderPlaylistPage(
         PlaylistSnapshotCache.updates.collect { update ->
             if (update.browseId != playlist.browseId || !update.complete) return@collect
             // Never disrupt an in-progress drag or discard the user's pending edits.
-            if (isDragging || order.map(::reorderEntryKey) != baseline.map(::reorderEntryKey)) {
+            if (isDragging || order.map { it.key } != baseline.map { it.key }) {
                 return@collect
             }
-            val fresh = if (playlist.browseId == YtMusicRepository.LIKED_MUSIC) {
+            val freshSongs = if (playlist.browseId == YtMusicRepository.LIKED_MUSIC) {
                 dedupeSongsByVideoId(LikedOrderStore.apply(context, update.listener, update.songs))
             } else {
                 if (update.songs.any { it.setVideoId.isNullOrBlank() }) return@collect
                 update.songs
             }
+            val fresh = buildReorderEntries(freshSongs)
             if (fresh != baseline) {
                 baseline = fresh
                 order.clear()
@@ -224,7 +247,7 @@ fun ReorderPlaylistPage(
             }
             // The page's filled pill — white with dark text, as its Play is.
             Button(
-                onClick = { onSave(baseline, order.toList()) },
+                onClick = { onSave(baseline.map { it.song }, order.map { it.song }) },
                 enabled = changed && !saving,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color.White,
@@ -294,7 +317,7 @@ fun ReorderPlaylistPage(
  */
 @Composable
 private fun ReorderableSongList(
-    order: MutableList<Song>,
+    order: MutableList<ReorderEntry>,
     enabled: Boolean,
     palette: ArtworkPalette,
     contentPadding: PaddingValues,
@@ -367,8 +390,9 @@ private fun ReorderableSongList(
     }
 
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        itemsIndexed(order, key = { _, song -> reorderEntryKey(song) }) { _, song ->
-            val key = reorderEntryKey(song)
+        itemsIndexed(order, key = { _, entry -> entry.key }) { _, entry ->
+            val key = entry.key
+            val song = entry.song
             val dragging = held == key
             val start: () -> Unit = {
                 held = key

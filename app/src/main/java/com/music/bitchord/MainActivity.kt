@@ -1184,7 +1184,6 @@ private fun BitChordApp(
         mutableStateOf<Triple<com.music.bitchord.data.settings.LocalMusicScanMode, List<com.music.bitchord.data.settings.LocalScanFolder>, List<com.music.bitchord.data.settings.LocalScanFolder>>?>(null)
     }
     val webdavUrl by AppSettings.webdavUrl.collectAsStateWithLifecycle()
-    val smbHost by AppSettings.smbHost.collectAsStateWithLifecycle()
     val librarySort by AppSettings.librarySort.collectAsStateWithLifecycle()
     // The releases those files were asked for as — read here rather than in the
     // page so the Downloads folder recomposes when one is added, the same way it
@@ -1200,15 +1199,7 @@ private fun BitChordApp(
     // Playlists imported without (or instead of) a YouTube Music account live
     // in the app's own store, and sit on the same shelf as the downloaded ones.
     val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
-    val localPlaylistItems = localPlaylists.map { playlist ->
-        ShelfItem(
-            title = playlist.title,
-            subtitle = stringResource(R.string.local_playlist_subtitle, playlist.songs.size),
-            thumbnailUrl = playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
-            videoId = null,
-            browseId = playlist.browseId,
-        )
-    }
+    val localPlaylistItems = localPlaylistShelfItems(localPlaylists)
     // What a browse id is recorded under in Downloads.collections, when it names
     // a release downloaded whole — see BrowseTarget.downloadId. A downloaded
     // playlist's own page and its card both carry the id under the
@@ -1217,41 +1208,15 @@ private fun BitChordApp(
     val downloadIdFor: (String?) -> String? = { id ->
         id?.let { Downloads.recordIdOf(it) ?: it }?.takeIf { it in savedCollections }
     }
-    LaunchedEffect(savedDownloads, savedCollections, topDetail?.browseId) {
-        val openPage = topDetail ?: return@LaunchedEffect
-        val open = openPage.browseId
-        // A downloaded playlist's page is a snapshot of the same folder and goes
-        // stale for the same reasons — and it is the one page a delete can empty
-        // out entirely, which is worth saying rather than leaving rows behind
-        // that play nothing.
-        // An album or artist out of one of those folders goes stale with it.
-        val folder = LocalGroups.folderOf(open) ?: open
-        if (openPage.songs !is UiState.Loading &&
-            (folder == "local:downloads" || folder == CACHE_FOLDER_BROWSE_ID || Downloads.recordIdOf(open) != null ||
-                com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(open) != null)
-        ) {
-            viewModel.reloadLocalDetail(open)
-        }
-    }
-    // An offline playlist's page is the store's, and follows it: a track
-    // removed from its menu, or a like from the player, leaves no stale row.
-    // Apart from the effect above so a like never re-lists the Downloads folder.
-    LaunchedEffect(topDetail?.browseId, offlinePlaylists) {
-        val openPage = topDetail ?: return@LaunchedEffect
-        if (openPage.songs !is UiState.Loading && OfflinePlaylists.isOfflinePlaylist(openPage.browseId)) {
-            viewModel.reloadLocalDetail(openPage.browseId)
-        }
-    }
-    LaunchedEffect(webdavUrl) {
-        if (topDetail?.browseId == com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID) {
-            viewModel.reloadLocalDetail(com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID)
-        }
-    }
-    LaunchedEffect(smbHost) {
-        if (topDetail?.browseId == com.music.bitchord.data.smb.SmbConfig.BROWSE_ID) {
-            viewModel.reloadLocalDetail(com.music.bitchord.data.smb.SmbConfig.BROWSE_ID)
-        }
-    }
+    LocalDetailSyncEffects(
+        topDetail = topDetail,
+        savedDownloads = savedDownloads,
+        savedCollections = savedCollections,
+        offlinePlaylists = offlinePlaylists,
+        localPlaylists = localPlaylists,
+        webdavUrl = webdavUrl,
+        viewModel = viewModel,
+    )
     val controller = rememberMediaController()
     val player = rememberPlayerReads(controller)
     PlayerWindowEffects(
@@ -5782,27 +5747,21 @@ private fun BitChordApp(
                             )
                         }
                     }
-                } ?: OfflinePlaylists.get(target.browseId)?.takeIf { it.songs.size > 1 }?.let { offline ->
+                } ?: localReorderTarget(target, importEditable)?.let { (localPlaylist, songs) ->
                     {
                         browseActions = null
-                        val offlineUserPlaylist = UserPlaylist(
-                            playlistId = offline.browseId,
-                            title = offline.title,
-                            subtitle = "",
-                            thumbnailUrl = target.thumbnailUrl,
-                        )
-                        if (detail?.browseId != offline.browseId) {
+                        if (detail?.browseId != localPlaylist.playlistId) {
                             viewModel.openDetail(
-                                browseId = offline.browseId,
-                                title = offline.title,
+                                browseId = localPlaylist.playlistId,
+                                title = localPlaylist.title,
                                 subtitle = "",
                                 thumbnailUrl = target.thumbnailUrl,
                                 type = BrowseType.PLAYLIST,
                             )
                         }
                         detailSearching = false
-                        reorderTarget = offlineUserPlaylist
-                        reorderEntries = UiState.Success(offline.songs)
+                        reorderTarget = localPlaylist
+                        reorderEntries = UiState.Success(songs)
                         reorderSaving = false
                     }
                 },
@@ -7433,6 +7392,24 @@ private fun DetailReorderContent(
                     )
                     if (saved) onClearIfSame()
                 }
+            } else if (com.music.bitchord.data.spotify.LocalPlaylistStore.isImportedPlaylist(reordering.playlistId)) {
+                onSetSaving(true)
+                scope.launch {
+                    val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        com.music.bitchord.data.spotify.LocalPlaylistStore.reorder(
+                            id = reordering.playlistId,
+                            reordered = reordered,
+                            originalSnapshot = original,
+                        )
+                    }
+                    onSetSaving(false)
+                    onNotice(
+                        context.getString(
+                            if (saved) R.string.playlist_reordered else R.string.reorder_failed,
+                        ),
+                    )
+                    if (saved) onClearIfSame()
+                }
             } else {
                 onSetSaving(true)
                 viewModel.reorderPlaylist(reordering, original, reordered) { saved ->
@@ -7450,7 +7427,93 @@ private fun DetailReorderContent(
 }
 
 private fun UserPlaylist.effectiveBrowseId(): String =
-    if (OfflinePlaylists.isOfflinePlaylist(playlistId)) playlistId else browseId
+    if (playlistId.startsWith("local:")) playlistId else browseId
+
+private fun localReorderTarget(
+    target: BrowseTarget,
+    importEditable: com.music.bitchord.data.spotify.LocalPlaylist?,
+): Pair<UserPlaylist, List<Song>>? {
+    val offline = OfflinePlaylists.get(target.browseId)?.takeIf { it.songs.size > 1 }
+    if (offline != null) {
+        return UserPlaylist(
+            playlistId = offline.browseId,
+            title = offline.title,
+            subtitle = "",
+            thumbnailUrl = target.thumbnailUrl,
+        ) to offline.songs
+    }
+    val imported = importEditable?.takeIf { it.songs.size > 1 } ?: return null
+    return UserPlaylist(
+        playlistId = imported.browseId,
+        title = imported.title,
+        subtitle = "",
+        thumbnailUrl = target.thumbnailUrl,
+    ) to imported.songs
+}
+
+@Composable
+private fun localPlaylistShelfItems(
+    localPlaylists: List<com.music.bitchord.data.spotify.LocalPlaylist>,
+): List<ShelfItem> = localPlaylists.map { playlist ->
+    ShelfItem(
+        title = playlist.title,
+        subtitle = stringResource(R.string.local_playlist_subtitle, playlist.songs.size),
+        thumbnailUrl = playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+        videoId = null,
+        browseId = playlist.browseId,
+    )
+}
+
+@Composable
+private fun LocalDetailSyncEffects(
+    topDetail: com.music.bitchord.data.model.DetailPage?,
+    savedDownloads: Map<String, String>,
+    savedCollections: Map<String, *>,
+    offlinePlaylists: List<com.music.bitchord.data.OfflinePlaylist>,
+    localPlaylists: List<com.music.bitchord.data.spotify.LocalPlaylist>,
+    webdavUrl: String,
+    viewModel: MainViewModel,
+) {
+    val smbHost by AppSettings.smbHost.collectAsStateWithLifecycle()
+    val openImportedPlaylist = topDetail?.browseId?.let { id ->
+        localPlaylists.firstOrNull { it.browseId == id }
+    }
+    LaunchedEffect(savedDownloads, savedCollections, topDetail?.browseId) {
+        val openPage = topDetail ?: return@LaunchedEffect
+        val open = openPage.browseId
+        val folder = LocalGroups.folderOf(open) ?: open
+        if (openPage.songs !is UiState.Loading &&
+            (folder == "local:downloads" || folder == CACHE_FOLDER_BROWSE_ID || Downloads.recordIdOf(open) != null ||
+                com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(open) != null)
+        ) {
+            viewModel.reloadLocalDetail(open)
+        }
+    }
+    // An offline playlist's page is the store's, and follows it: a track
+    // removed from its menu, or a like from the player, leaves no stale row.
+    LaunchedEffect(topDetail?.browseId, offlinePlaylists) {
+        val openPage = topDetail ?: return@LaunchedEffect
+        if (openPage.songs !is UiState.Loading && OfflinePlaylists.isOfflinePlaylist(openPage.browseId)) {
+            viewModel.reloadLocalDetail(openPage.browseId)
+        }
+    }
+    LaunchedEffect(openImportedPlaylist) {
+        val openPage = topDetail ?: return@LaunchedEffect
+        if (openPage.songs !is UiState.Loading && openImportedPlaylist != null) {
+            viewModel.reloadLocalDetail(openPage.browseId)
+        }
+    }
+    LaunchedEffect(webdavUrl) {
+        if (topDetail?.browseId == com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID) {
+            viewModel.reloadLocalDetail(com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID)
+        }
+    }
+    LaunchedEffect(smbHost) {
+        if (topDetail?.browseId == com.music.bitchord.data.smb.SmbConfig.BROWSE_ID) {
+            viewModel.reloadLocalDetail(com.music.bitchord.data.smb.SmbConfig.BROWSE_ID)
+        }
+    }
+}
 
 private fun openLocalFolderFor(viewModel: MainViewModel, song: Song) {
     val dir = LocalGroups.directoryOf(song) ?: return
