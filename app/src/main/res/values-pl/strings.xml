@@ -1760,6 +1760,10 @@
     <string name="sort_duration_shortest">Czas trwania (najkrótsze)</string>
     <string name="sort_filename">Nazwa pliku</string>
     <string name="sort_sample_rate">Częstotliwość (najwyższa)</string>
+    <string name="sort_title">Tytuł</string>
+    <string name="sort_year">Rok</string>
+    <string name="sort_duration">Czas trwania</string>
+    <string name="sort_sample_rate_label">Częstotliwość</string>
     <string name="local_disc_header">Płyta %1$d</string>
     <string name="local_open_folder">Otwórz folder</string>
     <string name="export_playlist">Eksportuj playlistę (.m3u8)</string>

@@ -1621,6 +1621,10 @@
     <string name="sort_duration_shortest">Thời lượng (ngắn nhất)</string>
     <string name="sort_filename">Tên tệp</string>
     <string name="sort_sample_rate">Tần số lấy mẫu (cao nhất)</string>
+    <string name="sort_title">Tiêu đề</string>
+    <string name="sort_year">Năm</string>
+    <string name="sort_duration">Thời lượng</string>
+    <string name="sort_sample_rate_label">Tần số lấy mẫu</string>
     <string name="local_disc_header">Đĩa %1$d</string>
     <string name="local_open_folder">Mở thư mục</string>
     <string name="export_playlist">Xuất danh sách phát (.m3u8)</string>

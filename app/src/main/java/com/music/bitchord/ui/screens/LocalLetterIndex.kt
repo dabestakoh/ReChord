@@ -405,7 +405,7 @@ internal fun LocalFastScrollBar(
                         .width(3.dp)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)),
                 )
                 // Draggable thumb pill
                 Box(
@@ -419,7 +419,7 @@ internal fun LocalFastScrollBar(
                         .clip(CircleShape)
                         .background(
                             if (dragging) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
                         ),
                 )
             }

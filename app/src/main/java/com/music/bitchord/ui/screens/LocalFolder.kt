@@ -233,7 +233,9 @@ enum class LocalFolderTab {
                 LocalMusicSort.TITLE_ASC,
                 LocalMusicSort.TITLE_DESC,
                 LocalMusicSort.ARTIST_ASC,
+                LocalMusicSort.ARTIST_DESC,
                 LocalMusicSort.ALBUM_ASC,
+                LocalMusicSort.ALBUM_DESC,
                 LocalMusicSort.YEAR_DESC,
                 LocalMusicSort.YEAR_ASC,
                 LocalMusicSort.DATE_ADDED,
@@ -241,12 +243,15 @@ enum class LocalFolderTab {
                 LocalMusicSort.DURATION_DESC,
                 LocalMusicSort.DURATION_ASC,
                 LocalMusicSort.FILENAME_ASC,
+                LocalMusicSort.FILENAME_DESC,
                 LocalMusicSort.SAMPLE_RATE_DESC,
+                LocalMusicSort.SAMPLE_RATE_ASC,
             )
             ALBUMS -> listOf(
                 LocalMusicSort.TITLE_ASC,
                 LocalMusicSort.TITLE_DESC,
                 LocalMusicSort.ARTIST_ASC,
+                LocalMusicSort.ARTIST_DESC,
                 LocalMusicSort.YEAR_DESC,
                 LocalMusicSort.YEAR_ASC,
                 LocalMusicSort.DATE_ADDED,
@@ -2206,12 +2211,12 @@ internal fun LocalMusicSort.localizedLabel(): String = when (this) {
     LocalMusicSort.TITLE_DESC -> stringResource(R.string.sort_title_descending)
     LocalMusicSort.DATE_ADDED -> stringResource(R.string.sort_date_added)
     LocalMusicSort.DATE_ADDED_OLDEST -> stringResource(R.string.sort_date_added_oldest)
-    LocalMusicSort.ARTIST_ASC -> stringResource(R.string.sort_artist)
-    LocalMusicSort.ALBUM_ASC -> stringResource(R.string.sort_album)
+    LocalMusicSort.ARTIST_ASC, LocalMusicSort.ARTIST_DESC -> stringResource(R.string.sort_artist)
+    LocalMusicSort.ALBUM_ASC, LocalMusicSort.ALBUM_DESC -> stringResource(R.string.sort_album)
     LocalMusicSort.YEAR_DESC -> stringResource(R.string.sort_year_newest)
     LocalMusicSort.YEAR_ASC -> stringResource(R.string.sort_year_oldest)
     LocalMusicSort.DURATION_DESC -> stringResource(R.string.sort_duration_longest)
     LocalMusicSort.DURATION_ASC -> stringResource(R.string.sort_duration_shortest)
-    LocalMusicSort.FILENAME_ASC -> stringResource(R.string.sort_filename)
-    LocalMusicSort.SAMPLE_RATE_DESC -> stringResource(R.string.sort_sample_rate)
+    LocalMusicSort.FILENAME_ASC, LocalMusicSort.FILENAME_DESC -> stringResource(R.string.sort_filename)
+    LocalMusicSort.SAMPLE_RATE_DESC, LocalMusicSort.SAMPLE_RATE_ASC -> stringResource(R.string.sort_sample_rate_label)
 }

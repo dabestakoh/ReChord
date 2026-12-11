@@ -5,6 +5,7 @@ import com.music.bitchord.data.LocalPlayHistory
 import com.music.bitchord.data.sortedForLibrary
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.download.DownloadedCollection
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.ui.components.shareDisplayName
@@ -257,6 +258,46 @@ class LocalGroupsTest {
         assertEquals(listOf("Live"), rockNode.childFolders.map { it.title })
         assertEquals(listOf("rock1"), rockNode.directSongs.map { it.videoId })
         assertEquals(2, rockNode.allRecursiveSongs.size)
+    }
+
+    @Test
+    fun sortedForLibrary_supportsReverseDirectionsForArtistAlbumFilenameSampleRate() {
+        val s1 = Song(
+            videoId = "1",
+            title = "Track A",
+            artist = "Alpha",
+            albumName = "First",
+            thumbnailUrl = null,
+            localPath = "/music/a_file.flac",
+            localSampleRateHz = 44_100,
+            localBitsPerSample = 16,
+        )
+        val s2 = Song(
+            videoId = "2",
+            title = "Track B",
+            artist = "Zeta",
+            albumName = "Last",
+            thumbnailUrl = null,
+            localPath = "/music/z_file.flac",
+            localSampleRateHz = 192_000,
+            localBitsPerSample = 24,
+        )
+        val s3 = Song(
+            videoId = "3",
+            title = "Track C",
+            artist = "Mid",
+            albumName = null,
+            thumbnailUrl = null,
+            localPath = "/music/m_file.flac",
+            localSampleRateHz = null,
+        )
+        val all = listOf(s1, s2, s3)
+        assertEquals(listOf("2", "3", "1"), all.sortedForLibrary(LocalMusicSort.ARTIST_DESC).map { it.videoId })
+        // Blank albums stay last even in descending album order.
+        assertEquals(listOf("2", "1", "3"), all.sortedForLibrary(LocalMusicSort.ALBUM_DESC).map { it.videoId })
+        assertEquals(listOf("2", "3", "1"), all.sortedForLibrary(LocalMusicSort.FILENAME_DESC).map { it.videoId })
+        // Missing sample rates stay last even in ascending sample rate order.
+        assertEquals(listOf("1", "2", "3"), all.sortedForLibrary(LocalMusicSort.SAMPLE_RATE_ASC).map { it.videoId })
     }
 
     @Test

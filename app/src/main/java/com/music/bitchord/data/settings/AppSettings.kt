@@ -190,13 +190,17 @@ enum class LocalMusicSort {
     DATE_ADDED,
     DATE_ADDED_OLDEST,
     ARTIST_ASC,
+    ARTIST_DESC,
     ALBUM_ASC,
+    ALBUM_DESC,
     YEAR_DESC,
     YEAR_ASC,
     DURATION_DESC,
     DURATION_ASC,
     FILENAME_ASC,
+    FILENAME_DESC,
     SAMPLE_RATE_DESC,
+    SAMPLE_RATE_ASC,
 }
 
 /** Whether Local Music uses the A–Z letter index rail or a continuous fast scroll bar. */

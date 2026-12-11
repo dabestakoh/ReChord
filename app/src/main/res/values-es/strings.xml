@@ -1682,6 +1682,10 @@
     <string name="sort_duration_shortest">Duración (más corta)</string>
     <string name="sort_filename">Nombre de archivo</string>
     <string name="sort_sample_rate">Frecuencia de muestreo (mayor)</string>
+    <string name="sort_title">Título</string>
+    <string name="sort_year">Año</string>
+    <string name="sort_duration">Duración</string>
+    <string name="sort_sample_rate_label">Frecuencia de muestreo</string>
     <string name="local_disc_header">Disco %1$d</string>
     <string name="local_open_folder">Abrir carpeta</string>
     <string name="export_playlist">Exportar lista (.m3u8)</string>

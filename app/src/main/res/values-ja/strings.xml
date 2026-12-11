@@ -1682,6 +1682,10 @@
     <string name="sort_duration_shortest">再生時間（短い順）</string>
     <string name="sort_filename">ファイル名</string>
     <string name="sort_sample_rate">サンプルレート（高い順）</string>
+    <string name="sort_title">タイトル</string>
+    <string name="sort_year">年</string>
+    <string name="sort_duration">再生時間</string>
+    <string name="sort_sample_rate_label">サンプルレート</string>
     <string name="local_disc_header">ディスク %1$d</string>
     <string name="local_open_folder">フォルダを開く</string>
     <string name="export_playlist">プレイリストを書き出す (.m3u8)</string>

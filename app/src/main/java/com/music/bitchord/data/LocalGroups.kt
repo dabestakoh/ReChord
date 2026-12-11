@@ -806,12 +806,14 @@ internal fun List<LocalGroup>.sortedLocalGroups(
     val byTitle = Comparator<LocalGroup> { first, second -> alphabet.compare(first.title, second.title) }
         .thenBy { it.browseId }
     return when (order) {
-        LocalMusicSort.TITLE_ASC, LocalMusicSort.FILENAME_ASC -> sortedWith(byTitle)
-        LocalMusicSort.TITLE_DESC -> sortedWith(byTitle.reversed())
+        LocalMusicSort.TITLE_ASC, LocalMusicSort.FILENAME_ASC, LocalMusicSort.ALBUM_ASC -> sortedWith(byTitle)
+        LocalMusicSort.TITLE_DESC, LocalMusicSort.FILENAME_DESC, LocalMusicSort.ALBUM_DESC -> sortedWith(byTitle.reversed())
         LocalMusicSort.ARTIST_ASC -> sortedWith(
             compareBy<LocalGroup> { it.subtitle.lowercase(Locale.ROOT) }.then(byTitle),
         )
-        LocalMusicSort.ALBUM_ASC -> sortedWith(byTitle)
+        LocalMusicSort.ARTIST_DESC -> sortedWith(
+            compareByDescending<LocalGroup> { it.subtitle.lowercase(Locale.ROOT) }.then(byTitle),
+        )
         LocalMusicSort.YEAR_DESC -> map { g -> g to (g.songs.mapNotNull { it.localYear }.maxOrNull() ?: Int.MIN_VALUE) }
             .sortedWith(compareByDescending<Pair<LocalGroup, Int>> { it.second }.thenComparator { a, b -> byTitle.compare(a.first, b.first) })
             .map { it.first }
@@ -826,6 +828,9 @@ internal fun List<LocalGroup>.sortedLocalGroups(
             .map { it.first }
         LocalMusicSort.SAMPLE_RATE_DESC -> map { g -> g to (g.songs.mapNotNull { it.localSampleRateHz }.maxOrNull() ?: 0) }
             .sortedWith(compareByDescending<Pair<LocalGroup, Int>> { it.second }.thenComparator { a, b -> byTitle.compare(a.first, b.first) })
+            .map { it.first }
+        LocalMusicSort.SAMPLE_RATE_ASC -> map { g -> g to (g.songs.mapNotNull { it.localSampleRateHz }.minOrNull() ?: Int.MAX_VALUE) }
+            .sortedWith(compareBy<Pair<LocalGroup, Int>> { it.second }.thenComparator { a, b -> byTitle.compare(a.first, b.first) })
             .map { it.first }
         LocalMusicSort.DATE_ADDED, LocalMusicSort.DATE_ADDED_OLDEST -> {
             val dated = map { group ->
@@ -864,9 +869,20 @@ fun List<Song>.sortedForLibrary(order: LocalMusicSort): List<Song> {
             Comparator<Song> { a, b -> alphabet.compare(a.artist, b.artist) }
                 .then(byTitle).thenBy { it.videoId },
         )
+        LocalMusicSort.ARTIST_DESC -> sortedWith(
+            Comparator<Song> { a, b -> alphabet.compare(b.artist, a.artist) }
+                .then(byTitle).thenBy { it.videoId },
+        )
         LocalMusicSort.ALBUM_ASC -> sortedWith(
             compareBy<Song> { it.albumName.isNullOrBlank() }
                 .thenComparator { a, b -> alphabet.compare(a.albumName.orEmpty(), b.albumName.orEmpty()) }
+                .thenBy { it.localDiscNumber ?: 1 }
+                .thenBy { it.trackNumber ?: Int.MAX_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        LocalMusicSort.ALBUM_DESC -> sortedWith(
+            compareBy<Song> { it.albumName.isNullOrBlank() }
+                .thenComparator { a, b -> alphabet.compare(b.albumName.orEmpty(), a.albumName.orEmpty()) }
                 .thenBy { it.localDiscNumber ?: 1 }
                 .thenBy { it.trackNumber ?: Int.MAX_VALUE }
                 .then(byTitle).thenBy { it.videoId },
@@ -892,9 +908,20 @@ fun List<Song>.sortedForLibrary(order: LocalMusicSort): List<Song> {
                 it.localPath?.substringAfterLast('/') ?: it.title
             }.then(byTitle).thenBy { it.videoId },
         )
+        LocalMusicSort.FILENAME_DESC -> sortedWith(
+            compareByDescending<Song, String>(String.CASE_INSENSITIVE_ORDER) {
+                it.localPath?.substringAfterLast('/') ?: it.title
+            }.then(byTitle).thenBy { it.videoId },
+        )
         LocalMusicSort.SAMPLE_RATE_DESC -> sortedWith(
             compareByDescending<Song> { it.localSampleRateHz ?: 0 }
                 .thenByDescending { it.localBitsPerSample ?: 0 }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        LocalMusicSort.SAMPLE_RATE_ASC -> sortedWith(
+            compareBy<Song> { (it.localSampleRateHz ?: 0) <= 0 }
+                .thenBy { it.localSampleRateHz ?: Int.MAX_VALUE }
+                .thenBy { it.localBitsPerSample ?: Int.MAX_VALUE }
                 .then(byTitle).thenBy { it.videoId },
         )
     }

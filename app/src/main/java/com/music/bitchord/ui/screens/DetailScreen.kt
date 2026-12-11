@@ -1075,12 +1075,29 @@ fun DetailScreen(
                     }
                 }
                 val sections = baseLetterOffsets.size
+                val listScrollable by remember(listState) {
+                    derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
+                }
+                val totalLazyItems by remember(listState) {
+                    derivedStateOf { listState.layoutInfo.totalItemsCount }
+                }
                 var letterPreview by remember(page.browseId, tab) { mutableStateOf<String?>(null) }
-                // Reserve the 32.dp right gutter at all times whenever the list has an
-                // alphabetical index (> 1 section) or continuous scroll bar (>= 12 items),
-                // so rows and grid cards never shift horizontally when the rail fades in.
-                val hasFastScroll = if (isLocalHub) false else if (useScrollBar) totalScrollItems >= 12 else sections > 1
-                val wantedGutter = if (localPage && hasFastScroll && !isArtistLayout && reorder == null) 32.dp else 0.dp
+                // Guarantee zero dead-zones: when Alphabet (A–Z) is selected in Settings, show the
+                // A–Z rail only on multi-section alphabetical lists; for EVERY other scrollable
+                // view (non-A–Z sort, single letter bucket, Recently Added/Played/Most Played,
+                // Downloads, Cached songs, Artist pages, online playlists/albums), fall back to
+                // the continuous fast scroll bar so no scrollable view ever lacks a scroll bar.
+                val showAlphabetRail = !useScrollBar && alphabetic && !isArtistLayout && sections > 1
+                val showContinuousBar = !showAlphabetRail && (totalScrollItems >= 12 || listScrollable)
+                val hasFastScroll = !isLocalHub && (showAlphabetRail || showContinuousBar)
+                // Keep the 32.dp right gutter strictly deterministic before layout so rows and
+                // grid column counts never jump sideways after the first frame.
+                val reserveGutter = !isLocalHub && reorder == null && (
+                    showAlphabetRail ||
+                        totalScrollItems >= 12 ||
+                        (isArtistLayout && (songs.size >= 6 || displayedSections.size >= 2))
+                    )
+                val wantedGutter = if (reserveGutter) 32.dp else 0.dp
                 // Kept as it was while a search is open: the letters come from the
                 // matches, so a few of them leave one section and the gutter would
                 // switch off, widening every row sideways as the text is typed.
@@ -1494,13 +1511,17 @@ fun DetailScreen(
                                 { showAllLocalArtistSongs = true }
                             } else null,
                             horizontalPadding = ARTIST_CONTENT_GUTTER,
+                            modifier = Modifier.padding(end = gutter),
                         )
                         BoxWithConstraints {
-                            val columnWidth = trackColumnWidth(maxWidth)
+                            val columnWidth = trackColumnWidth(maxWidth - gutter)
                             val topSongsState = rememberLazyListState()
                             LazyRow(
                                 state = topSongsState,
-                                contentPadding = PaddingValues(horizontal = ARTIST_CONTENT_GUTTER),
+                                contentPadding = PaddingValues(
+                                    start = ARTIST_CONTENT_GUTTER,
+                                    end = ARTIST_CONTENT_GUTTER + gutter,
+                                ),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 flingBehavior = rememberSnapFlingBehavior(lazyListState = topSongsState),
                             ) {
@@ -1705,11 +1726,15 @@ fun DetailScreen(
                         palette = palette,
                         onShowAll = if (canShowAll) { { onActiveShelfChange(shelf) } } else null,
                         horizontalPadding = ARTIST_CONTENT_GUTTER,
+                        modifier = Modifier.padding(end = gutter),
                     )
                     val carouselState = rememberLazyListState()
                     LazyRow(
                         state = carouselState,
-                        contentPadding = PaddingValues(horizontal = ARTIST_CONTENT_GUTTER),
+                        contentPadding = PaddingValues(
+                            start = ARTIST_CONTENT_GUTTER,
+                            end = ARTIST_CONTENT_GUTTER + gutter,
+                        ),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         flingBehavior = rememberSnapFlingBehavior(lazyListState = carouselState),
                     ) {
@@ -1834,24 +1859,26 @@ fun DetailScreen(
                 // Stay clear of Play/Shuffle at scroll=0 (especially on 320-360dp DAPs),
                 // and keep the rail alive while actively dragging (letterPreview != null)
                 // so scrubbing back to the top never drops the gesture mid-drag.
-                val showLetterIndex by remember(listState, showStickyTabs, canPinTabs, isLocalHub, letterPreview) {
+                val showLetterIndex by remember(listState, showStickyTabs, canPinTabs, isLocalHub) {
                     derivedStateOf {
                         when {
                             isLocalHub -> false
                             letterPreview != null -> true
-                            canPinTabs -> showStickyTabs
+                            canPinTabs -> showStickyTabs || listState.firstVisibleItemIndex > 0
                             else -> listState.firstVisibleItemIndex > 0
                         }
                     }
                 }
 
-                // The rail itself answers to what the list wants, not to the strip kept
-                // for it while searching: a few matches in one letter leave the strip
-                // empty rather than drawing a rail of one.
-                if (gutter > 0.dp && wantedGutter > 0.dp) {
+                // Render the rail/bar whenever the view is scrollable (even if fewer than 12
+                // items overflow on a compact or landscape screen where gutter stayed 0.dp).
+                if (hasFastScroll && reorder == null) {
                     val about = !page.description.isNullOrBlank() && page.type == BrowseType.ALBUM
                     val hasTabNote = (folder?.tabs?.size ?: 0) <= 1 && !searching && queue.isNotEmpty() &&
                         tab in setOf(LocalFolderTab.RECENTLY_ADDED, LocalFolderTab.RECENTLY_PLAYED, LocalFolderTab.MOST_PLAYED)
+                    val dirPrefix = if (localDirectoryPath != null && folderTree != null && !searching) {
+                        1 + (folderTree?.childFolders?.size ?: 0)
+                    } else 0
                     val start = 1 + (if (searching) 1 else 0) + (if (about) 1 else 0) +
                         (if ((folder?.tabs?.size ?: 0) > 1 || hasTabNote) 1 else 0) +
                         (if (scanProgress.phase != com.music.bitchord.data.LocalLibraryIndex.ScanPhase.IDLE ||
@@ -1859,7 +1886,8 @@ fun DetailScreen(
                             ) 1 else 0) +
                         (if (folder?.onManageFolders != null) 1 else 0) +
                         (if (tab == LocalFolderTab.PLAYLISTS && !searching && folder?.onCreatePlaylist != null) 1 else 0) +
-                        (if (tab == LocalFolderTab.PLAYLISTS && !searching && folder?.onImportPlaylist != null) 1 else 0)
+                        (if (tab == LocalFolderTab.PLAYLISTS && !searching && folder?.onImportPlaylist != null) 1 else 0) +
+                        dirPrefix
                     val activeViewType = folderState?.let { it.viewTypes[it.tab] } ?: folder?.viewType
                     val columns = (if (activeViewType == com.music.bitchord.data.settings.LibraryViewType.GRID) gridColumns else 1).coerceAtLeast(1)
                     val positions = remember(baseLetterOffsets, start, columns) {
@@ -1873,12 +1901,16 @@ fun DetailScreen(
                     }
                     val railTopInset = topBarContentPadding() + pinnedHeaderExtra
                     val railScrollOffsetPx = with(LocalDensity.current) { railTopInset.roundToPx() }
-                    if (useScrollBar) {
+                    if (!showAlphabetRail) {
+                        val scrollFullList = isArtistLayout || totalScrollItems == 0
+                        val barItemCount = if (scrollFullList) totalLazyItems.coerceAtLeast(1) else totalScrollItems
+                        val barColumns = if (scrollFullList) 1 else columns
+                        val barFirstRow = if (scrollFullList) 0 else start
                         LocalFastScrollBar(
-                            itemCount = totalScrollItems,
-                            columns = columns,
+                            itemCount = barItemCount,
+                            columns = barColumns,
                             list = listState,
-                            firstRowIndex = start,
+                            firstRowIndex = barFirstRow,
                             topInset = railTopInset,
                             bottomInset = contentPadding.calculateBottomPadding(),
                             scrollOffsetPx = railScrollOffsetPx,
@@ -1886,11 +1918,11 @@ fun DetailScreen(
                             reduceAnimation = reduceAnimation,
                             floatingBarsHeightPx = floatingBarsHeightPx,
                             previewLabelForIndex = { idx ->
-                                if (alphabetic) {
+                                if (!scrollFullList && alphabetic) {
                                     val title = if (grouped) folderGroups.getOrNull(idx)?.title else queue.getOrNull(idx)?.title
-                                    title?.let(indexAlphabet::label) ?: "${((idx + 1) * 100 / totalScrollItems.coerceAtLeast(1))}%"
+                                    title?.let(indexAlphabet::label) ?: "${((idx + 1) * 100 / barItemCount.coerceAtLeast(1))}%"
                                 } else {
-                                    "${((idx + 1) * 100 / totalScrollItems.coerceAtLeast(1))}%"
+                                    "${((idx + 1) * 100 / barItemCount.coerceAtLeast(1))}%"
                                 }
                             },
                             onPreview = { letterPreview = it },
@@ -1918,9 +1950,9 @@ fun DetailScreen(
                     }
                 }
 
-                letterPreview?.takeIf { gutter > 0.dp }?.let { label ->
+                letterPreview?.takeIf { hasFastScroll && reorder == null }?.let { label ->
                     Surface(
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = gutter + 12.dp),
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = (if (gutter > 0.dp) gutter else 32.dp) + 12.dp),
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.inverseSurface,
                         contentColor = MaterialTheme.colorScheme.inverseOnSurface,
@@ -3632,9 +3664,10 @@ private fun SectionHeading(
     palette: ArtworkPalette,
     onShowAll: (() -> Unit)? = null,
     horizontalPadding: Dp = PAGE_GUTTER,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(
                 start = horizontalPadding,

@@ -1715,6 +1715,10 @@
     <string name="sort_duration_shortest">Duração (mais curta)</string>
     <string name="sort_filename">Nome do arquivo</string>
     <string name="sort_sample_rate">Taxa de amostragem (maior)</string>
+    <string name="sort_title">Título</string>
+    <string name="sort_year">Ano</string>
+    <string name="sort_duration">Duração</string>
+    <string name="sort_sample_rate_label">Taxa de amostragem</string>
     <string name="local_disc_header">Disco %1$d</string>
     <string name="local_open_folder">Abrir pasta</string>
     <string name="export_playlist">Exportar playlist (.m3u8)</string>

@@ -1710,6 +1710,10 @@
     <string name="sort_duration_shortest">अवधि (सबसे छोटी)</string>
     <string name="sort_filename">फ़ाइल नाम</string>
     <string name="sort_sample_rate">सैंपल दर (उच्चतम)</string>
+    <string name="sort_title">शीर्षक</string>
+    <string name="sort_year">वर्ष</string>
+    <string name="sort_duration">अवधि</string>
+    <string name="sort_sample_rate_label">सैंपल दर</string>
     <string name="local_disc_header">डिस्क %1$d</string>
     <string name="local_open_folder">फ़ोल्डर खोलें</string>
     <string name="export_playlist">प्लेलिस्ट निर्यात करें (.m3u8)</string>

@@ -59,7 +59,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -122,7 +125,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
@@ -382,7 +388,6 @@ import com.music.bitchord.ui.screens.LocalFolderTab
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.music.bitchord.ui.screens.localizedLabel
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.toGroup
@@ -3101,6 +3106,7 @@ private fun BitChordApp(
                                 onSongSwipe = onSongSwipe,
                                 onRetry = viewModel::loadHistory,
                                 contentPadding = listPadding,
+                                floatingBarsHeightPx = { railBarsPx(windowWidth, windowHeight, floatingBarsHeight.intValue) },
                             )
                         } else if (pageRoute is AppRoute.LibraryShowAll) {
                             pageRoute.shelf.let { shelf ->
@@ -4278,31 +4284,12 @@ private fun BitChordApp(
                             // the one thing a playlist or album card carries: a
                             // title.
                             if (route is AppRoute.LibraryShowAll) {
-                                Box {
-                                    IconButton(onClick = { librarySortMenuOpen = true }) {
-                                        Icon(
-                                            Icons.Rounded.Sort,
-                                            contentDescription = stringResource(R.string.sort_library),
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        expanded = librarySortMenuOpen,
-                                        onDismissRequest = { librarySortMenuOpen = false },
-                                    ) {
-                                        LibrarySort.entries.forEach { option ->
-                                            DropdownMenuItem(
-                                                text = { Text(option.localizedLabel()) },
-                                                trailingIcon = if (option == librarySort) {
-                                                    { Icon(Icons.Rounded.Check, contentDescription = null) }
-                                                } else null,
-                                                onClick = {
-                                                    AppSettings.setLibrarySort(option)
-                                                    librarySortMenuOpen = false
-                                                },
-                                            )
-                                        }
-                                    }
+                                IconButton(onClick = { librarySortMenuOpen = true }) {
+                                    Icon(
+                                        Icons.Rounded.Sort,
+                                        contentDescription = stringResource(R.string.sort_library),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
                                 }
                             }
                             // Sort, only on an album or playlist page or a device
@@ -6100,6 +6087,19 @@ private fun BitChordApp(
             )
         }
 
+        if (librarySortMenuOpen) {
+            BackHandler { librarySortMenuOpen = false }
+            FrostedLibrarySortMenu(
+                hazeState = hazeState,
+                selected = librarySort,
+                onSelect = { option, dismiss ->
+                    AppSettings.setLibrarySort(option)
+                    if (dismiss) librarySortMenuOpen = false
+                },
+                onDismiss = { librarySortMenuOpen = false },
+            )
+        }
+
         if (songSortMenuOpen) {
             BackHandler { songSortMenuOpen = false }
             FrostedSortMenu(
@@ -6110,23 +6110,9 @@ private fun BitChordApp(
                 offerTrackNumber = (detail?.songs as? UiState.Success)?.data
                     .orEmpty()
                     .any { it.trackNumber != null },
-                onSelect = { option ->
+                onSelect = { option, dismiss ->
                     detail?.browseId?.let { AppSettings.setDetailSongSort(it, option) }
-                    songSortMenuOpen = false
-                },
-                // Flipping the date direction deliberately leaves the menu up:
-                // closing it here would cut the arrow's rotation animation off
-                // before it played, and the open menu lets the direction flip
-                // read against the list reordering behind the frost.
-                onFlipDateDirection = {
-                    detail?.browseId?.let { browseId ->
-                        val next = when (songSort) {
-                            SongSort.DATE_ADDED_DESC -> SongSort.DATE_ADDED_ASC
-                            SongSort.DATE_ADDED_ASC -> SongSort.DATE_ADDED_DESC
-                            else -> SongSort.DATE_ADDED_DESC
-                        }
-                        AppSettings.setDetailSongSort(browseId, next)
-                    }
+                    if (dismiss) songSortMenuOpen = false
                 },
                 onDismiss = { songSortMenuOpen = false },
             )
@@ -6594,10 +6580,29 @@ private fun tween(durationMillis: Int) =
     androidx.compose.animation.core.tween<Float>(durationMillis)
 
 @Composable
-private fun LibrarySort.localizedLabel(): String = when (this) {
-    LibrarySort.DEFAULT -> stringResource(R.string.sort_default)
-    LibrarySort.TITLE_ASC -> stringResource(R.string.sort_title_ascending)
-    LibrarySort.TITLE_DESC -> stringResource(R.string.sort_title_descending)
+private fun FrostedLibrarySortMenu(
+    hazeState: HazeState,
+    selected: LibrarySort,
+    onSelect: (LibrarySort, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    FrostedMenuPanel(hazeState = hazeState, onDismiss = onDismiss) {
+        FrostedMenuRow(
+            label = stringResource(R.string.sort_default),
+            checked = selected == LibrarySort.DEFAULT,
+            onClick = { onSelect(LibrarySort.DEFAULT, true) },
+        )
+        val titleActive = selected == LibrarySort.TITLE_ASC || selected == LibrarySort.TITLE_DESC
+        FrostedSortRow(
+            label = stringResource(R.string.sort_title),
+            active = titleActive,
+            ascending = selected != LibrarySort.TITLE_DESC,
+            onClick = {
+                val next = if (selected == LibrarySort.TITLE_ASC) LibrarySort.TITLE_DESC else LibrarySort.TITLE_ASC
+                onSelect(next, false)
+            },
+        )
+    }
 }
 
 /**
@@ -6612,53 +6617,42 @@ private fun FrostedSortMenu(
     hazeState: HazeState,
     selected: SongSort,
     offerTrackNumber: Boolean,
-    onSelect: (SongSort) -> Unit,
-    onFlipDateDirection: () -> Unit,
+    onSelect: (SongSort, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     FrostedMenuPanel(hazeState = hazeState, onDismiss = onDismiss) {
-        // Date added is one row: down means newest first, up means
-        // oldest first. Tapping flips the direction with an animated arrow.
-        // Fresh activation starts newest first (descending).
-        val dateActive = selected == SongSort.DATE_ADDED_ASC ||
-            selected == SongSort.DATE_ADDED_DESC
-        val arrowRotation by animateFloatAsState(
-            targetValue = if (selected == SongSort.DATE_ADDED_ASC) 180f else 0f,
-            animationSpec = tween(durationMillis = 200),
-            label = "dateAddedArrow",
+        FrostedMenuRow(
+            label = stringResource(R.string.sort_default),
+            checked = selected == SongSort.DEFAULT,
+            onClick = { onSelect(SongSort.DEFAULT, true) },
         )
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable(role = Role.Button) { onFlipDateDirection() }
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                stringResource(R.string.sort_date_added_toggle),
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f),
+        if (offerTrackNumber) {
+            FrostedMenuRow(
+                label = stringResource(R.string.sort_track_number),
+                checked = selected == SongSort.TRACK_NUMBER,
+                onClick = { onSelect(SongSort.TRACK_NUMBER, true) },
             )
-            if (dateActive) {
-                Icon(
-                    Icons.Rounded.ArrowDownward,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.rotate(arrowRotation),
-                )
-            }
         }
-        SongSort.entries
-            .filter { it != SongSort.DATE_ADDED_ASC && it != SongSort.DATE_ADDED_DESC }
-            .filter { offerTrackNumber || it != SongSort.TRACK_NUMBER }
-            .forEach { option ->
-                FrostedMenuRow(
-                    label = option.localizedLabel(),
-                    checked = option == selected,
-                    onClick = { onSelect(option) },
-                )
-            }
+        val titleActive = selected == SongSort.TITLE_ASC || selected == SongSort.TITLE_DESC
+        FrostedSortRow(
+            label = stringResource(R.string.sort_title),
+            active = titleActive,
+            ascending = selected != SongSort.TITLE_DESC,
+            onClick = {
+                val next = if (selected == SongSort.TITLE_ASC) SongSort.TITLE_DESC else SongSort.TITLE_ASC
+                onSelect(next, false)
+            },
+        )
+        val dateActive = selected == SongSort.DATE_ADDED_ASC || selected == SongSort.DATE_ADDED_DESC
+        FrostedSortRow(
+            label = stringResource(R.string.sort_date_added_toggle),
+            active = dateActive,
+            ascending = selected == SongSort.DATE_ADDED_ASC,
+            onClick = {
+                val next = if (selected == SongSort.DATE_ADDED_DESC) SongSort.DATE_ADDED_ASC else SongSort.DATE_ADDED_DESC
+                onSelect(next, false)
+            },
+        )
     }
 }
 
@@ -6746,7 +6740,6 @@ private fun FolderMenuOverlay(
             } else if (downloadsFolder) AppSettings.setDownloadedMusicSort(option)
             else AppSettings.setLocalMusicSort(option)
             onSortApplied()
-            onDismiss()
         },
         onToggleViewType = if (isHub) null else ({
             val next = if (viewType == LibraryViewType.GRID) LibraryViewType.LIST else LibraryViewType.GRID
@@ -6809,11 +6802,23 @@ private fun FrostedFolderMenu(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
             )
         }
-        sorts.forEach { option ->
-            FrostedMenuRow(
-                label = option.localizedLabel(),
-                checked = option == sort,
-                onClick = { onSort(option) },
+        compactLocalSortRows(sorts).forEach { row ->
+            val isActive = sort == row.asc || sort == row.desc
+            val isAsc = if (isActive) sort == row.asc else row.defaultOption == row.asc
+            FrostedSortRow(
+                label = stringResource(row.labelRes),
+                active = isActive,
+                ascending = isAsc,
+                onClick = {
+                    val next = if (!isActive) {
+                        row.defaultOption
+                    } else if (isAsc) {
+                        row.desc
+                    } else {
+                        row.asc
+                    }
+                    onSort(next)
+                },
             )
         }
         if (hasActionsSection) {
@@ -6899,8 +6904,14 @@ private fun FrostedMenuPanel(
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = shape,
             modifier = Modifier
+                .windowInsetsPadding(
+                    androidx.compose.foundation.layout.WindowInsets.navigationBars.union(
+                        androidx.compose.foundation.layout.WindowInsets.displayCutout,
+                    ),
+                )
                 .padding(top = 56.dp, end = 20.dp)
                 .width(IntrinsicSize.Max)
+                .widthIn(max = 280.dp)
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur) {
@@ -6914,8 +6925,88 @@ private fun FrostedMenuPanel(
                 )
                 .clickable(onClick = {}),
         ) {
-            Column(Modifier.padding(vertical = 8.dp), content = content)
+            Column(
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 8.dp),
+                content = content,
+            )
         }
+    }
+}
+
+private data class CompactLocalSortSpec(
+    val labelRes: Int,
+    val asc: LocalMusicSort,
+    val desc: LocalMusicSort,
+    val defaultOption: LocalMusicSort,
+)
+
+private val LOCAL_SORT_SPECS = listOf(
+    CompactLocalSortSpec(R.string.sort_title, LocalMusicSort.TITLE_ASC, LocalMusicSort.TITLE_DESC, LocalMusicSort.TITLE_ASC),
+    CompactLocalSortSpec(R.string.sort_artist, LocalMusicSort.ARTIST_ASC, LocalMusicSort.ARTIST_DESC, LocalMusicSort.ARTIST_ASC),
+    CompactLocalSortSpec(R.string.sort_album, LocalMusicSort.ALBUM_ASC, LocalMusicSort.ALBUM_DESC, LocalMusicSort.ALBUM_ASC),
+    CompactLocalSortSpec(R.string.sort_year, LocalMusicSort.YEAR_ASC, LocalMusicSort.YEAR_DESC, LocalMusicSort.YEAR_DESC),
+    CompactLocalSortSpec(R.string.sort_date_added_toggle, LocalMusicSort.DATE_ADDED_OLDEST, LocalMusicSort.DATE_ADDED, LocalMusicSort.DATE_ADDED),
+    CompactLocalSortSpec(R.string.sort_duration, LocalMusicSort.DURATION_ASC, LocalMusicSort.DURATION_DESC, LocalMusicSort.DURATION_DESC),
+    CompactLocalSortSpec(R.string.sort_filename, LocalMusicSort.FILENAME_ASC, LocalMusicSort.FILENAME_DESC, LocalMusicSort.FILENAME_ASC),
+    CompactLocalSortSpec(R.string.sort_sample_rate_label, LocalMusicSort.SAMPLE_RATE_ASC, LocalMusicSort.SAMPLE_RATE_DESC, LocalMusicSort.SAMPLE_RATE_DESC),
+)
+
+/** Collapses ascending/descending [LocalMusicSort] pairs into one compact row per field. */
+private fun compactLocalSortRows(sorts: List<LocalMusicSort>): List<CompactLocalSortSpec> {
+    if (sorts.isEmpty()) return emptyList()
+    val seen = LinkedHashSet<CompactLocalSortSpec>()
+    for (option in sorts) {
+        val spec = LOCAL_SORT_SPECS.firstOrNull { option == it.asc || option == it.desc }
+        if (spec != null) seen += spec
+    }
+    return seen.toList()
+}
+
+/** One compact toggleable sort row: field label plus an animated up/down arrow when active. */
+@Composable
+private fun FrostedSortRow(
+    label: String,
+    active: Boolean,
+    ascending: Boolean,
+    onClick: () -> Unit,
+) {
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (ascending) 180f else 0f,
+        animationSpec = tween(durationMillis = if (reduceAnimation) 0 else 200),
+        label = "sortDirectionArrow",
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .semantics { selected = active }
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        // Always reserve the arrow slot so activating the widest row never shifts the panel width.
+        Spacer(Modifier.width(16.dp))
+        Icon(
+            Icons.Rounded.ArrowDownward,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .size(20.dp)
+                .alpha(if (active) 1f else 0f)
+                .rotate(arrowRotation),
+        )
     }
 }
 
@@ -6956,16 +7047,6 @@ private fun FrostedMenuRow(
             )
         }
     }
-}
-
-@Composable
-private fun SongSort.localizedLabel(): String = when (this) {
-    SongSort.DEFAULT -> stringResource(R.string.sort_default)
-    SongSort.TRACK_NUMBER -> stringResource(R.string.sort_track_number)
-    SongSort.TITLE_ASC -> stringResource(R.string.sort_title_ascending)
-    SongSort.TITLE_DESC -> stringResource(R.string.sort_title_descending)
-    SongSort.DATE_ADDED_ASC -> stringResource(R.string.sort_date_added_oldest)
-    SongSort.DATE_ADDED_DESC -> stringResource(R.string.sort_date_added)
 }
 
 /**

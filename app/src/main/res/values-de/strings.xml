@@ -1710,6 +1710,10 @@
     <string name="sort_duration_shortest">Dauer (kürzeste)</string>
     <string name="sort_filename">Dateiname</string>
     <string name="sort_sample_rate">Abtastrate (höchste)</string>
+    <string name="sort_title">Titel</string>
+    <string name="sort_year">Jahr</string>
+    <string name="sort_duration">Dauer</string>
+    <string name="sort_sample_rate_label">Abtastrate</string>
     <string name="local_disc_header">CD %1$d</string>
     <string name="local_open_folder">Ordner öffnen</string>
     <string name="export_playlist">Playlist exportieren (.m3u8)</string>

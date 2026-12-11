@@ -1649,6 +1649,10 @@
     <string name="sort_duration_shortest">Durata (più breve)</string>
     <string name="sort_filename">Nome file</string>
     <string name="sort_sample_rate">Frequenza (più alta)</string>
+    <string name="sort_title">Titolo</string>
+    <string name="sort_year">Anno</string>
+    <string name="sort_duration">Durata</string>
+    <string name="sort_sample_rate_label">Frequenza</string>
     <string name="local_disc_header">Disco %1$d</string>
     <string name="local_open_folder">Apri cartella</string>
     <string name="export_playlist">Esporta playlist (.m3u8)</string>
