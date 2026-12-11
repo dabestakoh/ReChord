@@ -1872,4 +1872,6 @@
     <string name="app_mode_subtitle">Zwischen Online-Streaming mit lokaler Musik oder nur lokalen Dateien wählen</string>
     <string name="app_mode_online_local">Online &amp; Lokal</string>
     <string name="app_mode_local_only">Nur lokal</string>
+    <string name="playback_fade">Bei Wiedergabe, Pause &amp; Überspringen ein-/ausblenden</string>
+    <string name="playback_fade_subtitle">Blendet die Lautstärke beim Starten, Pausieren oder Überspringen sanft ein und aus</string>
 </resources>

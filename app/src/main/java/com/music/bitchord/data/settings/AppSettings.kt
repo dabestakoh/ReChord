@@ -417,6 +417,8 @@ object AppSettings {
     // which now reads [effectiveAudioQuality] and nothing else.
 
     val crossfadeSeconds = MutableStateFlow(0)
+    /** Smooth volume fade duration (ms) for play, pause, next, and previous (0 = off, 100..1000 ms). */
+    val playbackFadeMs = MutableStateFlow(0)
 
     /**
      * Lets Automix's analyzer decide the transition's timing and length
@@ -1270,6 +1272,7 @@ object AppSettings {
         syncDownloadedPlaylists.value = prefs.getBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, false)
         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
+        playbackFadeMs.value = sanitizePlaybackFadeMs(prefs.getInt(KEY_PLAYBACK_FADE_MS, 0))
         smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
         _autoMixArtwork.value = AutoMixArtworkPreferences(
             artTransition = prefs.getBoolean(KEY_AUTOMIX_ART_TRANSITION, false),
@@ -1708,6 +1711,17 @@ object AppSettings {
     fun setCrossfadeSeconds(value: Int) {
         crossfadeSeconds.value = value
         prefs.edit().putInt(KEY_CROSSFADE, value).apply()
+    }
+
+    fun setPlaybackFadeMs(value: Int) {
+        val clamped = sanitizePlaybackFadeMs(value)
+        playbackFadeMs.value = clamped
+        prefs.edit().putInt(KEY_PLAYBACK_FADE_MS, clamped).apply()
+    }
+
+    private fun sanitizePlaybackFadeMs(value: Int): Int {
+        val bounded = value.coerceIn(0, 1000)
+        return ((bounded + 50) / 100) * 100
     }
 
     fun setSmartFadeEnabled(value: Boolean) {
@@ -3270,6 +3284,7 @@ object AppSettings {
     private const val KEY_SYNC_DOWNLOADED_PLAYLISTS = "sync_downloaded_playlists"
     private const val KEY_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
     private const val KEY_CROSSFADE = "crossfade_seconds"
+    private const val KEY_PLAYBACK_FADE_MS = "playback_fade_ms"
     private const val KEY_SMART_FADE = "smart_fade_enabled"
     private const val KEY_AUTOMIX_ART_TRANSITION = "automix_art_transition"
     private const val KEY_AUTOMIX_MINI_ART_TRANSITION = "automix_mini_art_transition"

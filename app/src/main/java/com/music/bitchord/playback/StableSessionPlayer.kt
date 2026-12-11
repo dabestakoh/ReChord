@@ -74,6 +74,13 @@ internal class StableSessionPlayer(
         }
 
         override fun onEvents(player: Player, events: Player.Events) {
+            // Pure mid-ramp volume automation ticks (crossfade, sleep fade, transport fade) run
+            // up to 60 Hz and do not need to rebuild/broadcast MediaSession state, while endpoint
+            // arrivals (0f or 1f) still invalidate so controllers never keep a stale volume.
+            if (events.size() == 1 && events.contains(Player.EVENT_VOLUME_CHANGED)) {
+                val vol = player.volume
+                if (vol > 0f && vol < 1f) return
+            }
             invalidateState()
         }
     }
@@ -84,8 +91,13 @@ internal class StableSessionPlayer(
 
     fun switchTo(next: Player) {
         if (released || next === delegate) return
+        val pausedDuringSwitch = (delegate as? com.music.bitchord.playback.session.SessionPlayer)
+            ?.flushPendingTransportFade() == true
         delegate.removeListener(relay)
         delegate = next
+        if (pausedDuringSwitch && next.playWhenReady) {
+            (next as? com.music.bitchord.playback.session.SessionPlayer)?.pauseNow() ?: next.pause()
+        }
         next.addListener(relay)
         playWhenReadyReason = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
         invalidateState()

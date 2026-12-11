@@ -1844,4 +1844,6 @@
     <string name="app_mode_subtitle">オンライン再生とローカル音楽の併用、またはローカルのみを選択</string>
     <string name="app_mode_online_local">オンラインとローカル</string>
     <string name="app_mode_local_only">ローカルのみ</string>
+    <string name="playback_fade">再生・一時停止・スキップ時のフェード</string>
+    <string name="playback_fade_subtitle">再生の開始・一時停止・曲送り時に音量を滑らかにフェードします</string>
 </resources>

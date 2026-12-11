@@ -1838,4 +1838,6 @@
     <string name="app_mode_subtitle">選擇線上串流搭配本機音樂，或僅使用本機檔案</string>
     <string name="app_mode_online_local">線上與本機</string>
     <string name="app_mode_local_only">僅本機</string>
+    <string name="playback_fade">播放、暫停與切歌淡入淡出</string>
+    <string name="playback_fade_subtitle">在開始播放、暫停或切換曲目時平滑過渡音量</string>
 </resources>

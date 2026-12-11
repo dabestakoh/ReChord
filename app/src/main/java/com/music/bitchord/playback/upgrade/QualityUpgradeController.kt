@@ -578,6 +578,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
                     continue
                 }
                 val fraction = (elapsed.toFloat() / seamlessUpgradeFadeMs).coerceIn(0f, 1f)
+                isBlendingVolume = true
                 val gainIn = sin(fraction * (PI / 2.0)).toFloat()
                 val gainOut = cos(fraction * (PI / 2.0)).toFloat()
                 standby.volume = gainIn
@@ -656,6 +657,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
                     standby.volume = 1f
                 }
             } finally {
+                isBlendingVolume = false
                 qualityUpgradeFadeActive = false
             }
         }
@@ -1538,7 +1540,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
         upgradeJob?.cancel()
     }
 
-    private companion object {
+    internal companion object {
         /**
          * How much of a track has to be left for a mid-track quality swap to
          * be worth the break in the audio it costs.
@@ -1661,5 +1663,8 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
          * spends is patience rather than silence.
          */
         const val DURATION_SETTLE_MS = 8_000L
+
+        /** True while a seamless quality-upgrade volume blend owns `active.volume`. */
+        @Volatile var isBlendingVolume: Boolean = false
     }
 }

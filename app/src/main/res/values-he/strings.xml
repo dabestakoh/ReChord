@@ -1877,4 +1877,6 @@
     <string name="app_mode_subtitle">בחר בין הזרמה מקוונת עם מוזיקה מקומית או קבצים מקומיים בלבד</string>
     <string name="app_mode_online_local">מקוון ומקומי</string>
     <string name="app_mode_local_only">מקומי בלבד</string>
+    <string name="playback_fade">עמעום בהפעלה, השהיה ודילוג</string>
+    <string name="playback_fade_subtitle">מעמעם את עוצמת הקול בעדינות בהפעלה, השהיה או דילוג בין רצועות</string>
 </resources>

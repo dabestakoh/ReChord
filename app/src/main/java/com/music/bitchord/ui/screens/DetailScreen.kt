@@ -8,6 +8,7 @@ import com.music.bitchord.R
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -27,6 +28,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import com.music.bitchord.ui.components.horizontalSafeInsets
 import com.music.bitchord.ui.components.liquidGlassRim
 import com.music.bitchord.ui.components.continuous
 import com.music.bitchord.ui.components.FadingText
@@ -41,8 +43,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -975,22 +982,28 @@ fun DetailScreen(
     // runs.
     val searchStop = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    LaunchedEffect(searching) {
+    val showAllSongsListState = androidx.compose.runtime.saveable.rememberSaveable(
+        page.browseId,
+        saver = LazyListState.Saver,
+    ) { LazyListState() }
+    val activeDetailListState = if (showAllLocalArtistSongs) showAllSongsListState else listState
+    LaunchedEffect(searching, activeDetailListState) {
         if (searching) {
             focusSearch = true
             // A local page folds its Play and Shuffle away as the search opens:
             // let that finish, or the scroll chases a header still changing height.
             if (localPage && !reduceAnimation) delay(HEADER_COLLAPSE_MS)
-            listState.animateScrollToItem(SEARCH_ITEM_INDEX, -searchStop)
+            activeDetailListState.animateScrollToItem(SEARCH_ITEM_INDEX, -searchStop)
         } else {
             query = ""
         }
     }
 
     AnimatedContent(
-        targetState = activeShelf,
+        targetState = activeShelf to showAllLocalArtistSongs,
         transitionSpec = {
-            val isPush = targetState != null
+            val isPush = (targetState.first != null && initialState.first == null) ||
+                (targetState.second && !initialState.second)
             if (reduceAnimation) {
                 if (isPush) {
                     ContentTransform(
@@ -1021,14 +1034,20 @@ fun DetailScreen(
         },
         label = "artist_shelf_transition",
         modifier = modifier.fillMaxSize().clipToBounds(),
-    ) { targetShelf ->
+    ) { (targetShelf, targetShowAllLocalSongs) ->
         if (targetShelf == null) {
+            val effectiveListState = if (targetShowAllLocalSongs) showAllSongsListState else listState
             // An artist's photograph dissolves into [ArtworkPalette.wash]; a
             // release's sleeve sits framed on one flat colour with nothing to
             // dissolve, so it takes the same [ArtworkPalette.background] the
             // bars at either end of the screen are already fading into.
             val pageColor = if (isArtistLayout) palette.wash else palette.background
             BoxWithConstraints(Modifier.fillMaxSize().background(pageColor)) {
+                val layoutDir = LocalLayoutDirection.current
+                val safeHorizontal = horizontalSafeInsets.asPaddingValues()
+                val safeStart = safeHorizontal.calculateStartPadding(layoutDir)
+                val safeEnd = safeHorizontal.calculateEndPadding(layoutDir)
+                val safeWidth = (maxWidth - safeStart - safeEnd).coerceAtLeast(240.dp)
                 // Measured rather than read off the window. The player runs
                 // full-screen at every window size, so this page's own width in
                 // landscape is the *whole* window. Straight off that width, the ratio hands back
@@ -1093,11 +1112,11 @@ fun DetailScreen(
                     }
                 }
                 val sections = baseLetterOffsets.size
-                val listScrollable by remember(listState) {
-                    derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
+                val listScrollable by remember(effectiveListState) {
+                    derivedStateOf { effectiveListState.canScrollForward || effectiveListState.canScrollBackward }
                 }
-                val totalLazyItems by remember(listState) {
-                    derivedStateOf { listState.layoutInfo.totalItemsCount }
+                val totalLazyItems by remember(effectiveListState) {
+                    derivedStateOf { effectiveListState.layoutInfo.totalItemsCount }
                 }
                 var letterPreview by remember(page.browseId, tab) { mutableStateOf<String?>(null) }
                 // Guarantee zero dead-zones on scrollable lists and playlists, while keeping
@@ -1123,7 +1142,38 @@ fun DetailScreen(
                     SideEffect { keptGutter = wantedGutter }
                 }
                 val gutter = if (searching) keptGutter else wantedGutter
-                val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2 - gutter).columns
+                val gridColumns = libraryGrid(safeWidth - PAGE_GUTTER * 2 - gutter).columns
+                val tabFadeAlpha = remember(page.browseId) { Animatable(1f) }
+                val tabSlideOffset = remember(page.browseId) { Animatable(0f) }
+                var previousFolderTab by remember(page.browseId) { mutableStateOf(folderState?.tab) }
+                val currentFolderTab = folderState?.tab
+                LaunchedEffect(currentFolderTab, reduceAnimation) {
+                    val prev = previousFolderTab
+                    previousFolderTab = currentFolderTab
+                    if (prev != null && currentFolderTab != null && prev != currentFolderTab) {
+                        if (reduceAnimation) {
+                            val dir = if (currentFolderTab.ordinal >= prev.ordinal) 1f else -1f
+                            tabFadeAlpha.snapTo(1f)
+                            tabSlideOffset.snapTo(dir * 28f)
+                            tabSlideOffset.animateTo(0f, tween(150, easing = FastOutSlowInEasing))
+                        } else {
+                            tabSlideOffset.snapTo(0f)
+                            tabFadeAlpha.snapTo(0.25f)
+                            tabFadeAlpha.animateTo(1f, tween(150, easing = FastOutSlowInEasing))
+                        }
+                    }
+                }
+                val tabTransitionModifier = if (currentFolderTab != null) {
+                    Modifier.graphicsLayer {
+                        if (reduceAnimation) {
+                            translationX = tabSlideOffset.value
+                        } else {
+                            alpha = tabFadeAlpha.value
+                        }
+                    }
+                } else {
+                    Modifier
+                }
                 val tabScrollScope = rememberCoroutineScope()
                 val tabStickyPx = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
                 // The pinned search field, when a local search has one, sits above the pinned tabs.
@@ -1249,14 +1299,23 @@ fun DetailScreen(
                         palette = palette,
                         canvas = visibleCanvas,
                         artHeight = artHeight,
-                        listState = listState,
+                        listState = effectiveListState,
                         heroUrl = appleArt?.heroUrl ?: if (isArtist) null else effectiveLocalArtistHero,
                         modifier = Modifier.matchParentSize(),
                     )
                 }
 
+                // Foreground content (song lists, headers, grids, fast-scroll rails)
+                // stays strictly inside horizontal safe insets so the front camera
+                // cutout or side navigation bar never blocks interactive rows in landscape.
                 if (reorder != null) {
-                    reorder(palette)
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .windowInsetsPadding(horizontalSafeInsets),
+                    ) {
+                        reorder(palette)
+                    }
                 } else {
                     val playlistPullState = rememberPullToRefreshState()
                     val listContent: @Composable () -> Unit = {
@@ -1264,8 +1323,10 @@ fun DetailScreen(
                             active = page.songs is UiState.Loading && page.browseId != "local:all",
                         ) {
                         LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
+                            state = effectiveListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(horizontalSafeInsets),
                             // The artist photo runs edge-to-edge up under the glass bar;
                             // a release header clears the bar itself, see [ReleaseHeader].
                             contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
@@ -1432,7 +1493,7 @@ fun DetailScreen(
                         isPlaying = isPlaying,
                         hiddenCategories = localHubHidden,
                         compactHeight = isCompactLandscape,
-                        availableWidth = maxWidth,
+                        availableWidth = safeWidth,
                         onOpenCategory = { t, title -> folder.onOpenCategory?.invoke(t, title) },
                         onSongClick = onSongClick,
                         onSongLongPress = onSongLongPress,
@@ -1457,7 +1518,7 @@ fun DetailScreen(
                         isPlaying = isPlaying,
                         hiddenCategories = localHubHidden,
                         compactHeight = isCompactLandscape,
-                        availableWidth = maxWidth,
+                        availableWidth = safeWidth,
                         onOpenCategory = { t, title -> folder.onOpenCategory?.invoke(t, title) },
                         onSongClick = onSongClick,
                         onSongLongPress = onSongLongPress,
@@ -1480,7 +1541,7 @@ fun DetailScreen(
                         isPlaying = isPlaying,
                         hiddenCategories = localHubHidden,
                         compactHeight = isCompactLandscape,
-                        availableWidth = maxWidth,
+                        availableWidth = safeWidth,
                         onOpenCategory = { t, title -> folder.onOpenCategory?.invoke(t, title) },
                         onSongClick = onSongClick,
                         onSongLongPress = onSongLongPress,
@@ -1507,11 +1568,12 @@ fun DetailScreen(
                         tabsScrollState = folderTabsScroll,
                         onTabReselected = onReselectFolderTab,
                         onTabSelected = onSelectFolderTab,
+                        itemTransitionModifier = tabTransitionModifier,
                         onSongClick = playFromLibrary,
                         onSongLongPress = onSongLongPress,
                         onSongSwipe = onSongSwipe,
                     )
-                } else if (isArtist || (localArtistPage && !searching && !showAllLocalArtistSongs)) {
+                } else if (isArtist || (localArtistPage && !searching && !targetShowAllLocalSongs)) {
                     // An artist's full song list would bury the album shelves, so
                     // it pages sideways four at a time and stops at twenty.
                     item(key = "artist-songs-pager") {
@@ -1558,7 +1620,7 @@ fun DetailScreen(
                         }
                     }
                 } else {
-                    if (localArtistPage && !searching && showAllLocalArtistSongs) {
+                    if (localArtistPage && !searching && targetShowAllLocalSongs) {
                         item(key = "local-artist-all-songs-hdr") {
                             SectionHeading(
                                 title = stringResource(R.string.songs),
@@ -1790,18 +1852,18 @@ fun DetailScreen(
                 val stickyTopPx = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
                 val pinnedBarHeight = if (isCompactLandscape) 48.dp else 56.dp
                 val pinnedBarHeightPx = with(LocalDensity.current) { pinnedBarHeight.toPx().coerceAtLeast(1f) }
-                val showStickyTabs by remember(listState, stickyTopPx, searchBarPx, canPinTabs, tabsRowIndex) {
+                val showStickyTabs by remember(effectiveListState, stickyTopPx, searchBarPx, canPinTabs, tabsRowIndex) {
                     derivedStateOf {
                         if (!canPinTabs) {
                             false
                         } else {
-                            val tabsInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "folder-tabs" }
+                            val tabsInfo = effectiveListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "folder-tabs" }
                             if (tabsInfo != null) {
                                 // With a search field above the tabs, the pinned tabs sit
                                 // below the pinned field, so the real ones are taken over there.
                                 tabsInfo.offset <= stickyTopPx + searchBarPx
                             } else {
-                                listState.firstVisibleItemIndex >= tabsRowIndex
+                                effectiveListState.firstVisibleItemIndex >= tabsRowIndex
                             }
                         }
                     }
@@ -1809,7 +1871,7 @@ fun DetailScreen(
                 // The filter field's own pin, for a local search: it takes over from the
                 // one in the list as that one reaches the top bar. Not while a selection
                 // is under way, whose bar occupies the same place.
-                val showPinnedSearch by remember(listState, stickyTopPx, pinSearch, folderState, showStickyTabs) {
+                val showPinnedSearch by remember(effectiveListState, stickyTopPx, pinSearch, folderState, showStickyTabs) {
                     derivedStateOf {
                         if (!pinSearch || folderState?.selecting == true) {
                             false
@@ -1817,8 +1879,8 @@ fun DetailScreen(
                             // The tabs are pinned below it, so it is always up with them.
                             true
                         } else {
-                            val field = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "search" }
-                            if (field != null) field.offset < stickyTopPx else listState.firstVisibleItemIndex > 0
+                            val field = effectiveListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "search" }
+                            if (field != null) field.offset < stickyTopPx else effectiveListState.firstVisibleItemIndex > 0
                         }
                     }
                 }
@@ -1826,7 +1888,7 @@ fun DetailScreen(
                 // before the pill bar pins. Kept as a State object and read only inside
                 // drawBehind so scrolling never triggers recomposition of DetailScreen.
                 val topShieldAlphaState = remember(
-                    listState,
+                    effectiveListState,
                     stickyTopPx,
                     searchBarPx,
                     canPinTabs,
@@ -1840,11 +1902,11 @@ fun DetailScreen(
                         } else if (!canPinTabs) {
                             0f
                         } else {
-                            val tabsInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "folder-tabs" }
+                            val tabsInfo = effectiveListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "folder-tabs" }
                             if (tabsInfo != null) {
                                 val pinY = stickyTopPx + searchBarPx
                                 ((pinY + pinnedBarHeightPx - tabsInfo.offset) / pinnedBarHeightPx).coerceIn(0f, 1f)
-                            } else if (listState.firstVisibleItemIndex >= tabsRowIndex) {
+                            } else if (effectiveListState.firstVisibleItemIndex >= tabsRowIndex) {
                                 1f
                             } else {
                                 0f
@@ -1873,13 +1935,13 @@ fun DetailScreen(
                 // Stay clear of Play/Shuffle at scroll=0 (especially on 320-360dp DAPs),
                 // and keep the rail alive while actively dragging (letterPreview != null)
                 // so scrubbing back to the top never drops the gesture mid-drag.
-                val showLetterIndex by remember(listState, showStickyTabs, canPinTabs, isLocalHub) {
+                val showLetterIndex by remember(effectiveListState, showStickyTabs, canPinTabs, isLocalHub) {
                     derivedStateOf {
                         when {
                             isLocalHub -> false
                             letterPreview != null -> true
-                            canPinTabs -> showStickyTabs || listState.firstVisibleItemIndex > 0
-                            else -> listState.firstVisibleItemIndex > 0
+                            canPinTabs -> showStickyTabs || effectiveListState.firstVisibleItemIndex > 0
+                            else -> effectiveListState.firstVisibleItemIndex > 0
                         }
                     }
                 }
@@ -1923,7 +1985,7 @@ fun DetailScreen(
                         LocalFastScrollBar(
                             itemCount = barItemCount,
                             columns = barColumns,
-                            list = listState,
+                            list = effectiveListState,
                             firstRowIndex = barFirstRow,
                             topInset = railTopInset,
                             bottomInset = contentPadding.calculateBottomPadding(),
@@ -1942,13 +2004,14 @@ fun DetailScreen(
                             onPreview = { letterPreview = it },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
+                                .windowInsetsPadding(horizontalSafeInsets)
                                 .padding(end = if (maxWidth > maxHeight) 8.dp else 6.dp)
                                 .width(24.dp),
                         )
                     } else {
                         LocalLetterIndex(
                             positions = positions,
-                            list = listState,
+                            list = effectiveListState,
                             firstRowIndex = start,
                             topInset = railTopInset,
                             bottomInset = contentPadding.calculateBottomPadding(),
@@ -1958,6 +2021,7 @@ fun DetailScreen(
                             onPreview = { letterPreview = it },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
+                                .windowInsetsPadding(horizontalSafeInsets)
                                 .padding(end = if (maxWidth > maxHeight) 8.dp else 6.dp)
                                 .width(24.dp),
                         )
@@ -1966,7 +2030,10 @@ fun DetailScreen(
 
                 letterPreview?.takeIf { hasFastScroll && reorder == null }?.let { label ->
                     Surface(
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = (if (gutter > 0.dp) gutter else 32.dp) + 12.dp),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .windowInsetsPadding(horizontalSafeInsets)
+                            .padding(end = (if (gutter > 0.dp) gutter else 32.dp) + 12.dp),
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.inverseSurface,
                         contentColor = MaterialTheme.colorScheme.inverseOnSurface,
@@ -2000,7 +2067,8 @@ fun DetailScreen(
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .padding(top = topBarContentPadding())
-                            .background(pageColor),
+                            .background(pageColor)
+                            .windowInsetsPadding(horizontalSafeInsets),
                     ) {
                         // The local search's filter field stays on screen with the tabs: a
                         // long result list should not need a scroll back up to change the
@@ -2041,6 +2109,7 @@ fun DetailScreen(
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .background(pageColor)
+                            .windowInsetsPadding(horizontalSafeInsets)
                             .padding(top = topBarContentPadding(), start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 6.dp),
                     ) {
                         LocalFolderSelectionBar(
@@ -4145,7 +4214,11 @@ private fun ArtistShelfGridPage(
     val gridState = rememberLazyGridState()
     val cardKeys = remember(shelf.items) { uniqueKeys(shelf.items) { it.browseId ?: it.videoId ?: it.title } }
     BoxWithConstraints(modifier.fillMaxSize().background(palette.background)) {
-        val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
+        val layoutDir = LocalLayoutDirection.current
+        val safeH = horizontalSafeInsets.asPaddingValues()
+        val safeW = (maxWidth - safeH.calculateStartPadding(layoutDir) - safeH.calculateEndPadding(layoutDir))
+            .coerceAtLeast(240.dp)
+        val grid = libraryGrid(safeW - PAGE_GUTTER * 2)
         LazyVerticalGrid(
             columns = GridCells.Fixed(grid.columns),
             state = gridState,
@@ -4157,6 +4230,7 @@ private fun ArtistShelfGridPage(
             verticalArrangement = Arrangement.spacedBy(20.dp),
             modifier = Modifier
                 .fillMaxSize()
+                .windowInsetsPadding(horizontalSafeInsets)
                 .padding(horizontal = PAGE_GUTTER),
         ) {
             items(shelf.items.size, key = { cardKeys[it] }, contentType = { "card" }) { index ->

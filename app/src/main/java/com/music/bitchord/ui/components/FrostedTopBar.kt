@@ -217,6 +217,7 @@ fun FrostedTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(stableStatusBarInsets())
+                .windowInsetsPadding(horizontalSafeInsets)
                 .height(TopBarContentHeight),
         ) {
             /* Temporarily hidden: keep the scrolling center-title implementation

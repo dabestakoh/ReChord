@@ -264,6 +264,7 @@ fun SettingsScreen(
     val cellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
     val metered by AppSettings.meteredConnection.collectAsStateWithLifecycle()
     val crossfade by AppSettings.crossfadeSeconds.collectAsStateWithLifecycle()
+    val playbackFadeMs by AppSettings.playbackFadeMs.collectAsStateWithLifecycle()
     val smartFade by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
     val automixPerformance by AppSettings.automixPerformanceMode.collectAsStateWithLifecycle()
     val skipSilence by AppSettings.skipSilence.collectAsStateWithLifecycle()
@@ -1148,6 +1149,21 @@ fun SettingsScreen(
                             steps = 11,
                         )
                     }
+                }
+            }
+            val playbackFadeTitle = stringResource(R.string.playback_fade)
+            row(playbackFadeTitle, "fade", "play", "pause", "skip", "next", "previous") {
+                BypassedByBitPerfect(bitPerfectReady) {
+                    SliderRow(
+                        icon = SfIcons.Waves,
+                        title = playbackFadeTitle,
+                        subtitle = stringResource(R.string.playback_fade_subtitle),
+                        value = if (playbackFadeMs == 0) stringResource(R.string.off) else "${playbackFadeMs} ms",
+                        sliderValue = (playbackFadeMs / 100).toFloat(),
+                        onSliderValue = { AppSettings.setPlaybackFadeMs(it.roundToInt() * 100) },
+                        valueRange = 0f..10f,
+                        steps = 9,
+                    )
                 }
             }
             val automixTitle = stringResource(R.string.automix)

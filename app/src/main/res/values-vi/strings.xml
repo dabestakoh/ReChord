@@ -1783,4 +1783,6 @@
     <string name="app_mode_subtitle">Chọn giữa phát trực tuyến cùng nhạc cục bộ hoặc chỉ tệp cục bộ</string>
     <string name="app_mode_online_local">Trực tuyến &amp; Cục bộ</string>
     <string name="app_mode_local_only">Chỉ cục bộ</string>
+    <string name="playback_fade">Làm mờ khi phát, tạm dừng &amp; chuyển bài</string>
+    <string name="playback_fade_subtitle">Giảm và tăng âm lượng mượt mà khi bắt đầu, tạm dừng hoặc chuyển bài hát</string>
 </resources>

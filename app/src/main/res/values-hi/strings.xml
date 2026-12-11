@@ -1872,4 +1872,6 @@
     <string name="app_mode_subtitle">लोकल संगीत के साथ ऑनलाइन स्ट्रीमिंग या केवल लोकल फ़ाइलें चुनें</string>
     <string name="app_mode_online_local">ऑनलाइन और लोकल</string>
     <string name="app_mode_local_only">केवल लोकल</string>
+    <string name="playback_fade">प्ले, पॉज़ और स्किप पर फ़ेड</string>
+    <string name="playback_fade_subtitle">ट्रैक शुरू, पॉज़ या बदलने पर वॉल्यूम को धीरे से फ़ेड करता है</string>
 </resources>

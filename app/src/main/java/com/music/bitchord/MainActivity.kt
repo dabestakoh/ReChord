@@ -527,11 +527,7 @@ class MainActivity : AppCompatActivity() {
                         .fillMaxSize()
                         .background(windowBackground),
                 ) {
-                    BoxWithConstraints(
-                        Modifier
-                            .fillMaxSize()
-                            .windowInsetsPadding(com.music.bitchord.ui.components.horizontalSafeInsets),
-                    ) {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
                         BitChordApp(
                             darkTheme = darkTheme,
                             windowWidth = maxWidth,
@@ -4449,6 +4445,7 @@ private fun BitChordApp(
                 if (glassActive && !landscapeChrome(windowWidth, windowHeight)) Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(com.music.bitchord.ui.components.horizontalSafeInsets)
                         .widthIn(max = FLOATING_BAR_MAX_WIDTH)
                         .fillMaxWidth()
                         .onSizeChanged { floatingBarsHeight.intValue = it.height },
@@ -4492,6 +4489,7 @@ private fun BitChordApp(
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
+                            .windowInsetsPadding(com.music.bitchord.ui.components.horizontalSafeInsets)
                             // Capped and centred rather than run to the page's edges
                             // — see [FLOATING_BAR_MAX_WIDTH]. On wide, short landscape
                             // screens (e.g. car head-units), widen the cap so tabs and
@@ -4505,9 +4503,7 @@ private fun BitChordApp(
                             QueueActionNoticeHost(queueNotice)
                             if (sideBySideChrome) {
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .windowInsetsPadding(com.music.bitchord.ui.components.horizontalSafeInsets),
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.Bottom,
                                 ) {
                                     FloatingBottomBar(
@@ -7677,15 +7673,46 @@ private fun PageDestinationSlot(
     pageStates: androidx.compose.runtime.saveable.SaveableStateHolder,
     pageContent: @Composable () -> Unit,
 ) {
+    // Album, Artist, Playlist, and Local Detail pages paint their own colored
+    // backdrops/hero art edge-to-edge and keep their foreground content safely
+    // inside `horizontalSafeInsets`. All other pages share `windowBackground`
+    // edge-to-edge and stay padded strictly clear of landscape cutouts/nav bars.
+    val managesOwnHorizontalInsets = destination is AppDestination.Release ||
+        (destination as? AppDestination.Tab)?.index == TAB_LOCAL
     CompositionLocalProvider(LocalPlayingBarsMotion provides barsMotion) {
         if (destination is AppDestination.Tab) {
-            pageContent()
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .then(
+                        if (managesOwnHorizontalInsets) Modifier
+                        else Modifier.windowInsetsPadding(com.music.bitchord.ui.components.horizontalSafeInsets),
+                    ),
+            ) {
+                pageContent()
+            }
         } else if (pageRoute is AppRoute.LibraryShowAll) {
             pageKeysSeen += key
-            pageStates.SaveableStateProvider(key, pageContent)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .windowInsetsPadding(com.music.bitchord.ui.components.horizontalSafeInsets),
+            ) {
+                pageStates.SaveableStateProvider(key, pageContent)
+            }
         } else {
             pageKeysSeen += key
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .then(
+                        if (managesOwnHorizontalInsets) Modifier
+                        else Modifier.windowInsetsPadding(com.music.bitchord.ui.components.horizontalSafeInsets),
+                    ),
+            ) {
                 pageStates.SaveableStateProvider(key, pageContent)
             }
         }
@@ -7708,14 +7735,24 @@ private fun AnimatedContentTransitionScope<AppDestination>.pageTransitionSpec(
 ): ContentTransform {
     val initial = initialState
     val target = targetState
-    val tabSwap = initial is AppDestination.Tab && target is AppDestination.Tab
-    val libraryTab = AppDestination.Tab(TAB_LIBRARY)
-    fun AppDestination.isShowAll() =
-        (this as? AppDestination.Route)?.entry?.route is AppRoute.LibraryShowAll
-    val libraryShowAllSwap = (initial.isShowAll() && target is AppDestination.Tab) ||
-        (target.isShowAll() && initial == libraryTab)
-    if (tabSwap || libraryShowAllSwap) {
-        return EnterTransition.None togetherWith ExitTransition.None
+    if (initial is AppDestination.Tab && target is AppDestination.Tab) {
+        if (reduceAnimation) {
+            val forward = target.index >= initial.index
+            return ContentTransform(
+                targetContentEnter = slideInHorizontally(tween(150, easing = FastOutSlowInEasing)) {
+                    if (forward) it / 5 else -it / 5
+                },
+                initialContentExit = slideOutHorizontally(tween(150, easing = FastOutSlowInEasing)) {
+                    if (forward) -it / 5 else it / 5
+                },
+                targetContentZIndex = 1f,
+            )
+        }
+        return ContentTransform(
+            targetContentEnter = fadeIn(tween(140, easing = FastOutSlowInEasing)),
+            initialContentExit = fadeOut(tween(110, easing = FastOutSlowInEasing)),
+            targetContentZIndex = 1f,
+        )
     }
     val isPush = target.depth >= initial.depth
     if (reduceAnimation) {

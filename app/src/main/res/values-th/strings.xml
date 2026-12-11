@@ -1849,4 +1849,6 @@
     <string name="app_mode_subtitle">เลือกระหว่างสตรีมออนไลน์พร้อมเพลงในเครื่อง หรือเฉพาะไฟล์ในเครื่องเท่านั้น</string>
     <string name="app_mode_online_local">ออนไลน์และในเครื่อง</string>
     <string name="app_mode_local_only">เฉพาะในเครื่อง</string>
+    <string name="playback_fade">เฟดเมื่อเล่น หยุดชั่วคราว และข้ามเพลง</string>
+    <string name="playback_fade_subtitle">ค่อยๆ ปรับระดับเสียงอย่างนุ่มนวลเมื่อเริ่มเล่น หยุดชั่วคราว หรือเปลี่ยนเพลง</string>
 </resources>

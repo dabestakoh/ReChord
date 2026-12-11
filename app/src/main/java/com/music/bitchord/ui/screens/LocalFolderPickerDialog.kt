@@ -82,6 +82,7 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LocalMusicScanMode
 import com.music.bitchord.data.settings.LocalScanFolder
 import com.music.bitchord.ui.MainViewModel
+import com.music.bitchord.ui.components.liquidGlassRim
 import com.music.bitchord.ui.theme.AccentRed
 import java.io.File
 import java.util.Locale
@@ -180,11 +181,13 @@ internal fun LocalFolderPickerDialog(
             val dialogMaxWidth = if (isLandscape) (maxWidth * 0.96f).coerceAtMost(860.dp) else maxWidth.coerceAtMost(520.dp)
             val dialogMaxHeight = (maxHeight * 0.94f).coerceAtMost(if (isLandscape) 520.dp else 720.dp)
 
+            val dialogShape = RoundedCornerShape(24.dp)
             Surface(
                 modifier = Modifier
                     .width(dialogMaxWidth)
-                    .heightIn(max = dialogMaxHeight),
-                shape = RoundedCornerShape(24.dp),
+                    .heightIn(max = dialogMaxHeight)
+                    .liquidGlassRim(dialogShape),
+                shape = dialogShape,
                 color = scheme.surface,
                 contentColor = scheme.onSurface,
                 border = BorderStroke(1.dp, scheme.outline),
@@ -447,6 +450,7 @@ private fun ModeChip(
             .heightIn(min = 44.dp)
             .clip(CircleShape)
             .background(bg)
+            .then(if (!selected) Modifier.liquidGlassRim(CircleShape) else Modifier)
             .border(1.dp, borderColor, CircleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),

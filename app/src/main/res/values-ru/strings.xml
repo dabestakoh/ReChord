@@ -1916,4 +1916,6 @@
     <string name="app_mode_subtitle">Выберите онлайн-стриминг с локальной музыкой или только локальные файлы</string>
     <string name="app_mode_online_local">Онлайн и локально</string>
     <string name="app_mode_local_only">Только локально</string>
+    <string name="playback_fade">Плавное затухание при воспроизведении, паузе и переключении</string>
+    <string name="playback_fade_subtitle">Плавно изменяет громкость при запуске, паузе или переключении треков</string>
 </resources>

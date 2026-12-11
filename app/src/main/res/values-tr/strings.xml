@@ -1829,4 +1829,6 @@
     <string name="app_mode_subtitle">Yerel müzikle çevrimiçi akış veya yalnızca yerel dosyalar arasında seçim yapın</string>
     <string name="app_mode_online_local">Çevrimiçi ve Yerel</string>
     <string name="app_mode_local_only">Yalnızca yerel</string>
+    <string name="playback_fade">Oynat, duraklat ve atla geçişi</string>
+    <string name="playback_fade_subtitle">Parça başlatırken, duraklatırken veya değiştirirken sesi yumuşakça açıp kısar</string>
 </resources>

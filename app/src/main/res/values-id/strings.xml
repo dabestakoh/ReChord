@@ -1843,4 +1843,6 @@
     <string name="app_mode_subtitle">Pilih antara streaming online dengan musik lokal, atau file lokal saja</string>
     <string name="app_mode_online_local">Online &amp; Lokal</string>
     <string name="app_mode_local_only">Lokal saja</string>
+    <string name="playback_fade">Fade saat putar, jeda &amp; lewati</string>
+    <string name="playback_fade_subtitle">Memudarkan volume secara halus saat memutar, menjeda, atau melewati lagu</string>
 </resources>

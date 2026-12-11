@@ -1844,4 +1844,6 @@
     <string name="app_mode_subtitle">Elige entre transmisión en línea con música local o solo archivos locales</string>
     <string name="app_mode_online_local">En línea y local</string>
     <string name="app_mode_local_only">Solo local</string>
+    <string name="playback_fade">Desvanecer al reproducir, pausar y saltar</string>
+    <string name="playback_fade_subtitle">Atenúa suavemente el volumen al iniciar, pausar o cambiar de pista</string>
 </resources>

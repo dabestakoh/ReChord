@@ -1843,4 +1843,6 @@
     <string name="app_mode_subtitle">选择在线流媒体与本地音乐结合，或仅使用本地文件</string>
     <string name="app_mode_online_local">在线与本地</string>
     <string name="app_mode_local_only">仅本地</string>
+    <string name="playback_fade">播放、暂停与切歌淡入淡出</string>
+    <string name="playback_fade_subtitle">在开始播放、暂停或切换曲目时平滑过渡音量</string>
 </resources>

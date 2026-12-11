@@ -1922,4 +1922,6 @@
     <string name="app_mode_subtitle">Wybierz między streamingiem online z muzyką lokalną a wyłącznie plikami lokalnymi</string>
     <string name="app_mode_online_local">Online i lokalne</string>
     <string name="app_mode_local_only">Tylko lokalne</string>
+    <string name="playback_fade">Płynne przejście przy odtwarzaniu, pauzie i zmianie</string>
+    <string name="playback_fade_subtitle">Płynnie wycisza i podgłaśnia dźwięk przy starcie, pauzie lub zmianie utworu</string>
 </resources>

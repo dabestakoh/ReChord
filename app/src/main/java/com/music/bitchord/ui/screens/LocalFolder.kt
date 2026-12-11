@@ -110,6 +110,7 @@ import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.playingRowMatcher
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.download.DownloadState
@@ -117,12 +118,15 @@ import com.music.bitchord.download.DownloadedCollection
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.ui.components.CoverPlaceholder
 import com.music.bitchord.ui.components.ExplicitSongTitle
+import com.music.bitchord.ui.components.GLASS_EDGE_WIDTH
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.SongRow
+import com.music.bitchord.ui.components.lightweightLiquidGlass
+import com.music.bitchord.ui.components.liquidGlassRim
 import com.music.bitchord.ui.components.longPressMenuClickable
 import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.rememberRemoteArtworkUrl
@@ -604,6 +608,7 @@ internal fun LazyListScope.localFolderItems(
     tabsScrollState: ScrollState? = null,
     onTabReselected: (LocalFolderTab) -> Unit = {},
     onTabSelected: (LocalFolderTab) -> Unit = { state.tab = it },
+    itemTransitionModifier: Modifier = Modifier,
     onSongClick: (List<Song>, Int) -> Unit,
     onSongLongPress: (Song) -> Unit,
     onSongSwipe: (Song) -> Unit,
@@ -769,6 +774,7 @@ internal fun LazyListScope.localFolderItems(
                     onClick = { songClick(index) },
                     onLongPress = { songHold(song) },
                     onMore = { onSongLongPress(song) },
+                    modifier = itemTransitionModifier,
                 )
             }
         } else {
@@ -776,7 +782,7 @@ internal fun LazyListScope.localFolderItems(
             items(songs.size, key = { keys[it] }, contentType = { "local-song" }) { index ->
                 val song = songs[index]
                 val isSelected = state.selecting && song.videoId in state.selectedIds
-                Column(Modifier.fillMaxWidth().padding(end = indexGutter)) {
+                Column(Modifier.fillMaxWidth().then(itemTransitionModifier).padding(end = indexGutter)) {
                     SongRow(
                         song = song,
                         selected = isSelected,
@@ -814,12 +820,13 @@ internal fun LazyListScope.localFolderItems(
                     onClick = { groupClick(group) },
                     onLongPress = { groupHold(group) },
                     onMore = { folder.onGroupLongPress(group) },
+                    modifier = itemTransitionModifier,
                 )
             }
         } else {
             items(groups, key = { it.browseId }, contentType = { "local-artist" }) { group ->
                 val isSelected = state.selecting && group.browseId in state.selectedGroups
-                Column(Modifier.fillMaxWidth().padding(end = indexGutter)) {
+                Column(Modifier.fillMaxWidth().then(itemTransitionModifier).padding(end = indexGutter)) {
                     ArtistRow(
                         group = group,
                         palette = palette,
@@ -846,12 +853,13 @@ internal fun LazyListScope.localFolderItems(
                     onClick = groupClick,
                     onLongPress = { groupHold(group) },
                     onMore = { folder.onGroupLongPress(group) },
+                    modifier = itemTransitionModifier,
                 )
             }
         } else {
             items(groups, key = { it.browseId }, contentType = { "local-album" }) { group ->
                 val isSelected = state.selecting && group.browseId in state.selectedGroups
-                Column(Modifier.fillMaxWidth().padding(end = indexGutter)) {
+                Column(Modifier.fillMaxWidth().then(itemTransitionModifier).padding(end = indexGutter)) {
                     AlbumRow(
                         group = group,
                         palette = palette,
@@ -912,7 +920,9 @@ internal fun LocalMusicSetupView(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Surface(
-                modifier = Modifier.size(if (compactLandscape) 64.dp else 80.dp),
+                modifier = Modifier
+                    .size(if (compactLandscape) 64.dp else 80.dp)
+                    .liquidGlassRim(CircleShape),
                 shape = CircleShape,
                 color = palette.onBackground.copy(alpha = 0.09f),
                 border = androidx.compose.foundation.BorderStroke(1.dp, palette.onBackground.copy(alpha = 0.14f)),
@@ -992,7 +1002,8 @@ internal fun LocalMusicSetupView(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 50.dp),
+                        .heightIn(min = 50.dp)
+                        .liquidGlassRim(CircleShape),
                 ) {
                     Icon(
                         Icons.Rounded.FolderOpen,
@@ -1027,11 +1038,13 @@ internal fun LocalScanProgressBanner(
     onCancel: (() -> Unit)?,
     onManageFolders: (() -> Unit)?,
 ) {
+    val cardShape = RoundedCornerShape(16.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
-        shape = RoundedCornerShape(16.dp),
+            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp)
+            .liquidGlassRim(cardShape),
+        shape = cardShape,
         color = palette.onBackground.copy(alpha = 0.08f),
         contentColor = palette.onBackground,
         border = androidx.compose.foundation.BorderStroke(1.dp, palette.onBackground.copy(alpha = 0.14f)),
@@ -1249,7 +1262,9 @@ private fun NewPlaylistRow(palette: ArtworkPalette, onClick: () -> Unit) {
             modifier = Modifier
                 .size(52.dp)
                 .clip(shape)
-                .background(palette.accent.copy(alpha = 0.16f)),
+                .background(palette.accent.copy(alpha = 0.16f), shape)
+                .liquidGlassRim(shape)
+                .border(GLASS_EDGE_WIDTH, palette.accent.copy(alpha = 0.24f), shape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -1283,7 +1298,9 @@ private fun ImportPlaylistRow(palette: ArtworkPalette, onClick: () -> Unit) {
             modifier = Modifier
                 .size(52.dp)
                 .clip(shape)
-                .background(palette.accent.copy(alpha = 0.16f)),
+                .background(palette.accent.copy(alpha = 0.16f), shape)
+                .liquidGlassRim(shape)
+                .border(GLASS_EDGE_WIDTH, palette.accent.copy(alpha = 0.24f), shape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -1479,9 +1496,10 @@ private fun SongGridCard(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
     onMore: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .clip(CARD_SHAPE)
             .background(selectionFill(selected))
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
@@ -1599,9 +1617,10 @@ private fun ArtistGridCard(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
     onMore: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .clip(CARD_SHAPE)
             .background(selectionFill(selected))
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
@@ -1701,6 +1720,7 @@ private fun AlbumGridCard(
     onClick: (LocalGroup) -> Unit,
     onLongPress: () -> Unit,
     onMore: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val collage = remember(group.browseId, group.songs) {
         if (group.usesFourTileCollage()) {
@@ -1714,7 +1734,7 @@ private fun AlbumGridCard(
     val art = collage.firstOrNull() ?: group.coverArt()
     val isLikedOffline = OfflinePlaylists.isLikedPage(group.browseId)
     Column(
-        modifier = Modifier
+        modifier = modifier
             .clip(CARD_SHAPE)
             .background(selectionFill(selected))
             .longPressMenuClickable(onClick = { onClick(group.copy(thumbnailUrl = art)) }, onLongClick = onLongPress)
@@ -1996,13 +2016,21 @@ internal fun LocalFolderSelectionBar(
         folder.onRemoveFromLibrary != null ||
         folder.onDeleteFromDevice != null
 
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(52.dp)
             .shadow(10.dp, shape)
-            .background(scheme.surface, shape)
-            .border(1.dp, scheme.outline, shape)
+            .then(
+                if (reduceDynamicBlur) {
+                    Modifier
+                        .background(scheme.surface, shape)
+                        .border(1.dp, scheme.outline, shape)
+                } else {
+                    Modifier.lightweightLiquidGlass(shape, fallbackColor = scheme.surface)
+                },
+            )
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2078,7 +2106,11 @@ internal fun LocalFolderSelectionBar(
         }
         if (hasOverflow) {
             Box {
-                IconButton(onClick = { overflowOpen = true }, enabled = count > 0) {
+                IconButton(
+                    onClick = { overflowOpen = true },
+                    enabled = count > 0,
+                    modifier = Modifier.menuAnchor(),
+                ) {
                     Icon(
                         Icons.Rounded.MoreVert,
                         contentDescription = stringResource(R.string.local_more_actions),

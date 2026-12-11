@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -55,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
@@ -73,10 +75,16 @@ import com.music.bitchord.data.RECENT_LIMIT
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.playingRowMatcher
+import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.components.GLASS_EDGE_WIDTH
+import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.SongRow
+import com.music.bitchord.ui.components.isGlassSupported
+import com.music.bitchord.ui.components.liquidGlassRim
 import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.thumbnailBorder
+import androidx.compose.runtime.getValue
 import com.music.bitchord.ui.theme.ArtworkPalette
 
 @Immutable
@@ -429,13 +437,27 @@ internal fun LazyListScope.localMusicHubItems(
     if (folder.onManageFolders != null) {
         item(key = "hub-manage-folders") {
             val shape = RoundedCornerShape(14.dp)
+            val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+            val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported() && !reduceDynamicBlur
+            val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+            val containerBg = if (useGlass) {
+                palette.onBackground.copy(alpha = if (isLight) 0.055f else 0.085f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            }
+            val borderColor = if (useGlass) {
+                palette.onBackground.copy(alpha = if (isLight) 0.12f else 0.14f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
                     .clip(shape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
+                    .background(containerBg, shape)
+                    .then(if (useGlass) Modifier.liquidGlassRim(shape) else Modifier)
+                    .border(if (useGlass) GLASS_EDGE_WIDTH else 0.75.dp, borderColor, shape)
                     .clickable(onClick = folder.onManageFolders)
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -452,7 +474,15 @@ internal fun LazyListScope.localMusicHubItems(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
                     color = palette.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = palette.onBackgroundVariant.copy(alpha = 0.65f),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -470,21 +500,36 @@ private fun WalkmanHubTile(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(16.dp)
-    val surfaceColor = MaterialTheme.colorScheme.surfaceContainerLow
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val badgeShape = RoundedCornerShape(10.dp)
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported() && !reduceDynamicBlur
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val surfaceColor = if (useGlass) {
+        palette.onBackground.copy(alpha = if (isLight) 0.055f else 0.085f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val borderColor = if (useGlass) {
+        palette.onBackground.copy(alpha = if (isLight) 0.12f else 0.14f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    }
     Column(
         modifier = modifier
             .clip(shape)
-            .background(surfaceColor)
-            .border(0.75.dp, borderColor, shape)
+            .background(surfaceColor, shape)
+            .then(if (useGlass) Modifier.liquidGlassRim(shape) else Modifier)
+            .border(if (useGlass) GLASS_EDGE_WIDTH else 0.75.dp, borderColor, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = if (compact) 12.dp else 14.dp, vertical = if (compact) 10.dp else 14.dp),
     ) {
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(palette.accent.copy(alpha = 0.14f)),
+                .clip(badgeShape)
+                .background(palette.accent.copy(alpha = 0.15f), badgeShape)
+                .then(if (useGlass) Modifier.liquidGlassRim(badgeShape) else Modifier)
+                .border(GLASS_EDGE_WIDTH, palette.accent.copy(alpha = 0.22f), badgeShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
