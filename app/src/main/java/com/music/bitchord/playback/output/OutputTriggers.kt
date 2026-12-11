@@ -53,6 +53,12 @@ internal class OutputTriggers(
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
             listener.onDevicesChanging()
             listener.forgetOutputFailures()
+            val addedUsb = addedDevices.any {
+                it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+            }
+            if (addedUsb && AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT) {
+                UsbDirectDevices.schedulePermissionRequest(context)
+            }
             // A new connection takes over; [AudioRouting.sync] drops any earlier pick.
             if (!router.syncArrivals() && foldUsbHandoff(addedDevices)) return
             BitPerfectOutput.refreshReady(context)
@@ -188,9 +194,12 @@ internal class OutputTriggers(
                 val changed = access != previous
                 usbAccess = access
                 val directMode = AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT
-                val permissionOrApprovalChanged = changed && previous != null && access != null &&
-                    previous.substringAfter(':') != access.substringAfter(':')
-                if (permissionOrApprovalChanged) {
+                val newOrChangedDevice = changed && access != null && (
+                    previous == null ||
+                        previous.substringBefore(':') != access.substringBefore(':') ||
+                        previous.substringAfter(':') != access.substringAfter(':')
+                    )
+                if (newOrChangedDevice) {
                     listener.forgetOutputFailures()
                 }
                 val permittedDacIdle = directMode &&
@@ -201,7 +210,7 @@ internal class OutputTriggers(
                         UsbDirectDevices.audioDevice(mgr)?.let(mgr::hasPermission) == true
                     } == true
                 if (directMode) {
-                    UsbDirectDevices.requestPermission(context)
+                    UsbDirectDevices.schedulePermissionRequest(context)
                     // A grant, re-attach, or permitted DAC while on normal output moves onto Direct USB at once.
                     if (changed || permittedDacIdle) listener.request(rebuild = true)
                 }

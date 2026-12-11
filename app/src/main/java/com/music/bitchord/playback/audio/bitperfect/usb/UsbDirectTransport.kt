@@ -50,6 +50,8 @@ internal object UsbDirectNative {
     /** Moves a stopped stream to another format with the DAC still claimed. */
     external fun retune(handle: Long, candidates: IntArray)
     external fun chosen(handle: Long): Int
+    external fun workerTid(handle: Long): Int
+    external fun workNs(handle: Long): Long
     external fun capacity(handle: Long): Int
     external fun write(handle: Long, data: ByteBuffer, offset: Int, count: Int): Int
     external fun setPlaying(handle: Long, playing: Boolean)
@@ -238,6 +240,7 @@ internal class UsbDirectTransport private constructor(
     override fun play() {
         if (runNative { UsbDirectNative.setPlaying(handle, true) }) {
             SilentKeepAlive.start(keepAliveSpeaker)
+            UsbHintSession.start(handle, android.os.Process.myTid())
             if (!playing) progressNs = System.nanoTime()
             playing = true
             quiesced = false
@@ -246,7 +249,11 @@ internal class UsbDirectTransport private constructor(
 
     override fun pause() {
         speedWindow.reset()
-        SilentKeepAlive.pause()
+        val active = handle
+        if (active != 0L) {
+            SilentKeepAlive.pause()
+            UsbHintSession.stop(active)
+        }
         playing = false
         drainDeadlineNs = 0L
         runNative { UsbDirectNative.setPlaying(handle, false) }
@@ -254,7 +261,11 @@ internal class UsbDirectTransport private constructor(
 
     override fun flush() {
         speedWindow.reset()
-        SilentKeepAlive.pause()
+        val active = handle
+        if (active != 0L) {
+            SilentKeepAlive.pause()
+            UsbHintSession.stop(active)
+        }
         if (!quiesced && !runNative { UsbDirectNative.flush(handle) }) return
         quiesced = true
         playing = false
@@ -349,6 +360,9 @@ internal class UsbDirectTransport private constructor(
                 lastFrames = confirmed
                 if (UsbDirectNative.failed(active).not()) {
                     recordHealth(active)
+                    if (playing) {
+                        UsbHintSession.pulse(active, now, seenHealth?.let { UsbHealth.of(it).underruns } ?: 0)
+                    }
                     checkSpeed(
                         now, confirmed, advanced,
                         steady = playing && finalFrame == null && confirmed < acceptedFrames,
@@ -358,16 +372,18 @@ internal class UsbDirectTransport private constructor(
                     appliedGain = gainChanges.removeFirst().gain
                 }
                 if (UsbDirectNative.failed(active)) {
+                    val cause = runCatching { UsbDirectNative.error(active) }.getOrNull() ?: "unknown"
                     if (failure == null) {
                         // The screen keeps the short message; the cause goes to diagnostics.
-                        val cause = runCatching { UsbDirectNative.error(active) }.getOrNull() ?: "unknown"
                         Log.w("UsbDirectTransport", "USB worker failed: $cause")
                         com.music.bitchord.data.AppDiagnostics.recordUsb(
                             "USB worker failed: ${OutputDiagnostics.sanitize(cause, 200)}",
                         )
                     }
                     recordHealth(active)
-                    latch(FailureKind.IO, "USB worker failed")
+                    val kind = classifyWorkerFailure(cause)
+                    val label = if (kind == FailureKind.ROUTE_CHANGED) "USB device disconnected" else "USB worker failed"
+                    latch(kind, label)
                 } else if (playing && lastFrames < acceptedFrames && now - progressNs >= PROGRESS_TIMEOUT_NS) {
                     latch(FailureKind.TIMEOUT, "USB output stopped confirming frames")
                 }
@@ -401,9 +417,10 @@ internal class UsbDirectTransport private constructor(
      * it cannot be stopped cleanly, in which case [close] it.
      */
     fun park(): Boolean {
-        SilentKeepAlive.pause()
         val parking = handle
         if (parking == 0L || readFailure() != null) return false
+        SilentKeepAlive.pause()
+        UsbHintSession.stop(parking)
         return runCatching {
             UsbDirectNative.requestFence(parking)
             check(UsbDirectNative.fence(parking))
@@ -464,9 +481,10 @@ internal class UsbDirectTransport private constructor(
     }
 
     override fun close() {
-        SilentKeepAlive.pause()
         val closing = handle
         if (closing == 0L) return
+        SilentKeepAlive.pause()
+        UsbHintSession.stop(closing)
         handle = 0
         runCatching { UsbDirectNative.requestFence(closing) }
         val closedAt = android.os.SystemClock.elapsedRealtime()
@@ -578,6 +596,16 @@ internal class UsbDirectTransport private constructor(
          */
         private val hardwareVolumeRejected = ConcurrentHashMap.newKeySet<Int>()
         private val hardwareVolumeFailures = ConcurrentHashMap<Int, Int>()
+
+        /** Classifies native worker exits so physical USB unplugs do not report as I/O faults. */
+        internal fun classifyWorkerFailure(cause: String): FailureKind {
+            val lower = cause.lowercase(java.util.Locale.ROOT)
+            return if ("disconnected" in lower || "no_device" in lower) {
+                FailureKind.ROUTE_CHANGED
+            } else {
+                FailureKind.IO
+            }
+        }
 
         internal fun clearDeviceSession(deviceId: Int) {
             hardwareVolumeRejected.remove(deviceId)
@@ -969,6 +997,77 @@ private object SilentKeepAlive {
         t.setVolume(0f)
         Log.i("UsbDirectTransport", "SilentKeepAlive pinned to built-in speaker (frames=$frames, bytes=$bytes)")
         return t
+    }
+}
+
+/**
+ * Best-effort Android ADPF (API 31+) PerformanceHintManager session for the Direct USB
+ * native worker and ExoPlayer feeder thread. Keeps Android 14-17 schedulers from clamping
+ * USB audio threads into starved background CPU quotas when the user alt-tabs away,
+ * without waking the internal speaker amplifier.
+ */
+private object UsbHintSession {
+    private const val TARGET_WORK_NS = 4_000_000L
+    private const val PULSE_INTERVAL_NS = 200_000_000L
+    private val lock = Any()
+    private var session: android.os.PerformanceHintManager.Session? = null
+    private var ownerHandle: Long = 0L
+    private var activeTids: IntArray = IntArray(0)
+    private var lastPulseNs = 0L
+    private var lastUnderruns = 0
+
+    fun start(handle: Long, feederTid: Int) {
+        if (android.os.Build.VERSION.SDK_INT < 31 || handle == 0L) return
+        val context = UsbDirectDevices.applicationContext() ?: return
+        val workerTid = runCatching { UsbDirectNative.workerTid(handle) }.getOrDefault(0)
+        val tids = intArrayOf(workerTid, feederTid).filter { it > 0 }.distinct().toIntArray()
+        if (tids.isEmpty()) return
+        synchronized(lock) {
+            if (session != null && ownerHandle == handle && activeTids.contentEquals(tids)) return
+            closeLocked()
+            runCatching {
+                val mgr = context.getSystemService(android.os.PerformanceHintManager::class.java) ?: return@runCatching
+                session = mgr.createHintSession(tids, TARGET_WORK_NS)
+                ownerHandle = handle
+                activeTids = tids
+                lastPulseNs = 0L
+                lastUnderruns = 0
+            }
+        }
+    }
+
+    fun pulse(handle: Long, nowNs: Long, underruns: Int) {
+        if (android.os.Build.VERSION.SDK_INT < 31 || handle == 0L) return
+        synchronized(lock) {
+            val active = session ?: return
+            if (ownerHandle != handle) return
+            val underrunGrew = underruns > lastUnderruns
+            if (!underrunGrew && nowNs - lastPulseNs < PULSE_INTERVAL_NS) return
+            lastPulseNs = nowNs
+            lastUnderruns = underruns
+            val measuredNs = runCatching { UsbDirectNative.workNs(handle) }.getOrDefault(0L)
+            val reportNs = when {
+                underrunGrew -> maxOf(measuredNs, TARGET_WORK_NS + 1_500_000L)
+                measuredNs > 0L -> measuredNs
+                else -> return
+            }
+            runCatching { active.reportActualWorkDuration(reportNs) }
+        }
+    }
+
+    fun stop(handle: Long) {
+        if (android.os.Build.VERSION.SDK_INT < 31 || handle == 0L) return
+        synchronized(lock) {
+            if (ownerHandle == handle) closeLocked()
+        }
+    }
+
+    private fun closeLocked() {
+        val current = session ?: return
+        session = null
+        ownerHandle = 0L
+        activeTids = IntArray(0)
+        runCatching { current.close() }
     }
 }
 

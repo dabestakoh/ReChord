@@ -1101,6 +1101,14 @@ internal object BitPerfectOutput {
         requestFixedVolumeApproval(context, device)
     }
 
+    /** Triggers a debounced USB permission request when Direct USB is skipped for missing permission. */
+    private fun offerBlockedPermission(context: Context, plan: RoutePlan) {
+        if (plan.skipped.none { it.driver == BitPerfectDriver.USB_DIRECT && it.reason == SkipReason.PERMISSION_NEEDED }) {
+            return
+        }
+        UsbDirectDevices.schedulePermissionRequest(context)
+    }
+
     private val systemOutputHold = SystemOutputHold { android.os.SystemClock.elapsedRealtime() }
 
     /** Set while a failing output is passed over: no sink takes an exclusive one, until it lapses. */
@@ -1134,6 +1142,7 @@ internal object BitPerfectOutput {
         }
         val plan = plan(context, routingInputs(context, audio, format))
         offerBlockedApproval(context, plan)
+        offerBlockedPermission(context, plan)
         if (plan.candidates.isNotEmpty()) return true
         // The DAC's Android outputs are only missing for a moment: [open] waits for them. The same
         // just after a release or a plug, when an empty plan is not yet an answer (see [AndroidWarmup]).
@@ -1232,6 +1241,7 @@ internal object BitPerfectOutput {
             val inputs = routingInputs(context, audio, format)
             val plan = plan(context, inputs)
             offerBlockedApproval(context, plan)
+            offerBlockedPermission(context, plan)
             val warming = androidWarming(context, plan)
             noteWarmupEnd(context, audio, reopen, plan, warming)
             if (plan.ignoredTransient) {

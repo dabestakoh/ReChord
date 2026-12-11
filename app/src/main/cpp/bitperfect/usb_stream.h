@@ -23,6 +23,9 @@
 
 namespace usbaudio {
 
+inline constexpr size_t kTargetTransferSlots = 48;
+inline constexpr size_t kMaxPacketsPerTransfer = 32;
+
 enum class Encoding : int { Pcm = 0, Dop = 1, DsdBe = 2, DsdLe = 3 };
 
 struct Format {
@@ -43,8 +46,8 @@ struct MusicPacket {
 // until there is evidence for a contiguous prefix, even during cancellation.
 class MusicCompletions {
     struct Range { uint64_t start; uint64_t end; };
-    // Sixteen slots of at most 32 packets each can complete out of order.
-    std::array<Range, 512> later{};
+    // Up to kTargetTransferSlots slots of kMaxPacketsPerTransfer packets can complete out of order.
+    std::array<Range, kTargetTransferSlots * kMaxPacketsPerTransfer> later{};
     size_t count = 0;
     uint64_t generation = 0;
     uint64_t confirmed = 0;

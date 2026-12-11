@@ -283,6 +283,22 @@ static void unverifiedRescaledFeedbackFallsBackToNominalWithoutHidingWrongFamily
     EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&wrongFamily), 4, true, 125) == Feedback::WrongFamily);
 }
 
+static void completionWindowHandlesOver512ScatteredGaps() {
+    MusicCompletions completions;
+    completions.restart(1, 0);
+    // Complete 700 non-adjacent ranges (> old 512 cap, well within 48 x 32 = 1536) leaving odd slots missing.
+    for (uint64_t i = 1; i <= 700; ++i) {
+        EXPECT(completions.complete({1, i * 20, 10}, 10));
+    }
+    EXPECT(completions.frames() == 0);
+    // Fill all leading gaps and verify contiguous confirmation advances cleanly.
+    for (uint64_t i = 0; i <= 700; ++i) {
+        EXPECT(completions.complete({1, i * 20 + 10, 10}, 10));
+    }
+    EXPECT(completions.complete({1, 0, 10}, 10));
+    EXPECT(completions.frames() == 701 * 20);
+}
+
 int main() {
     fractionalRatesDoNotDrift();
     invalidFeedbackCannotOverrunEndpoint();
@@ -293,6 +309,7 @@ int main() {
     packetsNeverExceedTheEndpoint();
     uac2RangeHonorsStepResolution();
     unverifiedRescaledFeedbackFallsBackToNominalWithoutHidingWrongFamily();
+    completionWindowHandlesOver512ScatteredGaps();
     dopMarkersAlternateAcrossTransfersAndUnderruns();
     dop32PaddingAndChannelMarkersMatch();
     nativeDsdAndPcmKeepOriginalDataAndUseDifferentSilence();

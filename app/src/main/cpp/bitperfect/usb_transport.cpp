@@ -175,6 +175,8 @@ struct State {
     // transfers held silent while the clock looked suspect.
     static constexpr int kStats = 12;
     std::atomic<int> stats[kStats] = {};
+    /** Peak active worker pump duration (ns) since the last JNI read, for ADPF hints. */
+    std::atomic<int64_t> workPeakNs{0};
     std::deque<std::unique_ptr<ControlRequest>> controls;
     std::unique_ptr<RetuneRequest> retune;
 };
@@ -345,8 +347,11 @@ public:
             }
             chosenIndex = static_cast<int>(i);
             const int packets = packetsPerTransfer();
-            constexpr int kTargetSlots = 16;
-            for (int s = 0; s < kTargetSlots; ++s) slots.push_back(std::make_unique<Slot>(packets, chosen.data.maxPacket));
+            // 48 x 4 ms = 192 ms kernel isochronous cushion to absorb background app-switch
+            // preemptions on Android 14-17; smaller xHCI rings auto-cap via activeSlots.
+            for (size_t s = 0; s < kTargetTransferSlots; ++s) {
+                slots.push_back(std::make_unique<Slot>(packets, chosen.data.maxPacket));
+            }
             if (chosen.hasFeedback) feedbackSlot = std::make_unique<Slot>(1, chosen.feedback.maxPacket);
             controlBuffer.reserve(LIBUSB_CONTROL_SETUP_SIZE + 1024);
             checkConfigurationDeadline();
@@ -409,7 +414,9 @@ public:
     }
 
     int packetsPerTransfer() const {
-        return static_cast<int>(std::min<uint32_t>(std::max<uint32_t>(4000 / interval, 1), 32));
+        return static_cast<int>(std::min<uint32_t>(
+            std::max<uint32_t>(4000 / interval, 1),
+            static_cast<uint32_t>(kMaxPacketsPerTransfer)));
     }
 
     int tryControl(bool input, uint8_t request, uint16_t value, uint16_t index, uint8_t *data, uint16_t size,
@@ -806,6 +813,8 @@ public:
         // the stream, and the app moves on, instead of retrying for ever.
         int transientRecoveries = 0;
         auto recoveryWindowStart = std::chrono::steady_clock::now();
+        int softRefills = 0;
+        auto softRefillWindowStart = std::chrono::steady_clock::now();
         int streamFaults = 0;
         auto lastFault = std::chrono::steady_clock::now();
         auto countFault = [&](const char *message, bool windowed) {
@@ -904,6 +913,7 @@ public:
             clock = PacketClock(chosen.format.sampleRate, interval);
             marker = 0x05;
             hadInFlight = false;
+            softRefills = 0;
             priming = true;
             primingSince = std::chrono::steady_clock::now();
             lastFeedback = primingSince;
@@ -920,6 +930,7 @@ public:
         std::vector<pollfd> pollFds;
         auto pump = [&] {
             for (;;) {
+                const auto cycleStart = std::chrono::steady_clock::now();
                 events();
                 std::unique_lock<std::mutex> lock(state.mutex);
                 if (state.stopRequested.load(std::memory_order_acquire)) state.playing = false;
@@ -953,6 +964,7 @@ public:
                     marker = 0x05;
                     started = false;
                     hadInFlight = false;
+                    softRefills = 0;
                     priming = true;
                     primingSince = std::chrono::steady_clock::now();
                     state.changed.notify_all();
@@ -984,6 +996,7 @@ public:
                     }
                     started = false;
                     hadInFlight = false;
+                    softRefills = 0;
                     priming = true;
                     primingSince = std::chrono::steady_clock::now();
                     if (state.playing) continue;
@@ -993,11 +1006,37 @@ public:
                     size_t inFlight = 0;
                     for (auto &slot : slots) if (slot->pending) ++inFlight;
                     if (hadInFlight && inFlight == 0) {
-                        __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
-                                            "hardware xHCI underrun (0 slots in flight) — recovering USB interface");
-                        countFault("USB audio stream kept stopping", false);
-                        recover(lock);
-                        continue;
+                        // All transfers completed with LIBUSB_TRANSFER_COMPLETED, meaning the
+                        // worker was simply preempted (e.g. during an app switch). Refill the
+                        // live ring immediately without tearing down alt setting 0 or re-priming
+                        // silence; only escalate to full recover() if it repeats rapidly.
+                        const auto now = std::chrono::steady_clock::now();
+                        if (now - lastFault > std::chrono::seconds(30)) streamFaults = 0;
+                        if (now - softRefillWindowStart > std::chrono::seconds(5)) {
+                            softRefillWindowStart = now;
+                            softRefills = 0;
+                        }
+                        if (++softRefills < 3 && streamFaults < 6) {
+                            lastFault = now;
+                            ++streamFaults;
+                            __android_log_print(
+                                ANDROID_LOG_WARN,
+                                "ReChordUsb",
+                                "xHCI ring drained cleanly (0 slots in flight) — fast refilling (%d/3, total %d/6)",
+                                softRefills,
+                                streamFaults);
+                            state.stats[7].fetch_add(1, std::memory_order_relaxed);
+                            rewind();
+                            clock = PacketClock(chosen.format.sampleRate, interval);
+                            hadInFlight = false;
+                        } else {
+                            softRefills = 0;
+                            __android_log_print(ANDROID_LOG_WARN, "ReChordUsb",
+                                                "hardware xHCI underrun (0 slots in flight) — recovering USB interface");
+                            countFault("USB audio stream kept stopping", false);
+                            recover(lock);
+                            continue;
+                        }
                     }
                     if (!started) {
                         lastFeedback = std::chrono::steady_clock::now();
@@ -1226,7 +1265,15 @@ public:
                 }
                 state.changed.notify_all();
                 const bool controlsReady = !activeControl && !state.controls.empty();
+                const bool wasPlaying = state.playing;
                 lock.unlock();
+                if (wasPlaying) {
+                    const int64_t workNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now() - cycleStart).count();
+                    int64_t prev = state.workPeakNs.load(std::memory_order_relaxed);
+                    while (workNs > prev && !state.workPeakNs.compare_exchange_weak(
+                        prev, workNs, std::memory_order_relaxed)) {}
+                }
                 if (controlsReady) continue;
                 timeval next{};
                 const int hasDeadline = libusb_get_next_timeout(context, &next);
@@ -1269,6 +1316,7 @@ public:
 class Output {
     State state;
     std::thread worker;
+    std::atomic<int> workerTid{0};
     size_t frameBytes = 0;
     size_t capacity = 0;
 
@@ -1277,10 +1325,12 @@ class Output {
         if (!state.error.empty()) throw std::runtime_error(state.error);
     }
 
-    // About one second of audio, and never less than 768 KiB, in whole frames.
+    // About 1 second of audio, floored at 768 KiB and capped at 2 MiB so ultra-high
+    // rates (384-768 kHz) stay lean on low-end DAPs and software volume stays responsive.
     static size_t ringCapacity(const Format &fmt) {
         const size_t fBytes = static_cast<size_t>(fmt.subslot) * fmt.channels;
-        const size_t rawCap = std::max<size_t>(static_cast<size_t>(fmt.sampleRate) * fBytes, 768 * 1024);
+        const size_t oneSecond = static_cast<size_t>(fmt.sampleRate) * fBytes;
+        const size_t rawCap = std::clamp<size_t>(oneSecond, 768 * 1024, 2 * 1024 * 1024);
         return (rawCap / fBytes) * fBytes;
     }
 
@@ -1297,6 +1347,7 @@ class Output {
         state.draining.store(false, std::memory_order_release);
         state.stopRequested.store(false, std::memory_order_release);
         state.flushed = state.flush;
+        state.workPeakNs.store(0, std::memory_order_relaxed);
         for (auto &stat : state.stats) stat.store(0, std::memory_order_relaxed);
     }
 
@@ -1310,6 +1361,7 @@ public:
         auto result = opened.get_future();
         worker = std::thread([this, fd, candidates = std::move(candidates), opened = std::move(opened)]() mutable {
             pthread_setname_np(pthread_self(), "ReChordUsbOut");
+            workerTid.store(static_cast<int>(gettid()), std::memory_order_release);
             if (setpriority(PRIO_PROCESS, 0, -19) != 0 && setpriority(PRIO_PROCESS, 0, -16) != 0) {
                 __android_log_print(ANDROID_LOG_WARN, "ReChordUsb", "Could not raise USB worker priority: errno=%d", errno);
             }
@@ -1383,7 +1435,11 @@ public:
 
     ~Output() { close(); }
 
-    // Nonblocking: takes what fits in the bounded queue (about 600 ms).
+    int tid() const { return workerTid.load(std::memory_order_acquire); }
+
+    int64_t takeWorkPeakNs() { return state.workPeakNs.exchange(0, std::memory_order_relaxed); }
+
+    // Nonblocking: takes what fits in the bounded ring (768 KiB to 2 MiB).
     int write(const uint8_t *data, size_t size) {
         require(size <= 256 * 1024 && size % frameBytes == 0, "Invalid USB frame buffer");
         std::lock_guard<std::mutex> lock(state.mutex);
@@ -1592,6 +1648,12 @@ JNIEXPORT void JNICALL JNI_USB(retune)(JNIEnv *env, jobject, jlong handle, jintA
 }
 JNIEXPORT jint JNICALL JNI_USB(chosen)(JNIEnv *env, jobject, jlong handle) {
     try { return get(handle)->chosen; } catch (const std::exception &e) { report(env, e); return -1; }
+}
+JNIEXPORT jint JNICALL JNI_USB(workerTid)(JNIEnv *, jobject, jlong handle) {
+    try { return static_cast<jint>(get(handle)->tid()); } catch (const std::exception &) { return 0; }
+}
+JNIEXPORT jlong JNICALL JNI_USB(workNs)(JNIEnv *, jobject, jlong handle) {
+    try { return static_cast<jlong>(get(handle)->takeWorkPeakNs()); } catch (const std::exception &) { return 0; }
 }
 JNIEXPORT jint JNICALL JNI_USB(capacity)(JNIEnv *env, jobject, jlong handle) {
     try { return static_cast<jint>(get(handle)->capacityFrames()); } catch (const std::exception &e) { report(env, e); return 0; }

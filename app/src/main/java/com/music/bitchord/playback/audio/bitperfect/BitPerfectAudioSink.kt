@@ -736,7 +736,8 @@ internal class BitPerfectAudioSink(
     private fun open(input: Input) {
         if (!audioPriorityRaised) {
             audioPriorityRaised = true
-            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
+                .onFailure { runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) } }
         }
         val active = try {
             outputs.open(input.sampleRate, input.channelCount, input.sourceBits, this)
