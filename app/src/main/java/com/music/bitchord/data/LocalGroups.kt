@@ -832,6 +832,12 @@ internal fun List<LocalGroup>.sortedLocalGroups(
         LocalMusicSort.SAMPLE_RATE_ASC -> map { g -> g to (g.songs.mapNotNull { it.localSampleRateHz }.minOrNull() ?: Int.MAX_VALUE) }
             .sortedWith(compareBy<Pair<LocalGroup, Int>> { it.second }.thenComparator { a, b -> byTitle.compare(a.first, b.first) })
             .map { it.first }
+        LocalMusicSort.TRACK_COUNT_DESC -> sortedWith(
+            compareByDescending<LocalGroup> { it.songs.size }.then(byTitle),
+        )
+        LocalMusicSort.TRACK_COUNT_ASC -> sortedWith(
+            compareBy<LocalGroup> { it.songs.size }.then(byTitle),
+        )
         LocalMusicSort.DATE_ADDED, LocalMusicSort.DATE_ADDED_OLDEST -> {
             val dated = map { group ->
                 val newest = group.songs.mapNotNull { song ->
@@ -924,10 +930,11 @@ fun List<Song>.sortedForLibrary(order: LocalMusicSort): List<Song> {
                 .thenBy { it.localBitsPerSample ?: Int.MAX_VALUE }
                 .then(byTitle).thenBy { it.videoId },
         )
+        LocalMusicSort.TRACK_COUNT_DESC, LocalMusicSort.TRACK_COUNT_ASC -> sortedWith(byTitle.thenBy { it.videoId })
     }
 }
 
-private fun parseDurationSeconds(text: String?): Int? {
+internal fun parseDurationSeconds(text: String?): Int? {
     if (text.isNullOrBlank()) return null
     val parts = text.trim().split(':').mapNotNull { it.toIntOrNull() }
     return when (parts.size) {

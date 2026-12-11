@@ -1609,6 +1609,7 @@
     <string name="sort_year">Year</string>
     <string name="sort_duration">Duration</string>
     <string name="sort_sample_rate_label">Sample rate</string>
+    <string name="sort_track_count">Track count</string>
     <string name="local_disc_header">Disc %1$d</string>
     <string name="local_open_folder">Open folder</string>
     <string name="export_playlist">Export playlist (.m3u8)</string>

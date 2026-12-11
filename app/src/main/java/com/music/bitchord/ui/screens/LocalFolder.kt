@@ -256,20 +256,33 @@ enum class LocalFolderTab {
                 LocalMusicSort.YEAR_ASC,
                 LocalMusicSort.DATE_ADDED,
                 LocalMusicSort.DATE_ADDED_OLDEST,
+                LocalMusicSort.TRACK_COUNT_DESC,
+                LocalMusicSort.TRACK_COUNT_ASC,
             )
             ARTISTS, ALBUM_ARTISTS, GENRES, FOLDERS -> listOf(
                 LocalMusicSort.TITLE_ASC,
                 LocalMusicSort.TITLE_DESC,
                 LocalMusicSort.DATE_ADDED,
                 LocalMusicSort.DATE_ADDED_OLDEST,
+                LocalMusicSort.TRACK_COUNT_DESC,
+                LocalMusicSort.TRACK_COUNT_ASC,
             )
             YEARS -> listOf(
                 LocalMusicSort.YEAR_DESC,
                 LocalMusicSort.YEAR_ASC,
                 LocalMusicSort.DATE_ADDED,
                 LocalMusicSort.DATE_ADDED_OLDEST,
+                LocalMusicSort.TRACK_COUNT_DESC,
+                LocalMusicSort.TRACK_COUNT_ASC,
             )
-            PLAYLISTS -> listOf(LocalMusicSort.TITLE_ASC, LocalMusicSort.TITLE_DESC)
+            PLAYLISTS -> listOf(
+                LocalMusicSort.TITLE_ASC,
+                LocalMusicSort.TITLE_DESC,
+                LocalMusicSort.DATE_ADDED,
+                LocalMusicSort.DATE_ADDED_OLDEST,
+                LocalMusicSort.TRACK_COUNT_DESC,
+                LocalMusicSort.TRACK_COUNT_ASC,
+            )
             RECENTLY_ADDED -> listOf(
                 LocalMusicSort.DATE_ADDED,
                 LocalMusicSort.DATE_ADDED_OLDEST,
@@ -2219,4 +2232,5 @@ internal fun LocalMusicSort.localizedLabel(): String = when (this) {
     LocalMusicSort.DURATION_ASC -> stringResource(R.string.sort_duration_shortest)
     LocalMusicSort.FILENAME_ASC, LocalMusicSort.FILENAME_DESC -> stringResource(R.string.sort_filename)
     LocalMusicSort.SAMPLE_RATE_DESC, LocalMusicSort.SAMPLE_RATE_ASC -> stringResource(R.string.sort_sample_rate_label)
+    LocalMusicSort.TRACK_COUNT_DESC, LocalMusicSort.TRACK_COUNT_ASC -> stringResource(R.string.sort_track_count)
 }

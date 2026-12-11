@@ -931,17 +931,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * — a local page, an auto-playlist, a generated mix — and the UI has no
      * control on it to have been tapped, so this is a no-op rather than a guess.
      */
+    private val libraryTogglesInFlight = HashSet<String>()
+
     fun toggleLibrary(browseId: String) {
         if (!requireSignIn()) return
-        val current = _detailStack.value.firstOrNull { it.browseId == browseId }?.library ?: return
+        if (!libraryTogglesInFlight.add(browseId)) return
+        val current = _detailStack.value.firstOrNull { it.browseId == browseId }?.library ?: run {
+            libraryTogglesInFlight.remove(browseId)
+            return
+        }
         val target = !current.saved
+        val nextState = LibraryState(current.playlistId, target)
+        val cacheListener = playlistCacheListener()?.takeIf { PlaylistSnapshotCache.isPlaylist(browseId) }
+        cacheListener?.let { PlaylistSnapshotCache.setPendingLibraryState(it, browseId, nextState) }
         setSavedOnPage(browseId, target)
         viewModelScope.launch {
-            if (YtMusicRepository.setSaved(current.playlistId, target).isSuccess) {
-                // The Library tab's Albums/Playlists shelf is now out of date.
-                libraryStale = true
-            } else {
-                setSavedOnPage(browseId, current.saved)
+            try {
+                if (YtMusicRepository.setSaved(current.playlistId, target).isSuccess) {
+                    // The Library tab's Albums/Playlists shelf is now out of date.
+                    libraryStale = true
+                    cacheListener?.let { listener ->
+                        PlaylistSnapshotCache.updateLibraryState(
+                            getApplication(),
+                            listener,
+                            browseId,
+                            nextState,
+                        )
+                    }
+                } else {
+                    cacheListener?.let { PlaylistSnapshotCache.clearPendingLibraryState(it, browseId, nextState) }
+                    setSavedOnPage(browseId, current.saved)
+                }
+            } finally {
+                libraryTogglesInFlight.remove(browseId)
             }
         }
     }
@@ -2021,9 +2043,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             val subtitle = if (update.complete) {
                                 update.subtitle?.takeIf(String::isNotBlank) ?: page.subtitle
                             } else page.subtitle
+                            val library = if (update.complete) {
+                                update.library ?: page.library
+                            } else page.library
                             if (update.complete && page.continuation == null &&
                                 existing == presentedSongs && art == page.thumbnailUrl &&
-                                title == page.title && subtitle == page.subtitle) page
+                                title == page.title && subtitle == page.subtitle &&
+                                library == page.library) page
                             else page.copy(
                                 songs = if (presentedSongs.isEmpty()) UiState.Error(text(R.string.no_tracks_here))
                                     else UiState.Success(presentedSongs.withArtwork(art)),
@@ -2031,6 +2057,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 thumbnailUrl = art,
                                 title = title,
                                 subtitle = subtitle,
+                                library = library,
                             )
                         }
                     }
@@ -3602,13 +3629,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 cachedPlaylist.owned?.let { setPlaylistOwned(browseId, it) }
                 val orderedSongs = applyLikedOrderIfNeeded(browseId, playlistListener, cachedPlaylist.songs)
                 _detailStack.value = _detailStack.value.map { current ->
-                    if (current.browseId != browseId || current.songs !is UiState.Loading) current
-                    else current.copy(
+                    if (current.browseId != browseId) current
+                    else if (current.songs !is UiState.Loading) {
+                        val hydratedLibrary = cachedPlaylist.library ?: current.library
+                        if (hydratedLibrary == current.library) current else current.copy(library = hydratedLibrary)
+                    } else current.copy(
                         songs = if (orderedSongs.isEmpty()) UiState.Error(text(R.string.no_tracks_here))
                             else UiState.Success(orderedSongs.withArtwork(current.thumbnailUrl)),
                         title = if (current.title.isBlank()) cachedPlaylist.title ?: current.title else current.title,
                         subtitle = if (current.subtitle.isBlank()) cachedPlaylist.subtitle ?: current.subtitle else current.subtitle,
                         thumbnailUrl = cachedPlaylist.thumbnailUrl?.takeIf(String::isNotBlank) ?: current.thumbnailUrl,
+                        library = cachedPlaylist.library ?: current.library,
                         continuation = null,
                     )
                 }

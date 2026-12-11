@@ -6105,6 +6105,8 @@ private fun BitChordApp(
             FrostedSortMenu(
                 hazeState = hazeState,
                 selected = songSort,
+                isLocalRelease = detail?.browseId?.startsWith("local:") == true,
+                isAlbum = detail?.type == BrowseType.ALBUM,
                 // Only a page whose files carry track tags — a local album —
                 // has anything to sort by track number.
                 offerTrackNumber = (detail?.songs as? UiState.Success)?.data
@@ -6616,10 +6618,23 @@ private fun FrostedLibrarySortMenu(
 private fun FrostedSortMenu(
     hazeState: HazeState,
     selected: SongSort,
+    isLocalRelease: Boolean,
+    isAlbum: Boolean,
     offerTrackNumber: Boolean,
     onSelect: (SongSort, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val baseSpecs = when {
+        isLocalRelease && isAlbum -> LOCAL_ALBUM_SORT_SPECS
+        isLocalRelease -> LOCAL_PLAYLIST_SORT_SPECS
+        isAlbum -> ONLINE_ALBUM_SORT_SPECS
+        else -> ONLINE_PLAYLIST_SORT_SPECS
+    }
+    // Preserve visibility of any previously saved sort option that is outside this page's default set.
+    val extraSpec = ALL_SONG_SORT_SPECS.firstOrNull { spec ->
+        (selected == spec.asc || selected == spec.desc) && spec !in baseSpecs
+    }
+    val specs = if (extraSpec != null) baseSpecs + extraSpec else baseSpecs
     FrostedMenuPanel(hazeState = hazeState, onDismiss = onDismiss) {
         FrostedMenuRow(
             label = stringResource(R.string.sort_default),
@@ -6633,26 +6648,25 @@ private fun FrostedSortMenu(
                 onClick = { onSelect(SongSort.TRACK_NUMBER, true) },
             )
         }
-        val titleActive = selected == SongSort.TITLE_ASC || selected == SongSort.TITLE_DESC
-        FrostedSortRow(
-            label = stringResource(R.string.sort_title),
-            active = titleActive,
-            ascending = selected != SongSort.TITLE_DESC,
-            onClick = {
-                val next = if (selected == SongSort.TITLE_ASC) SongSort.TITLE_DESC else SongSort.TITLE_ASC
-                onSelect(next, false)
-            },
-        )
-        val dateActive = selected == SongSort.DATE_ADDED_ASC || selected == SongSort.DATE_ADDED_DESC
-        FrostedSortRow(
-            label = stringResource(R.string.sort_date_added_toggle),
-            active = dateActive,
-            ascending = selected == SongSort.DATE_ADDED_ASC,
-            onClick = {
-                val next = if (selected == SongSort.DATE_ADDED_DESC) SongSort.DATE_ADDED_ASC else SongSort.DATE_ADDED_DESC
-                onSelect(next, false)
-            },
-        )
+        specs.forEach { row ->
+            val isActive = selected == row.asc || selected == row.desc
+            val isAsc = if (isActive) selected == row.asc else row.defaultOption == row.asc
+            FrostedSortRow(
+                label = stringResource(row.labelRes),
+                active = isActive,
+                ascending = isAsc,
+                onClick = {
+                    val next = if (!isActive) {
+                        row.defaultOption
+                    } else if (isAsc) {
+                        row.desc
+                    } else {
+                        row.asc
+                    }
+                    onSelect(next, false)
+                },
+            )
+        }
     }
 }
 
@@ -6942,6 +6956,60 @@ private data class CompactLocalSortSpec(
     val defaultOption: LocalMusicSort,
 )
 
+private data class CompactSongSortSpec(
+    val labelRes: Int,
+    val asc: SongSort,
+    val desc: SongSort,
+    val defaultOption: SongSort,
+)
+
+private val SONG_SORT_TITLE = CompactSongSortSpec(R.string.sort_title, SongSort.TITLE_ASC, SongSort.TITLE_DESC, SongSort.TITLE_ASC)
+private val SONG_SORT_ARTIST = CompactSongSortSpec(R.string.sort_artist, SongSort.ARTIST_ASC, SongSort.ARTIST_DESC, SongSort.ARTIST_ASC)
+private val SONG_SORT_ALBUM = CompactSongSortSpec(R.string.sort_album, SongSort.ALBUM_ASC, SongSort.ALBUM_DESC, SongSort.ALBUM_ASC)
+private val SONG_SORT_YEAR = CompactSongSortSpec(R.string.sort_year, SongSort.YEAR_ASC, SongSort.YEAR_DESC, SongSort.YEAR_DESC)
+private val SONG_SORT_DATE_ADDED = CompactSongSortSpec(R.string.sort_date_added_toggle, SongSort.DATE_ADDED_ASC, SongSort.DATE_ADDED_DESC, SongSort.DATE_ADDED_DESC)
+private val SONG_SORT_DURATION = CompactSongSortSpec(R.string.sort_duration, SongSort.DURATION_ASC, SongSort.DURATION_DESC, SongSort.DURATION_DESC)
+private val SONG_SORT_FILENAME = CompactSongSortSpec(R.string.sort_filename, SongSort.FILENAME_ASC, SongSort.FILENAME_DESC, SongSort.FILENAME_ASC)
+private val SONG_SORT_SAMPLE_RATE = CompactSongSortSpec(R.string.sort_sample_rate_label, SongSort.SAMPLE_RATE_ASC, SongSort.SAMPLE_RATE_DESC, SongSort.SAMPLE_RATE_DESC)
+
+private val ALL_SONG_SORT_SPECS = listOf(
+    SONG_SORT_TITLE,
+    SONG_SORT_ARTIST,
+    SONG_SORT_ALBUM,
+    SONG_SORT_YEAR,
+    SONG_SORT_DATE_ADDED,
+    SONG_SORT_DURATION,
+    SONG_SORT_FILENAME,
+    SONG_SORT_SAMPLE_RATE,
+)
+private val LOCAL_ALBUM_SORT_SPECS = listOf(
+    SONG_SORT_TITLE,
+    SONG_SORT_DURATION,
+    SONG_SORT_FILENAME,
+    SONG_SORT_SAMPLE_RATE,
+)
+private val LOCAL_PLAYLIST_SORT_SPECS = listOf(
+    SONG_SORT_TITLE,
+    SONG_SORT_ARTIST,
+    SONG_SORT_ALBUM,
+    SONG_SORT_YEAR,
+    SONG_SORT_DATE_ADDED,
+    SONG_SORT_DURATION,
+    SONG_SORT_FILENAME,
+    SONG_SORT_SAMPLE_RATE,
+)
+private val ONLINE_ALBUM_SORT_SPECS = listOf(
+    SONG_SORT_TITLE,
+    SONG_SORT_DURATION,
+)
+private val ONLINE_PLAYLIST_SORT_SPECS = listOf(
+    SONG_SORT_TITLE,
+    SONG_SORT_ARTIST,
+    SONG_SORT_ALBUM,
+    SONG_SORT_DATE_ADDED,
+    SONG_SORT_DURATION,
+)
+
 private val LOCAL_SORT_SPECS = listOf(
     CompactLocalSortSpec(R.string.sort_title, LocalMusicSort.TITLE_ASC, LocalMusicSort.TITLE_DESC, LocalMusicSort.TITLE_ASC),
     CompactLocalSortSpec(R.string.sort_artist, LocalMusicSort.ARTIST_ASC, LocalMusicSort.ARTIST_DESC, LocalMusicSort.ARTIST_ASC),
@@ -6951,6 +7019,7 @@ private val LOCAL_SORT_SPECS = listOf(
     CompactLocalSortSpec(R.string.sort_duration, LocalMusicSort.DURATION_ASC, LocalMusicSort.DURATION_DESC, LocalMusicSort.DURATION_DESC),
     CompactLocalSortSpec(R.string.sort_filename, LocalMusicSort.FILENAME_ASC, LocalMusicSort.FILENAME_DESC, LocalMusicSort.FILENAME_ASC),
     CompactLocalSortSpec(R.string.sort_sample_rate_label, LocalMusicSort.SAMPLE_RATE_ASC, LocalMusicSort.SAMPLE_RATE_DESC, LocalMusicSort.SAMPLE_RATE_DESC),
+    CompactLocalSortSpec(R.string.sort_track_count, LocalMusicSort.TRACK_COUNT_ASC, LocalMusicSort.TRACK_COUNT_DESC, LocalMusicSort.TRACK_COUNT_DESC),
 )
 
 /** Collapses ascending/descending [LocalMusicSort] pairs into one compact row per field. */

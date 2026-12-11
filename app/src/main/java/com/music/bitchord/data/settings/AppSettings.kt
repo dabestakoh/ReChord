@@ -201,6 +201,8 @@ enum class LocalMusicSort {
     FILENAME_DESC,
     SAMPLE_RATE_DESC,
     SAMPLE_RATE_ASC,
+    TRACK_COUNT_DESC,
+    TRACK_COUNT_ASC,
 }
 
 /** Whether Local Music uses the A–Z letter index rail or a continuous fast scroll bar. */
@@ -285,8 +287,20 @@ enum class SongSort {
     TRACK_NUMBER,
     TITLE_ASC,
     TITLE_DESC,
+    ARTIST_ASC,
+    ARTIST_DESC,
+    ALBUM_ASC,
+    ALBUM_DESC,
+    YEAR_DESC,
+    YEAR_ASC,
     DATE_ADDED_ASC,
     DATE_ADDED_DESC,
+    DURATION_DESC,
+    DURATION_ASC,
+    FILENAME_ASC,
+    FILENAME_DESC,
+    SAMPLE_RATE_DESC,
+    SAMPLE_RATE_ASC,
 }
 
 /**

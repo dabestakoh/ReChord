@@ -1625,6 +1625,7 @@
     <string name="sort_year">Năm</string>
     <string name="sort_duration">Thời lượng</string>
     <string name="sort_sample_rate_label">Tần số lấy mẫu</string>
+    <string name="sort_track_count">Số bài hát</string>
     <string name="local_disc_header">Đĩa %1$d</string>
     <string name="local_open_folder">Mở thư mục</string>
     <string name="export_playlist">Xuất danh sách phát (.m3u8)</string>

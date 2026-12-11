@@ -3,6 +3,7 @@ package com.music.bitchord
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.LocalPlayHistory
 import com.music.bitchord.data.sortedForLibrary
+import com.music.bitchord.data.sortedLocalGroups
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.LocalMusicSort
@@ -375,6 +376,28 @@ class LocalGroupsTest {
         assertEquals(
             listOf("art://4b", "art://2", "art://5", "art://3"),
             LocalGroups.latestUniqueCovers(tracks, byDateAdded = true, limit = 4),
+        )
+    }
+
+    @Test
+    fun sortedLocalGroups_supportsTrackCountDescendingAndAscending() {
+        val tracks = listOf(
+            song("1", "T1", artist = "Small", album = "One"),
+            song("2", "T2", artist = "Big", album = "Three"),
+            song("3", "T3", artist = "Big", album = "Three"),
+            song("4", "T4", artist = "Big", album = "Three"),
+            song("5", "T5", artist = "Mid", album = "Two"),
+            song("6", "T6", artist = "Mid", album = "Two"),
+        )
+        val groups = LocalGroups.albumsOf("local:all", tracks, emptyList())
+        val alphabet = com.music.bitchord.data.LocalAlphabet(java.util.Locale.US, ignoreThe = false)
+        assertEquals(
+            listOf("Three", "Two", "One"),
+            groups.sortedLocalGroups(LocalMusicSort.TRACK_COUNT_DESC, alphabet).map { it.title },
+        )
+        assertEquals(
+            listOf("One", "Two", "Three"),
+            groups.sortedLocalGroups(LocalMusicSort.TRACK_COUNT_ASC, alphabet).map { it.title },
         )
     }
 }

@@ -1686,6 +1686,7 @@
     <string name="sort_year">Año</string>
     <string name="sort_duration">Duración</string>
     <string name="sort_sample_rate_label">Frecuencia de muestreo</string>
+    <string name="sort_track_count">Número de pistas</string>
     <string name="local_disc_header">Disco %1$d</string>
     <string name="local_open_folder">Abrir carpeta</string>
     <string name="export_playlist">Exportar lista (.m3u8)</string>

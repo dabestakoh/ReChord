@@ -5,6 +5,7 @@ import android.util.AtomicFile
 import android.util.Log
 import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.model.ArtistRef
+import com.music.bitchord.data.model.LibraryState
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.playlist.PlaylistIndexBuilder
@@ -70,6 +71,7 @@ object PlaylistSnapshotCache {
         val subtitle: String? = null,
         val thumbnailUrl: String? = null,
         val owned: Boolean? = null,
+        val library: LibraryState? = null,
     )
     data class Update(
         val listener: String,
@@ -82,6 +84,7 @@ object PlaylistSnapshotCache {
         val title: String? = null,
         val subtitle: String? = null,
         val thumbnailUrl: String? = null,
+        val library: LibraryState? = null,
         val addedVideoIds: Set<String> = emptySet(),
         val removedVideoIds: Set<String> = emptySet(),
     )
@@ -95,6 +98,28 @@ object PlaylistSnapshotCache {
             size > maxMemoryEntries
     }
     private val locks = ConcurrentHashMap<Key, Any>()
+    /**
+     * Pending optimistic/confirmed library-state overrides per playlist so toggling +/✓
+     * during an active multi-page sync never discards the sync or flickers back to stale state.
+     */
+    private val libraryOverrides = ConcurrentHashMap<Key, LibraryState>()
+
+    /** Records an optimistic library toggle immediately before the network call starts. */
+    fun setPendingLibraryState(listener: String, browseId: String, library: LibraryState) {
+        libraryOverrides[Key(listener, browseId)] = library
+    }
+
+    /** Clears an optimistic library toggle if the network call fails and matches [expected]. */
+    fun clearPendingLibraryState(listener: String, browseId: String, expected: LibraryState) {
+        libraryOverrides.remove(Key(listener, browseId), expected)
+    }
+
+    internal fun effectiveLibraryState(
+        listener: String,
+        browseId: String,
+        serverLibrary: LibraryState?,
+        cachedLibrary: LibraryState?,
+    ): LibraryState? = libraryOverrides[Key(listener, browseId)] ?: serverLibrary ?: cachedLibrary
 
     fun configureMemoryLimit(maxEntries: Int) {
         val cap = maxEntries.coerceAtLeast(1)
@@ -282,15 +307,18 @@ object PlaylistSnapshotCache {
                 ?.let { it != cached.title } == true
             val headerSubtitleChanged = probe.header?.subtitle?.takeIf(String::isNotBlank)
                 ?.let { it != cached.subtitle } == true
+            val headerLibrary = effectiveLibraryState(key.listener, key.browseId, probe.library, cached.library)
+            val headerLibraryChanged = headerLibrary != cached.library
 
             if (!checkOnReturn && !metadataChanged && !firstPageChanged) {
-                // Even if track list is unchanged, apply refreshed collage art / title / subtitle from Page 1.
-                if (headerArtChanged || headerTitleChanged || headerSubtitleChanged) {
+                // Even if track list is unchanged, apply refreshed collage art / title / subtitle / library from Page 1.
+                if (headerArtChanged || headerTitleChanged || headerSubtitleChanged || headerLibraryChanged) {
                     val refreshed = cached.copy(
                         title = probe.header?.title?.takeIf(String::isNotBlank) ?: cached.title,
                         subtitle = probe.header?.subtitle?.takeIf(String::isNotBlank) ?: cached.subtitle,
                         thumbnailUrl = probe.header?.thumbnailUrl?.takeIf(String::isNotBlank) ?: cached.thumbnailUrl,
                         owned = probe.owned ?: cached.owned,
+                        library = headerLibrary,
                     )
                     val written = withContext(Dispatchers.IO) {
                         synchronized(lock(key)) {
@@ -308,6 +336,7 @@ object PlaylistSnapshotCache {
                             complete = true, owned = refreshed.owned,
                             title = refreshed.title, subtitle = refreshed.subtitle,
                             thumbnailUrl = refreshed.thumbnailUrl,
+                            library = refreshed.library,
                         ))
                     }
                 }
@@ -332,6 +361,7 @@ object PlaylistSnapshotCache {
                         subtitle = probe.header?.subtitle?.takeIf(String::isNotBlank) ?: cached.subtitle,
                         thumbnailUrl = probe.header?.thumbnailUrl?.takeIf(String::isNotBlank) ?: cached.thumbnailUrl,
                         owned = probe.owned ?: cached.owned,
+                        library = effectiveLibraryState(key.listener, key.browseId, probe.library, cached.library),
                     )
                     val headDelta = withContext(Dispatchers.IO) {
                         synchronized(lock(key)) {
@@ -346,7 +376,8 @@ object PlaylistSnapshotCache {
                                     previous.owned != headSnapshot.owned ||
                                     previous.title != headSnapshot.title ||
                                     previous.subtitle != headSnapshot.subtitle ||
-                                    previous.thumbnailUrl != headSnapshot.thumbnailUrl
+                                    previous.thumbnailUrl != headSnapshot.thumbnailUrl ||
+                                    previous.library != headSnapshot.library
                                 writeLocked(context, key, headSnapshot)
                                 Triple(visibleChange, nextIds - prevIds, prevIds - nextIds)
                             }
@@ -360,6 +391,7 @@ object PlaylistSnapshotCache {
                             title = headSnapshot.title,
                             subtitle = headSnapshot.subtitle,
                             thumbnailUrl = headSnapshot.thumbnailUrl,
+                            library = headSnapshot.library,
                             addedVideoIds = headDelta.second,
                             removedVideoIds = headDelta.third,
                         ))
@@ -416,6 +448,7 @@ object PlaylistSnapshotCache {
             subtitle = first.header?.subtitle ?: cached?.subtitle,
             thumbnailUrl = first.header?.thumbnailUrl ?: cached?.thumbnailUrl,
             owned = first.owned ?: cached?.owned,
+            library = effectiveLibraryState(key.listener, key.browseId, first.library, cached?.library),
         )
         val changeResult = withContext(Dispatchers.IO) {
             synchronized(lock(key)) {
@@ -432,7 +465,8 @@ object PlaylistSnapshotCache {
                         previous.owned != newSnapshot.owned ||
                         previous.title != newSnapshot.title ||
                         previous.subtitle != newSnapshot.subtitle ||
-                        previous.thumbnailUrl != newSnapshot.thumbnailUrl
+                        previous.thumbnailUrl != newSnapshot.thumbnailUrl ||
+                        previous.library != newSnapshot.library
                     writeLocked(context, key, newSnapshot)
                     Triple(visibleChange, nextIds - prevIds, prevIds - nextIds)
                 }
@@ -449,6 +483,7 @@ object PlaylistSnapshotCache {
                 title = newSnapshot.title,
                 subtitle = newSnapshot.subtitle,
                 thumbnailUrl = newSnapshot.thumbnailUrl,
+                library = newSnapshot.library,
                 addedVideoIds = changeResult.second,
                 removedVideoIds = changeResult.third,
             ))
@@ -500,6 +535,7 @@ object PlaylistSnapshotCache {
                 title = updated.title,
                 subtitle = updated.subtitle,
                 thumbnailUrl = updated.thumbnailUrl,
+                library = updated.library,
                 addedVideoIds = addedIds,
                 removedVideoIds = removedIds,
             ))
@@ -549,6 +585,52 @@ object PlaylistSnapshotCache {
                 title = updated.title,
                 subtitle = updated.subtitle,
                 thumbnailUrl = updated.thumbnailUrl,
+                library = updated.library,
+            ))
+        }
+    }
+
+    /**
+     * Persists a confirmed Add/Remove Library toggle immediately into the cached snapshot
+     * without bumping the sync revision, so an in-flight multi-page load is never discarded.
+     */
+    fun updateLibraryState(
+        context: Context,
+        listener: String,
+        browseId: String,
+        library: LibraryState,
+    ): Job {
+        val key = Key(listener, browseId)
+        libraryOverrides[key] = library
+        return scope.launch {
+            if (activeListener(context) != key.listener) return@launch
+            val updated: Snapshot
+            synchronized(lock(key)) {
+                val current = readLocked(context, key)
+                if (current == null) {
+                    // First-load sync has not finished writing yet; leave libraryOverrides intact
+                    // so the completing sync persists this confirmed state automatically.
+                    return@launch
+                }
+                if (current.library == library) {
+                    libraryOverrides.remove(key, library)
+                    return@launch
+                }
+                updated = current.copy(library = library)
+                writeLocked(context, key, updated)
+                libraryOverrides.remove(key, library)
+            }
+            updatesFlow.emit(Update(
+                listener = listener,
+                browseId = browseId,
+                songs = updated.songs,
+                continuation = null,
+                complete = true,
+                owned = updated.owned,
+                title = updated.title,
+                subtitle = updated.subtitle,
+                thumbnailUrl = updated.thumbnailUrl,
+                library = updated.library,
             ))
         }
     }
@@ -636,28 +718,52 @@ object PlaylistSnapshotCache {
     private fun lock(key: Key): Any = locks.computeIfAbsent(key) { Any() }
     private fun revision(key: Key) = revisions.computeIfAbsent(key) { AtomicLong() }
 
+    internal fun encodeSnapshotJson(listener: String, browseId: String, snapshot: Snapshot): String =
+        json.encodeToString(
+            StoredSnapshot(
+                listener = listener,
+                browseId = browseId,
+                checkedAt = snapshot.checkedAt,
+                title = snapshot.title,
+                subtitle = snapshot.subtitle,
+                thumbnailUrl = snapshot.thumbnailUrl,
+                owned = snapshot.owned,
+                libraryPlaylistId = snapshot.library?.playlistId,
+                librarySaved = snapshot.library?.saved,
+                songs = snapshot.songs.map(StoredSong::from),
+            ),
+        )
+
+    internal fun decodeSnapshotJson(raw: String, expectedListener: String, expectedBrowseId: String): Snapshot? {
+        val stored = json.decodeFromString<StoredSnapshot>(raw)
+        if (stored.schema != SCHEMA || stored.listener != expectedListener ||
+            stored.browseId != expectedBrowseId
+        ) return null
+        val decoded = stored.songs.map { it.toSong() }
+        val ordered = if (decoded.any { it.playlistAddedOrdinal == null }) {
+            preservePlaylistAddedOrder(decoded, decoded)
+        } else decoded
+        val library = stored.libraryPlaylistId?.takeIf(String::isNotBlank)?.let { id ->
+            stored.librarySaved?.let { saved -> LibraryState(id, saved) }
+        }
+        return Snapshot(
+            songs = ordered,
+            checkedAt = stored.checkedAt,
+            title = stored.title,
+            subtitle = stored.subtitle,
+            thumbnailUrl = stored.thumbnailUrl,
+            owned = stored.owned,
+            library = library,
+        )
+    }
+
     private fun readLocked(context: Context, key: Key): Snapshot? {
         memoryGet(key)?.let { return it }
         val file = fileFor(context, key)
         if (!file.exists() || (file.length() <= 0L || file.length() > MAX_SNAPSHOT_BYTES)) return null
         return runCatching {
             val raw = AtomicFile(file).openRead().bufferedReader().use { it.readText() }
-            val stored = json.decodeFromString<StoredSnapshot>(raw)
-            if (stored.schema != SCHEMA || stored.listener != key.listener ||
-                stored.browseId != key.browseId
-            ) return null
-            val decoded = stored.songs.map { it.toSong() }
-            val ordered = if (decoded.any { it.playlistAddedOrdinal == null }) {
-                preservePlaylistAddedOrder(decoded, decoded)
-            } else decoded
-            val snapshot = Snapshot(
-                songs = ordered,
-                checkedAt = stored.checkedAt,
-                title = stored.title,
-                subtitle = stored.subtitle,
-                thumbnailUrl = stored.thumbnailUrl,
-                owned = stored.owned,
-            )
+            val snapshot = decodeSnapshotJson(raw, key.listener, key.browseId) ?: return null
             memoryPut(key, snapshot)
             file.setLastModified(System.currentTimeMillis())
             snapshot
@@ -665,16 +771,7 @@ object PlaylistSnapshotCache {
     }
 
     private fun writeLocked(context: Context, key: Key, snapshot: Snapshot) {
-        val raw = json.encodeToString(StoredSnapshot(
-            listener = key.listener,
-            browseId = key.browseId,
-            checkedAt = snapshot.checkedAt,
-            title = snapshot.title,
-            subtitle = snapshot.subtitle,
-            thumbnailUrl = snapshot.thumbnailUrl,
-            owned = snapshot.owned,
-            songs = snapshot.songs.map(StoredSong::from),
-        ))
+        val raw = encodeSnapshotJson(key.listener, key.browseId, snapshot)
         val bytes = raw.toByteArray(Charsets.UTF_8)
         if (bytes.size > MAX_SNAPSHOT_BYTES) return
         val atomic = AtomicFile(fileFor(context, key))
@@ -722,6 +819,8 @@ object PlaylistSnapshotCache {
         val subtitle: String? = null,
         val thumbnailUrl: String? = null,
         val owned: Boolean? = null,
+        val libraryPlaylistId: String? = null,
+        val librarySaved: Boolean? = null,
         val songs: List<StoredSong>,
     )
     @Serializable

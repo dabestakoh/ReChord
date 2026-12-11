@@ -261,4 +261,54 @@ class DetailScreenQueueTest {
             rows.sortedForDetail(SongSort.DATE_ADDED_ASC).map { it.videoId })
     }
 
+    @Test
+    fun `track number sort groups multi-disc albums by disc before track number`() {
+        val rows = listOf(
+            testSong("d2t1").copy(localDiscNumber = 2, trackNumber = 1),
+            testSong("untagged").copy(localDiscNumber = null, trackNumber = null),
+            testSong("d1t2").copy(localDiscNumber = 1, trackNumber = 2),
+            testSong("d1t1").copy(localDiscNumber = 1, trackNumber = 1),
+            testSong("d2t2").copy(localDiscNumber = 2, trackNumber = 2),
+        )
+        assertEquals(
+            listOf("d1t1", "d1t2", "d2t1", "d2t2", "untagged"),
+            rows.sortedForDetail(SongSort.TRACK_NUMBER).map { it.videoId },
+        )
+    }
+
+    @Test
+    fun `sortedForDetail supports artist album year duration filename and sample rate`() {
+        val s1 = testSong("1", title = "A", artist = "Beta", album = "Zoo").copy(
+            localYear = 2020,
+            durationText = "2:00",
+            localPath = "/music/b.flac",
+            localSampleRateHz = 44_100,
+        )
+        val s2 = testSong("2", title = "B", artist = "Alpha", album = "Apple").copy(
+            localYear = 2024,
+            durationText = "5:30",
+            localPath = "/music/a.flac",
+            localSampleRateHz = 192_000,
+        )
+        val s3 = testSong("3", title = "C", artist = "Gamma", album = null).copy(
+            localYear = null,
+            durationText = null,
+            localPath = "/music/c.flac",
+            localSampleRateHz = null,
+        )
+        val all = listOf(s1, s2, s3)
+        assertEquals(listOf("2", "1", "3"), all.sortedForDetail(SongSort.ARTIST_ASC).map { it.videoId })
+        assertEquals(listOf("3", "1", "2"), all.sortedForDetail(SongSort.ARTIST_DESC).map { it.videoId })
+        assertEquals(listOf("2", "1", "3"), all.sortedForDetail(SongSort.ALBUM_ASC).map { it.videoId })
+        assertEquals(listOf("1", "2", "3"), all.sortedForDetail(SongSort.ALBUM_DESC).map { it.videoId })
+        assertEquals(listOf("2", "1", "3"), all.sortedForDetail(SongSort.YEAR_DESC).map { it.videoId })
+        assertEquals(listOf("1", "2", "3"), all.sortedForDetail(SongSort.YEAR_ASC).map { it.videoId })
+        assertEquals(listOf("2", "1", "3"), all.sortedForDetail(SongSort.DURATION_DESC).map { it.videoId })
+        assertEquals(listOf("1", "2", "3"), all.sortedForDetail(SongSort.DURATION_ASC).map { it.videoId })
+        assertEquals(listOf("2", "1", "3"), all.sortedForDetail(SongSort.FILENAME_ASC).map { it.videoId })
+        assertEquals(listOf("3", "1", "2"), all.sortedForDetail(SongSort.FILENAME_DESC).map { it.videoId })
+        assertEquals(listOf("2", "1", "3"), all.sortedForDetail(SongSort.SAMPLE_RATE_DESC).map { it.videoId })
+        assertEquals(listOf("1", "2", "3"), all.sortedForDetail(SongSort.SAMPLE_RATE_ASC).map { it.videoId })
+    }
+
 }

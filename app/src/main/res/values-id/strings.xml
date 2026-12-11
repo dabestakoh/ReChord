@@ -1685,6 +1685,7 @@
     <string name="sort_year">Tahun</string>
     <string name="sort_duration">Durasi</string>
     <string name="sort_sample_rate_label">Sample rate</string>
+    <string name="sort_track_count">Jumlah lagu</string>
     <string name="local_disc_header">Disk %1$d</string>
     <string name="local_open_folder">Buka folder</string>
     <string name="export_playlist">Ekspor playlist (.m3u8)</string>

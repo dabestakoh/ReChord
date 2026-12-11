@@ -1685,6 +1685,7 @@
     <string name="sort_year">年份</string>
     <string name="sort_duration">时长</string>
     <string name="sort_sample_rate_label">采样率</string>
+    <string name="sort_track_count">曲目数</string>
     <string name="local_disc_header">碟片 %1$d</string>
     <string name="local_open_folder">打开文件夹</string>
     <string name="export_playlist">导出播放列表 (.m3u8)</string>

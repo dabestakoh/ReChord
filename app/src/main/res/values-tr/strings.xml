@@ -1671,6 +1671,7 @@
     <string name="sort_year">Yıl</string>
     <string name="sort_duration">Süre</string>
     <string name="sort_sample_rate_label">Örnekleme hızı</string>
+    <string name="sort_track_count">Parça sayısı</string>
     <string name="local_disc_header">Disk %1$d</string>
     <string name="local_open_folder">Klasörü aç</string>
     <string name="export_playlist">Çalma listesini dışa aktar (.m3u8)</string>

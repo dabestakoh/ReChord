@@ -1719,6 +1719,7 @@
     <string name="sort_year">שנה</string>
     <string name="sort_duration">משך</string>
     <string name="sort_sample_rate_label">קצב דגימה</string>
+    <string name="sort_track_count">מספר רצועות</string>
     <string name="local_disc_header">דיסק %1$d</string>
     <string name="local_open_folder">פתח תיקייה</string>
     <string name="export_playlist">ייצא רשימת השמעה (.m3u8)</string>

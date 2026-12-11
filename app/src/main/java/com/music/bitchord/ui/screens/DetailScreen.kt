@@ -650,7 +650,7 @@ fun DetailScreen(
             if (localPage && (ascending || descending)) source.sortedWith { a, b ->
                 if (ascending) trackAlphabet.compare(a.title, b.title) else trackAlphabet.compare(b.title, a.title)
             }
-            else if (folderSort != null) source.sortedForLibrary(folderSort) else source.sortedForDetail(songSort)
+            else if (folderSort != null) source.sortedForLibrary(folderSort) else source.sortedForDetail(songSort, trackAlphabet)
         }
     val scanProgress = if (folder?.onRefreshIndex != null) {
         val phases = remember {
@@ -2518,11 +2518,11 @@ private fun ReleaseHeader(
                     horizontalArrangement = Arrangement.spacedBy(RELEASE_ACTION_GAP),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (page.browseId.startsWith("local:")) {
-                        // Already on this device — a folder, a download, a local
-                        // playlist — so there is no library to add it to, and a
-                        // greyed-out plus would only promise one. Apple Music's
-                        // own pair for that case: Play and Shuffle, side by side.
+                    if (page.browseId.startsWith("local:") || (onToggleLibrary != null && page.library == null)) {
+                        // Either already on this device (folder, download, local playlist) or a
+                        // signed-in view that YouTube never offered to bookmark (own playlists,
+                        // Liked Music, auto-playlists, Spotify/WebDAV/SMB): show Play and Shuffle
+                        // cleanly side by side instead of a dead greyed-out plus button.
                         ActionPill(
                             icon = BitChordIcons.Play,
                             label = stringResource(R.string.play),
@@ -2718,33 +2718,99 @@ internal fun songSortForBrowseId(
     preferences: Map<String, SongSort>,
 ): SongSort = preferences[browseId] ?: SongSort.DEFAULT
 
-internal fun List<Song>.sortedForDetail(sort: SongSort): List<Song> = when (sort) {
-    SongSort.DEFAULT -> this
-    // Untagged rows go after the tagged ones, in the order they already had,
-    // rather than interleaving at the head; a page with no tags at all is
-    // left exactly as it came.
-    SongSort.TRACK_NUMBER -> if (none { it.trackNumber != null }) {
-        this
-    } else {
-        withIndex()
-            .sortedWith(
-                compareBy<IndexedValue<Song>> { (_, song) -> song.trackNumber ?: Int.MAX_VALUE }
-                    .thenBy { (position, _) -> position },
-            )
+internal fun List<Song>.sortedForDetail(
+    sort: SongSort,
+    alphabet: LocalAlphabet = LocalAlphabet(Locale.getDefault(), ignoreThe = false),
+): List<Song> {
+    val byTitle = Comparator<Song> { a, b -> alphabet.compare(a.title, b.title) }
+    return when (sort) {
+        SongSort.DEFAULT -> this
+        // Group multi-disc albums by disc number first, then track number.
+        // Untagged rows go after tagged ones in their original order.
+        SongSort.TRACK_NUMBER -> if (none { it.trackNumber != null }) {
+            this
+        } else {
+            withIndex()
+                .sortedWith(
+                    compareBy<IndexedValue<Song>> { (_, song) -> song.trackNumber == null }
+                        .thenBy { (_, song) -> song.localDiscNumber ?: 1 }
+                        .thenBy { (_, song) -> song.trackNumber ?: Int.MAX_VALUE }
+                        .thenBy { (position, _) -> position },
+                )
+                .map { it.value }
+        }
+        SongSort.TITLE_ASC -> sortedWith(byTitle.thenBy { it.videoId })
+        SongSort.TITLE_DESC -> sortedWith(byTitle.reversed().thenBy { it.videoId })
+        SongSort.ARTIST_ASC -> sortedWith(
+            Comparator<Song> { a, b -> alphabet.compare(a.artist, b.artist) }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        SongSort.ARTIST_DESC -> sortedWith(
+            Comparator<Song> { a, b -> alphabet.compare(b.artist, a.artist) }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        SongSort.ALBUM_ASC -> sortedWith(
+            compareBy<Song> { it.albumName.isNullOrBlank() }
+                .thenComparator { a, b -> alphabet.compare(a.albumName.orEmpty(), b.albumName.orEmpty()) }
+                .thenBy { it.localDiscNumber ?: 1 }
+                .thenBy { it.trackNumber ?: Int.MAX_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        SongSort.ALBUM_DESC -> sortedWith(
+            compareBy<Song> { it.albumName.isNullOrBlank() }
+                .thenComparator { a, b -> alphabet.compare(b.albumName.orEmpty(), a.albumName.orEmpty()) }
+                .thenBy { it.localDiscNumber ?: 1 }
+                .thenBy { it.trackNumber ?: Int.MAX_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        SongSort.YEAR_DESC -> sortedWith(
+            compareByDescending<Song> { it.localYear ?: Int.MIN_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        SongSort.YEAR_ASC -> sortedWith(
+            compareBy<Song> { it.localYear ?: Int.MAX_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        SongSort.DATE_ADDED_ASC -> withIndex()
+            .sortedWith(compareBy<IndexedValue<Song>> { (position, song) ->
+                song.playlistAddedOrdinal ?: song.localDateAddedSeconds ?: (size - position).toLong()
+            }.thenByDescending { it.index })
             .map { it.value }
+        SongSort.DATE_ADDED_DESC -> withIndex()
+            .sortedWith(compareByDescending<IndexedValue<Song>> { (position, song) ->
+                song.playlistAddedOrdinal ?: song.localDateAddedSeconds ?: (size - position).toLong()
+            }.thenBy { it.index })
+            .map { it.value }
+        SongSort.DURATION_DESC -> sortedWith(
+            compareByDescending<Song> { com.music.bitchord.data.parseDurationSeconds(it.durationText) ?: -1 }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        SongSort.DURATION_ASC -> sortedWith(
+            compareBy<Song> { com.music.bitchord.data.parseDurationSeconds(it.durationText) ?: Int.MAX_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        SongSort.FILENAME_ASC -> sortedWith(
+            compareBy<Song, String>(String.CASE_INSENSITIVE_ORDER) {
+                it.localPath?.substringAfterLast('/') ?: it.title
+            }.then(byTitle).thenBy { it.videoId },
+        )
+        SongSort.FILENAME_DESC -> sortedWith(
+            compareByDescending<Song, String>(String.CASE_INSENSITIVE_ORDER) {
+                it.localPath?.substringAfterLast('/') ?: it.title
+            }.then(byTitle).thenBy { it.videoId },
+        )
+        SongSort.SAMPLE_RATE_DESC -> sortedWith(
+            compareByDescending<Song> { it.localSampleRateHz ?: 0 }
+                .thenByDescending { it.localBitsPerSample ?: 0 }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        SongSort.SAMPLE_RATE_ASC -> sortedWith(
+            compareBy<Song> { (it.localSampleRateHz ?: 0) <= 0 }
+                .thenBy { it.localSampleRateHz ?: Int.MAX_VALUE }
+                .thenBy { it.localBitsPerSample ?: Int.MAX_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
     }
-    SongSort.TITLE_ASC -> sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
-    SongSort.TITLE_DESC -> sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.title })
-    SongSort.DATE_ADDED_ASC -> withIndex()
-        .sortedWith(compareBy<IndexedValue<Song>> { (position, song) ->
-            song.playlistAddedOrdinal ?: song.localDateAddedSeconds ?: (size - position).toLong()
-        }.thenByDescending { it.index })
-        .map { it.value }
-    SongSort.DATE_ADDED_DESC -> withIndex()
-        .sortedWith(compareByDescending<IndexedValue<Song>> { (position, song) ->
-            song.playlistAddedOrdinal ?: song.localDateAddedSeconds ?: (size - position).toLong()
-        }.thenBy { it.index })
-        .map { it.value }
 }
 
 /**
