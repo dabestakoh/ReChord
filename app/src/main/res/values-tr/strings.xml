@@ -167,6 +167,13 @@
     <string name="export_data_subtitle">Ayarlar ve dinleme geçmişi, tek bir JSON dosyası olarak</string>
     <string name="import_data">Verileri içe aktar</string>
     <string name="import_data_subtitle">Bu cihazdaki ayarları ve geçmişi değiştirir</string>
+    <string name="reset_listening_stats">Dinleme istatistiklerini sıfırla</string>
+    <string name="reset_listening_stats_subtitle">Bu cihazda saklanan tüm Replay istatistiklerini temizler</string>
+    <string name="reset_listening_stats_title">Dinleme istatistikleri sıfırlansın mı?</string>
+    <string name="reset_listening_stats_warning">Bu işlem, bu cihazda saklanan tüm ReChord Replay dinleme istatistiklerini kalıcı olarak siler. Şarkılarınız, çalma listeleriniz ve ayarlarınız etkilenmez.</string>
+    <string name="reset_listening_stats_include_local">Yerel müzik oynatma geçmişini de sıfırla</string>
+    <string name="reset_listening_stats_confirm">Sıfırla</string>
+    <string name="reset_listening_stats_done">Dinleme istatistikleri sıfırlandı</string>
     <string name="import_backup_title">Bir yedek içe aktarılsın mı?</string>
     <string name="choose_file">Dosya seç</string>
     <string name="top_artists">En çok dinlenen sanatçılar</string>

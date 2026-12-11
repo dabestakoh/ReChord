@@ -149,6 +149,13 @@
     <string name="export_data_subtitle">Pengaturan dan riwayat mendengarkan, sebagai satu file JSON</string>
     <string name="import_data">Impor data</string>
     <string name="import_data_subtitle">Mengganti pengaturan dan riwayat di perangkat ini</string>
+    <string name="reset_listening_stats">Atur ulang statistik mendengarkan</string>
+    <string name="reset_listening_stats_subtitle">Menghapus semua statistik Replay yang tersimpan di perangkat ini</string>
+    <string name="reset_listening_stats_title">Atur ulang statistik mendengarkan?</string>
+    <string name="reset_listening_stats_warning">Ini akan menghapus permanen semua statistik Replay ReChord yang tersimpan di perangkat ini. Lagu, daftar putar, dan pengaturan Anda tetap utuh.</string>
+    <string name="reset_listening_stats_include_local">Juga atur ulang riwayat putar Musik Lokal</string>
+    <string name="reset_listening_stats_confirm">Atur ulang</string>
+    <string name="reset_listening_stats_done">Statistik mendengarkan diatur ulang</string>
     <string name="import_backup_title">Impor cadangan?</string>
     <string name="choose_file">Pilih file</string>
     <string name="top_artists">Artis teratas</string>

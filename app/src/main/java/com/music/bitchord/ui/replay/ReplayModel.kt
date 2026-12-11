@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -76,9 +77,11 @@ fun rememberReplayState(active: Boolean, pageOpen: Boolean): Pair<ReplayState, (
     LaunchedEffect(active) {
         if (!active) return@LaunchedEffect
         // A directory listing, so off the composition's thread.
-        memberSince = withContext(Dispatchers.IO) {
-            ListeningStats.allMonths().firstOrNull()?.let {
-                "%02d/%02d".format(Locale.ROOT, it.monthValue, it.year % 100)
+        ListeningStats.changes.collectLatest {
+            memberSince = withContext(Dispatchers.IO) {
+                ListeningStats.allMonths().firstOrNull()?.let {
+                    "%02d/%02d".format(Locale.ROOT, it.monthValue, it.year % 100)
+                }
             }
         }
     }
@@ -87,9 +90,21 @@ fun rememberReplayState(active: Boolean, pageOpen: Boolean): Pair<ReplayState, (
         // Only the first read shows a spinner. Switching period must not blank
         // the charts for the beat it takes to merge the files — that reads as
         // the page breaking rather than as it answering a different question.
+        var seenChanges = ListeningStats.changes.value
         loading = summary == null
         summary = ListeningStats.summary(period)
         loading = false
+
+        // Explicit resets and imports refresh immediately without waiting for
+        // the artist-fact debounce window, including resets that landed mid-load.
+        launch {
+            ListeningStats.changes.collectLatest { rev ->
+                if (rev != seenChanges) {
+                    seenChanges = rev
+                    summary = ListeningStats.summary(period)
+                }
+            }
+        }
 
         // Artist pictures and pages arrive after the page has been built — see
         // [ArtistFacts.revision] — so the charts are rebuilt when they do.

@@ -154,6 +154,13 @@
     <string name="export_data_subtitle">सेटिंग्स और सुनने का इतिहास, एक JSON फ़ाइल के रूप में</string>
     <string name="import_data">डेटा इंपोर्ट करें</string>
     <string name="import_data_subtitle">इस डिवाइस की सेटिंग्स और इतिहास बदल देता है</string>
+    <string name="reset_listening_stats">सुनने के आँकड़े रीसेट करें</string>
+    <string name="reset_listening_stats_subtitle">इस डिवाइस पर सहेजे गए सभी Replay आँकड़े साफ़ करता है</string>
+    <string name="reset_listening_stats_title">सुनने के आँकड़े रीसेट करें?</string>
+    <string name="reset_listening_stats_warning">यह इस डिवाइस पर सहेजे गए सभी ReChord Replay आँकड़े स्थायी रूप से मिटा देगा। आपके गाने, प्लेलिस्ट और सेटिंग्स सुरक्षित रहेंगी।</string>
+    <string name="reset_listening_stats_include_local">लोकल संगीत प्ले इतिहास भी रीसेट करें</string>
+    <string name="reset_listening_stats_confirm">रीसेट करें</string>
+    <string name="reset_listening_stats_done">सुनने के आँकड़े रीसेट हो गए</string>
     <string name="import_backup_title">बैकअप इंपोर्ट करें?</string>
     <string name="choose_file">फ़ाइल चुनें</string>
     <string name="top_artists">टॉप कलाकार</string>

@@ -149,6 +149,13 @@
     <string name="export_data_subtitle">將設定和收聽記錄匯出為一個 JSON 檔案</string>
     <string name="import_data">匯入資料</string>
     <string name="import_data_subtitle">替換此裝置上的設定和記錄</string>
+    <string name="reset_listening_stats">重設聽歌統計</string>
+    <string name="reset_listening_stats_subtitle">清除此裝置上儲存的所有 Replay 統計資料</string>
+    <string name="reset_listening_stats_title">重設聽歌統計？</string>
+    <string name="reset_listening_stats_warning">這會永久清除此裝置上儲存的所有 ReChord Replay 聽歌統計與偏好記錄。您的歌曲、播放清單和設定不受影響。</string>
+    <string name="reset_listening_stats_include_local">同時重設本地音樂播放記錄</string>
+    <string name="reset_listening_stats_confirm">重設</string>
+    <string name="reset_listening_stats_done">已重設聽歌統計</string>
     <string name="import_backup_title">要匯入備份嗎？</string>
     <string name="choose_file">選擇檔案</string>
     <string name="top_artists">熱門藝人</string>

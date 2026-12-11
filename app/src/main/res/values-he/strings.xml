@@ -156,6 +156,13 @@
     <string name="export_data_subtitle">הגדרות והיסטוריית האזנה, כקובץ JSON אחד</string>
     <string name="import_data">ייבוא נתונים</string>
     <string name="import_data_subtitle">מחליף את ההגדרות וההיסטוריה במכשיר זה</string>
+    <string name="reset_listening_stats">איפוס סטטיסטיקות האזנה</string>
+    <string name="reset_listening_stats_subtitle">מוחק את כל סטטיסטיקות ה-Replay השמורות במכשיר זה</string>
+    <string name="reset_listening_stats_title">לאפס את סטטיסטיקות ההאזנה?</string>
+    <string name="reset_listening_stats_warning">פעולה זו מוחקת לצמיתות את כל סטטיסטיקות ההאזנה של ReChord Replay השמורות במכשיר זה. השירים, הפלייליסטים וההגדרות שלך לא ייפגעו.</string>
+    <string name="reset_listening_stats_include_local">אפס גם את היסטוריית ההשמעה של מוזיקה מקומית</string>
+    <string name="reset_listening_stats_confirm">איפוס</string>
+    <string name="reset_listening_stats_done">סטטיסטיקות ההאזנה אופסו</string>
     <string name="import_backup_title">לייבא גיבוי?</string>
     <string name="choose_file">בחירת קובץ</string>
     <string name="top_artists">האמנים המובילים</string>

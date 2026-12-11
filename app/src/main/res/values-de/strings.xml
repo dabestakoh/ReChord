@@ -154,6 +154,13 @@
     <string name="export_data_subtitle">Einstellungen und Hörverlauf als eine JSON-Datei</string>
     <string name="import_data">Daten importieren</string>
     <string name="import_data_subtitle">Ersetzt die Einstellungen und den Verlauf auf diesem Gerät</string>
+    <string name="reset_listening_stats">Hörstatistiken zurücksetzen</string>
+    <string name="reset_listening_stats_subtitle">Löscht alle auf diesem Gerät gespeicherten Replay-Statistiken</string>
+    <string name="reset_listening_stats_title">Hörstatistiken zurücksetzen?</string>
+    <string name="reset_listening_stats_warning">Dadurch werden alle auf diesem Gerät gespeicherten ReChord-Replay-Statistiken dauerhaft gelöscht. Deine Titel, Playlists und Einstellungen bleiben unverändert.</string>
+    <string name="reset_listening_stats_include_local">Auch Wiedergabeverlauf der lokalen Musik zurücksetzen</string>
+    <string name="reset_listening_stats_confirm">Zurücksetzen</string>
+    <string name="reset_listening_stats_done">Hörstatistiken zurückgesetzt</string>
     <string name="import_backup_title">Backup importieren?</string>
     <string name="choose_file">Datei auswählen</string>
     <string name="top_artists">Meistgehörte Künstler</string>

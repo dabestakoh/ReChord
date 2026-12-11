@@ -207,6 +207,13 @@
     <string name="export_data_subtitle">설정 및 재생 기록을 JSON 파일 하나로 내보냅니다</string>
     <string name="import_data">데이터 가져오기</string>
     <string name="import_data_subtitle">이 기기에서 설정 및 기록을 교체합니다</string>
+    <string name="reset_listening_stats">청취 통계 초기화</string>
+    <string name="reset_listening_stats_subtitle">이 기기에 저장된 모든 Replay 통계를 삭제합니다</string>
+    <string name="reset_listening_stats_title">청취 통계를 초기화할까요?</string>
+    <string name="reset_listening_stats_warning">이 기기에 저장된 모든 ReChord Replay 청취 통계와 취향 기록이 영구적으로 삭제됩니다. 곡, 재생목록 및 설정은 유지됩니다.</string>
+    <string name="reset_listening_stats_include_local">로컬 음악 재생 기록도 함께 초기화</string>
+    <string name="reset_listening_stats_confirm">초기화</string>
+    <string name="reset_listening_stats_done">청취 통계가 초기화되었습니다</string>
     <string name="import_backup_title">백업을 가져오시겠습니까?</string>
     <string name="choose_file">파일 선택</string>
     <string name="top_artists">상위 아티스트</string>

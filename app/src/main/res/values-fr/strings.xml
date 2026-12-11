@@ -155,6 +155,13 @@
     <string name="export_data_subtitle">Paramètres et historique d\'écoute, en un fichier JSON</string>
     <string name="import_data">Importer des données</string>
     <string name="import_data_subtitle">Remplace les paramètres et l\'historique sur cet appareil</string>
+    <string name="reset_listening_stats">Réinitialiser les statistiques d\'écoute</string>
+    <string name="reset_listening_stats_subtitle">Efface toutes les statistiques Replay stockées sur cet appareil</string>
+    <string name="reset_listening_stats_title">Réinitialiser les statistiques d\'écoute ?</string>
+    <string name="reset_listening_stats_warning">Cela efface définitivement toutes les statistiques Replay ReChord stockées sur cet appareil. Vos titres, playlists et paramètres restent intacts.</string>
+    <string name="reset_listening_stats_include_local">Réinitialiser aussi l\'historique de la musique locale</string>
+    <string name="reset_listening_stats_confirm">Réinitialiser</string>
+    <string name="reset_listening_stats_done">Statistiques d\'écoute réinitialisées</string>
     <string name="import_backup_title">Importer une sauvegarde ?</string>
     <string name="choose_file">Choisir un fichier</string>
     <string name="top_artists">Meilleurs artistes</string>

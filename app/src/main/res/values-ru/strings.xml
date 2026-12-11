@@ -164,6 +164,13 @@
     <string name="export_data_subtitle">Настройки и история прослушивания в одном файле JSON</string>
     <string name="import_data">Импорт данных</string>
     <string name="import_data_subtitle">Заменяет настройки и историю на этом устройстве</string>
+    <string name="reset_listening_stats">Сбросить статистику прослушивания</string>
+    <string name="reset_listening_stats_subtitle">Удаляет всю статистику Replay, сохранённую на этом устройстве</string>
+    <string name="reset_listening_stats_title">Сбросить статистику прослушивания?</string>
+    <string name="reset_listening_stats_warning">Это навсегда удалит всю статистику ReChord Replay, сохранённую на этом устройстве. Ваши треки, плейлисты и настройки останутся нетронутыми.</string>
+    <string name="reset_listening_stats_include_local">Также сбросить историю локальной музыки</string>
+    <string name="reset_listening_stats_confirm">Сбросить</string>
+    <string name="reset_listening_stats_done">Статистика прослушивания сброшена</string>
     <string name="import_backup_title">Импортировать резервную копию?</string>
     <string name="choose_file">Выбрать файл</string>
     <string name="top_artists">Топ исполнителей</string>

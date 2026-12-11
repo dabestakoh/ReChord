@@ -149,6 +149,13 @@
     <string name="export_data_subtitle">設定と再生履歴を1つのJSONファイルとして保存</string>
     <string name="import_data">データをインポート</string>
     <string name="import_data_subtitle">このデバイスの設定と履歴を置き換えます</string>
+    <string name="reset_listening_stats">再生統計をリセット</string>
+    <string name="reset_listening_stats_subtitle">このデバイスに保存されたReplay統計をすべて削除します</string>
+    <string name="reset_listening_stats_title">再生統計をリセットしますか？</string>
+    <string name="reset_listening_stats_warning">このデバイスに保存されたReChord Replayの再生統計と傾向履歴を完全に削除します。楽曲、プレイリスト、設定はそのまま残ります。</string>
+    <string name="reset_listening_stats_include_local">ローカル音楽の再生履歴もリセットする</string>
+    <string name="reset_listening_stats_confirm">リセット</string>
+    <string name="reset_listening_stats_done">再生統計をリセットしました</string>
     <string name="import_backup_title">バックアップをインポートしますか？</string>
     <string name="choose_file">ファイルを選択</string>
     <string name="top_artists">よく聴いたアーティスト</string>

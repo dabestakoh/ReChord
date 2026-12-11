@@ -219,6 +219,13 @@
     <string name="export_data_subtitle">Settings and listening history, as one JSON file</string>
     <string name="import_data">Import data</string>
     <string name="import_data_subtitle">Replaces the settings and history on this device</string>
+    <string name="reset_listening_stats">Reset listening stats</string>
+    <string name="reset_listening_stats_subtitle">Clears all Replay stats stored on this device</string>
+    <string name="reset_listening_stats_title">Reset listening stats?</string>
+    <string name="reset_listening_stats_warning">This permanently clears all ReChord Replay listening stats and taste history stored on this device. Your songs, playlists, and settings stay untouched.</string>
+    <string name="reset_listening_stats_include_local">Also reset Local Music play history</string>
+    <string name="reset_listening_stats_confirm">Reset</string>
+    <string name="reset_listening_stats_done">Listening stats reset</string>
     <string name="import_backup_title">Import a backup?</string>
     <string name="choose_file">Choose file</string>
     <string name="top_artists">Top artists</string>

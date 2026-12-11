@@ -185,6 +185,13 @@
     <string name="export_data_subtitle">Impostazioni e cronologia di ascolto, in un unico file JSON</string>
     <string name="import_data">Importa dati</string>
     <string name="import_data_subtitle">Sostituisce impostazioni e cronologia su questo dispositivo</string>
+    <string name="reset_listening_stats">Reimposta statistiche di ascolto</string>
+    <string name="reset_listening_stats_subtitle">Cancella tutte le statistiche Replay salvate su questo dispositivo</string>
+    <string name="reset_listening_stats_title">Reimpostare le statistiche di ascolto?</string>
+    <string name="reset_listening_stats_warning">Questa azione cancella definitivamente tutte le statistiche Replay di ReChord salvate su questo dispositivo. Brani, playlist e impostazioni restano invariati.</string>
+    <string name="reset_listening_stats_include_local">Reimposta anche la cronologia della musica locale</string>
+    <string name="reset_listening_stats_confirm">Reimposta</string>
+    <string name="reset_listening_stats_done">Statistiche di ascolto reimpostate</string>
     <string name="import_backup_title">Importare un backup?</string>
     <string name="choose_file">Scegli file</string>
     <string name="top_artists">Artisti più ascoltati</string>

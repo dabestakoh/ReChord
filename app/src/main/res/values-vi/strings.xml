@@ -171,6 +171,13 @@
     <string name="export_data_subtitle">Cài đặt và lịch sử nghe, dưới dạng một tệp JSON</string>
     <string name="import_data">Nhập dữ liệu</string>
     <string name="import_data_subtitle">Thay thế cài đặt và lịch sử trên thiết bị này</string>
+    <string name="reset_listening_stats">Đặt lại thống kê nghe nhạc</string>
+    <string name="reset_listening_stats_subtitle">Xóa toàn bộ thống kê Replay được lưu trên thiết bị này</string>
+    <string name="reset_listening_stats_title">Đặt lại thống kê nghe nhạc?</string>
+    <string name="reset_listening_stats_warning">Thao tác này sẽ xóa vĩnh viễn mọi thống kê ReChord Replay lưu trên thiết bị này. Bài hát, danh sách phát và cài đặt của bạn vẫn được giữ nguyên.</string>
+    <string name="reset_listening_stats_include_local">Đặt lại cả lịch sử phát Nhạc cục bộ</string>
+    <string name="reset_listening_stats_confirm">Đặt lại</string>
+    <string name="reset_listening_stats_done">Đã đặt lại thống kê nghe nhạc</string>
     <string name="import_backup_title">Nhập bản sao lưu?</string>
     <string name="choose_file">Chọn tệp</string>
     <string name="top_artists">Nghệ sĩ hàng đầu</string>

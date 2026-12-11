@@ -111,6 +111,19 @@ object ListeningRecorder {
         ListeningStats.flush()
     }
 
+    /**
+     * Drops the in-flight accumulator without flushing, used when the listener
+     * explicitly resets stats so pre-reset minutes aren't immediately re-saved.
+     */
+    @Synchronized
+    fun resetSession() {
+        currentId = null
+        lastSampleAt = 0L
+        playedThisTrack = 0L
+        playCounted = false
+        samplesSinceFlush = 0
+    }
+
     // ── Filling in what the queue didn't carry ──────────────────────────────
 
     /**

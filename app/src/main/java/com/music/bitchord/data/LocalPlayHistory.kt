@@ -85,6 +85,15 @@ object LocalPlayHistory {
         }
     }
 
+    /** Clears persisted Recently Played and Most Played history for Local Music. */
+    fun clear() {
+        synchronized(lock) {
+            _recentKeys.value = emptyList()
+            _playCounts.value = emptyMap()
+            prefs?.edit()?.remove(KEY_RECENT)?.remove(KEY_COUNTS)?.apply()
+        }
+    }
+
     internal fun keyOf(song: Song): String? {
         if (song.localUri == null && song.localPath == null) return null
         return if (song.clipStartMs != null || song.clipEndMs != null) {

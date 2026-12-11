@@ -102,6 +102,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import com.music.bitchord.data.lyrics.translationLanguageName
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -388,7 +389,10 @@ fun SettingsScreen(
     // result reports itself under the word "Export".
     var exportStatus by remember { mutableStateOf<String?>(null) }
     var importStatus by remember { mutableStateOf<String?>(null) }
+    var resetStatsStatus by remember { mutableStateOf<String?>(null) }
     var confirmImport by remember { mutableStateOf(false) }
+    var confirmResetStats by remember { mutableStateOf(false) }
+    var resetLocalHistoryChecked by remember { mutableStateOf(false) }
     var confirmClearSongCache by remember { mutableStateOf(false) }
     var confirmResetDacSettings by remember { mutableStateOf(false) }
     val dacAttached by BitPerfectOutput.dacAttached.collectAsStateWithLifecycle()
@@ -477,7 +481,6 @@ fun SettingsScreen(
     val hiddenLocalOnlyCategories = setOf(
         SettingsCategory.DOWNLOADS,
         SettingsCategory.CONTENT_PREFERENCES,
-        SettingsCategory.YOUR_DATA,
     )
     fun shows(category: SettingsCategory) =
         (!localOnly || category !in hiddenLocalOnlyCategories) && (section == category || searching)
@@ -2169,6 +2172,18 @@ fun SettingsScreen(
                     onClick = { confirmImport = true },
                 )
             }
+            val resetStatsTitle = stringResource(R.string.reset_listening_stats)
+            row(resetStatsTitle, "reset", "clear", "delete", "replay", "stats", "history") {
+                SettingsRow(
+                    icon = SfIcons.DeleteSweep,
+                    title = resetStatsTitle,
+                    subtitle = resetStatsStatus ?: stringResource(R.string.reset_listening_stats_subtitle),
+                    onClick = {
+                        resetLocalHistoryChecked = false
+                        confirmResetStats = true
+                    },
+                )
+            }
         }
 
         if (shows(SettingsCategory.DIAGNOSTICS)) {
@@ -2458,6 +2473,67 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmImport = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (confirmResetStats) {
+        val resetDoneMessage = stringResource(R.string.reset_listening_stats_done)
+        AlertDialog(
+            onDismissRequest = { confirmResetStats = false },
+            title = { Text(stringResource(R.string.reset_listening_stats_title)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(stringResource(R.string.reset_listening_stats_warning))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { resetLocalHistoryChecked = !resetLocalHistoryChecked }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = resetLocalHistoryChecked,
+                            onCheckedChange = { resetLocalHistoryChecked = it },
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.reset_listening_stats_include_local),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val includeLocal = resetLocalHistoryChecked
+                    confirmResetStats = false
+                    backupScope.launch {
+                        com.music.bitchord.data.stats.ListeningRecorder.resetSession()
+                        com.music.bitchord.data.stats.ListeningStats.clearAll()
+                        withContext(Dispatchers.IO) {
+                            com.music.bitchord.data.stats.TimeOfDayTasteStore.clear(context)
+                        }
+                        if (includeLocal) {
+                            com.music.bitchord.data.LocalPlayHistory.clear()
+                        }
+                        resetStatsStatus = resetDoneMessage
+                    }
+                }) {
+                    Text(
+                        text = stringResource(R.string.reset_listening_stats_confirm),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetStats = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -3582,8 +3658,7 @@ private fun SettingsCategoryList(localOnly: Boolean = false, onOpen: (SettingsCa
     val visibleCategories = if (localOnly) {
         SettingsCategory.entries.filterNot {
             it == SettingsCategory.DOWNLOADS ||
-                it == SettingsCategory.CONTENT_PREFERENCES ||
-                it == SettingsCategory.YOUR_DATA
+                it == SettingsCategory.CONTENT_PREFERENCES
         }
     } else {
         SettingsCategory.entries
