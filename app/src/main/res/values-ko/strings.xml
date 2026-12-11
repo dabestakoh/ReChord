@@ -87,6 +87,22 @@
         <item quantity="one">앨범 %1$d개</item>
         <item quantity="other">앨범 %1$d개</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="one">폴더 %1$d개</item>
+        <item quantity="other">폴더 %1$d개</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="one">재생목록 %1$d개</item>
+        <item quantity="other">재생목록 %1$d개</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="one">장르 %1$d개</item>
+        <item quantity="other">장르 %1$d개</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="one">연도 %1$d개</item>
+        <item quantity="other">연도 %1$d개</item>
+    </plurals>
     <string name="songs">음악</string>
     <string name="artists">아티스트</string>
     <string name="albums">앨범</string>

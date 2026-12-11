@@ -82,6 +82,22 @@
         <item quantity="one">%1$d album</item>
         <item quantity="other">%1$d album</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="one">%1$d cartella</item>
+        <item quantity="other">%1$d cartelle</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="one">%1$d playlist</item>
+        <item quantity="other">%1$d playlist</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="one">%1$d genere</item>
+        <item quantity="other">%1$d generi</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="one">%1$d anno</item>
+        <item quantity="other">%1$d anni</item>
+    </plurals>
     <string name="songs">Brani</string>
     <string name="artists">Artisti</string>
     <string name="albums">Album</string>

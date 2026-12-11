@@ -56,6 +56,18 @@
     <plurals name="album_count">
         <item quantity="other">%1$d album</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="other">%1$d folder</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="other">%1$d playlist</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="other">%1$d genre</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="other">%1$d tahun</item>
+    </plurals>
     <string name="songs">Lagu</string>
     <string name="artists">Artis</string>
     <string name="albums">Album</string>

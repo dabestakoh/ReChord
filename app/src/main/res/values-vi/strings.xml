@@ -62,6 +62,18 @@
     <plurals name="album_count">
         <item quantity="other">%1$d album</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="other">%1$d thư mục</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="other">%1$d danh sách phát</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="other">%1$d thể loại</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="other">%1$d năm</item>
+    </plurals>
     <string name="songs">Bài hát</string>
     <string name="artists">Nghệ sĩ</string>
     <string name="albums">Album</string>

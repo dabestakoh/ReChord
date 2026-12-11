@@ -68,6 +68,9 @@ fun PillSegmentedControl(
     disabled: Set<Int> = emptySet(),
     onReselect: ((Int) -> Unit)? = null,
     scrollState: ScrollState = rememberScrollState(),
+    trackColor: Color? = null,
+    pillColor: Color? = null,
+    trackModifier: Modifier = Modifier,
 ) {
     if (options.isEmpty()) return
     val haptics = LocalHapticFeedback.current
@@ -75,8 +78,8 @@ fun PillSegmentedControl(
     val style = MaterialTheme.typography.labelMedium
     val measurer = rememberTextMeasurer()
     val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val trackColor = TRACK_FILL.copy(alpha = if (light) LIGHT_TRACK_ALPHA else DARK_TRACK_ALPHA)
-    val pillColor = if (light) Color.White else DARK_PILL
+    val resolvedTrackColor = trackColor ?: TRACK_FILL.copy(alpha = if (light) LIGHT_TRACK_ALPHA else DARK_TRACK_ALPHA)
+    val resolvedPillColor = pillColor ?: if (light) Color.White else DARK_PILL
     val labelColor = if (light) Color.Black else Color.White
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val selected = selectedIndex.takeIf { it in options.indices }
@@ -84,8 +87,15 @@ fun PillSegmentedControl(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .clip(TrackShape)
-            .background(trackColor),
+            .then(
+                if (trackModifier !== Modifier) {
+                    trackModifier
+                } else {
+                    Modifier
+                        .clip(TrackShape)
+                        .background(resolvedTrackColor)
+                },
+            ),
     ) {
         val inset = with(density) { TRACK_PADDING.toPx() }
         val labelPadding = with(density) { LABEL_PADDING.toPx() }
@@ -167,7 +177,7 @@ fun PillSegmentedControl(
                                 }
                             }
                             .clip(PillShape)
-                            .background(pillColor),
+                            .background(resolvedPillColor),
                     )
                 }
                 options.forEachIndexed { index, label ->

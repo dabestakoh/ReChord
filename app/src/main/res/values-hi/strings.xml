@@ -60,6 +60,22 @@
         <item quantity="one">%1$d एल्बम</item>
         <item quantity="other">%1$d एल्बम</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="one">%1$d फ़ोल्डर</item>
+        <item quantity="other">%1$d फ़ोल्डर</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="one">%1$d प्लेलिस्ट</item>
+        <item quantity="other">%1$d प्लेलिस्ट</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="one">%1$d शैली</item>
+        <item quantity="other">%1$d शैलियाँ</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="one">%1$d वर्ष</item>
+        <item quantity="other">%1$d वर्ष</item>
+    </plurals>
     <string name="songs">गाने</string>
     <string name="artists">कलाकार</string>
     <string name="albums">एल्बम</string>

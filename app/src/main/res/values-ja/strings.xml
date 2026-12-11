@@ -56,6 +56,18 @@
     <plurals name="album_count">
         <item quantity="other">%1$d枚のアルバム</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="other">%1$d個のフォルダ</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="other">%1$d個のプレイリスト</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="other">%1$d個のジャンル</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="other">%1$d年</item>
+    </plurals>
     <string name="songs">曲</string>
     <string name="artists">アーティスト</string>
     <string name="albums">アルバム</string>

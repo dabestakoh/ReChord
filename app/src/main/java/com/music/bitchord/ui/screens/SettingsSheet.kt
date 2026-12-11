@@ -3579,8 +3579,23 @@ internal fun SegmentedControl(
     disabled: Set<Int> = emptySet(),
     onReselect: ((Int) -> Unit)? = null,
     scrollState: ScrollState = rememberScrollState(),
+    trackColor: Color? = null,
+    pillColor: Color? = null,
+    trackModifier: Modifier = Modifier,
 ) {
-    PillSegmentedControl(options, selectedIndex, onSelect, modifier, enabled, disabled, onReselect, scrollState)
+    PillSegmentedControl(
+        options = options,
+        selectedIndex = selectedIndex,
+        onSelect = onSelect,
+        modifier = modifier,
+        enabled = enabled,
+        disabled = disabled,
+        onReselect = onReselect,
+        scrollState = scrollState,
+        trackColor = trackColor,
+        pillColor = pillColor,
+        trackModifier = trackModifier,
+    )
 }
 
 // ---- Pages ------------------------------------------------------------------

@@ -1440,6 +1440,7 @@ private fun BitChordApp(
     // reason: an album opened from the folder replaces its page until Back.
     LaunchedEffect(detailStack.map { it.browseId }) {
         val open = detailStack.mapTo(HashSet()) { it.browseId }
+        open.add("local:all")
         detailListStates.keys.retainAll(open)
         localFolderStates.keys.retainAll(open)
     }
@@ -4019,7 +4020,7 @@ private fun BitChordApp(
                             (header * fadeRamp)).coerceIn(0f, 1f)
                     }
                 }
-                if (reduceDynamicBlur || !glassActive || !progressiveBlur || isLocalDetail) {
+                if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
                     BottomFadeScrim(
                         pageColor = chromePageColor,
                         modifier = Modifier

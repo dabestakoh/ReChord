@@ -62,6 +62,22 @@
         <item quantity="one">%1$d אלבום</item>
         <item quantity="other">%1$d אלבומים</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="one">%1$d תיקייה</item>
+        <item quantity="other">%1$d תיקיות</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="one">%1$d פלייליסט</item>
+        <item quantity="other">%1$d פלייליסטים</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="one">%1$d ז\'אנר</item>
+        <item quantity="other">%1$d ז\'אנרים</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="one">%1$d שנה</item>
+        <item quantity="other">%1$d שנים</item>
+    </plurals>
     <string name="songs">שירים</string>
     <string name="artists">אמנים</string>
     <string name="albums">אלבומים</string>

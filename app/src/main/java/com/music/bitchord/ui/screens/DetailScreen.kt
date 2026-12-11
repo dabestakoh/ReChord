@@ -170,6 +170,7 @@ import coil3.request.ImageRequest
 import coil3.request.transformations
 import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -204,6 +205,7 @@ import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HEADER_ART_PX
+import com.music.bitchord.data.model.PLAYER_ART_PX
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
@@ -227,7 +229,14 @@ import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
 import com.music.bitchord.ui.components.SongRow
 import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.libraryGrid
+import com.music.bitchord.ui.components.LocalAppBackdrop
+import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
+import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
+import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
+import com.music.bitchord.ui.components.glassIndicatorColor
+import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.lightweightLiquidGlass
+import com.music.bitchord.ui.components.liquidGlass
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.detailSkeleton
 import com.music.bitchord.ui.components.topBarContentPadding
@@ -1308,6 +1317,44 @@ fun DetailScreen(
                 // Foreground content (song lists, headers, grids, fast-scroll rails)
                 // stays strictly inside horizontal safe insets so the front camera
                 // cutout or side navigation bar never blocks interactive rows in landscape.
+                val canPinTabs = !isLocalHub && folder != null && folderState != null && folder.tabs.size > 1 &&
+                    !folder.isNotConfigured && !folderState.selecting
+                val stickyTopPx = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
+                val pinnedBarHeight = if (isCompactLandscape) 48.dp else 56.dp
+                val pinnedBarHeightPx = with(LocalDensity.current) { pinnedBarHeight.toPx().coerceAtLeast(1f) }
+                val showStickyTabs by remember(effectiveListState, stickyTopPx, searchBarPx, canPinTabs, tabsRowIndex) {
+                    derivedStateOf {
+                        if (!canPinTabs) {
+                            false
+                        } else {
+                            val tabsInfo = effectiveListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "folder-tabs" }
+                            if (tabsInfo != null) {
+                                // With a search field above the tabs, the pinned tabs sit
+                                // below the pinned field, so the real ones are taken over there.
+                                tabsInfo.offset <= stickyTopPx + searchBarPx
+                            } else {
+                                effectiveListState.firstVisibleItemIndex >= tabsRowIndex
+                            }
+                        }
+                    }
+                }
+                val reduceDynamicBlurTabs by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+                val progressiveBlurTabs by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
+                val glassTabsActive = LocalLiquidGlassEnabled.current &&
+                    isGlassSupported() &&
+                    !reduceDynamicBlurTabs
+                val stickyTabsBackdrop = if (canPinTabs && glassTabsActive) {
+                    val backdropDraw = remember(pageColor) {
+                        val draw: androidx.compose.ui.graphics.drawscope.ContentDrawScope.() -> Unit = {
+                            drawRect(pageColor)
+                            drawContent()
+                        }
+                        draw
+                    }
+                    rememberLayerBackdrop(onDraw = backdropDraw)
+                } else {
+                    null
+                }
                 if (reorder != null) {
                     Box(
                         modifier = Modifier
@@ -1326,6 +1373,16 @@ fun DetailScreen(
                             state = effectiveListState,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .then(
+                                    if (stickyTabsBackdrop != null) {
+                                        Modifier.layerBackdrop(
+                                            backdrop = stickyTabsBackdrop,
+                                            frozen = { !showStickyTabs },
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .windowInsetsPadding(horizontalSafeInsets),
                             // The artist photo runs edge-to-edge up under the glass bar;
                             // a release header clears the bar itself, see [ReleaseHeader].
@@ -1847,27 +1904,6 @@ fun DetailScreen(
                     }
                 }
 
-                val canPinTabs = !isLocalHub && folder != null && folderState != null && folder.tabs.size > 1 &&
-                    !folder.isNotConfigured && !folderState.selecting
-                val stickyTopPx = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
-                val pinnedBarHeight = if (isCompactLandscape) 48.dp else 56.dp
-                val pinnedBarHeightPx = with(LocalDensity.current) { pinnedBarHeight.toPx().coerceAtLeast(1f) }
-                val showStickyTabs by remember(effectiveListState, stickyTopPx, searchBarPx, canPinTabs, tabsRowIndex) {
-                    derivedStateOf {
-                        if (!canPinTabs) {
-                            false
-                        } else {
-                            val tabsInfo = effectiveListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "folder-tabs" }
-                            if (tabsInfo != null) {
-                                // With a search field above the tabs, the pinned tabs sit
-                                // below the pinned field, so the real ones are taken over there.
-                                tabsInfo.offset <= stickyTopPx + searchBarPx
-                            } else {
-                                effectiveListState.firstVisibleItemIndex >= tabsRowIndex
-                            }
-                        }
-                    }
-                }
                 // The filter field's own pin, for a local search: it takes over from the
                 // one in the list as that one reaches the top bar. Not while a selection
                 // is under way, whose bar occupies the same place.
@@ -2044,8 +2080,13 @@ fun DetailScreen(
                 }
 
                 // Continuous top-bar backdrop shield fades in gradually as the pill bar approaches
-                // its sticky resting position so the header + Play/Shuffle scroll away naturally.
-                if (folderState?.selecting != true && (canPinTabs || showPinnedSearch)) {
+                // its sticky resting position. Under Liquid Glass + Progressive Blur (when not
+                // searching), TopFadeBlur provides real progressive blur so we skip the opaque shield.
+                val floatingGlassTabs = glassTabsActive && stickyTabsBackdrop != null && !showPinnedSearch
+                if (folderState?.selecting != true &&
+                    (canPinTabs || showPinnedSearch) &&
+                    !(floatingGlassTabs && progressiveBlurTabs)
+                ) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -2060,6 +2101,8 @@ fun DetailScreen(
 
                 // Sticky tab pill bar: header (title + Play/Shuffle) scrolls away naturally while
                 // the pill strip pins right below the top bar sharing the same horizontal ScrollState.
+                // Under Liquid Glass (when not searching), the pinned pill floats directly over the
+                // scrolling content using a dedicated sibling LayerBackdrop instead of an opaque slab.
                 val pinTabs = showStickyTabs && folder != null && folderState != null
                 if (pinTabs || showPinnedSearch) {
                     Column(
@@ -2067,7 +2110,7 @@ fun DetailScreen(
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .padding(top = topBarContentPadding())
-                            .background(pageColor)
+                            .then(if (floatingGlassTabs) Modifier else Modifier.background(pageColor))
                             .windowInsetsPadding(horizontalSafeInsets),
                     ) {
                         // The local search's filter field stays on screen with the tabs: a
@@ -2087,18 +2130,35 @@ fun DetailScreen(
                             )
                         }
                         if (pinTabs && folder != null && folderState != null) {
-                            SegmentedControl(
-                                options = folder.tabs.map { it.label() },
-                                selectedIndex = folder.tabs.indexOf(folderState.tab).coerceAtLeast(0),
-                                onSelect = { onSelectFolderTab(folder.tabs[it]) },
-                                onReselect = { onReselectFolderTab(folder.tabs[it]) },
-                                scrollState = folderTabsScroll,
-                                modifier = Modifier.padding(
-                                    horizontal = PAGE_GUTTER,
-                                    vertical = if (isCompactLandscape) 4.dp else 8.dp,
-                                ),
-                            )
-                            HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+                            val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+                            val pillContent: @Composable () -> Unit = {
+                                SegmentedControl(
+                                    options = folder.tabs.map { it.label() },
+                                    selectedIndex = folder.tabs.indexOf(folderState.tab).coerceAtLeast(0),
+                                    onSelect = { onSelectFolderTab(folder.tabs[it]) },
+                                    onReselect = { onReselectFolderTab(folder.tabs[it]) },
+                                    scrollState = folderTabsScroll,
+                                    pillColor = if (floatingGlassTabs) {
+                                        if (isLightSurface) Color.White else glassIndicatorColor()
+                                    } else {
+                                        null
+                                    },
+                                    trackModifier = if (floatingGlassTabs) Modifier.liquidGlass(CircleShape) else Modifier,
+                                    modifier = Modifier.padding(
+                                        horizontal = PAGE_GUTTER,
+                                        vertical = if (isCompactLandscape) 4.dp else 8.dp,
+                                    ),
+                                )
+                            }
+                            if (floatingGlassTabs && stickyTabsBackdrop != null) {
+                                androidx.compose.runtime.CompositionLocalProvider(
+                                    LocalAppBackdrop provides stickyTabsBackdrop,
+                                    content = pillContent,
+                                )
+                            } else {
+                                pillContent()
+                                HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+                            }
                         }
                     }
                 }
@@ -2173,6 +2233,10 @@ private fun ReleaseHeader(
     showActions: Boolean = true,
 ) {
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val sleeveMaxPx = with(LocalDensity.current) {
+        val targetDp = if (fullBleed) LocalConfiguration.current.screenWidthDp.dp else sleeveSize
+        targetDp.roundToPx().coerceIn(HEADER_ART_PX, PLAYER_ART_PX)
+    }
     val actionsEnter = if (reduceAnimation) EnterTransition.None else expandVertically(tween(220)) + fadeIn(tween(180))
     val actionsExit = if (reduceAnimation) ExitTransition.None else shrinkVertically(tween(200)) + fadeOut(tween(140))
     var showUpdating by remember(page.browseId) { mutableStateOf(false) }
@@ -2235,7 +2299,7 @@ private fun ReleaseHeader(
                     )
                 }
                 AsyncImage(
-                    model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
+                    model = rememberHighResArtRequest(page.thumbnailUrl, maxPx = sleeveMaxPx),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     onState = { artFailed = it is AsyncImagePainter.State.Error },
@@ -2378,7 +2442,7 @@ private fun ReleaseHeader(
             ) {
                 var canvasCover by remember(canvas) { mutableStateOf(0f) }
                 AsyncImage(
-                    model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
+                    model = rememberHighResArtRequest(page.thumbnailUrl, maxPx = sleeveMaxPx),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     onState = { artFailed = it is AsyncImagePainter.State.Error },
@@ -2476,7 +2540,7 @@ private fun ReleaseHeader(
                     }
                     if (singleCoverUrl != null) {
                         AsyncImage(
-                            model = singleCoverUrl.artworkAt(HEADER_ART_PX),
+                            model = rememberHighResArtRequest(singleCoverUrl, maxPx = sleeveMaxPx),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             onState = { artFailed = it is AsyncImagePainter.State.Error },
@@ -2499,7 +2563,7 @@ private fun ReleaseHeader(
 
         if (!showSleeve && localArtistPhoto != null && !artFailed) {
             AsyncImage(
-                model = localArtistPhoto.artworkAt(HEADER_ART_PX),
+                model = rememberHighResArtRequest(localArtistPhoto, maxPx = HEADER_ART_PX),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 onState = { artFailed = it is AsyncImagePainter.State.Error },
@@ -3107,7 +3171,11 @@ private fun PageBackground(
     // freeze the bottom of the video into the wrong picture.
     val softenFoot = canvas == null && !reduceDynamicBlur &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val art = heroUrl ?: page.thumbnailUrl.artworkAt(HEADER_ART_PX)
+    val heroMaxPx = with(LocalDensity.current) {
+        maxOf(LocalConfiguration.current.screenWidthDp.dp.roundToPx(), artHeight.roundToPx())
+            .coerceIn(HEADER_ART_PX, 1600)
+    }
+    val art = rememberHighResArtRequest(heroUrl ?: page.thumbnailUrl, maxPx = heroMaxPx)
 
     Box(modifier.clipToBounds()) {
         Box(
@@ -4257,6 +4325,24 @@ private fun ArtistShelfGridPage(
  * and a home card frequently knows neither.
  */
 @Composable
+private fun rememberHighResArtRequest(
+    rawUrl: String?,
+    maxPx: Int = PLAYER_ART_PX,
+): ImageRequest? {
+    val context = LocalPlatformContext.current
+    val url = rawUrl.artworkAt(maxPx)
+    return remember(context, url, maxPx) {
+        url?.let {
+            ImageRequest.Builder(context)
+                .data(it)
+                .size(maxPx, maxPx)
+                .precision(coil3.size.Precision.INEXACT)
+                .build()
+        }
+    }
+}
+
+@Composable
 private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): Pair<String, String> {
     val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
     val year = parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
@@ -4272,8 +4358,13 @@ private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): P
         LocalGroups.isDirectory(browseId) -> stringResource(R.string.folder)
         else -> null
     }
+    val kindLabel = if (browseId == "local:all") {
+        null
+    } else {
+        (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords()
+    }
     val meta = listOfNotNull(
-        (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords(),
+        kindLabel,
         year,
         trackCount.takeIf { it > 0 }?.let {
             // A device's own library says songs, as its Albums and Artists cards do.

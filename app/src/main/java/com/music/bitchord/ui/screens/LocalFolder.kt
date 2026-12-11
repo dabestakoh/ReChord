@@ -61,8 +61,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.luminance
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.LocalLibraryIndex
+import com.music.bitchord.ui.components.GLASS_EDGE_COLOR
+import com.music.bitchord.ui.components.GLASS_EDGE_WIDTH
+import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
+import com.music.bitchord.ui.components.glassIndicatorColor
+import com.music.bitchord.ui.components.isGlassSupported
+import com.music.bitchord.ui.components.liquidGlassRim
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -636,6 +643,31 @@ internal fun LazyListScope.localFolderItems(
     if (tabs.size > 1) item(key = "folder-tabs") {
         // The note is part of this row, not a row of its own: the A-Z rail and
         // the tab jumps count the rows above the list, and one more would shift them.
+        val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+        val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported() && !reduceDynamicBlur
+        val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+        val glassRim = if (useGlass) Modifier.liquidGlassRim(CircleShape) else Modifier
+        val restingGlassModifier = remember(useGlass, isLight, glassRim) {
+            if (useGlass) {
+                val trackBg = if (isLight) {
+                    Color(0xFF767680).copy(alpha = 0.14f)
+                } else {
+                    Color(0xFF141414).copy(alpha = 0.58f)
+                }
+                Modifier
+                    .clip(CircleShape)
+                    .background(trackBg, CircleShape)
+                    .then(glassRim)
+                    .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, CircleShape)
+            } else {
+                Modifier
+            }
+        }
+        val restingPillColor = when {
+            !useGlass -> null
+            isLight -> Color.White
+            else -> glassIndicatorColor()
+        }
         Column {
             SegmentedControl(
                 options = tabs.map { it.label() },
@@ -643,6 +675,8 @@ internal fun LazyListScope.localFolderItems(
                 onSelect = { onTabSelected(tabs[it]) },
                 onReselect = { onTabReselected(tabs[it]) },
                 scrollState = tabsScrollState ?: rememberScrollState(),
+                pillColor = restingPillColor,
+                trackModifier = restingGlassModifier,
                 modifier = Modifier
                     .padding(horizontal = PAGE_GUTTER, vertical = if (compactTabs) 4.dp else 8.dp),
             )

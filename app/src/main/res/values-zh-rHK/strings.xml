@@ -56,6 +56,18 @@
     <plurals name="album_count">
         <item quantity="other">%1$d 張專輯</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="other">%1$d 個資料夾</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="other">%1$d 個播放清單</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="other">%1$d 種曲風</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="other">%1$d 個年份</item>
+    </plurals>
     <string name="songs">歌曲</string>
     <string name="artists">藝人</string>
     <string name="albums">專輯</string>

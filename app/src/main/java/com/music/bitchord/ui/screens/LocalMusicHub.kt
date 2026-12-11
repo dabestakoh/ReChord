@@ -27,10 +27,8 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Category
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -367,22 +365,22 @@ internal fun LazyListScope.localMusicHubItems(
                 pluralStringResource(R.plurals.album_count, counts.albums, counts.albums)
             },
             HubTileSpec(LocalFolderTab.ARTISTS, Icons.Rounded.Person) {
-                counts.artists.toString()
+                pluralStringResource(R.plurals.artist_count, counts.artists, counts.artists)
             },
             HubTileSpec(LocalFolderTab.ALBUM_ARTISTS, Icons.Rounded.RecentActors) {
-                counts.albumArtists.toString()
+                pluralStringResource(R.plurals.artist_count, counts.albumArtists, counts.albumArtists)
             },
             HubTileSpec(LocalFolderTab.GENRES, Icons.Rounded.Category) {
-                counts.genres.toString()
+                pluralStringResource(R.plurals.genre_count_plural, counts.genres, counts.genres)
             },
             HubTileSpec(LocalFolderTab.YEARS, Icons.Rounded.CalendarToday) {
-                counts.years.toString()
+                pluralStringResource(R.plurals.year_count_plural, counts.years, counts.years)
             },
             HubTileSpec(LocalFolderTab.FOLDERS, Icons.Rounded.Folder) {
-                counts.folders.toString()
+                pluralStringResource(R.plurals.folder_count_plural, counts.folders, counts.folders)
             },
             HubTileSpec(LocalFolderTab.PLAYLISTS, Icons.AutoMirrored.Rounded.QueueMusic) {
-                counts.playlists.toString()
+                pluralStringResource(R.plurals.playlist_count_plural, counts.playlists, counts.playlists)
             },
             HubTileSpec(LocalFolderTab.RECENTLY_ADDED, Icons.Rounded.NewReleases) {
                 pluralStringResource(R.plurals.song_count_plural, counts.recentlyAdded, counts.recentlyAdded)
@@ -433,60 +431,6 @@ internal fun LazyListScope.localMusicHubItems(
             }
         }
     }
-
-    if (folder.onManageFolders != null) {
-        item(key = "hub-manage-folders") {
-            val shape = RoundedCornerShape(14.dp)
-            val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-            val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported() && !reduceDynamicBlur
-            val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-            val containerBg = if (useGlass) {
-                palette.onBackground.copy(alpha = if (isLight) 0.055f else 0.085f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            }
-            val borderColor = if (useGlass) {
-                palette.onBackground.copy(alpha = if (isLight) 0.12f else 0.14f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
-                    .clip(shape)
-                    .background(containerBg, shape)
-                    .then(if (useGlass) Modifier.liquidGlassRim(shape) else Modifier)
-                    .border(if (useGlass) GLASS_EDGE_WIDTH else 0.75.dp, borderColor, shape)
-                    .clickable(onClick = folder.onManageFolders)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.FolderOpen,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = stringResource(R.string.local_manage_folders),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = palette.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = palette.onBackgroundVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -504,13 +448,14 @@ private fun WalkmanHubTile(
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported() && !reduceDynamicBlur
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val iconAccent = MaterialTheme.colorScheme.primary
     val surfaceColor = if (useGlass) {
-        palette.onBackground.copy(alpha = if (isLight) 0.055f else 0.085f)
+        palette.onBackground.copy(alpha = if (isLight) 0.045f else 0.05f)
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
     }
     val borderColor = if (useGlass) {
-        palette.onBackground.copy(alpha = if (isLight) 0.12f else 0.14f)
+        palette.onBackground.copy(alpha = if (isLight) 0.10f else 0.08f)
     } else {
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     }
@@ -519,7 +464,7 @@ private fun WalkmanHubTile(
             .clip(shape)
             .background(surfaceColor, shape)
             .then(if (useGlass) Modifier.liquidGlassRim(shape) else Modifier)
-            .border(if (useGlass) GLASS_EDGE_WIDTH else 0.75.dp, borderColor, shape)
+            .border(if (useGlass) 0.5.dp else 0.75.dp, borderColor, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = if (compact) 12.dp else 14.dp, vertical = if (compact) 10.dp else 14.dp),
     ) {
@@ -527,15 +472,13 @@ private fun WalkmanHubTile(
             modifier = Modifier
                 .size(34.dp)
                 .clip(badgeShape)
-                .background(palette.accent.copy(alpha = 0.15f), badgeShape)
-                .then(if (useGlass) Modifier.liquidGlassRim(badgeShape) else Modifier)
-                .border(GLASS_EDGE_WIDTH, palette.accent.copy(alpha = 0.22f), badgeShape),
+                .background(iconAccent.copy(alpha = if (isLight) 0.12f else 0.15f), badgeShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = palette.accent,
+                tint = iconAccent,
                 modifier = Modifier.size(20.dp),
             )
         }
