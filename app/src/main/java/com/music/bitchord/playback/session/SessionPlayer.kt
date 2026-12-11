@@ -7,6 +7,8 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.session.DefaultMediaNotificationProvider
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.playback.CrossfadeController
@@ -85,6 +87,28 @@ internal class SessionPlayer(
     private var reportedPlayWhenReady = false
     private var reportedPlaybackState = Player.STATE_IDLE
     private var reportedIsPlaying = false
+    private val transportFade = TransportFadeController(
+        durationMsProvider = { com.music.bitchord.data.settings.AppSettings.playbackFadeMs.value },
+        isOutputBypassed = {
+            cast.active || com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput.status.value.active
+        },
+        isExternalVolumeOwner = {
+            crossfade.isTransitioning() ||
+                com.music.bitchord.playback.upgrade.QualityUpgradeController.isBlendingVolume ||
+                (com.music.bitchord.data.settings.AppSettings.sleepTimerFadeOut.value &&
+                    com.music.bitchord.playback.SleepTimer.remainingMs()
+                        ?.let { it < com.music.bitchord.playback.SleepTimer.FADE_OUT_DURATION_MS } == true)
+        },
+    )
+
+    /** Flushes any deferred pause/skip fade before this wrapper is retired or swapped. */
+    fun flushPendingTransportFade(): Boolean = transportFade.cancelAndRestore(wrappedPlayer, commitPending = true)
+
+    /** Pauses immediately with no fade (used when handing off a pause across a player swap). */
+    fun pauseNow() {
+        transportFade.cancelAndRestore(wrappedPlayer, commitPending = false)
+        super.pause()
+    }
 
     init {
         cast.sink = this
@@ -397,29 +421,43 @@ internal class SessionPlayer(
             return
         }
         onPlayIntent(true)
-        if (stoppedByOutput(wrappedPlayer)) super.prepare()
-        super.play()
+        transportFade.fadeInPlay(wrappedPlayer) {
+            if (stoppedByOutput(wrappedPlayer)) super.prepare()
+            super.play()
+        }
     }
 
     override fun pause() {
-        if (lockedTransport(false)) return
+        pauseAsync()
+    }
+
+    internal fun pauseAsync(): ListenableFuture<*> {
+        if (lockedTransport(false)) return Futures.immediateVoidFuture()
         onAutoMixInterruptingIntent()
         if (cast.active) {
             cast.pause()
-            return
+            return Futures.immediateVoidFuture()
         }
         onPlayIntent(false)
-        super.pause()
+        return transportFade.fadeOutPause(wrappedPlayer) {
+            super.pause()
+        }
     }
 
     // Not blocked when locked: stopping is this device going quiet, which
     // is the listener's own business, and the lifecycle paths that call it
     // are not asking to move the party.
     override fun stop() {
+        transportFade.cancelAndRestore(wrappedPlayer, commitPending = true)
         crossfade.cancelAutoMixVisual()
         if (locked()) { super.stop(); return }
         onUserIntent()
         super.stop()
+    }
+
+    override fun release() {
+        transportFade.cancelAndRestore(wrappedPlayer, commitPending = true)
+        super.release()
     }
 
     /**
@@ -457,9 +495,18 @@ internal class SessionPlayer(
             if (playWhenReady) cast.play() else cast.pause()
             return
         }
-        onPlayIntent(playWhenReady)
-        if (playWhenReady && stoppedByOutput(wrappedPlayer)) super.prepare()
-        super.setPlayWhenReady(playWhenReady)
+        if (playWhenReady) {
+            onPlayIntent(true)
+            transportFade.fadeInPlay(wrappedPlayer) {
+                if (stoppedByOutput(wrappedPlayer)) super.prepare()
+                super.setPlayWhenReady(true)
+            }
+        } else {
+            onPlayIntent(false)
+            transportFade.fadeOutPause(wrappedPlayer) {
+                super.setPlayWhenReady(false)
+            }
+        }
     }
 
     private fun onAutoMixInterruptingIntent() {
@@ -472,6 +519,7 @@ internal class SessionPlayer(
     // reconcile anyway.
     override fun seekTo(positionMs: Long) {
         if (locked()) return
+        transportFade.cancelAndRestore(wrappedPlayer)
         onAutoMixInterruptingIntent()
         if (cast.active) {
             cast.seekTo(positionMs)
@@ -482,6 +530,7 @@ internal class SessionPlayer(
 
     override fun seekBack() {
         if (locked()) return
+        transportFade.cancelAndRestore(wrappedPlayer)
         onAutoMixInterruptingIntent()
         if (cast.active) {
             cast.seekTo(cast.positionMs - seekBackIncrement)
@@ -492,6 +541,7 @@ internal class SessionPlayer(
 
     override fun seekForward() {
         if (locked()) return
+        transportFade.cancelAndRestore(wrappedPlayer)
         onAutoMixInterruptingIntent()
         if (cast.active) {
             cast.seekTo(cast.positionMs + seekForwardIncrement)
@@ -501,17 +551,22 @@ internal class SessionPlayer(
     }
 
     override fun seekToPrevious() {
-        if (locked()) return
+        seekToPreviousAsync()
+    }
+
+    internal fun seekToPreviousAsync(): ListenableFuture<*> {
+        if (locked()) return Futures.immediateVoidFuture()
         onAutoMixInterruptingIntent()
         if (cast.active) {
             castPrevious()
-            return
+            return Futures.immediateVoidFuture()
         }
-        super.seekToPrevious()
+        return transportFade.fadeSkip(wrappedPlayer) { super.seekToPrevious() }
     }
 
     override fun seekToDefaultPosition() {
         if (locked()) return
+        transportFade.cancelAndRestore(wrappedPlayer)
         onAutoMixInterruptingIntent()
         if (cast.active) {
             cast.seekTo(0L)
@@ -522,12 +577,14 @@ internal class SessionPlayer(
 
     override fun seekToDefaultPosition(mediaItemIndex: Int) {
         if (locked()) return
+        transportFade.cancelAndRestore(wrappedPlayer)
         onAutoMixInterruptingIntent()
         super.seekToDefaultPosition(mediaItemIndex)
     }
 
     override fun setMediaItems(mediaItems: List<MediaItem>, resetPosition: Boolean) {
         if (locked()) return
+        transportFade.cancelAndRestore(wrappedPlayer)
         onAutoMixInterruptingIntent()
         onQueueReplaced(mediaItems)
         super.setMediaItems(mediaItems, resetPosition)
@@ -539,6 +596,7 @@ internal class SessionPlayer(
         startPositionMs: Long,
     ) {
         if (locked()) return
+        transportFade.cancelAndRestore(wrappedPlayer)
         onAutoMixInterruptingIntent()
         onQueueReplaced(mediaItems)
         super.setMediaItems(mediaItems, startIndex, startPositionMs)
@@ -618,6 +676,7 @@ internal class SessionPlayer(
         onUserIntent()
         crossfade.onSkipRequested()
         if (mediaItemIndex !in 0 until wrappedPlayer.mediaItemCount) return
+        transportFade.cancelPendingSkip(wrappedPlayer)
         // The track already on the receiver: a position in it is the
         // receiver's to seek, not the paused phone's.
         if (cast.active && mediaItemIndex == wrappedPlayer.currentMediaItemIndex) {
@@ -659,27 +718,39 @@ internal class SessionPlayer(
     }
 
     override fun seekToPreviousMediaItem() {
-        if (locked()) return
+        seekToPreviousMediaItemAsync()
+    }
+
+    internal fun seekToPreviousMediaItemAsync(): ListenableFuture<*> {
+        if (locked()) return Futures.immediateVoidFuture()
         onUserIntent()
         crossfade.onSkipRequested()
         if (cast.active) {
             castPrevious()
-            return
+            return Futures.immediateVoidFuture()
         }
-        wrappedPlayer.seekToPreviousMediaItem()
+        return transportFade.fadeSkip(wrappedPlayer) { wrappedPlayer.seekToPreviousMediaItem() }
     }
 
     override fun seekToNextMediaItem() {
-        if (locked()) return
+        seekToNextMediaItemAsync()
+    }
+
+    internal fun seekToNextMediaItemAsync(): ListenableFuture<*> {
+        if (locked()) return Futures.immediateVoidFuture()
         onUserIntent()
         crossfade.onSkipRequested()
-        wrappedPlayer.seekToNextMediaItem()
+        return transportFade.fadeSkip(wrappedPlayer) { wrappedPlayer.seekToNextMediaItem() }
     }
 
     override fun seekToNext() {
-        if (locked()) return
+        seekToNextAsync()
+    }
+
+    internal fun seekToNextAsync(): ListenableFuture<*> {
+        if (locked()) return Futures.immediateVoidFuture()
         onUserIntent()
         crossfade.onSkipRequested()
-        wrappedPlayer.seekToNext()
+        return transportFade.fadeSkip(wrappedPlayer) { wrappedPlayer.seekToNext() }
     }
 }

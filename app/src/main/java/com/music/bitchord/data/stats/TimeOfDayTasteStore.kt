@@ -82,6 +82,15 @@ object TimeOfDayTasteStore {
         }
     }
 
+    fun clear(context: Context) {
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        synchronized(lock) {
+            cached = StoredTaste()
+            runCatching { AtomicFile(File(appCtx.filesDir, FILE_NAME)).delete() }
+        }
+    }
+
     fun forHour(context: Context, hour: Int = LocalDateTime.now().hour): WindowTaste {
         appContext = context.applicationContext
         val bucket = bucketForHour(hour)

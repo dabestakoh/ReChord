@@ -2194,6 +2194,7 @@ fun NowPlayingScreen(
                     accountName = accountName,
                     onOpenOutput = openAudioOutput,
                     onOpenMembers = openListenTogetherMembers,
+                    isPlaying = isPlaying,
                 )
             }
         }
@@ -2223,6 +2224,9 @@ fun NowPlayingScreen(
                     showAudioOutput = false
                     onListenTogether()
                 },
+                castAllowed = song.localUri == null &&
+                    !song.videoId.startsWith("content://") &&
+                    !song.videoId.startsWith("file://"),
             )
         }
         if (showLyricsProviders) {

@@ -57,6 +57,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
 import com.music.bitchord.ui.graphics.smootherStep
@@ -1099,7 +1100,12 @@ internal fun mimeTypeOf(url: String): String? {
 
 /** Shared by the displayed clip and the AutoMix standby; silent and no audio focus. */
 internal fun newCanvasDecoder(context: Context): ExoPlayer {
+    val loadControl = DefaultLoadControl.Builder()
+        .setBufferDurationsMs(1_500, 6_000, 500, 1_000)
+        .setTargetBufferBytes(4 * 1024 * 1024)
+        .build()
     val player = ExoPlayer.Builder(context)
+        .setLoadControl(loadControl)
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(CanvasCache.dataSourceFactory(OkHttpDataSource.Factory(Http.client))),
         )

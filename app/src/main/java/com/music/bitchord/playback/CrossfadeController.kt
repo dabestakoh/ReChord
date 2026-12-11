@@ -852,7 +852,11 @@ class CrossfadeController(
                 tick()
                 delay(
                     when (phase) {
-                        Phase.IDLE -> IDLE_STEP_MS
+                        Phase.IDLE -> if (
+                            easing == null &&
+                            !AppSettings.smartFadeEnabled.value &&
+                            configuredFadeMs() <= 0L
+                        ) IDLE_DORMANT_STEP_MS else IDLE_STEP_MS
                         Phase.ARMING -> ARM_STEP_MS
                         Phase.FADING -> FADE_STEP_MS
                         Phase.SLEEP_FADE -> FADE_STEP_MS
@@ -1373,6 +1377,14 @@ class CrossfadeController(
         if (nextIndex == C.INDEX_UNSET) return
         val nextItem = player.getMediaItemAt(nextIndex)
         if (currentItem.isVideoOrigin || nextItem.isVideoOrigin) return
+        // Give local tracks a short settle window before launching whole-file decode + ONNX
+        // inference so rapid skipping through a local library doesn't spin up thermal churn.
+        val currentUri = currentItem.localConfiguration?.uri
+        if (currentUri != null &&
+            com.music.bitchord.playback.smart.LocalAudioSource.isLocal(currentUri) &&
+            player.currentPosition in 0L until LOCAL_ANALYSIS_SETTLE_MS &&
+            duration > LOCAL_ANALYSIS_SETTLE_MS * 3L
+        ) return
         requestAnalysis(currentItem, duration)
         requestAnalysis(nextItem, nextItemDurationMs(nextIndex, nextItem))
     }
@@ -4411,6 +4423,10 @@ class CrossfadeController(
         const val TEMPO_TOLERANCE = 0.005f
 
         const val IDLE_STEP_MS = 250L
+        /** Reduced idle polling cadence when both Automix and Crossfade are turned off. */
+        const val IDLE_DORMANT_STEP_MS = 2_000L
+        /** Settle window before kicking off whole-track local-file Automix analysis. */
+        const val LOCAL_ANALYSIS_SETTLE_MS = 4_000L
 
         /**
          * Arming only waits on a buffer now — nothing is being converged — so

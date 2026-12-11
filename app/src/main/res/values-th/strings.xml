@@ -59,6 +59,18 @@
     <plurals name="album_count">
         <item quantity="other">%1$d อัลบั้ม</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="other">%1$d โฟลเดอร์</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="other">%1$d เพลย์ลิสต์</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="other">%1$d แนวเพลง</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="other">%1$d ปี</item>
+    </plurals>
     <string name="songs">เพลง</string>
     <string name="artists">ศิลปิน</string>
     <string name="albums">อัลบั้ม</string>
@@ -161,6 +173,13 @@
     <string name="export_data_subtitle">การตั้งค่าและประวัติการฟัง เป็นไฟล์ JSON เดียว</string>
     <string name="import_data">นำเข้าข้อมูล</string>
     <string name="import_data_subtitle">แทนที่การตั้งค่าและประวัติในอุปกรณ์นี้</string>
+    <string name="reset_listening_stats">รีเซ็ตสถิติการฟัง</string>
+    <string name="reset_listening_stats_subtitle">ล้างสถิติ Replay ทั้งหมดที่บันทึกไว้ในอุปกรณ์นี้</string>
+    <string name="reset_listening_stats_title">รีเซ็ตสถิติการฟังหรือไม่?</string>
+    <string name="reset_listening_stats_warning">การดำเนินการนี้จะลบสถิติการฟัง ReChord Replay ที่บันทึกไว้ในอุปกรณ์นี้อย่างถาวร เพลง เพลย์ลิสต์ และการตั้งค่าของคุณจะไม่เปลี่ยนแปลง</string>
+    <string name="reset_listening_stats_include_local">รีเซ็ตประวัติการเล่นเพลงในเครื่องด้วย</string>
+    <string name="reset_listening_stats_confirm">รีเซ็ต</string>
+    <string name="reset_listening_stats_done">รีเซ็ตสถิติการฟังแล้ว</string>
     <string name="import_backup_title">นำเข้าข้อมูลสำรองหรือไม่</string>
     <string name="choose_file">เลือกไฟล์</string>
     <string name="top_artists">ศิลปินยอดนิยม</string>
@@ -405,9 +424,6 @@
         <item quantity="other">คัดลอกล็อกแล้ว · %1$d บรรทัด</item>
     </plurals>
     <string name="integrate_spotify_canvas">ตั้งค่า Spotify Canvas</string>
-    <string name="lastfm_login">เข้าสู่ระบบ Last.fm</string>
-    <string name="lastfm_login_description">ลงชื่อเข้าใช้บัญชี Last.fm ของคุณเพื่อเปิดใช้งานการสโครบเบิล</string>
-    <string name="lastfm_now_playing_subtitle">อัปเดต Last.fm ด้วยสิ่งที่คุณกำลังฟัง</string>
     <string name="scrobble_primary_artist_only">สโครบเบิลเฉพาะศิลปินหลัก</string>
     <string name="scrobble_primary_artist_only_subtitle">ใช้ศิลปินคนแรกเมื่อแทร็กมีเครดิตหลายศิลปิน</string>
     <string name="lead_with_song">ขึ้นต้นด้วยชื่อเพลง</string>
@@ -417,10 +433,6 @@
     <string name="listenbrainz_token_description">วางโทเคนผู้ใช้ ListenBrainz ของคุณเพื่อเปิดใช้งานการสโครบเบิล</string>
     <string name="listening_history">ประวัติการฟัง</string>
     <string name="lyrics_sources_order">ลากแหล่งเนื้อเพลงเพื่อจัดลำดับใหม่ หากเนื้อเพลงเหมาะสมเท่ากัน ระบบจะเลือกตามลำดับนี้</string>
-    <string name="max_delay">ความล่าช้าสูงสุด</string>
-    <string name="max_delay_subtitle">ความล่าช้าสูงสุดในการสโครบเบิล หน่วยเป็นวินาที</string>
-    <string name="min_song_duration">ความยาวเพลงขั้นต่ำ</string>
-    <string name="min_song_duration_subtitle">เพลงที่สั้นกว่านี้จะไม่ถูกสโครบเบิล</string>
     <string name="monthly_listeners">ผู้ฟังรายเดือน %1$s คน</string>
     <string name="name">ชื่อ</string>
     <string name="no_playlists_yet">ยังไม่มีเพลย์ลิสต์ ใช้แถวด้านบนเพื่อสร้างเพลย์ลิสต์</string>
@@ -457,11 +469,6 @@
     <string name="save_name">บันทึกชื่อ</string>
     <string name="saved_to_downloads">บันทึกลงการดาวน์โหลดแล้ว</string>
     <string name="saved_to_youtube_music_account">บันทึกลงบัญชี YouTube Music ของคุณแล้ว</string>
-    <string name="scrobble_delay">ความล่าช้าในการสโครบเบิล</string>
-    <string name="scrobble_delay_subtitle">เล่นเพลงไปถึงจุดไหนแล้วจึงสโครบเบิล</string>
-    <string name="scrobble_timing">จังหวะเวลาสโครบเบิล</string>
-    <string name="scrobble_tracks">สโครบเบิลแทร็ก</string>
-    <string name="scrobble_tracks_subtitle">บันทึกการเล่นลงไทม์ไลน์ Last.fm ของคุณ</string>
     <string name="scrobbling_footer">สโครบเบิลสิ่งที่คุณฟังไปยัง Last.fm และ ListenBrainz</string>
     <string name="scrobbling_paused_footer">Last.fm และ ListenBrainz ถูกหยุดไว้ชั่วคราวสำหรับเวอร์ชันนี้ และจะกลับมาในภายหลัง การเชื่อมต่อที่มีอยู่ยังคงถูกบันทึกไว้</string>
     <string name="search_this_folder">ค้นหาในโฟลเดอร์นี้</string>
@@ -868,6 +875,8 @@
     <string name="dolby_atmos_subtitle">Play the more immersive, surround version of a song when there is one.</string>
 
     <string name="dolby_atmos_unavailable">This device can\'t play Atmos, so these songs play in their usual version</string>
+    <string name="force_dolby_atmos">บังคับเปิด Dolby Atmos</string>
+    <string name="force_dolby_atmos_subtitle">ข้ามการตรวจสอบอุปกรณ์ แทนที่ Bit-Perfect USB และขอสตรีม Atmos จากส่วนเสริม</string>
 
 
     <string name="content_preferences">Content Preferences</string>
@@ -910,6 +919,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">ปรีแอมป์</string>
+    <string name="equalizer_auto_preamp">ปรีแอมป์อัตโนมัติ</string>
+    <string name="equalizer_auto_preamp_subtitle">ลดระดับเสียงอัตโนมัติเพื่อป้องกันเสียงแตกเมื่อเพิ่มย่านความถี่</string>
+    <string name="equalizer_limiter">ลิมิตเตอร์</string>
+    <string name="equalizer_limiter_subtitle">ป้องกันเสียงเพี้ยนเมื่อความถี่ที่เพิ่มเกินระดับสูงสุด</string>
+    <string name="equalizer_save_preset">บันทึกเป็นพรีเซ็ต</string>
+    <string name="equalizer_save_preset_title">บันทึกพรีเซ็ตอีควอไลเซอร์</string>
+    <string name="equalizer_preset_name_hint">ชื่อพรีเซ็ต</string>
+    <string name="equalizer_custom_presets">พรีเซ็ตที่กำหนดเอง</string>
+    <string name="equalizer_builtin_presets">พรีเซ็ตในตัว</string>
+    <string name="equalizer_rename_preset">เปลี่ยนชื่อพรีเซ็ต</string>
 
     <string name="equalizer_balance">Balance</string>
 
@@ -1108,6 +1128,8 @@
     <string name="loudness_off_on_speaker_subtitle">ปิดการปรับระดับความดังให้สม่ำเสมอขณะเล่นผ่านลำโพงโทรศัพท์</string>
     <string name="play_resets_shuffle">เล่นจะรีเซ็ตการสุ่มเล่น</string>
     <string name="play_resets_shuffle_subtitle">ปิด: เล่นจะคงการสุ่มเล่นไว้ตามที่คุณตั้งค่า เปิด: เล่นอัลบั้มหรือเพลย์ลิสต์จะปิดการสุ่มเล่นเพื่อให้เล่นตามลำดับ</string>
+    <string name="continue_next_album">เล่นอัลบั้มถัดไปต่อ</string>
+    <string name="continue_next_album_subtitle">เมื่อจบอัลบั้ม ให้เล่นอัลบั้มถัดไปโดยอัตโนมัติก่อนการเล่นอัตโนมัติ</string>
     <string name="loudness_target">ความดังเป้าหมาย</string>
     <string name="loudness_target_subtitle">เบาลงเหมาะกับหูฟัง ดังขึ้นเหมาะกับในรถหรือลำโพงโทรศัพท์</string>
     <string name="loudness_target_value">%1$s LUFS</string>
@@ -1512,6 +1534,8 @@
     <string name="unlock_feature_lyrics">รูปแบบเนื้อเพลง</string>
     <string name="unlock_feature_vinyl_motion">แอนิเมชันแขนเครื่องเล่นและการหล่นของแผ่นในเครื่องเล่นไวนิล</string>
     <string name="unlock_feature_colors">สีปกอัลบั้มสำหรับตัวควบคุมไวนิลและ Poster</string>
+    <string name="unlock_support_note">ReChord เป็นแอปโอเพนซอร์สฟรี หากคุณชอบใช้งาน สามารถสนับสนุนการพัฒนาอย่างต่อเนื่องได้ที่ Buy Me a Coffee</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">ซ่อนบรรทัดเนื้อเพลงบนหน้าเครื่องเล่น</string>
     <string name="show_total_duration">แสดงความยาวทั้งหมด</string>
     <string name="show_total_duration_subtitle">แสดงความยาวเต็มของเพลงแทนเวลาที่เหลือ</string>
@@ -1675,7 +1699,43 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">เพิ่มไปยังเพลงที่ชอบ</string>
+    <string name="local_tab_genres">แนวเพลง</string>
+    <string name="local_tab_years">ปี</string>
+    <string name="local_recently_played">เล่นล่าสุด</string>
+    <string name="local_recently_played_note">เพลงล่าสุดที่เล่น %1$d เพลง</string>
+    <string name="local_most_played">เล่นบ่อยที่สุด</string>
+    <string name="local_most_played_note">%1$d อันดับเพลงที่เล่นบ่อยที่สุด</string>
+    <string name="local_unknown_genre">ไม่ทราบแนวเพลง</string>
+    <string name="local_unknown_year">ไม่ทราบปี</string>
+    <string name="sort_artist">ศิลปิน</string>
+    <string name="sort_album">อัลบั้ม</string>
+    <string name="sort_year_newest">ปี (ใหม่ล่าสุด)</string>
+    <string name="sort_year_oldest">ปี (เก่าที่สุด)</string>
+    <string name="sort_duration_longest">ความยาว (นานที่สุด)</string>
+    <string name="sort_duration_shortest">ความยาว (สั้นที่สุด)</string>
+    <string name="sort_filename">ชื่อไฟล์</string>
+    <string name="sort_sample_rate">อัตราสุ่มตัวอย่าง (สูงสุด)</string>
+    <string name="sort_title">ชื่อ</string>
+    <string name="sort_year">ปี</string>
+    <string name="sort_duration">ความยาว</string>
+    <string name="sort_sample_rate_label">อัตราสุ่มตัวอย่าง</string>
+    <string name="sort_track_count">จำนวนเพลง</string>
+    <string name="local_disc_header">แผ่น %1$d</string>
+    <string name="local_open_folder">เปิดโฟลเดอร์</string>
+    <string name="export_playlist">ส่งออกเพลย์ลิสต์ (.m3u8)</string>
+    <string name="export_playlist_success">ส่งออก “%1$s” แล้ว</string>
+    <string name="export_playlist_failed">ไม่สามารถส่งออกเพลย์ลิสต์ได้</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">ปรับระดับเสียงไฟล์ในเครื่องให้สมดุลด้วยแท็ก ReplayGain ระบบจะข้ามอัตโนมัติเมื่อเล่นแบบ Bit-Perfect</string>
+    <string name="replaygain_mode_off">ปิด</string>
+    <string name="replaygain_mode_track">เพลง</string>
+    <string name="replaygain_mode_album">อัลบั้ม</string>
+    <string name="replaygain_mode_smart">อัจฉริยะ</string>
+    <string name="replaygain_preamp">พรีแอมป์ ReplayGain</string>
+    <string name="replaygain_preamp_subtitle">เกนเสริมที่ใช้ร่วมกับแท็ก ReplayGain</string>
+    <string name="replaygain_prevent_clipping">ป้องกันเสียงแตก (Clipping)</string>
+    <string name="replaygain_prevent_clipping_subtitle">ลดเกนอัตโนมัติหากยอดคลื่นของไฟล์เกินขีดจำกัด</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>
@@ -1772,4 +1832,35 @@
     <string name="keep_screen_on_off">ปิด</string>
     <string name="keep_screen_on_now_playing">กำลังเล่น</string>
     <string name="keep_screen_on_always">ตลอดเวลา</string>
+    <string name="library_scroll_style_title">เลื่อนคลังเพลงอย่างเร็ว</string>
+    <string name="library_scroll_style_subtitle">เลือกระหว่างดัชนีตัวอักษร A–Z หรือแถบเลื่อนแบบต่อเนื่อง</string>
+    <string name="library_scroll_style_alphabet">ตัวอักษร (A–Z)</string>
+    <string name="library_scroll_style_bar">แถบเลื่อน</string>
+    <string name="import_playlist">นำเข้าเพลย์ลิสต์</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">นำเข้า %1$s แล้ว (%2$d จาก %3$d เพลง)</string>
+    <string name="import_playlist_empty">ไม่พบเพลงในเครื่องที่ตรงกันใน %1$s</string>
+    <string name="import_playlist_failed">ไม่สามารถอ่านไฟล์เพลย์ลิสต์ได้</string>
+    <string name="local_music_layout">เลย์เอาต์เพลงในเครื่อง</string>
+    <string name="local_music_layout_subtitle">เลือกระหว่างกริดเมนูหมวดหมู่หรือแท็บแนวนอนแบบเดิม</string>
+    <string name="local_music_layout_hub">เมนู</string>
+    <string name="local_music_layout_tabs">แท็บ</string>
+    <string name="local_customize_categories">ปรับแต่งหมวดหมู่</string>
+    <string name="local_customize_categories_subtitle">เลือกหมวดหมู่ที่จะแสดงในเพลงในเครื่อง</string>
+    <string name="local_recently_played_empty">ยังไม่มีเพลงที่เล่นล่าสุด</string>
+    <string name="local_most_played_empty">ยังไม่มีประวัติการเล่น</string>
+    <string name="local_scan_up_to_date">คลังเพลงเป็นปัจจุบันแล้ว (%1$d เพลง)</string>
+    <string name="local_scan_added">เพิ่มแล้ว %1$d เพลง (ทั้งหมด %2$d)</string>
+    <string name="local_scan_removed">ลบออกแล้ว %1$d เพลง (ทั้งหมด %2$d)</string>
+    <string name="local_scan_updated">เพิ่ม %1$d ลบออก %2$d (ทั้งหมด %3$d)</string>
+    <string name="local_exclude_folder">ไม่รวมในคลังเพลง</string>
+    <string name="local_folder_excluded">นำ %1$s ออกจากคลังเพลงแล้ว</string>
+    <string name="local_respect_nomedia_title">ข้ามโฟลเดอร์ .nomedia</string>
+    <string name="local_respect_nomedia_subtitle">ข้ามโฟลเดอร์ที่มีไฟล์ .nomedia ระหว่างการสแกน</string>
+    <string name="app_mode_title">โหมดแอป</string>
+    <string name="app_mode_subtitle">เลือกระหว่างสตรีมออนไลน์พร้อมเพลงในเครื่อง หรือเฉพาะไฟล์ในเครื่องเท่านั้น</string>
+    <string name="app_mode_online_local">ออนไลน์และในเครื่อง</string>
+    <string name="app_mode_local_only">เฉพาะในเครื่อง</string>
+    <string name="playback_fade">เฟดเมื่อเล่น หยุดชั่วคราว และข้ามเพลง</string>
+    <string name="playback_fade_subtitle">ค่อยๆ ปรับระดับเสียงอย่างนุ่มนวลเมื่อเริ่มเล่น หยุดชั่วคราว หรือเปลี่ยนเพลง</string>
 </resources>

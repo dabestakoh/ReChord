@@ -91,8 +91,8 @@ internal fun LocalTagEditorDialog(
     var albumArtist by remember(song) { mutableStateOf(song.localAlbumArtist.orEmpty()) }
     var trackText by remember(song) { mutableStateOf(song.trackNumber?.toString().orEmpty()) }
     var discText by remember(song) { mutableStateOf(song.localDiscNumber?.toString().orEmpty()) }
-    var genre by remember(song) { mutableStateOf("") }
-    var year by remember(song) { mutableStateOf("") }
+    var genre by remember(song) { mutableStateOf(song.localGenre.orEmpty()) }
+    var year by remember(song) { mutableStateOf(song.localYear?.toString().orEmpty()) }
     var saving by remember { mutableStateOf(false) }
     var showAllFilesPrompt by remember { mutableStateOf(false) }
     var pendingTags by remember { mutableStateOf<LocalTagWriter.EditableTags?>(null) }

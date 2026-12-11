@@ -37,8 +37,8 @@ class ScrobbleOutboxTest {
 
     private fun event(
         track: String = "Track",
-        provider: ScrobbleProvider = ScrobbleProvider.LASTFM,
-        account: String = "lastfm:alice",
+        provider: ScrobbleProvider = ScrobbleProvider.LISTENBRAINZ,
+        account: String = "listenbrainz:alice",
         timestamp: Long = 1_700_000_000L,
     ) = PendingScrobble(
         provider = provider,
@@ -75,7 +75,7 @@ class ScrobbleOutboxTest {
             val outbox = box(store)
             assertTrue(outbox.enqueue(event()))
 
-            val result = outbox.drain(setOf("lastfm:alice")) { ScrobbleDelivery.Sent }
+            val result = outbox.drain(setOf("listenbrainz:alice")) { ScrobbleDelivery.Sent }
 
             assertEquals(1, result.sent)
             assertEquals(0, result.remaining)
@@ -102,14 +102,14 @@ class ScrobbleOutboxTest {
             val outbox = box(store, now = { now })
             outbox.enqueue(event())
 
-            outbox.drain(setOf("lastfm:alice")) { ScrobbleDelivery.Transient("offline") }
+            outbox.drain(setOf("listenbrainz:alice")) { ScrobbleDelivery.Transient("offline") }
             assertEquals(1, outbox.pendingCount())
 
             now = 500L
-            assertEquals(0, outbox.drain(setOf("lastfm:alice")) { ScrobbleDelivery.Sent }.sent)
+            assertEquals(0, outbox.drain(setOf("listenbrainz:alice")) { ScrobbleDelivery.Sent }.sent)
 
             now = 1_001L
-            assertEquals(1, outbox.drain(setOf("lastfm:alice")) { ScrobbleDelivery.Sent }.sent)
+            assertEquals(1, outbox.drain(setOf("listenbrainz:alice")) { ScrobbleDelivery.Sent }.sent)
             assertEquals(0, outbox.pendingCount())
         }
 
@@ -159,7 +159,7 @@ class ScrobbleOutboxTest {
             outbox.enqueue(event())
 
             val result =
-                outbox.drain(setOf("lastfm:alice")) {
+                outbox.drain(setOf("listenbrainz:alice")) {
                     ScrobbleDelivery.Permanent("invalid session")
                 }
 
@@ -174,85 +174,79 @@ class ScrobbleOutboxTest {
             val outbox = box(FakeStore(), now = { now }, maxAttempts = 2)
             outbox.enqueue(event())
 
-            outbox.drain(setOf("lastfm:alice")) { ScrobbleDelivery.Transient("down") }
+            outbox.drain(setOf("listenbrainz:alice")) { ScrobbleDelivery.Transient("down") }
             assertEquals(1, outbox.pendingCount())
             assertEquals(1, outbox.snapshot().single().attempts)
 
             now = 10_000L
             val exhausted =
-                outbox.drain(setOf("lastfm:alice")) { ScrobbleDelivery.Transient("down") }
+                outbox.drain(setOf("listenbrainz:alice")) { ScrobbleDelivery.Transient("down") }
 
             assertEquals(1, exhausted.dropped)
             assertEquals(0, outbox.pendingCount())
         }
 
     @Test
-    fun `one provider failing does not hold the other back`() =
-        runTest {
-            val outbox = box(FakeStore())
-            outbox.enqueue(event(provider = ScrobbleProvider.LASTFM, account = "lastfm:alice"))
-            outbox.enqueue(
-                event(provider = ScrobbleProvider.LISTENBRAINZ, account = "listenbrainz:abc", track = "Other"),
-            )
+    fun `legacy removed provider rows on disk are safely skipped`() {
+        val store = FakeStore()
+        store.text =
+            """
+            {"version":1,"events":[
+              {"provider":"LASTFM","account":"lastfm:alice","artist":"A","track":"Legacy","timestampSeconds":4},
+              {"provider":"LISTENBRAINZ","account":"listenbrainz:abc","artist":"A","track":"Kept","timestampSeconds":5}
+            ]}
+            """.trimIndent()
 
-            val result =
-                outbox.drain(setOf("lastfm:alice", "listenbrainz:abc")) { queued ->
-                    if (queued.provider == ScrobbleProvider.LASTFM) {
-                        ScrobbleDelivery.Permanent("suspended")
-                    } else {
-                        ScrobbleDelivery.Sent
-                    }
-                }
+        val outbox = box(store)
 
-            assertEquals(1, result.dropped)
-            assertEquals(1, result.sent)
-            assertEquals(0, outbox.pendingCount())
-        }
+        assertEquals(1, outbox.pendingCount())
+        assertEquals("Kept", outbox.snapshot().single().track)
+    }
 
     @Test
     fun `a drain only sends the current account's listens`() =
         runTest {
             val outbox = box(FakeStore())
-            outbox.enqueue(event(account = "lastfm:alice", track = "Alice's"))
-            outbox.enqueue(event(account = "lastfm:bob", track = "Bob's"))
+            outbox.enqueue(event(account = "listenbrainz:alice", track = "Alice's"))
+            outbox.enqueue(event(account = "listenbrainz:bob", track = "Bob's"))
 
             val sent = mutableListOf<String>()
             val result =
-                outbox.drain(setOf("lastfm:bob")) { queued ->
+                outbox.drain(setOf("listenbrainz:bob")) { queued ->
                     sent += queued.track
                     ScrobbleDelivery.Sent
                 }
 
             assertEquals(1, result.sent)
             assertEquals(listOf("Bob's"), sent)
-            assertEquals(1, outbox.pendingCount("lastfm:alice"))
+            assertEquals(1, outbox.pendingCount("listenbrainz:alice"))
         }
 
     @Test
     fun `signing out forgets that account only`() =
         runTest {
             val outbox = box(FakeStore())
-            outbox.enqueue(event(account = "lastfm:alice"))
-            outbox.enqueue(event(account = "lastfm:bob"))
+            outbox.enqueue(event(account = "listenbrainz:alice"))
+            outbox.enqueue(event(account = "listenbrainz:bob"))
 
-            assertEquals(1, outbox.clearAccount("lastfm:alice"))
+            assertEquals(1, outbox.clearAccount("listenbrainz:alice"))
 
-            assertEquals(0, outbox.pendingCount("lastfm:alice"))
-            assertEquals(1, outbox.pendingCount("lastfm:bob"))
+            assertEquals(0, outbox.pendingCount("listenbrainz:alice"))
+            assertEquals(1, outbox.pendingCount("listenbrainz:bob"))
         }
 
     @Test
     fun `a replaced credential cannot leave another account's listens behind`() =
         runTest {
             val outbox = box(FakeStore())
-            outbox.enqueue(event(account = "lastfm:alice"))
-            outbox.enqueue(event(account = "lastfm:bob"))
+            outbox.enqueue(event(account = "listenbrainz:alice"))
+            outbox.enqueue(event(account = "listenbrainz:bob"))
 
-            val removed = outbox.retainAccounts(setOf("lastfm:bob"))
+            val removed = outbox.retainAccounts(setOf("listenbrainz:bob"))
 
             assertEquals(1, removed)
             assertEquals(1, outbox.pendingCount())
-            assertEquals(1, outbox.pendingCount("lastfm:bob"))
+            assertEquals(1, outbox.pendingCount("listenbrainz:bob"))
         }
 
     @Test
@@ -261,7 +255,7 @@ class ScrobbleOutboxTest {
         store.text =
             """
             {"version":1,"events":[
-              {"provider":"LASTFM","account":"lastfm:alice","artist":"A","track":"Good","timestampSeconds":5},
+              {"provider":"LISTENBRAINZ","account":"listenbrainz:alice","artist":"A","track":"Good","timestampSeconds":5},
               {"provider":"SOMETHING_ELSE","account":"x"}
             ]}
             """.trimIndent()
@@ -282,7 +276,7 @@ class ScrobbleOutboxTest {
     @Test
     fun `duplicate rows already on disk collapse on load`() {
         val row =
-            """{"provider":"LASTFM","account":"lastfm:alice","artist":"A","track":"T","timestampSeconds":5}"""
+            """{"provider":"LISTENBRAINZ","account":"listenbrainz:alice","artist":"A","track":"T","timestampSeconds":5}"""
         val outbox = box(FakeStore(text = """{"version":1,"events":[$row,$row]}"""))
 
         assertEquals(1, outbox.pendingCount())
@@ -307,7 +301,7 @@ class ScrobbleOutboxTest {
             outbox.enqueue(event())
 
             val result =
-                outbox.drain(setOf("lastfm:alice")) {
+                outbox.drain(setOf("listenbrainz:alice")) {
                     throw IOException("connection reset")
                 }
 
@@ -322,7 +316,7 @@ class ScrobbleOutboxTest {
             val outbox = box(FakeStore(), capacity = 500)
             repeat(200) { index -> outbox.enqueue(event(track = "Track $index", timestamp = index.toLong())) }
 
-            val result = outbox.drain(setOf("lastfm:alice")) { ScrobbleDelivery.Sent }
+            val result = outbox.drain(setOf("listenbrainz:alice")) { ScrobbleDelivery.Sent }
 
             assertEquals(200, result.sent)
             assertEquals(0, outbox.pendingCount())
@@ -334,7 +328,7 @@ class ScrobbleOutboxTest {
             val store = FakeStore()
             val outbox = box(store)
             outbox.enqueue(event())
-            outbox.drain(setOf("lastfm:alice")) { ScrobbleDelivery.Sent }
+            outbox.drain(setOf("listenbrainz:alice")) { ScrobbleDelivery.Sent }
 
             assertEquals(0, box(store).pendingCount())
         }

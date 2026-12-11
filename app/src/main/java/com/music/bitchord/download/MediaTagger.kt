@@ -460,11 +460,26 @@ object MediaTagger {
             Http.client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@runCatching null
                 val raw = response.body?.bytes() ?: return@runCatching null
-                val bitmap = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return@runCatching null
-                val scaled = downscale(bitmap, COVER_MAX_SIDE)
-                val out = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, 92, out)
-                Artwork(out.toByteArray(), "image/jpeg")
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+                var sampleSize = 1
+                var maxDim = max(bounds.outWidth, bounds.outHeight)
+                while (maxDim / 2 >= COVER_MAX_SIDE) {
+                    sampleSize *= 2
+                    maxDim /= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                val bitmap = BitmapFactory.decodeByteArray(raw, 0, raw.size, decodeOpts) ?: return@runCatching null
+                var scaled: Bitmap? = null
+                try {
+                    scaled = downscale(bitmap, COVER_MAX_SIDE)
+                    val out = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                    Artwork(out.toByteArray(), "image/jpeg")
+                } finally {
+                    if (scaled != null && scaled !== bitmap) scaled.recycle()
+                    bitmap.recycle()
+                }
             }
         }.onFailure { Log.d(TAG, "no cover saved for $logId: ${it.message}") }.getOrNull()
     }
@@ -481,11 +496,42 @@ object MediaTagger {
         )
     }
 
+    private fun maxInMemoryTagBytes(): Long {
+        val rt = Runtime.getRuntime()
+        val used = (rt.totalMemory() - rt.freeMemory()).coerceAtLeast(0L)
+        val freeHeadroom = (rt.maxMemory() - used).coerceAtLeast(0L)
+        // Tagging holds ~3x file bytes transiently; allow up to 1/4 of free headroom
+        // (16–96 MiB) so long M4A podcasts still get sidx+tags on normal heaps while
+        // constrained devices avoid OOM.
+        return (freeHeadroom / 4L).coerceIn(16L * 1024 * 1024, 96L * 1024 * 1024)
+    }
+
     private fun readAll(context: Context, uri: Uri): ByteArray? = runCatching {
+        val cap = maxInMemoryTagBytes()
         if (uri.scheme == "file") {
-            File(requireNotNull(uri.path)).readBytes()
+            val file = File(requireNotNull(uri.path))
+            if (file.length() > cap) {
+                Log.w(TAG, "skipping in-memory tag for $uri (${file.length()}B > ${cap}B heap cap)")
+                return@runCatching null
+            }
+            file.readBytes()
         } else {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(COPY_BUFFER)
+                var total = 0L
+                while (true) {
+                    val read = stream.read(buf)
+                    if (read < 0) break
+                    total += read
+                    if (total > cap) {
+                        Log.w(TAG, "skipping in-memory tag for $uri (>${cap}B heap cap)")
+                        return@use null
+                    }
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
+            }
         }
     }.onFailure { Log.w(TAG, "could not read $uri for tagging: ${it.message}") }.getOrNull()
 

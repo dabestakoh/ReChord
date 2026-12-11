@@ -1,5 +1,7 @@
 package com.music.bitchord.playback.audio.bitperfect
 
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.pow
 
 /**
@@ -127,5 +129,60 @@ internal class MediaVolumeGuard(private val gainBetween: (current: Int, target: 
             if (from <= 0.0) return 1f
             return (BitPerfectPcm.softwareGain(target / full) / from).toFloat().coerceIn(0f, 1f)
         }
+    }
+}
+
+/**
+ * Matches Android 14+ bit-perfect mixer software attenuation to Android's own
+ * `STREAM_MUSIC` decibel curve for the USB DAC so the same volume percentage
+ * produces the same loudness on mixer, Direct PCM, and normal output.
+ */
+internal object MediaVolumeCurve {
+    /**
+     * Validates a full `STREAM_MUSIC` decibel table once so the curve never switches
+     * mid-slider between Android's decibels and [BitPerfectPcm.softwareGain].
+     * Returns null if any step `1..lastIndex` is invalid, non-monotonic, or flat.
+     */
+    fun validate(dbSteps: FloatArray): FloatArray? {
+        if (dbSteps.size < 2) return null
+        val maxDb = dbSteps.last()
+        if (!maxDb.isFinite()) return null
+        var previous = Float.NEGATIVE_INFINITY
+        var hasAttenuation = false
+        for (index in 1 until dbSteps.size) {
+            val db = dbSteps[index]
+            if (!db.isFinite() || db > maxDb + 0.01f || db < previous - 0.01f) return null
+            if (db < maxDb - 0.1f) hasAttenuation = true
+            previous = db
+        }
+        return if (hasAttenuation) dbSteps else null
+    }
+
+    /** Linear gain for [level] using a pre-validated [dbSteps] table (or fallback when null). */
+    fun gainForTable(level: Float, dbSteps: FloatArray?): Double {
+        if (level <= 0f) return 0.0
+        if (level >= 1f) return 1.0
+        if (dbSteps == null || dbSteps.size < 2) return BitPerfectPcm.softwareGain(level)
+        val maxIndex = dbSteps.lastIndex
+        val maxDb = dbSteps[maxIndex]
+        val pos = level.toDouble() * maxIndex
+        val low = floor(pos).toInt().coerceIn(0, maxIndex)
+        val high = ceil(pos).toInt().coerceIn(0, maxIndex)
+        val frac = pos - low
+        if (low == 0) {
+            if (high == 0) return 0.0
+            val highGain = 10.0.pow(((dbSteps[high] - maxDb).coerceAtMost(0f)).toDouble() / 20.0)
+            return (highGain * frac).coerceIn(0.0, 1.0)
+        }
+        val interpDb = (dbSteps[low] + (dbSteps[high] - dbSteps[low]) * frac) - maxDb
+        return 10.0.pow(interpDb.coerceAtMost(0.0) / 20.0).coerceIn(0.0, 1.0)
+    }
+
+    fun gainFor(level: Float, maxIndex: Int, dbAt: (Int) -> Float?): Double {
+        if (level <= 0f) return 0.0
+        if (level >= 1f) return 1.0
+        if (maxIndex <= 0) return BitPerfectPcm.softwareGain(level)
+        val raw = FloatArray(maxIndex + 1) { index -> dbAt(index) ?: Float.NaN }
+        return gainForTable(level, validate(raw))
     }
 }

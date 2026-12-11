@@ -132,6 +132,8 @@ object PartyPersonalQueueStash {
         val source: String? = null,
         val sourceType: String? = null,
         val sourceId: String? = null,
+        val clipStartMs: Long? = null,
+        val clipEndMs: Long? = null,
     ) {
         fun toSong(): Song {
             val resolvedTier = tier?.let { runCatching { com.music.bitchord.data.model.QueueTier.valueOf(it) }.getOrNull() }
@@ -155,6 +157,8 @@ object PartyPersonalQueueStash {
                 playbackSourceId = sourceId,
                 localUri = local,
                 localPath = path,
+                clipStartMs = clipStartMs,
+                clipEndMs = clipEndMs,
             )
         }
 
@@ -177,6 +181,8 @@ object PartyPersonalQueueStash {
                 source = song.playbackSource,
                 sourceType = song.playbackSourceType?.name,
                 sourceId = song.playbackSourceId,
+                clipStartMs = song.clipStartMs,
+                clipEndMs = song.clipEndMs,
             )
         }
     }

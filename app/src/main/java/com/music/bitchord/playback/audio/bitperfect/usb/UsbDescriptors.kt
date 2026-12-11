@@ -16,10 +16,11 @@ import com.music.bitchord.playback.audio.bitperfect.BitPerfectPcm
  * driver: which alternate setting, endpoint and clock carry a stream at
  * exactly its own rate and precision.
  *
- * Only UAC1/UAC2 Type I mono or stereo output is accepted. Ambiguous clock
- * selectors, implicit feedback and multiple configurations are rejected
- * rather than guessed at — a wrong guess is a DAC playing at the wrong rate.
- * The descriptors come from the device, so every length is bounds-checked.
+ * Only UAC1/UAC2 Type I mono or stereo output is accepted. Multiple
+ * configurations beyond Configuration 1 are ignored; asynchronous endpoints
+ * without explicit feedback are still planned at nominal pacing and noted in
+ * diagnostics. The descriptors come from the device, so every length is
+ * bounds-checked.
  */
 internal object UsbDescriptors {
 
@@ -47,14 +48,62 @@ internal object UsbDescriptors {
         val pcm: Boolean = false,
         val rates: List<Pair<Int, Int>> = emptyList(),
         val endpoints: List<Endpoint> = emptyList(),
+        /** Clock selectors between the terminal and [clock], outermost first; at most two. */
+        val selectors: List<ClockSelector> = emptyList(),
+        /** A clock multiplier sits on the way to [clock], so the clock's own rates say nothing. */
+        val multiplied: Boolean = false,
     )
+
+    /** A UAC2 clock selector, and the 1-based [pin] that leads to the chosen clock. */
+    data class ClockSelector(val id: Int, val pin: Int, val singlePin: Boolean)
+
+    private data class ClockPath(val source: Int, val selectors: List<ClockSelector>, val multiplied: Boolean)
 
     data class Device(
         val vendor: Int = 0,
         val product: Int = 0,
         val revision: Int = 0,
         val alternates: List<Alternate> = emptyList(),
-    )
+    ) {
+        /**
+         * One bounded line of fixed tokens and numbers describing the layout, for diagnostics. No names,
+         * no serial: the vendor and product ids identify the DAC. Per alternate: bits/subslot, channels,
+         * data endpoint (address, sync type, max packet, interval), feedback endpoint, clock, selectors
+         * as id:pin, "mul" behind a clock multiplier, and for UAC1 the first listed rates.
+         */
+        fun summary(): String {
+            val shown = alternates.filter { it.endpoints.isNotEmpty() }
+            val head = shown.firstOrNull()?.let { if (it.uac2) "uac2" else "uac1" } ?: "none"
+            val body = shown.take(8).joinToString(" ") { a ->
+                val data = a.endpoints.firstOrNull()
+                val feedback = a.endpoints.getOrNull(1)
+                buildString {
+                    append("a").append(a.alternate).append("[").append(a.bits).append("/").append(a.subslot)
+                    append(" ").append(a.channels).append("ch")
+                    if (!a.pcm) append(" nonpcm")
+                    if (data != null) {
+                        append(" ep").append(Integer.toHexString(data.address))
+                        append(" sync").append((data.attributes shr 2) and 3)
+                        append(" pkt").append(data.maxPacket).append(" int").append(data.interval)
+                    }
+                    if (feedback != null) append(" fb").append(Integer.toHexString(feedback.address)).append("/").append(feedback.maxPacket)
+                    if (a.uac2) append(" clk").append(a.clock)
+                    if (a.selectors.isNotEmpty()) {
+                        append(" sel").append(a.selectors.joinToString(",") { "${it.id}:${it.pin}${if (it.singlePin) "s" else ""}" })
+                    }
+                    if (a.multiplied) append(" mul")
+                    if (!a.uac2 && a.rates.isNotEmpty()) {
+                        append(" rates").append(a.rates.take(8).joinToString(",") { it.first.toString() })
+                    }
+                    append("]")
+                }
+            }
+            val extra = if (shown.size > 8) " +${shown.size - 8} more" else ""
+            return "usb=${hex4(vendor)}:${hex4(product)} $head ${shown.size} alts $body$extra".take(600)
+        }
+    }
+
+    fun hex4(value: Int): String = Integer.toHexString(value and 0xFFFF).padStart(4, '0')
 
     enum class Encoding(val code: Int) {
         PCM(0),
@@ -93,6 +142,7 @@ internal object UsbDescriptors {
         var isControl = false
         val clocks = HashMap<Pair<Int, Int>, Int>()
         val clockSources = HashSet<Pair<Int, Int>>()
+        val clockSourceAttrs = HashMap<Pair<Int, Int>, Int>()
         val clockSelectors = HashMap<Pair<Int, Int>, List<Int>>()
         val clockMultipliers = HashMap<Pair<Int, Int>, Int>()
         var configurations = 0
@@ -127,7 +177,10 @@ internal object UsbDescriptors {
                     when (u(2)) {
                         // UAC2 input terminal: which clock source/selector/multiplier drives it.
                         2 -> if (length >= 9) clocks[control to u(3)] = u(7)
-                        0x0a -> if (length >= 5) clockSources.add(control to u(3))
+                        0x0a -> if (length >= 5) {
+                            clockSources.add(control to u(3))
+                            clockSourceAttrs[control to u(3)] = u(4)
+                        }
                         0x0b -> if (length >= 7 && u(4) >= 1 && length >= 5 + u(4)) {
                             clockSelectors[control to u(3)] = (0 until u(4)).map { u(5 + it) }
                         }
@@ -163,20 +216,29 @@ internal object UsbDescriptors {
             }
         }
         current?.let(alternates::add)
-        fun resolveClocks(ctrl: Int, startId: Int): List<Int> {
-            fun walk(id: Int, visited: Set<Int>): List<Int> {
+        // Every clock source the terminal can reach, with the selector pins that lead there.
+        fun resolveClocks(ctrl: Int, startId: Int): List<ClockPath> {
+            fun walk(id: Int, visited: Set<Int>, selectors: List<ClockSelector>, multiplied: Boolean): List<ClockPath> {
                 if (id == 0 || id in visited) return emptyList()
                 val nextVisited = visited + id
-                if ((ctrl to id) in clockSources) return listOf(id)
+                if ((ctrl to id) in clockSources) return listOf(ClockPath(id, selectors, multiplied))
                 clockSelectors[ctrl to id]?.let { pins ->
-                    return pins.flatMap { pin -> walk(pin, nextVisited) }.distinct()
+                    return pins.flatMapIndexed { index, pin ->
+                        walk(pin, nextVisited, selectors + ClockSelector(id, index + 1, pins.size == 1), multiplied)
+                    }
                 }
                 clockMultipliers[ctrl to id]?.let { src ->
-                    return walk(src, nextVisited)
+                    return walk(src, nextVisited, selectors, true)
                 }
-                return listOf(id)
+                return listOf(ClockPath(id, selectors, multiplied))
             }
-            return walk(startId, emptySet()).ifEmpty { listOf(startId) }
+            return walk(startId, emptySet(), emptyList(), false)
+                .distinctBy { it.source }
+                // Prefer internal clock sources (bmAttributes bits 1..0 != 0) over external ones (e.g., S/PDIF).
+                .sortedBy { if ((clockSourceAttrs[ctrl to it.source] ?: 1) and 3 == 0) 1 else 0 }
+                // The native side writes two selectors at most; a deeper path is left as the DAC set it.
+                .map { if (it.selectors.size > 2) it.copy(selectors = emptyList()) else it }
+                .ifEmpty { listOf(ClockPath(startId, emptyList(), false)) }
         }
         return Device(
             vendor = vendor,
@@ -184,7 +246,9 @@ internal object UsbDescriptors {
             revision = revision,
             alternates = alternates.flatMap { alt ->
                 val startClock = clocks[alt.control to alt.terminal] ?: 0
-                resolveClocks(alt.control, startClock).map { clockId -> alt.copy(clock = clockId) }
+                resolveClocks(alt.control, startClock).map { path ->
+                    alt.copy(clock = path.source, selectors = path.selectors, multiplied = path.multiplied)
+                }
             },
         )
     }
@@ -312,7 +376,8 @@ internal object UsbDescriptors {
         if (data.interval !in 1..4 || data.maxPacket == 0 || data.maxPacket > 3072) return null
         val feedback = alternate.endpoints.firstOrNull {
             it.address and 0x80 != 0 && it.attributes and 3 == 1 &&
-                (it.address == data.syncAddress || it.attributes and 0x30 == 0x10)
+                (it.address == data.syncAddress || it.attributes and 0x30 == 0x10 ||
+                    (it.attributes and 0x30 == 0 && it.maxPacket in 3..4))
         }
         if (feedback != null && feedback.maxPacket !in 3..64) return null
         if (!alternate.uac2 && !data.rateControl && alternate.rates != listOf(format.sampleRate to format.sampleRate)) {

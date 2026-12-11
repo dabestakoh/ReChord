@@ -60,6 +60,21 @@ object LocalStorageVolumes {
 
     private val ignoredVolumeNames = setOf("self", "emulated", "enc_emulated", "knox-emulated", "asec", "obb")
 
+    private const val LABEL_CACHE_TTL_MS = 30_000L
+    private val cacheVersion = java.util.concurrent.atomic.AtomicInteger(0)
+
+    @Volatile
+    private var cachedExternalDisplayLabels: Pair<Long, Map<String, String>>? = null
+
+    /** Returns the most recently cached external volume labels without blocking for disk probes. */
+    fun peekExternalDisplayLabels(): Map<String, String> = cachedExternalDisplayLabels?.second.orEmpty()
+
+    /** Invalidates cached external volume labels when storage volumes mount or unmount. */
+    fun invalidateCache() {
+        cacheVersion.incrementAndGet()
+        cachedExternalDisplayLabels = null
+    }
+
     /**
      * Returns all deduplicated storage volumes visible to this process, with
      * primary internal storage first followed by external SD/USB volumes.
@@ -71,7 +86,7 @@ object LocalStorageVolumes {
             if (dir == null || !dir.exists() || !dir.isDirectory) return
             val canonical = runCatching { dir.canonicalPath }.getOrNull() ?: dir.absolutePath
             val normalized = canonical.trimEnd('/').ifEmpty { "/" }
-            val readable = dir.canRead() && (dir.list() != null || isPrimary)
+            val readable = dir.canRead() && dir.list() != null
             val existing = byCanonical[normalized]
             if (existing != null) {
                 if (!existing.isReadable && readable) {
@@ -143,28 +158,41 @@ object LocalStorageVolumes {
         detectVolumes(context).filter { !it.isPrimary && it.isReadable }
 
     /** Volume roots and their user-facing names for Local Music folder labels. */
-    fun externalDisplayLabels(context: Context): Map<String, String> = buildMap {
-        detectVolumes(context).filter { !it.isPrimary && it.isReadable }.forEach { volume ->
-            val label = volume.label.trim()
-            val generic = label.lowercase(Locale.ROOT) in setOf("sd card", "usb drive", "external storage")
-            val display = label.takeUnless { generic }.orEmpty()
-            put(volume.canonicalPath, display)
-            // Some OEMs expose the same card under /mnt/media_rw and /storage.
-            val segment = volume.canonicalPath.substringAfterLast('/')
-            if (Regex("(?i)[0-9a-f]{4}-[0-9a-f]{4}").matches(segment)) {
-                putIfAbsent("/storage/$segment", display)
-                putIfAbsent("/mnt/media_rw/$segment", display)
+    fun externalDisplayLabels(context: Context): Map<String, String> {
+        val now = System.nanoTime() / 1_000_000L
+        cachedExternalDisplayLabels?.let { (ts, labels) ->
+            if (now - ts < LABEL_CACHE_TTL_MS) return labels
+        }
+        val startVersion = cacheVersion.get()
+        val computed = buildMap {
+            detectVolumes(context).filter { !it.isPrimary && it.isReadable }.forEach { volume ->
+                val label = volume.label.trim()
+                val generic = label.lowercase(Locale.ROOT) in setOf("sd card", "usb drive", "external storage")
+                val display = label.takeUnless { generic }.orEmpty()
+                put(volume.canonicalPath, display)
+                // Some OEMs expose the same card under /mnt/media_rw and /storage.
+                val segment = volume.canonicalPath.substringAfterLast('/')
+                if (Regex("(?i)[0-9a-f]{4}-[0-9a-f]{4}").matches(segment)) {
+                    putIfAbsent("/storage/$segment", display)
+                    putIfAbsent("/mnt/media_rw/$segment", display)
+                }
             }
         }
+        if (cacheVersion.get() == startVersion) {
+            cachedExternalDisplayLabels = (System.nanoTime() / 1_000_000L) to computed
+        }
+        return computed
     }
 
     /**
-     * Whether direct legacy / external filesystem scanning should run alongside
+     * Whether direct legacy / filesystem scanning should run alongside
      * MediaStore and SAF.
      *
      * In [LocalLegacyScanMode.AUTO]: enables automatically on Android <= 9,
-     * Android 10 when legacy storage is active, whenever any readable external
-     * SD/USB volume is detected, or when the system SAF folder picker is absent.
+     * Android 10 when legacy storage is active, Android 11+ when All-Files access
+     * is granted or any storage volume (internal or SD/USB) is directly listable
+     * so lossless FLAC/ALAC/DSD files missed by MediaStore are still discovered,
+     * or when the system SAF folder picker is absent.
      */
     fun shouldUseLegacyScan(context: Context, mode: LocalLegacyScanMode): Boolean = when (mode) {
         LocalLegacyScanMode.ENABLED -> true
@@ -172,7 +200,9 @@ object LocalStorageVolumes {
         LocalLegacyScanMode.AUTO -> {
             val isLegacyApi = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
                 (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && Environment.isExternalStorageLegacy())
-            isLegacyApi || readableExternalVolumes(context).isNotEmpty() || !isSafFolderPickerAvailable(context)
+            val hasAllFilesAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+            val hasReadableVolume = detectVolumes(context).any { it.isReadable }
+            isLegacyApi || hasAllFilesAccess || hasReadableVolume || !isSafFolderPickerAvailable(context)
         }
     }
 
@@ -224,6 +254,7 @@ object LocalStorageVolumes {
     fun volumeChanges(context: Context): Flow<Unit> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
+                invalidateCache()
                 trySend(Unit)
             }
         }

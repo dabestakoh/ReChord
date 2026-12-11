@@ -53,6 +53,12 @@ internal class OutputTriggers(
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
             listener.onDevicesChanging()
             listener.forgetOutputFailures()
+            val addedUsb = addedDevices.any {
+                it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+            }
+            if (addedUsb && AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT) {
+                UsbDirectDevices.schedulePermissionRequest(context)
+            }
             // A new connection takes over; [AudioRouting.sync] drops any earlier pick.
             if (!router.syncArrivals() && foldUsbHandoff(addedDevices)) return
             BitPerfectOutput.refreshReady(context)
@@ -69,7 +75,7 @@ internal class OutputTriggers(
             // Only fold USB removal if the physical USB device is still attached (kernel driver handoff),
             // never when the user physically unplugged the USB DAC.
             val usbStillAttached = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null
-            if (usbStillAttached && foldUsbHandoff(removedDevices)) return
+            if (usbStillAttached && foldUsbHandoff(removedDevices, claimInFlight = true)) return
             BitPerfectOutput.refreshReady(context)
             if (OutputTriggerPolicy.ignoresRemoval(BitPerfectOutput.hasActiveDirectUsb, onlyUsb(removedDevices))) return
             val unused = OutputTriggerPolicy.removalLeavesOutput(
@@ -97,11 +103,17 @@ internal class OutputTriggers(
     private fun onlyUsb(devices: Array<AudioDeviceInfo>) =
         devices.all { AudioRouting.kindOf(it.type) == AudioRouting.Kind.USB }
 
-    private fun foldUsbHandoff(devices: Array<AudioDeviceInfo>): Boolean {
+    /**
+     * [claimInFlight]: a USB output leaving is also what Direct USB's own claim does before the
+     * stream is registered as open, so a removal is always folded as before.
+     */
+    private fun foldUsbHandoff(devices: Array<AudioDeviceInfo>, claimInFlight: Boolean = false): Boolean {
         val folds = OutputTriggerPolicy.foldsUsbHandoff(
             onlyUsb = devices.isNotEmpty() && onlyUsb(devices),
-            mode = AppSettings.bitPerfectMode.value,
+            mode = AppSettings.effectiveBitPerfectMode(),
             handbackRecent = BitPerfectOutput.directHandbackRecent,
+            exclusivePlaying = claimInFlight ||
+                BitPerfectOutput.hasActiveDirectUsb || BitPerfectOutput.status.value.active,
         )
         if (folds) {
             BitPerfectOutput.refreshReady(context)
@@ -111,7 +123,7 @@ internal class OutputTriggers(
     }
 
     private fun rebuildsFor(devices: Array<AudioDeviceInfo>) = OutputTriggerPolicy.rebuildsForDevices(
-        AppSettings.bitPerfectMode.value,
+        AppSettings.effectiveBitPerfectMode(),
         devices.any {
             it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
                 it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
@@ -155,7 +167,7 @@ internal class OutputTriggers(
                 ) {
                     return@collect
                 }
-                listener.request(OutputTriggerPolicy.rebuildsForSelection(AppSettings.bitPerfectMode.value))
+                listener.request(OutputTriggerPolicy.rebuildsForSelection(AppSettings.effectiveBitPerfectMode()))
             }
         }
         scope.launch {
@@ -173,16 +185,34 @@ internal class OutputTriggers(
             BitPerfectOutput.refreshReady(context)
             if (arrived) {
                 listener.forgetOutputFailures()
-                listener.request(OutputTriggerPolicy.rebuildsForSelection(AppSettings.bitPerfectMode.value))
+                listener.request(OutputTriggerPolicy.rebuildsForSelection(AppSettings.effectiveBitPerfectMode()))
             }
             scope.launch {
+                BitPerfectOutput.refreshReady(context)
                 val access = BitPerfectOutput.usbAccessSignature(context)
-                val changed = access != usbAccess
+                val previous = usbAccess
+                val changed = access != previous
                 usbAccess = access
-                if (AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT) {
-                    UsbDirectDevices.requestPermission(context)
-                    // A grant moves the playing track onto Direct USB at once.
-                    if (changed) listener.request(rebuild = true)
+                val directMode = AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT
+                val newOrChangedDevice = changed && access != null && (
+                    previous == null ||
+                        previous.substringBefore(':') != access.substringBefore(':') ||
+                        previous.substringAfter(':') != access.substringAfter(':')
+                    )
+                if (newOrChangedDevice) {
+                    listener.forgetOutputFailures()
+                }
+                val permittedDacIdle = directMode &&
+                    BitPerfectOutput.targetsDirectUsb &&
+                    !BitPerfectOutput.systemOutputOnly &&
+                    !BitPerfectOutput.hasActiveDirectUsb && !BitPerfectOutput.status.value.active &&
+                    UsbDirectDevices.manager(context)?.let { mgr ->
+                        UsbDirectDevices.audioDevice(mgr)?.let(mgr::hasPermission) == true
+                    } == true
+                if (directMode) {
+                    UsbDirectDevices.schedulePermissionRequest(context)
+                    // A grant, re-attach, or permitted DAC while on normal output moves onto Direct USB at once.
+                    if (changed || permittedDacIdle) listener.request(rebuild = true)
                 }
             }
         }
@@ -191,15 +221,25 @@ internal class OutputTriggers(
             // or off the exclusive output when its sink is configured again.
             AppSettings.bitPerfectMode.collect { mode ->
                 BitPerfectOutput.refreshReady(context)
-                UsbDirectDevices.setAttachPromptEnabled(context, mode == BitPerfectMode.USB_DIRECT)
-                if (mode == BitPerfectMode.USB_DIRECT) UsbDirectDevices.requestPermission(context)
+                val direct = mode == BitPerfectMode.USB_DIRECT && !AppSettings.forceDolbyAtmos.value
+                UsbDirectDevices.setAttachPromptEnabled(context, direct)
+                if (direct) UsbDirectDevices.requestPermission(context)
             }
         }
         scope.launch {
             AppSettings.bitPerfectMode.drop(1).collect { mode ->
-                if (mode == BitPerfectMode.USB_DIRECT) {
+                if (mode == BitPerfectMode.USB_DIRECT && !AppSettings.forceDolbyAtmos.value) {
                     UsbDirectDevices.requestPermission(context, force = true)
                 }
+                listener.request(rebuild = true)
+            }
+        }
+        scope.launch {
+            AppSettings.forceDolbyAtmos.drop(1).collect { forced ->
+                BitPerfectOutput.refreshReady(context)
+                val direct = !forced && AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT
+                UsbDirectDevices.setAttachPromptEnabled(context, direct)
+                if (direct) UsbDirectDevices.requestPermission(context)
                 listener.request(rebuild = true)
             }
         }
@@ -212,14 +252,14 @@ internal class OutputTriggers(
         scope.launch {
             AppSettings.usbSoftwareVolume.drop(1).collect {
                 BitPerfectOutput.refreshReady(context)
-                if (AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT) {
+                if (AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT) {
                     listener.request(rebuild = true)
                 }
             }
         }
         scope.launch {
             AppSettings.convertForLimitedDac.drop(1).collect {
-                if (AppSettings.bitPerfectMode.value != BitPerfectMode.OFF) {
+                if (AppSettings.effectiveBitPerfectMode() != BitPerfectMode.OFF) {
                     listener.request(rebuild = true)
                 }
             }

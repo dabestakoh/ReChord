@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -66,6 +67,10 @@ fun PillSegmentedControl(
     /** Segments shown but not offered: their labels dimmed, taps ignored. */
     disabled: Set<Int> = emptySet(),
     onReselect: ((Int) -> Unit)? = null,
+    scrollState: ScrollState = rememberScrollState(),
+    trackColor: Color? = null,
+    pillColor: Color? = null,
+    trackModifier: Modifier = Modifier,
 ) {
     if (options.isEmpty()) return
     val haptics = LocalHapticFeedback.current
@@ -73,8 +78,8 @@ fun PillSegmentedControl(
     val style = MaterialTheme.typography.labelMedium
     val measurer = rememberTextMeasurer()
     val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val trackColor = TRACK_FILL.copy(alpha = if (light) LIGHT_TRACK_ALPHA else DARK_TRACK_ALPHA)
-    val pillColor = if (light) Color.White else DARK_PILL
+    val resolvedTrackColor = trackColor ?: TRACK_FILL.copy(alpha = if (light) LIGHT_TRACK_ALPHA else DARK_TRACK_ALPHA)
+    val resolvedPillColor = pillColor ?: if (light) Color.White else DARK_PILL
     val labelColor = if (light) Color.Black else Color.White
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val selected = selectedIndex.takeIf { it in options.indices }
@@ -82,8 +87,15 @@ fun PillSegmentedControl(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .clip(TrackShape)
-            .background(trackColor),
+            .then(
+                if (trackModifier !== Modifier) {
+                    trackModifier
+                } else {
+                    Modifier
+                        .clip(TrackShape)
+                        .background(resolvedTrackColor)
+                },
+            ),
     ) {
         val inset = with(density) { TRACK_PADDING.toPx() }
         val labelPadding = with(density) { LABEL_PADDING.toPx() }
@@ -108,16 +120,22 @@ fun PillSegmentedControl(
         val pillStart by animateFloatAsState(selected?.let(starts::get) ?: 0f, motion, label = "segmentStart")
         val pillWidth by animateFloatAsState(selected?.let(widths::get) ?: 0f, motion, label = "segmentWidth")
 
-        val scroll = rememberScrollState()
+        val scroll = scrollState
         // The selection centred, as far as the ends allow: there at once the
-        // first time, slid there after.
-        val placed = remember { booleanArrayOf(false) }
+        // first time (unless the shared scroll state is already scrolled), slid
+        // there on subsequent selection changes.
+        val lastCentered = remember { arrayOf<Int?>(null) }
         LaunchedEffect(selected, natural, viewport) {
             if (!scrolls || selected == null) return@LaunchedEffect
+            val firstPass = lastCentered[0] == null
+            if (firstPass && scroll.value > 0) {
+                lastCentered[0] = selected
+                return@LaunchedEffect
+            }
             val max = snapshotFlow { scroll.maxValue }.first { it > 0 }
             val centred = (starts[selected] + widths[selected] / 2f - viewport / 2f).roundToInt().coerceIn(0, max)
-            if (placed[0] && !reduceAnimation) scroll.animateScrollTo(centred) else scroll.scrollTo(centred)
-            placed[0] = true
+            if (!firstPass && !reduceAnimation) scroll.animateScrollTo(centred) else scroll.scrollTo(centred)
+            lastCentered[0] = selected
         }
 
         Box(
@@ -159,7 +177,7 @@ fun PillSegmentedControl(
                                 }
                             }
                             .clip(PillShape)
-                            .background(pillColor),
+                            .background(resolvedPillColor),
                     )
                 }
                 options.forEachIndexed { index, label ->

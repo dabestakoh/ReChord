@@ -56,6 +56,18 @@
     <plurals name="album_count">
         <item quantity="other">%1$d album</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="other">%1$d folder</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="other">%1$d playlist</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="other">%1$d genre</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="other">%1$d tahun</item>
+    </plurals>
     <string name="songs">Lagu</string>
     <string name="artists">Artis</string>
     <string name="albums">Album</string>
@@ -149,6 +161,13 @@
     <string name="export_data_subtitle">Pengaturan dan riwayat mendengarkan, sebagai satu file JSON</string>
     <string name="import_data">Impor data</string>
     <string name="import_data_subtitle">Mengganti pengaturan dan riwayat di perangkat ini</string>
+    <string name="reset_listening_stats">Atur ulang statistik mendengarkan</string>
+    <string name="reset_listening_stats_subtitle">Menghapus semua statistik Replay yang tersimpan di perangkat ini</string>
+    <string name="reset_listening_stats_title">Atur ulang statistik mendengarkan?</string>
+    <string name="reset_listening_stats_warning">Ini akan menghapus permanen semua statistik Replay ReChord yang tersimpan di perangkat ini. Lagu, daftar putar, dan pengaturan Anda tetap utuh.</string>
+    <string name="reset_listening_stats_include_local">Juga atur ulang riwayat putar Musik Lokal</string>
+    <string name="reset_listening_stats_confirm">Atur ulang</string>
+    <string name="reset_listening_stats_done">Statistik mendengarkan diatur ulang</string>
     <string name="import_backup_title">Impor cadangan?</string>
     <string name="choose_file">Pilih file</string>
     <string name="top_artists">Artis teratas</string>
@@ -379,9 +398,6 @@
         <item quantity="other">Log disalin · %1$d baris</item>
     </plurals>
     <string name="integrate_spotify_canvas">Siapkan Spotify Canvas</string>
-    <string name="lastfm_login">Login Last.fm</string>
-    <string name="lastfm_login_description">Masuk dengan akun Last.fm Anda untuk mengaktifkan scrobbling.</string>
-    <string name="lastfm_now_playing_subtitle">Perbarui Last.fm dengan apa yang sedang Anda dengarkan</string>
     <string name="lead_with_song">Utamakan lagu</string>
     <string name="lead_with_song_subtitle">Menempatkan judul pada baris tebal, bukan artis</string>
     <string name="like">Suka</string>
@@ -389,10 +405,6 @@
     <string name="listenbrainz_token_description">Tempel token pengguna ListenBrainz Anda untuk mengaktifkan scrobbling.</string>
     <string name="listening_history">Riwayat mendengarkan</string>
     <string name="lyrics_sources_order">Seret sumber untuk mengubah urutan. Urutan menentukan pilihan jika lirik sama cocoknya.</string>
-    <string name="max_delay">Penundaan maksimum</string>
-    <string name="max_delay_subtitle">Penundaan scrobble maksimum dalam detik</string>
-    <string name="min_song_duration">Durasi lagu minimum</string>
-    <string name="min_song_duration_subtitle">Lagu yang lebih pendek tidak akan di-scrobble</string>
     <string name="monthly_listeners">%1$s pendengar bulanan</string>
     <string name="name">Nama</string>
     <string name="no_playlists_yet">Belum ada playlist. Gunakan baris di atas untuk membuat satu.</string>
@@ -429,11 +441,6 @@
     <string name="save_name">Simpan nama</string>
     <string name="saved_to_downloads">Disimpan ke Unduhan</string>
     <string name="saved_to_youtube_music_account">Disimpan ke akun YouTube Music Anda</string>
-    <string name="scrobble_delay">Penundaan scrobble</string>
-    <string name="scrobble_delay_subtitle">Seberapa jauh ke dalam lagu untuk melakukan scrobble</string>
-    <string name="scrobble_timing">Waktu scrobble</string>
-    <string name="scrobble_tracks">Scrobble trek</string>
-    <string name="scrobble_tracks_subtitle">Catat putaran ke linimasa Last.fm Anda</string>
     <string name="scrobbling_footer">Scrobble apa yang Anda dengarkan ke Last.fm dan ListenBrainz.</string>
     <string name="scrobbling_paused_footer">Last.fm dan ListenBrainz dijeda untuk rilisan ini dan akan kembali nanti. Koneksi yang ada tetap tersimpan.</string>
     <string name="search_this_folder">Cari di folder ini</string>
@@ -838,6 +845,8 @@
     <string name="dolby_atmos_subtitle">Putar versi suara surround yang lebih imersif jika tersedia.</string>
 
     <string name="dolby_atmos_unavailable">Perangkat ini tidak mendukung Atmos, lagu diputar dalam versi standar</string>
+    <string name="force_dolby_atmos">Paksa Dolby Atmos</string>
+    <string name="force_dolby_atmos_subtitle">Lewati pemeriksaan perangkat, kesampingkan USB Bit-Perfect, dan minta Atmos dari add-on</string>
 
     <string name="export_compatible_downloads">Ekspor unduhan yang kompatibel</string>
     <string name="sync_downloaded_playlists">Selalu perbarui playlist</string>
@@ -883,6 +892,8 @@
     <string name="loudness_off_on_speaker_subtitle">Menonaktifkan normalisasi kenyaringan saat diputar lewat speaker ponsel</string>
     <string name="play_resets_shuffle">Putar mengatur ulang acak</string>
     <string name="play_resets_shuffle_subtitle">Nonaktif: Putar mempertahankan acak seperti yang Anda atur. Aktif: Putar album atau playlist menonaktifkan acak agar diputar berurutan.</string>
+    <string name="continue_next_album">Lanjutkan ke album berikutnya</string>
+    <string name="continue_next_album_subtitle">Saat album selesai, putar otomatis album berikutnya sebelum Putar Otomatis</string>
     <string name="loudness_target">Target kenyaringan</string>
     <string name="loudness_target_subtitle">Lebih pelan cocok untuk headphone; lebih keras cocok untuk mobil atau speaker ponsel</string>
     <string name="loudness_target_value">%1$s LUFS</string>
@@ -1104,6 +1115,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">Preamp</string>
+    <string name="equalizer_auto_preamp">Preamp otomatis</string>
+    <string name="equalizer_auto_preamp_subtitle">Turunkan headroom secara otomatis untuk mencegah kliping saat menaikkan pita</string>
+    <string name="equalizer_limiter">Limiter</string>
+    <string name="equalizer_limiter_subtitle">Cegah distorsi keluaran saat frekuensi yang dinaikkan melebihi skala penuh</string>
+    <string name="equalizer_save_preset">Simpan sebagai prasetel</string>
+    <string name="equalizer_save_preset_title">Simpan prasetel ekualiser</string>
+    <string name="equalizer_preset_name_hint">Nama prasetel</string>
+    <string name="equalizer_custom_presets">Prasetel kustom</string>
+    <string name="equalizer_builtin_presets">Prasetel bawaan</string>
+    <string name="equalizer_rename_preset">Ubah nama prasetel</string>
 
     <string name="equalizer_balance">Balance</string>
 
@@ -1506,6 +1528,8 @@
     <string name="unlock_feature_lyrics">Gaya lirik</string>
     <string name="unlock_feature_vinyl_motion">Animasi lengan pickup dan jatuhnya piringan di pemutar Vinyl</string>
     <string name="unlock_feature_colors">Warna sampul album untuk kontrol Vinyl dan Poster</string>
+    <string name="unlock_support_note">ReChord gratis dan sumber terbuka. Jika Anda senang menggunakannya, Anda dapat mendukung pengembangan berkelanjutan di Buy Me a Coffee.</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">Menyembunyikan baris lirik di pemutar</string>
     <string name="show_total_duration">Tampilkan durasi total</string>
     <string name="show_total_duration_subtitle">Menampilkan durasi penuh lagu, bukan sisa waktu</string>
@@ -1669,7 +1693,43 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">Tambahkan ke Lagu yang disukai</string>
+    <string name="local_tab_genres">Genre</string>
+    <string name="local_tab_years">Tahun</string>
+    <string name="local_recently_played">Baru Diputar</string>
+    <string name="local_recently_played_note">%1$d lagu terbaru diputar</string>
+    <string name="local_most_played">Paling Sering Diputar</string>
+    <string name="local_most_played_note">%1$d lagu paling sering diputar</string>
+    <string name="local_unknown_genre">Genre Tidak Diketahui</string>
+    <string name="local_unknown_year">Tahun Tidak Diketahui</string>
+    <string name="sort_artist">Artis</string>
+    <string name="sort_album">Album</string>
+    <string name="sort_year_newest">Tahun (terbaru)</string>
+    <string name="sort_year_oldest">Tahun (terlama)</string>
+    <string name="sort_duration_longest">Durasi (terpanjang)</string>
+    <string name="sort_duration_shortest">Durasi (terpendek)</string>
+    <string name="sort_filename">Nama file</string>
+    <string name="sort_sample_rate">Sample rate (tertinggi)</string>
+    <string name="sort_title">Judul</string>
+    <string name="sort_year">Tahun</string>
+    <string name="sort_duration">Durasi</string>
+    <string name="sort_sample_rate_label">Sample rate</string>
+    <string name="sort_track_count">Jumlah lagu</string>
+    <string name="local_disc_header">Disk %1$d</string>
+    <string name="local_open_folder">Buka folder</string>
+    <string name="export_playlist">Ekspor playlist (.m3u8)</string>
+    <string name="export_playlist_success">“%1$s” diekspor</string>
+    <string name="export_playlist_failed">Tidak dapat mengekspor playlist</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">Normalisasi file lokal menggunakan tag ReplayGain. Otomatis dilewati saat pemutaran Bit-Perfect.</string>
+    <string name="replaygain_mode_off">Mati</string>
+    <string name="replaygain_mode_track">Lagu</string>
+    <string name="replaygain_mode_album">Album</string>
+    <string name="replaygain_mode_smart">Pintar</string>
+    <string name="replaygain_preamp">Preamp ReplayGain</string>
+    <string name="replaygain_preamp_subtitle">Gain tambahan yang diterapkan bersama tag ReplayGain</string>
+    <string name="replaygain_prevent_clipping">Cegah kliping</string>
+    <string name="replaygain_prevent_clipping_subtitle">Turunkan gain otomatis jika puncak file melebihi batas penuh</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>
@@ -1766,4 +1826,35 @@
     <string name="keep_screen_on_off">Nonaktif</string>
     <string name="keep_screen_on_now_playing">Sedang Diputar</string>
     <string name="keep_screen_on_always">Selalu</string>
+    <string name="library_scroll_style_title">Gulir cepat pustaka</string>
+    <string name="library_scroll_style_subtitle">Pilih antara indeks huruf A–Z atau bilah gulir kontinu</string>
+    <string name="library_scroll_style_alphabet">Alfabet (A–Z)</string>
+    <string name="library_scroll_style_bar">Bilah gulir</string>
+    <string name="import_playlist">Impor playlist</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">Mengimpor %1$s (%2$d dari %3$d lagu)</string>
+    <string name="import_playlist_empty">Tidak ada lagu lokal yang cocok di %1$s</string>
+    <string name="import_playlist_failed">Tidak dapat membaca file playlist</string>
+    <string name="local_music_layout">Tata letak Musik Lokal</string>
+    <string name="local_music_layout_subtitle">Pilih antara menu kategori atau tab horizontal klasik</string>
+    <string name="local_music_layout_hub">Menu</string>
+    <string name="local_music_layout_tabs">Tab</string>
+    <string name="local_customize_categories">Sesuaikan kategori</string>
+    <string name="local_customize_categories_subtitle">Pilih kategori yang ditampilkan di Musik Lokal</string>
+    <string name="local_recently_played_empty">Belum ada lagu yang baru diputar</string>
+    <string name="local_most_played_empty">Belum ada riwayat pemutaran</string>
+    <string name="local_scan_up_to_date">Pustaka sudah terbaru (%1$d lagu)</string>
+    <string name="local_scan_added">%1$d lagu ditambahkan (total %2$d)</string>
+    <string name="local_scan_removed">%1$d lagu dihapus (total %2$d)</string>
+    <string name="local_scan_updated">%1$d ditambahkan, %2$d dihapus (total %3$d)</string>
+    <string name="local_exclude_folder">Kecualikan dari pustaka</string>
+    <string name="local_folder_excluded">%1$s dikecualikan dari pustaka</string>
+    <string name="local_respect_nomedia_title">Lewati folder .nomedia</string>
+    <string name="local_respect_nomedia_subtitle">Abaikan folder yang berisi file .nomedia saat memindai</string>
+    <string name="app_mode_title">Mode aplikasi</string>
+    <string name="app_mode_subtitle">Pilih antara streaming online dengan musik lokal, atau file lokal saja</string>
+    <string name="app_mode_online_local">Online &amp; Lokal</string>
+    <string name="app_mode_local_only">Lokal saja</string>
+    <string name="playback_fade">Fade saat putar, jeda &amp; lewati</string>
+    <string name="playback_fade_subtitle">Memudarkan volume secara halus saat memutar, menjeda, atau melewati lagu</string>
 </resources>

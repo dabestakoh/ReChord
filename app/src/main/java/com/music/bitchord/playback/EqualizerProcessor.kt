@@ -98,6 +98,10 @@ class EqualizerProcessor : BaseAudioProcessor() {
 
     private val limiter = PeakLimiter()
 
+    /** Whether peak limiting is engaged when the equaliser is shaping the signal. */
+    @Volatile
+    var limiterEnabled: Boolean = true
+
     /**
      * Whether the last float block came out altered. Read by [DspChain] on the
      * audio thread to keep the end-of-chain limiter engaged for as long as
@@ -116,7 +120,27 @@ class EqualizerProcessor : BaseAudioProcessor() {
      * playing track.
      */
     fun setTuning(enabled: Boolean, curve: EqCurve, balance: Float) {
-        target = if (enabled) Tuning(curve, balance.coerceIn(-1f, 1f)) else Tuning.OFF
+        val normalized = if (enabled) normalizeCurve(curve) else EqCurve.FLAT
+        target = if (enabled) Tuning(normalized, balance.coerceIn(-1f, 1f)) else Tuning.OFF
+    }
+
+    private fun normalizeCurve(curve: EqCurve): EqCurve {
+        val exactSize = curve.gainsDb.size == EqLayout.SLOTS && curve.qs.size == EqLayout.SLOTS
+        if (exactSize && curve.preampDb.isFinite() &&
+            curve.gainsDb.all { it.isFinite() } &&
+            curve.qs.all { it.isFinite() && it > 0f }
+        ) {
+            return curve
+        }
+        val gains = FloatArray(EqLayout.SLOTS) { slot ->
+            curve.gainsDb.getOrElse(slot) { 0f }.takeIf { it.isFinite() } ?: 0f
+        }
+        val qs = FloatArray(EqLayout.SLOTS) { slot ->
+            curve.qs.getOrElse(slot) { EqLayout.MANUAL_SHELF_Q }
+                .takeIf { it.isFinite() && it > 0f } ?: EqLayout.MANUAL_SHELF_Q
+        }
+        val preamp = curve.preampDb.takeIf { it.isFinite() } ?: 0f
+        return EqCurve(gains, qs, preamp)
     }
 
     val isEnabled: Boolean
@@ -254,7 +278,9 @@ class EqualizerProcessor : BaseAudioProcessor() {
                     frame[channel] = sample
                     if (abs(sample) > peak) peak = abs(sample)
                 }
-                val gain = limiter.gainFor(peak)
+                // Feed 0f when limiter is switched off so PeakLimiter releases smoothly
+                // to unity gain without a single-sample click or stale gain on re-enable.
+                val gain = limiter.gainFor(if (limiterEnabled) peak else 0f)
                 for (channel in 0 until channelCount) {
                     outputBuffer.putShort(PcmBoundary.clamp16FromFloat(frame[channel] * gain))
                 }

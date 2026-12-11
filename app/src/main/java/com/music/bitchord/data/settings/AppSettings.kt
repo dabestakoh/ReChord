@@ -189,6 +189,40 @@ enum class LocalMusicSort {
     TITLE_DESC,
     DATE_ADDED,
     DATE_ADDED_OLDEST,
+    ARTIST_ASC,
+    ARTIST_DESC,
+    ALBUM_ASC,
+    ALBUM_DESC,
+    YEAR_DESC,
+    YEAR_ASC,
+    DURATION_DESC,
+    DURATION_ASC,
+    FILENAME_ASC,
+    FILENAME_DESC,
+    SAMPLE_RATE_DESC,
+    SAMPLE_RATE_ASC,
+    TRACK_COUNT_DESC,
+    TRACK_COUNT_ASC,
+}
+
+/** Whether Local Music uses the A–Z letter index rail or a continuous fast scroll bar. */
+enum class LibraryScrollStyle {
+    ALPHABET,
+    SCROLL_BAR,
+}
+
+/** Whether Local Music's root view shows the 2-column category menu or classic horizontal tab pills. */
+enum class LocalMusicLayout {
+    HUB,
+    TABS,
+}
+
+/** ReplayGain normalization strategy for local files carrying RG tags (bypassed during Bit-Perfect output). */
+enum class ReplayGainMode {
+    OFF,
+    TRACK,
+    ALBUM,
+    SMART,
 }
 
 /** Whether Local Music has been configured and how it scans storage. */
@@ -203,6 +237,12 @@ enum class LocalLegacyScanMode {
     AUTO,
     ENABLED,
     DISABLED,
+}
+
+/** Top-level app experience mode: combined online + local or strictly local-only. */
+enum class AppMode {
+    ONLINE_AND_LOCAL,
+    LOCAL_ONLY,
 }
 
 /** One user-selected or excluded folder for Local Music scanning. */
@@ -224,6 +264,8 @@ data class LocalTagOverride(
     val albumArtist: String? = null,
     val trackNumber: Int? = null,
     val discNumber: Int? = null,
+    val genre: String? = null,
+    val year: Int? = null,
 )
 
 /**
@@ -245,8 +287,20 @@ enum class SongSort {
     TRACK_NUMBER,
     TITLE_ASC,
     TITLE_DESC,
+    ARTIST_ASC,
+    ARTIST_DESC,
+    ALBUM_ASC,
+    ALBUM_DESC,
+    YEAR_DESC,
+    YEAR_ASC,
     DATE_ADDED_ASC,
     DATE_ADDED_DESC,
+    DURATION_DESC,
+    DURATION_ASC,
+    FILENAME_ASC,
+    FILENAME_DESC,
+    SAMPLE_RATE_DESC,
+    SAMPLE_RATE_ASC,
 }
 
 /**
@@ -363,6 +417,8 @@ object AppSettings {
     // which now reads [effectiveAudioQuality] and nothing else.
 
     val crossfadeSeconds = MutableStateFlow(0)
+    /** Smooth volume fade duration (ms) for play, pause, next, and previous (0 = off, 100..1000 ms). */
+    val playbackFadeMs = MutableStateFlow(0)
 
     /**
      * Lets Automix's analyzer decide the transition's timing and length
@@ -435,6 +491,9 @@ object AppSettings {
 
     /** Skip loudness normalization while the active output is the phone's own speaker. */
     val loudnessOffOnSpeaker = MutableStateFlow(true)
+    val replayGainMode = MutableStateFlow(ReplayGainMode.OFF)
+    val replayGainPreampDb = MutableStateFlow(0f)
+    val replayGainPreventClipping = MutableStateFlow(true)
 
     /**
      * Whether a source offering a Dolby Atmos rendition is allowed to serve it.
@@ -459,6 +518,13 @@ object AppSettings {
      * quietly rewriting itself.
      */
     val dolbyAtmos = MutableStateFlow(true)
+
+    /**
+     * Force Dolby Atmos on unconditionally: skips the platform E-AC-3 decoder probe,
+     * overrides Bit-Perfect USB mode so Atmos can play through Android's mixer/spatializer,
+     * and always asks add-ons for Atmos renditions when available.
+     */
+    val forceDolbyAtmos = MutableStateFlow(false)
 
     /** Resolve addons before playback; prepare only the current and next queued tracks. */
     val directSourceStream = MutableStateFlow(false)
@@ -501,8 +567,20 @@ object AppSettings {
     /** Left/right trim, -1 hard left to +1 hard right. Applies to both tabs. */
     val equalizerBalance = MutableStateFlow(0f)
 
-    /** The manual tab's seven gains, in decibels, low to high. */
+    /** The manual tab's twelve gains, in decibels, low to high. */
     val equalizerBands = MutableStateFlow(EqualizerPreset.FLAT.bands)
+
+    /** Manual preamp trim, -12 dB to +12 dB. */
+    val equalizerPreampDb = MutableStateFlow(0f)
+
+    /** Whether automatic boost headroom compensation is added on top of [equalizerPreampDb]. */
+    val equalizerAutoPreamp = MutableStateFlow(true)
+
+    /** Whether the EQ peak limiter protects against clipping past 0 dBFS. */
+    val equalizerLimiter = MutableStateFlow(true)
+
+    /** User-saved custom equalizer presets (bands + preamp). */
+    val equalizerCustomPresets = MutableStateFlow<List<com.music.bitchord.playback.CustomEqualizerPreset>>(emptyList())
 
     /**
      * Which preset the bands currently are, or [EqualizerPreset.CUSTOM].
@@ -531,6 +609,12 @@ object AppSettings {
      * release plays in order. Off by default: shuffle stays as the listener left it.
      */
     val playResetsShuffle = MutableStateFlow(false)
+
+    /**
+     * When an album finishes (with Repeat Off), automatically queue the next album
+     * (local library order or online artist discography) before falling back to Autoplay.
+     */
+    val continueNextAlbum = MutableStateFlow(false)
 
     /** Repeat mode for the player — Off, All, or One. */
     val repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF)
@@ -842,6 +926,14 @@ object AppSettings {
     val localMusicFolders = MutableStateFlow<List<LocalScanFolder>>(emptyList())
     val localMusicExcludedFolders = MutableStateFlow<List<LocalScanFolder>>(emptyList())
     val localLegacyScanMode = MutableStateFlow(LocalLegacyScanMode.AUTO)
+    val libraryScrollStyle = MutableStateFlow(LibraryScrollStyle.ALPHABET)
+    val localMusicLayout = MutableStateFlow(LocalMusicLayout.HUB)
+    /** Top-level app mode: ONLINE_AND_LOCAL (default) or LOCAL_ONLY. */
+    val appMode = MutableStateFlow(AppMode.ONLINE_AND_LOCAL)
+    /** Skip folders containing a `.nomedia` marker during direct/SAF scans (true on fresh installs, preserved for upgrades). */
+    val localMusicRespectNomedia = MutableStateFlow(false)
+    /** `LocalFolderTab.name` entries hidden by the user in Local Music (never hides all categories). */
+    val localHubHiddenCategories = MutableStateFlow<Set<String>>(emptySet())
     /** Minimum audio duration in seconds (0..60, step 5) when [filterNonMusicAudio] is enabled. */
     val localMusicMinDurationSec = MutableStateFlow(DEFAULT_LOCAL_MIN_DURATION_SEC)
     /** Local song URIs hidden via "Remove from library" (survives rescans, never deletes files). */
@@ -900,18 +992,6 @@ object AppSettings {
     /** One release gate shared by the settings UI and the playback service. */
     val scrobblingAvailable = true
 
-    val lastfmEnabled = MutableStateFlow(false)
-    val lastfmUsername = MutableStateFlow("")
-    val lastfmSessionKey = MutableStateFlow("")
-    val lastfmApiKey = MutableStateFlow("")
-    val lastfmSecret = MutableStateFlow("")
-    val lastfmEndpoint = MutableStateFlow("")
-    val lastfmScrobbleEnabled = MutableStateFlow(false)
-    val lastfmNowPlaying = MutableStateFlow(false)
-    val lastfmPrimaryArtistOnly = MutableStateFlow(false)
-    val scrobbleMinDuration = MutableStateFlow(30)
-    val scrobbleDelayPercent = MutableStateFlow(0.5f)
-    val scrobbleDelaySeconds = MutableStateFlow(180)
     val listenBrainzEnabled = MutableStateFlow(false)
     val listenBrainzToken = MutableStateFlow("")
     val listenBrainzPrimaryArtistOnly = MutableStateFlow(false)
@@ -1101,6 +1181,7 @@ object AppSettings {
                 .putBoolean(KEY_AUTO_ROMANIZE_LYRICS, true)
                 .putString(KEY_LOCAL_MUSIC_SCAN_MODE, LocalMusicScanMode.NOT_CONFIGURED.name)
                 .putInt(KEY_LOCAL_MUSIC_MIN_DURATION_SEC, DEFAULT_LOCAL_MIN_DURATION_SEC)
+                .putBoolean(KEY_LOCAL_MUSIC_RESPECT_NOMEDIA, true)
             if (isCarMode || isLowRam) {
                 editor.putBoolean(KEY_REDUCE_BLUR, true)
             }
@@ -1192,6 +1273,7 @@ object AppSettings {
         syncDownloadedPlaylists.value = prefs.getBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, false)
         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
+        playbackFadeMs.value = sanitizePlaybackFadeMs(prefs.getInt(KEY_PLAYBACK_FADE_MS, 0))
         smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
         _autoMixArtwork.value = AutoMixArtworkPreferences(
             artTransition = prefs.getBoolean(KEY_AUTOMIX_ART_TRANSITION, false),
@@ -1225,7 +1307,16 @@ object AppSettings {
         convertForLimitedDac.value = prefs.getBoolean(KEY_CONVERT_FOR_LIMITED_DAC, true)
         loudnessNormalization.value = prefs.getBoolean(KEY_LOUDNESS_NORMALIZATION, false)
         loudnessOffOnSpeaker.value = prefs.getBoolean(KEY_LOUDNESS_OFF_ON_SPEAKER, true)
+        replayGainMode.value = prefs.getString(KEY_REPLAYGAIN_MODE, null)
+            ?.let { raw -> ReplayGainMode.entries.firstOrNull { it.name == raw } }
+            ?: ReplayGainMode.OFF
+        replayGainPreampDb.value = prefs.getFloat(KEY_REPLAYGAIN_PREAMP_DB, 0f).coerceIn(-6f, 6f)
+        replayGainPreventClipping.value = prefs.getBoolean(KEY_REPLAYGAIN_PREVENT_CLIPPING, true)
         dolbyAtmos.value = prefs.getBoolean(KEY_DOLBY_ATMOS, true)
+        forceDolbyAtmos.value = prefs.getBoolean(KEY_FORCE_DOLBY_ATMOS, false)
+        if (forceDolbyAtmos.value && !dolbyAtmos.value) {
+            dolbyAtmos.value = true
+        }
         directSourceStream.value = prefs.getBoolean(KEY_DIRECT_SOURCE_STREAM, false)
         val savedSeamlessUpgrade = prefs.getBoolean(KEY_SEAMLESS_QUALITY_UPGRADE, false)
         seamlessQualityUpgrade.value = savedSeamlessUpgrade && !directSourceStream.value
@@ -1242,6 +1333,11 @@ object AppSettings {
         equalizerFocused.value = prefs.getBoolean(KEY_EQ_FOCUSED, false)
         equalizerBalance.value = prefs.getFloat(KEY_EQ_BALANCE, 0f).coerceIn(-1f, 1f)
         equalizerBands.value = readEqualizerBands()
+        equalizerPreampDb.value = prefs.getFloat(KEY_EQ_PREAMP_DB, 0f)
+            .coerceIn(-EqLayout.PREAMP_RANGE_DB, EqLayout.PREAMP_RANGE_DB)
+        equalizerAutoPreamp.value = prefs.getBoolean(KEY_EQ_AUTO_PREAMP, true)
+        equalizerLimiter.value = prefs.getBoolean(KEY_EQ_LIMITER, true)
+        equalizerCustomPresets.value = readCustomEqualizerPresets()
         equalizerPreset.value = EqualizerPreset.matching(equalizerBands.value)
         playbackSpeed.value = prefs.getFloat(KEY_SPEED, 1.0f)
         themeMode.value = runCatching {
@@ -1258,6 +1354,7 @@ object AppSettings {
         }.getOrDefault(com.music.bitchord.data.model.AutoplayMode.FAMILIAR)
         shuffleEnabled.value = prefs.getBoolean(KEY_SHUFFLE_ENABLED, false)
         playResetsShuffle.value = prefs.getBoolean(KEY_PLAY_RESETS_SHUFFLE, false)
+        continueNextAlbum.value = prefs.getBoolean(KEY_CONTINUE_NEXT_ALBUM, false)
         repeatMode.value = prefs.getInt(KEY_REPEAT_MODE, Player.REPEAT_MODE_OFF)
         showNerdStats.value = prefs.getBoolean(KEY_NERD_STATS, false)
         showBestPart.value = prefs.getBoolean(KEY_BEST_PART, false)
@@ -1381,18 +1478,6 @@ object AppSettings {
         }
         audioCacheLimitBytes.value = clampCacheLimit(prefs.getLong(KEY_CACHE_LIMIT, DEFAULT_CACHE_LIMIT_BYTES))
         showCacheFolder.value = prefs.getBoolean(KEY_SHOW_CACHE_FOLDER, false)
-        lastfmEnabled.value = prefs.getBoolean(KEY_LASTFM_ENABLED, false)
-        lastfmUsername.value = prefs.getString(KEY_LASTFM_USERNAME, "").orEmpty()
-        lastfmSessionKey.value = secret(KEY_LASTFM_SESSION_KEY)
-        lastfmApiKey.value = secret(KEY_LASTFM_API_KEY).ifBlank { BuildConfig.LASTFM_API_KEY }
-        lastfmSecret.value = secret(KEY_LASTFM_SECRET).ifBlank { BuildConfig.LASTFM_SECRET }
-        lastfmEndpoint.value = prefs.getString(KEY_LASTFM_ENDPOINT, "").orEmpty()
-        lastfmScrobbleEnabled.value = prefs.getBoolean(KEY_LASTFM_SCROBBLE_ENABLED, false)
-        lastfmNowPlaying.value = prefs.getBoolean(KEY_LASTFM_NOW_PLAYING, false) && lastfmScrobbleEnabled.value
-        lastfmPrimaryArtistOnly.value = prefs.getBoolean(KEY_LASTFM_PRIMARY_ARTIST_ONLY, false)
-        scrobbleMinDuration.value = prefs.getInt(KEY_SCROBBLE_MIN_DURATION, 30)
-        scrobbleDelayPercent.value = prefs.getFloat(KEY_SCROBBLE_DELAY_PERCENT, 0.5f)
-        scrobbleDelaySeconds.value = prefs.getInt(KEY_SCROBBLE_DELAY_SECONDS, 180)
         listenBrainzEnabled.value = prefs.getBoolean(KEY_LISTENBRAINZ_ENABLED, false)
         listenBrainzToken.value = secret(KEY_LISTENBRAINZ_TOKEN)
         listenBrainzPrimaryArtistOnly.value = prefs.getBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, false)
@@ -1416,6 +1501,18 @@ object AppSettings {
         localLegacyScanMode.value = prefs.getString(KEY_LOCAL_LEGACY_SCAN_MODE, null)
             ?.let { saved -> LocalLegacyScanMode.entries.firstOrNull { it.name == saved } }
             ?: LocalLegacyScanMode.AUTO
+        libraryScrollStyle.value = prefs.getString(KEY_LIBRARY_SCROLL_STYLE, null)
+            ?.let { saved -> LibraryScrollStyle.entries.firstOrNull { it.name == saved } }
+            ?: LibraryScrollStyle.ALPHABET
+        localMusicLayout.value = prefs.getString(KEY_LOCAL_MUSIC_LAYOUT, null)
+            ?.let { saved -> LocalMusicLayout.entries.firstOrNull { it.name == saved } }
+            ?: LocalMusicLayout.HUB
+        appMode.value = prefs.getString(KEY_APP_MODE, null)
+            ?.let { saved -> AppMode.entries.firstOrNull { it.name == saved } }
+            ?: AppMode.ONLINE_AND_LOCAL
+        localMusicRespectNomedia.value = prefs.getBoolean(KEY_LOCAL_MUSIC_RESPECT_NOMEDIA, false)
+        localHubHiddenCategories.value = prefs.getStringSet(KEY_LOCAL_HUB_HIDDEN_CATEGORIES, emptySet())
+            ?.filter { it.isNotBlank() }?.toSet().orEmpty()
         localMusicMinDurationSec.value = normalizeLocalMinDurationSec(
             prefs.getInt(KEY_LOCAL_MUSIC_MIN_DURATION_SEC, DEFAULT_LOCAL_MIN_DURATION_SEC),
         )
@@ -1573,6 +1670,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_PLAY_RESETS_SHUFFLE, value).apply()
     }
 
+    fun setContinueNextAlbum(value: Boolean) {
+        continueNextAlbum.value = value
+        prefs.edit().putBoolean(KEY_CONTINUE_NEXT_ALBUM, value).apply()
+    }
+
     fun setRepeatMode(value: Int) {
         repeatMode.value = value
         prefs.edit().putInt(KEY_REPEAT_MODE, value).apply()
@@ -1610,6 +1712,17 @@ object AppSettings {
     fun setCrossfadeSeconds(value: Int) {
         crossfadeSeconds.value = value
         prefs.edit().putInt(KEY_CROSSFADE, value).apply()
+    }
+
+    fun setPlaybackFadeMs(value: Int) {
+        val clamped = sanitizePlaybackFadeMs(value)
+        playbackFadeMs.value = clamped
+        prefs.edit().putInt(KEY_PLAYBACK_FADE_MS, clamped).apply()
+    }
+
+    private fun sanitizePlaybackFadeMs(value: Int): Int {
+        val bounded = value.coerceIn(0, 1000)
+        return ((bounded + 50) / 100) * 100
     }
 
     fun setSmartFadeEnabled(value: Boolean) {
@@ -1666,7 +1779,25 @@ object AppSettings {
 
     fun setDolbyAtmos(value: Boolean) {
         dolbyAtmos.value = value
-        prefs.edit().putBoolean(KEY_DOLBY_ATMOS, value).apply()
+        val edit = prefs.edit().putBoolean(KEY_DOLBY_ATMOS, value)
+        if (!value && forceDolbyAtmos.value) {
+            forceDolbyAtmos.value = false
+            edit.putBoolean(KEY_FORCE_DOLBY_ATMOS, false)
+        }
+        edit.apply()
+    }
+
+    fun effectiveBitPerfectMode(): BitPerfectMode =
+        if (forceDolbyAtmos.value) BitPerfectMode.OFF else bitPerfectMode.value
+
+    fun setForceDolbyAtmos(value: Boolean) {
+        forceDolbyAtmos.value = value
+        val edit = prefs.edit().putBoolean(KEY_FORCE_DOLBY_ATMOS, value)
+        if (value && !dolbyAtmos.value) {
+            dolbyAtmos.value = true
+            edit.putBoolean(KEY_DOLBY_ATMOS, true)
+        }
+        edit.apply()
     }
 
     fun setDirectSourceStream(value: Boolean) {
@@ -1719,42 +1850,136 @@ object AppSettings {
     }
 
     fun setEqualizerBalance(value: Float) {
-        val clamped = value.coerceIn(-1f, 1f)
+        val clamped = if (!value.isFinite()) 0f else value.coerceIn(-1f, 1f)
         equalizerBalance.value = clamped
         prefs.edit().putFloat(KEY_EQ_BALANCE, clamped).apply()
     }
 
-    /**
-     * Writes the manual tab's seven gains, and renames the preset row to suit.
-     *
-     * Stored as text rather than seven keys of their own so that a backup
-     * carries them: [exportPrefs] copies the preference file as it stands, and
-     * one string is one thing to keep in step rather than seven.
-     */
     fun setEqualizerBands(values: List<Float>) {
         val clamped = List(EqLayout.MANUAL_COUNT) {
-            values.getOrElse(it) { 0f }.coerceIn(-EqLayout.MANUAL_RANGE_DB, EqLayout.MANUAL_RANGE_DB)
+            val raw = values.getOrElse(it) { 0f }
+            if (!raw.isFinite()) 0f else raw.coerceIn(-EqLayout.MANUAL_RANGE_DB, EqLayout.MANUAL_RANGE_DB)
         }
         equalizerBands.value = clamped
         equalizerPreset.value = EqualizerPreset.matching(clamped)
         prefs.edit().putString(KEY_EQ_BANDS, clamped.joinToString(",")).apply()
     }
 
-    /** Applies a preset's curve. [EqualizerPreset.CUSTOM] carries none, so it does nothing. */
+    fun setEqualizerPreampDb(value: Float) {
+        val clamped = if (!value.isFinite()) 0f else value.coerceIn(-EqLayout.PREAMP_RANGE_DB, EqLayout.PREAMP_RANGE_DB)
+        equalizerPreampDb.value = clamped
+        prefs.edit().putFloat(KEY_EQ_PREAMP_DB, clamped).apply()
+    }
+
+    fun setEqualizerAutoPreamp(value: Boolean) {
+        equalizerAutoPreamp.value = value
+        prefs.edit().putBoolean(KEY_EQ_AUTO_PREAMP, value).apply()
+    }
+
+    fun setEqualizerLimiter(value: Boolean) {
+        equalizerLimiter.value = value
+        prefs.edit().putBoolean(KEY_EQ_LIMITER, value).apply()
+    }
+
+    /** Applies a built-in preset's curve (and resets manual preamp to 0 dB). */
     fun setEqualizerPreset(preset: EqualizerPreset) {
         if (preset == EqualizerPreset.CUSTOM) return
+        setEqualizerPreampDb(0f)
         setEqualizerBands(preset.bands)
     }
 
+    fun saveCustomEqualizerPreset(name: String, bands: List<Float> = equalizerBands.value, preampDb: Float = equalizerPreampDb.value): com.music.bitchord.playback.CustomEqualizerPreset? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return null
+        val clampedBands = com.music.bitchord.playback.migrateEqualizerBands(bands)
+        val clampedPreamp = preampDb.coerceIn(-EqLayout.PREAMP_RANGE_DB, EqLayout.PREAMP_RANGE_DB)
+        val existing = equalizerCustomPresets.value.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
+        val preset = com.music.bitchord.playback.CustomEqualizerPreset(
+            id = existing?.id ?: "eq_${System.currentTimeMillis()}_${(trimmed.hashCode().toUInt()).toString(36)}",
+            name = trimmed,
+            bandsDb = clampedBands,
+            preampDb = clampedPreamp,
+        )
+        val updated = listOf(preset) + equalizerCustomPresets.value.filterNot { it.id == preset.id }
+        equalizerCustomPresets.value = updated
+        persistCustomEqualizerPresets(updated)
+        return preset
+    }
+
+    fun renameCustomEqualizerPreset(id: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        if (equalizerCustomPresets.value.any { it.id != id && it.name.equals(trimmed, ignoreCase = true) }) return
+        val updated = equalizerCustomPresets.value.map {
+            if (it.id == id) it.copy(name = trimmed) else it
+        }
+        equalizerCustomPresets.value = updated
+        persistCustomEqualizerPresets(updated)
+    }
+
+    fun deleteCustomEqualizerPreset(id: String) {
+        val updated = equalizerCustomPresets.value.filterNot { it.id == id }
+        equalizerCustomPresets.value = updated
+        persistCustomEqualizerPresets(updated)
+    }
+
+    fun applyCustomEqualizerPreset(preset: com.music.bitchord.playback.CustomEqualizerPreset) {
+        setEqualizerPreampDb(preset.preampDb)
+        setEqualizerBands(preset.bandsDb)
+    }
+
     private fun readEqualizerBands(): List<Float> {
-        val stored = prefs.getString(KEY_EQ_BANDS, null)
+        val raw = prefs.getString(KEY_EQ_BANDS, null)
+        val stored = raw
             ?.split(",")
             ?.mapNotNull { it.trim().toFloatOrNull() }
             .orEmpty()
-        // Padded rather than rejected: a backup written by a build with a
-        // different number of bands should restore the ones it does have.
-        return List(EqLayout.MANUAL_COUNT) {
-            stored.getOrElse(it) { 0f }.coerceIn(-EqLayout.MANUAL_RANGE_DB, EqLayout.MANUAL_RANGE_DB)
+        val migrated = com.music.bitchord.playback.migrateEqualizerBands(stored)
+        if (stored.size == EqLayout.LEGACY_7_BANDS_HZ.size && raw != null) {
+            val edit = prefs.edit().putString(KEY_EQ_BANDS, migrated.joinToString(","))
+            if (!prefs.contains(KEY_EQ_BANDS_LEGACY_7)) {
+                edit.putString(KEY_EQ_BANDS_LEGACY_7, raw)
+            }
+            edit.apply()
+        }
+        return migrated
+    }
+
+    private fun readCustomEqualizerPresets(): List<com.music.bitchord.playback.CustomEqualizerPreset> {
+        val raw = prefs.getString(KEY_EQ_CUSTOM_PRESETS, null) ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val id = obj.optString("id", "").takeIf { it.isNotBlank() } ?: continue
+                    val name = obj.optString("name", "").takeIf { it.isNotBlank() } ?: continue
+                    val bandsArr = obj.optJSONArray("bands") ?: continue
+                    val rawBands = List(bandsArr.length()) { idx -> bandsArr.optDouble(idx, 0.0).toFloat() }
+                    val bands = com.music.bitchord.playback.migrateEqualizerBands(rawBands)
+                    val rawPreamp = obj.optDouble("preamp", 0.0).toFloat()
+                    val preamp = if (!rawPreamp.isFinite()) 0f else rawPreamp.coerceIn(-EqLayout.PREAMP_RANGE_DB, EqLayout.PREAMP_RANGE_DB)
+                    add(com.music.bitchord.playback.CustomEqualizerPreset(id, name, bands, preamp))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistCustomEqualizerPresets(list: List<com.music.bitchord.playback.CustomEqualizerPreset>) {
+        if (!this::prefs.isInitialized) return
+        runCatching {
+            val arr = org.json.JSONArray()
+            for (preset in list) {
+                val obj = org.json.JSONObject()
+                obj.put("id", preset.id)
+                obj.put("name", preset.name)
+                obj.put("preamp", preset.preampDb.toDouble())
+                val bandsArr = org.json.JSONArray()
+                preset.bandsDb.forEach { bandsArr.put(it.toDouble()) }
+                obj.put("bands", bandsArr)
+                arr.put(obj)
+            }
+            prefs.edit().putString(KEY_EQ_CUSTOM_PRESETS, arr.toString()).apply()
         }
     }
 
@@ -2249,59 +2474,10 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SHOW_CACHE_FOLDER, value).apply()
     }
 
-    fun setLastfmEnabled(value: Boolean) {
-        lastfmEnabled.value = value
-        prefs.edit().putBoolean(KEY_LASTFM_ENABLED, value).apply()
-    }
-
-    fun setLastfmUsername(value: String) {
-        lastfmUsername.value = value
-        prefs.edit().putString(KEY_LASTFM_USERNAME, value).apply()
-    }
-
-    fun setLastfmSessionKey(value: String) {
-        lastfmSessionKey.value = value
-        putSecret(KEY_LASTFM_SESSION_KEY, value)
-        // Disconnecting is a sign-out: the listens waiting to be delivered
-        // belong to the account that just left and must not be sent under the
-        // next one, nor left on disk for it to find.
-        if (value.isBlank()) ScrobbleRetry.clearLastFm()
-    }
-
-    fun setLastfmApiKey(value: String) {
-        lastfmApiKey.value = value
-        putSecret(KEY_LASTFM_API_KEY, value)
-    }
-
-    fun setLastfmSecret(value: String) {
-        lastfmSecret.value = value
-        putSecret(KEY_LASTFM_SECRET, value)
-    }
-
-    fun setLastfmEndpoint(value: String) {
-        lastfmEndpoint.value = value
-        prefs.edit().putString(KEY_LASTFM_ENDPOINT, value).apply()
-    }
-
     fun setSpotifySpdcToken(value: String) {
         spotifySpdcToken.value = value
         putSecret(KEY_SPOTIFY_SPDC_TOKEN, value)
         SpotifyToken.invalidate()
-    }
-
-    fun setLastfmScrobbleEnabled(value: Boolean) {
-        lastfmScrobbleEnabled.value = value
-        if (!value) lastfmNowPlaying.value = false
-        prefs.edit()
-            .putBoolean(KEY_LASTFM_SCROBBLE_ENABLED, value)
-            .putBoolean(KEY_LASTFM_NOW_PLAYING, if (value) lastfmNowPlaying.value else false)
-            .apply()
-    }
-
-    fun setLastfmNowPlaying(value: Boolean) {
-        if (!lastfmScrobbleEnabled.value && value) return
-        lastfmNowPlaying.value = value
-        prefs.edit().putBoolean(KEY_LASTFM_NOW_PLAYING, value).apply()
     }
 
     fun setOutputPcmMode(value: OutputPcmMode) {
@@ -2362,6 +2538,23 @@ object AppSettings {
     fun setLoudnessNormalization(value: Boolean) {
         loudnessNormalization.value = value
         prefs.edit().putBoolean(KEY_LOUDNESS_NORMALIZATION, value).apply()
+    }
+
+    fun setReplayGainMode(mode: ReplayGainMode) {
+        replayGainMode.value = mode
+        prefs.edit().putString(KEY_REPLAYGAIN_MODE, mode.name).apply()
+    }
+
+    fun setReplayGainPreampDb(db: Float) {
+        // Snap cleanly to 0.5 dB steps within [-6.0, +6.0].
+        val snapped = (kotlin.math.round(db.coerceIn(-6f, 6f) * 2f) / 2f)
+        replayGainPreampDb.value = snapped
+        prefs.edit().putFloat(KEY_REPLAYGAIN_PREAMP_DB, snapped).apply()
+    }
+
+    fun setReplayGainPreventClipping(value: Boolean) {
+        replayGainPreventClipping.value = value
+        prefs.edit().putBoolean(KEY_REPLAYGAIN_PREVENT_CLIPPING, value).apply()
     }
 
     fun setExportDownloads(value: Boolean) {
@@ -2434,26 +2627,6 @@ object AppSettings {
     fun setDownloadLikedSongs(value: Boolean) {
         downloadLikedSongs.value = value
         prefs.edit().putBoolean(KEY_DOWNLOAD_LIKED_SONGS, value).apply()
-    }
-
-    fun setLastfmPrimaryArtistOnly(value: Boolean) {
-        lastfmPrimaryArtistOnly.value = value
-        prefs.edit().putBoolean(KEY_LASTFM_PRIMARY_ARTIST_ONLY, value).apply()
-    }
-
-    fun setScrobbleMinDuration(value: Int) {
-        scrobbleMinDuration.value = value
-        prefs.edit().putInt(KEY_SCROBBLE_MIN_DURATION, value).apply()
-    }
-
-    fun setScrobbleDelayPercent(value: Float) {
-        scrobbleDelayPercent.value = value
-        prefs.edit().putFloat(KEY_SCROBBLE_DELAY_PERCENT, value).apply()
-    }
-
-    fun setScrobbleDelaySeconds(value: Int) {
-        scrobbleDelaySeconds.value = value
-        prefs.edit().putInt(KEY_SCROBBLE_DELAY_SECONDS, value).apply()
     }
 
     fun setListenBrainzEnabled(value: Boolean) {
@@ -2601,6 +2774,61 @@ object AppSettings {
         localMusicScanMode.value = value
         if (this::prefs.isInitialized) {
             prefs.edit().putString(KEY_LOCAL_MUSIC_SCAN_MODE, value.name).apply()
+        }
+    }
+
+    fun setLibraryScrollStyle(value: LibraryScrollStyle) {
+        libraryScrollStyle.value = value
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(KEY_LIBRARY_SCROLL_STYLE, value.name).apply()
+        }
+    }
+
+    fun setLocalMusicLayout(value: LocalMusicLayout) {
+        localMusicLayout.value = value
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(KEY_LOCAL_MUSIC_LAYOUT, value.name).apply()
+        }
+    }
+
+    fun setAppMode(value: AppMode) {
+        appMode.value = value
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(KEY_APP_MODE, value.name).apply()
+        }
+    }
+
+    fun setLocalMusicRespectNomedia(value: Boolean) {
+        localMusicRespectNomedia.value = value
+        if (this::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_LOCAL_MUSIC_RESPECT_NOMEDIA, value).apply()
+        }
+    }
+
+    /**
+     * Toggles whether [tabName] (`LocalFolderTab.name`) is visible in Local Music's menu and tabs.
+     * Refuses to hide the final remaining category when [totalCategories] is known.
+     */
+    fun setLocalHubCategoryVisible(tabName: String, visible: Boolean, totalCategories: Int = 12) {
+        if (tabName.isBlank()) return
+        val current = localHubHiddenCategories.value
+        val next = if (visible) {
+            current - tabName
+        } else {
+            val candidate = current + tabName
+            if (totalCategories > 0 && candidate.size >= totalCategories) current else candidate
+        }
+        if (next == current) return
+        localHubHiddenCategories.value = next
+        if (this::prefs.isInitialized) {
+            prefs.edit().putStringSet(KEY_LOCAL_HUB_HIDDEN_CATEGORIES, next).apply()
+        }
+    }
+
+    fun resetLocalHubCategories() {
+        localHubHiddenCategories.value = emptySet()
+        if (this::prefs.isInitialized) {
+            prefs.edit().remove(KEY_LOCAL_HUB_HIDDEN_CATEGORIES).apply()
         }
     }
 
@@ -2978,9 +3206,10 @@ object AppSettings {
      * See [exportPrefs].
      */
     private val SECRETS = setOf(
-        KEY_LASTFM_SESSION_KEY,
-        KEY_LASTFM_API_KEY,
-        KEY_LASTFM_SECRET,
+        // Legacy keys kept excluded from backups so old credentials are never exported.
+        "lastfm_session_key",
+        "lastfm_api_key",
+        "lastfm_secret",
         KEY_LISTENBRAINZ_TOKEN,
         KEY_SPOTIFY_SPDC_TOKEN,
     )
@@ -3014,6 +3243,7 @@ object AppSettings {
         "unlock_device_id",
         "telemetry_last_ping_ms",
         "telemetry_fallback_id",
+        KEY_FORCE_DOLBY_ATMOS,
     )
 
     const val DEFAULT_LOCAL_MIN_DURATION_SEC = 30
@@ -3055,6 +3285,7 @@ object AppSettings {
     private const val KEY_SYNC_DOWNLOADED_PLAYLISTS = "sync_downloaded_playlists"
     private const val KEY_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
     private const val KEY_CROSSFADE = "crossfade_seconds"
+    private const val KEY_PLAYBACK_FADE_MS = "playback_fade_ms"
     private const val KEY_SMART_FADE = "smart_fade_enabled"
     private const val KEY_AUTOMIX_ART_TRANSITION = "automix_art_transition"
     private const val KEY_AUTOMIX_MINI_ART_TRANSITION = "automix_mini_art_transition"
@@ -3068,8 +3299,12 @@ object AppSettings {
     private const val KEY_USB_ALLOW_FIXED_VOLUME = "usb_allow_fixed_volume"
     private const val KEY_CONVERT_FOR_LIMITED_DAC = "convert_for_limited_dac"
     private const val KEY_LOUDNESS_NORMALIZATION = "loudness_normalization"
+    private const val KEY_REPLAYGAIN_MODE = "replaygain_mode"
+    private const val KEY_REPLAYGAIN_PREAMP_DB = "replaygain_preamp_db"
+    private const val KEY_REPLAYGAIN_PREVENT_CLIPPING = "replaygain_prevent_clipping"
     private const val KEY_LOUDNESS_OFF_ON_SPEAKER = "loudness_off_on_speaker"
     private const val KEY_DOLBY_ATMOS = "dolby_atmos"
+    private const val KEY_FORCE_DOLBY_ATMOS = "force_dolby_atmos"
     private const val KEY_DIRECT_SOURCE_STREAM = "direct_source_stream"
     private const val KEY_SEAMLESS_QUALITY_UPGRADE = "seamless_quality_upgrade"
     private const val KEY_SPATIAL_AUDIO = "spatial_audio"
@@ -3080,12 +3315,18 @@ object AppSettings {
     private const val KEY_EQ_FOCUSED = "equalizer_focused"
     private const val KEY_EQ_BALANCE = "equalizer_balance"
     private const val KEY_EQ_BANDS = "equalizer_bands"
+    private const val KEY_EQ_BANDS_LEGACY_7 = "equalizer_bands_legacy_7"
+    private const val KEY_EQ_PREAMP_DB = "equalizer_preamp_db"
+    private const val KEY_EQ_AUTO_PREAMP = "equalizer_auto_preamp"
+    private const val KEY_EQ_LIMITER = "equalizer_limiter"
+    private const val KEY_EQ_CUSTOM_PRESETS = "equalizer_custom_presets"
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_APP_FONT = "app_font"
     private const val KEY_AUTOPLAY = "autoplay"
     private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
     private const val KEY_PLAY_RESETS_SHUFFLE = "play_resets_shuffle"
+    private const val KEY_CONTINUE_NEXT_ALBUM = "continue_next_album"
     private const val KEY_REPEAT_MODE = "repeat_mode"
     private const val KEY_NERD_STATS = "show_nerd_stats"
     private const val KEY_BEST_PART = "show_best_part"
@@ -3172,18 +3413,6 @@ object AppSettings {
     private const val KEY_SMB_USERNAME = "smb_username"
     private const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
 
-    private const val KEY_LASTFM_ENABLED = "lastfm_enabled"
-    private const val KEY_LASTFM_USERNAME = "lastfm_username"
-    private const val KEY_LASTFM_SESSION_KEY = "lastfm_session_key"
-    private const val KEY_LASTFM_API_KEY = "lastfm_api_key"
-    private const val KEY_LASTFM_SECRET = "lastfm_secret"
-    private const val KEY_LASTFM_ENDPOINT = "lastfm_endpoint"
-    private const val KEY_LASTFM_SCROBBLE_ENABLED = "lastfm_scrobble_enabled"
-    private const val KEY_LASTFM_NOW_PLAYING = "lastfm_now_playing"
-    private const val KEY_LASTFM_PRIMARY_ARTIST_ONLY = "lastfm_primary_artist_only"
-    private const val KEY_SCROBBLE_MIN_DURATION = "scrobble_min_duration"
-    private const val KEY_SCROBBLE_DELAY_PERCENT = "scrobble_delay_percent"
-    private const val KEY_SCROBBLE_DELAY_SECONDS = "scrobble_delay_seconds"
     private const val KEY_LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
     private const val KEY_LISTENBRAINZ_TOKEN = "listenbrainz_token"
     private const val KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY = "listenbrainz_primary_artist_only"
@@ -3205,6 +3434,11 @@ object AppSettings {
     private const val KEY_DISCORD_BUTTON_2_VISIBLE = "discord_button_2_visible"
     private const val KEY_DISCORD_INFO_DISMISSED = "discord_info_dismissed"
     private const val KEY_LAST_VERSION_CODE = "last_version_code"
+    private const val KEY_LIBRARY_SCROLL_STYLE = "library_scroll_style"
+    private const val KEY_LOCAL_MUSIC_LAYOUT = "local_music_layout"
+    private const val KEY_LOCAL_HUB_HIDDEN_CATEGORIES = "local_hub_hidden_categories"
+    private const val KEY_APP_MODE = "app_mode"
+    private const val KEY_LOCAL_MUSIC_RESPECT_NOMEDIA = "local_music_respect_nomedia"
 }
 
 

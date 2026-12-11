@@ -62,6 +62,18 @@
     <plurals name="album_count">
         <item quantity="other">%1$d album</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="other">%1$d thư mục</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="other">%1$d danh sách phát</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="other">%1$d thể loại</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="other">%1$d năm</item>
+    </plurals>
     <string name="songs">Bài hát</string>
     <string name="artists">Nghệ sĩ</string>
     <string name="albums">Album</string>
@@ -160,6 +172,8 @@
     <string name="dolby_atmos">Dolby Atmos</string>
     <string name="dolby_atmos_subtitle">Phát phiên bản âm thanh vòm sống động hơn khi có sẵn.</string>
     <string name="dolby_atmos_unavailable">Thiết bị này không hỗ trợ Atmos, các bài hát sẽ phát ở phiên bản thông thường</string>
+    <string name="force_dolby_atmos">Bắt buộc bật Dolby Atmos</string>
+    <string name="force_dolby_atmos_subtitle">Bỏ qua kiểm tra thiết bị, ghi đè USB Bit-Perfect và yêu cầu Atmos từ tiện ích bổ sung</string>
     <string name="spatial_audio">Âm thanh không gian</string>
     <string name="spatial_audio_subtitle">Mở rộng âm trường stereo cho cảm giác đắm chìm hơn</string>
     <string name="spatial_audio_atmos_subtitle">Tạm dừng ở bản nhạc này — Dolby Atmos vốn đã có âm thanh không gian</string>
@@ -171,6 +185,13 @@
     <string name="export_data_subtitle">Cài đặt và lịch sử nghe, dưới dạng một tệp JSON</string>
     <string name="import_data">Nhập dữ liệu</string>
     <string name="import_data_subtitle">Thay thế cài đặt và lịch sử trên thiết bị này</string>
+    <string name="reset_listening_stats">Đặt lại thống kê nghe nhạc</string>
+    <string name="reset_listening_stats_subtitle">Xóa toàn bộ thống kê Replay được lưu trên thiết bị này</string>
+    <string name="reset_listening_stats_title">Đặt lại thống kê nghe nhạc?</string>
+    <string name="reset_listening_stats_warning">Thao tác này sẽ xóa vĩnh viễn mọi thống kê ReChord Replay lưu trên thiết bị này. Bài hát, danh sách phát và cài đặt của bạn vẫn được giữ nguyên.</string>
+    <string name="reset_listening_stats_include_local">Đặt lại cả lịch sử phát Nhạc cục bộ</string>
+    <string name="reset_listening_stats_confirm">Đặt lại</string>
+    <string name="reset_listening_stats_done">Đã đặt lại thống kê nghe nhạc</string>
     <string name="import_backup_title">Nhập bản sao lưu?</string>
     <string name="choose_file">Chọn tệp</string>
     <string name="top_artists">Nghệ sĩ hàng đầu</string>
@@ -425,9 +446,6 @@
         <item quantity="other">Đã sao chép nhật ký · %1$d dòng</item>
     </plurals>
     <string name="integrate_spotify_canvas">Thiết lập Spotify Canvas</string>
-    <string name="lastfm_login">Đăng nhập Last.fm</string>
-    <string name="lastfm_login_description">Đăng nhập bằng tài khoản Last.fm của bạn để bật tính năng scrobbling.</string>
-    <string name="lastfm_now_playing_subtitle">Cập nhật lên Last.fm nội dung bạn đang nghe</string>
     <string name="scrobble_primary_artist_only">Chỉ scrobble nghệ sĩ chính</string>
     <string name="scrobble_primary_artist_only_subtitle">Chỉ dùng nghệ sĩ đầu tiên khi bản nhạc ghi nhận nhiều nghệ sĩ</string>
     <string name="lead_with_song">Ưu tiên hiển thị bài hát</string>
@@ -437,10 +455,6 @@
     <string name="listenbrainz_token_description">Dán token người dùng ListenBrainz của bạn để bật tính năng scrobbling.</string>
     <string name="listening_history">Lịch sử nghe</string>
     <string name="lyrics_sources_order">Kéo để sắp xếp lại các nguồn. Thứ tự quyết định khi các bản lời phù hợp như nhau.</string>
-    <string name="max_delay">Độ trễ tối đa</string>
-    <string name="max_delay_subtitle">Độ trễ scrobble tối đa tính bằng giây</string>
-    <string name="min_song_duration">Thời lượng bài hát tối thiểu</string>
-    <string name="min_song_duration_subtitle">Các bài hát ngắn hơn sẽ không được scrobble</string>
     <string name="addon_url_description">Dán URL của tiện ích mở rộng — đường dẫn gốc hoặc manifest.json. ReChord sẽ đọc các mục có thể tìm kiếm và phát, sau đó yêu cầu bản nhạc qua giao thức HTTP tiêu chuẩn.</string>
     <string name="monthly_listeners">%1$s người nghe hàng tháng</string>
     <string name="name">Tên</string>
@@ -478,11 +492,6 @@
     <string name="save_name">Lưu tên</string>
     <string name="saved_to_downloads">Đã lưu vào mục Tải xuống</string>
     <string name="saved_to_youtube_music_account">Đã lưu vào tài khoản YouTube Music của bạn</string>
-    <string name="scrobble_delay">Độ trễ scrobble</string>
-    <string name="scrobble_delay_subtitle">Thời gian bài hát phát được bao lâu thì scrobble</string>
-    <string name="scrobble_timing">Thời điểm scrobble</string>
-    <string name="scrobble_tracks">Scrobble các bản nhạc</string>
-    <string name="scrobble_tracks_subtitle">Ghi lại lượt phát vào dòng thời gian Last.fm của bạn</string>
     <string name="scrobbling_footer">Scrobble các lượt nghe của bạn lên Last.fm và ListenBrainz.</string>
     <string name="scrobbling_paused_footer">Last.fm và ListenBrainz tạm dừng trong bản phát hành này và sẽ trở lại sau. Các kết nối hiện tại vẫn được lưu.</string>
     <string name="search_this_folder">Tìm kiếm thư mục này</string>
@@ -737,6 +746,8 @@
     <string name="loudness_off_on_speaker_subtitle">Tắt chuẩn hóa âm lượng khi phát qua loa điện thoại</string>
     <string name="play_resets_shuffle">Phát sẽ đặt lại trộn bài</string>
     <string name="play_resets_shuffle_subtitle">Tắt: Phát giữ chế độ trộn bài như bạn đã đặt. Bật: phát album hoặc danh sách phát sẽ tắt trộn bài để phát theo thứ tự.</string>
+    <string name="continue_next_album">Tiếp tục sang album tiếp theo</string>
+    <string name="continue_next_album_subtitle">Khi hết album, tự động phát album tiếp theo trước khi Tự động phát chạy</string>
     <string name="loudness_target">Âm lượng mục tiêu</string>
     <string name="loudness_target_subtitle">Nhỏ hơn hợp với tai nghe; lớn hơn hợp với ô tô hoặc loa điện thoại</string>
     <string name="loudness_target_value">%1$s LUFS</string>
@@ -878,6 +889,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">Tiền khuếch đại</string>
+    <string name="equalizer_auto_preamp">Tiền khuếch đại tự động</string>
+    <string name="equalizer_auto_preamp_subtitle">Tự động giảm khoảng dự trữ để tránh méo tiếng khi tăng các dải tần</string>
+    <string name="equalizer_limiter">Bộ giới hạn</string>
+    <string name="equalizer_limiter_subtitle">Ngăn biến dạng đầu ra khi tần số tăng vượt quá ngưỡng tối đa</string>
+    <string name="equalizer_save_preset">Lưu làm cấu hình</string>
+    <string name="equalizer_save_preset_title">Lưu cấu hình bộ chỉnh âm</string>
+    <string name="equalizer_preset_name_hint">Tên cấu hình</string>
+    <string name="equalizer_custom_presets">Cấu hình tùy chỉnh</string>
+    <string name="equalizer_builtin_presets">Cấu hình có sẵn</string>
+    <string name="equalizer_rename_preset">Đổi tên cấu hình</string>
 
     <string name="equalizer_balance">Balance</string>
 
@@ -1446,6 +1468,8 @@
     <string name="unlock_feature_lyrics">Kiểu lời bài hát</string>
     <string name="unlock_feature_vinyl_motion">Hoạt ảnh cần đàn và đĩa rơi trên trình phát Vinyl</string>
     <string name="unlock_feature_colors">Màu bìa album cho điều khiển Vinyl và Poster</string>
+    <string name="unlock_support_note">ReChord hoàn toàn miễn phí và mã nguồn mở. Nếu bạn yêu thích ứng dụng, bạn có thể ủng hộ quá trình phát triển trên Buy Me a Coffee.</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">Ẩn dòng lời bài hát trên trình phát</string>
     <string name="show_total_duration">Hiện tổng thời lượng</string>
     <string name="show_total_duration_subtitle">Hiện toàn bộ thời lượng bài hát thay vì thời gian còn lại</string>
@@ -1609,7 +1633,43 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">Thêm vào Bài hát đã thích</string>
+    <string name="local_tab_genres">Thể loại</string>
+    <string name="local_tab_years">Năm</string>
+    <string name="local_recently_played">Phát gần đây</string>
+    <string name="local_recently_played_note">%1$d bài hát phát gần đây</string>
+    <string name="local_most_played">Nghe nhiều nhất</string>
+    <string name="local_most_played_note">%1$d bài hát nghe nhiều nhất</string>
+    <string name="local_unknown_genre">Thể loại không xác định</string>
+    <string name="local_unknown_year">Năm không xác định</string>
+    <string name="sort_artist">Nghệ sĩ</string>
+    <string name="sort_album">Album</string>
+    <string name="sort_year_newest">Năm (mới nhất)</string>
+    <string name="sort_year_oldest">Năm (cũ nhất)</string>
+    <string name="sort_duration_longest">Thời lượng (dài nhất)</string>
+    <string name="sort_duration_shortest">Thời lượng (ngắn nhất)</string>
+    <string name="sort_filename">Tên tệp</string>
+    <string name="sort_sample_rate">Tần số lấy mẫu (cao nhất)</string>
+    <string name="sort_title">Tiêu đề</string>
+    <string name="sort_year">Năm</string>
+    <string name="sort_duration">Thời lượng</string>
+    <string name="sort_sample_rate_label">Tần số lấy mẫu</string>
+    <string name="sort_track_count">Số bài hát</string>
+    <string name="local_disc_header">Đĩa %1$d</string>
+    <string name="local_open_folder">Mở thư mục</string>
+    <string name="export_playlist">Xuất danh sách phát (.m3u8)</string>
+    <string name="export_playlist_success">Đã xuất “%1$s”</string>
+    <string name="export_playlist_failed">Không thể xuất danh sách phát</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">Cân bằng âm lượng tệp cục bộ bằng thẻ ReplayGain nhúng sẵn. Tự động bỏ qua khi phát Bit-Perfect.</string>
+    <string name="replaygain_mode_off">Tắt</string>
+    <string name="replaygain_mode_track">Bài hát</string>
+    <string name="replaygain_mode_album">Album</string>
+    <string name="replaygain_mode_smart">Thông minh</string>
+    <string name="replaygain_preamp">Tiền khuếch đại ReplayGain</string>
+    <string name="replaygain_preamp_subtitle">Mức tăng bổ sung áp dụng cùng thẻ ReplayGain</string>
+    <string name="replaygain_prevent_clipping">Chống vỡ tiếng (clipping)</string>
+    <string name="replaygain_prevent_clipping_subtitle">Tự động giảm mức tăng nếu đỉnh âm thanh vượt quá ngưỡng tối đa</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>
@@ -1706,4 +1766,35 @@
     <string name="keep_screen_on_off">Tắt</string>
     <string name="keep_screen_on_now_playing">Đang phát</string>
     <string name="keep_screen_on_always">Luôn bật</string>
+    <string name="library_scroll_style_title">Cuộn nhanh thư viện</string>
+    <string name="library_scroll_style_subtitle">Chọn giữa chỉ mục chữ cái A–Z hoặc thanh cuộn liên tục</string>
+    <string name="library_scroll_style_alphabet">Bảng chữ cái (A–Z)</string>
+    <string name="library_scroll_style_bar">Thanh cuộn</string>
+    <string name="import_playlist">Nhập danh sách phát</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">Đã nhập %1$s (%2$d/%3$d bài hát)</string>
+    <string name="import_playlist_empty">Không tìm thấy bài hát cục bộ phù hợp trong %1$s</string>
+    <string name="import_playlist_failed">Không thể đọc tệp danh sách phát</string>
+    <string name="local_music_layout">Bố cục Nhạc cục bộ</string>
+    <string name="local_music_layout_subtitle">Chọn giữa lưới menu danh mục hoặc các tab ngang cổ điển</string>
+    <string name="local_music_layout_hub">Menu</string>
+    <string name="local_music_layout_tabs">Tab</string>
+    <string name="local_customize_categories">Tùy chỉnh danh mục</string>
+    <string name="local_customize_categories_subtitle">Chọn các danh mục hiển thị trong Nhạc cục bộ</string>
+    <string name="local_recently_played_empty">Chưa có bài hát nào được phát gần đây</string>
+    <string name="local_most_played_empty">Chưa có lịch sử phát</string>
+    <string name="local_scan_up_to_date">Thư viện đã cập nhật (%1$d bài hát)</string>
+    <string name="local_scan_added">Đã thêm %1$d bài hát (tổng %2$d)</string>
+    <string name="local_scan_removed">Đã xóa %1$d bài hát (tổng %2$d)</string>
+    <string name="local_scan_updated">Đã thêm %1$d, xóa %2$d (tổng %3$d)</string>
+    <string name="local_exclude_folder">Loại trừ khỏi thư viện</string>
+    <string name="local_folder_excluded">Đã loại trừ %1$s khỏi thư viện</string>
+    <string name="local_respect_nomedia_title">Bỏ qua thư mục .nomedia</string>
+    <string name="local_respect_nomedia_subtitle">Bỏ qua các thư mục chứa tệp .nomedia khi quét</string>
+    <string name="app_mode_title">Chế độ ứng dụng</string>
+    <string name="app_mode_subtitle">Chọn giữa phát trực tuyến cùng nhạc cục bộ hoặc chỉ tệp cục bộ</string>
+    <string name="app_mode_online_local">Trực tuyến &amp; Cục bộ</string>
+    <string name="app_mode_local_only">Chỉ cục bộ</string>
+    <string name="playback_fade">Làm mờ khi phát, tạm dừng &amp; chuyển bài</string>
+    <string name="playback_fade_subtitle">Giảm và tăng âm lượng mượt mà khi bắt đầu, tạm dừng hoặc chuyển bài hát</string>
 </resources>

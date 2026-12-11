@@ -60,12 +60,62 @@ class EqualizerProcessorTest {
     @Test
     fun `the end bands are shelves, half way up at their corner and all the way past it`() {
         val low = EqLayout.MANUAL_BANDS_HZ[0].toDouble()
-        assertEquals("60 Hz corner", BOOST_DB / 2.0, measureBand(0, BOOST_DB, low), TOLERANCE_DB)
-        assertEquals("20 Hz shelf", BOOST_DB.toDouble(), measureBand(0, BOOST_DB, 20.0), TOLERANCE_DB)
+        assertEquals("31 Hz corner", BOOST_DB / 2.0, measureBand(0, BOOST_DB, low), TOLERANCE_DB)
+        assertEquals("10 Hz shelf", BOOST_DB.toDouble(), measureBand(0, BOOST_DB, 10.0), TOLERANCE_DB)
 
         val high = EqLayout.MANUAL_BANDS_HZ.last().toDouble()
         val top = EqLayout.MANUAL_COUNT - 1
-        assertEquals("14 kHz corner", BOOST_DB / 2.0, measureBand(top, BOOST_DB, high), TOLERANCE_DB)
+        assertEquals("16 kHz corner", BOOST_DB / 2.0, measureBand(top, BOOST_DB, high), TOLERANCE_DB)
+    }
+
+    @Test
+    fun `migrates legacy 7-band curve smoothly onto 12 bands and sanitizes NaN`() {
+        val legacy7 = listOf(6f, 4f, 1.5f, 0f, -1f, 2f, 4f)
+        val migrated = com.music.bitchord.playback.migrateEqualizerBands(legacy7)
+        assertEquals(EqLayout.MANUAL_COUNT, migrated.size)
+        // Below 60 Hz keeps the legacy bass floor; 1 kHz stays 0 dB; top shelf keeps +4 dB.
+        assertEquals(6f, migrated.first(), 0.01f)
+        val oneKIndex = EqLayout.MANUAL_BANDS_HZ.indexOfFirst { it == 1_000f }
+        assertEquals(0f, migrated[oneKIndex], 0.01f)
+        assertEquals(4f, migrated.last(), 0.01f)
+
+        // NaN and Infinity values must never survive migration.
+        val corrupted = List(EqLayout.MANUAL_COUNT) { if (it % 2 == 0) Float.NaN else Float.POSITIVE_INFINITY }
+        val cleaned = com.music.bitchord.playback.migrateEqualizerBands(corrupted)
+        assertTrue(cleaned.all { it.isFinite() && it == 0f })
+    }
+
+    @Test
+    fun `all 12 bands raised equally stay flat without treble pile-up`() {
+        val flatBoost = manualCurve(List(EqLayout.MANUAL_COUNT) { 6f }, manualPreampDb = 0f, autoPreamp = true)
+        val processor = EqualizerProcessor().apply { limiterEnabled = false }
+        processor.setTuning(enabled = true, curve = flatBoost, balance = 0f)
+        for (hz in listOf(31.0, 100.0, 560.0, 1_000.0, 3_200.0, 5_600.0, 10_000.0, 18_500.0)) {
+            val gain = measure(processor, hz) - flatBoost.preampDb
+            assertEquals("equal +6 dB response at ${hz.toInt()} Hz", 6.0, gain, 1.8)
+        }
+    }
+
+    @Test
+    fun `manual preamp applies directly when auto preamp is off and combines when on`() {
+        val boosted = List(EqLayout.MANUAL_COUNT) { if (it == 0) 6f else 0f }
+        val autoCurve = manualCurve(boosted, manualPreampDb = 2f, autoPreamp = true)
+        val manualOnly = manualCurve(boosted, manualPreampDb = 2f, autoPreamp = false)
+        assertEquals(2f, manualOnly.preampDb, 0.01f)
+        assertTrue("Auto preamp should pull below pure +2 dB", autoCurve.preampDb < manualOnly.preampDb)
+    }
+
+    @Test
+    fun `short legacy EqCurve arrays normalize safely without crashing`() {
+        val processor = EqualizerProcessor().apply { limiterEnabled = false }
+        val legacyShortCurve = com.music.bitchord.playback.EqCurve(
+            FloatArray(10),
+            FloatArray(10) { 0.707f },
+            6.0f,
+        )
+        processor.setTuning(enabled = true, curve = legacyShortCurve, balance = 0f)
+        val gain = measure(processor, 1_000.0)
+        assertEquals("short curve preamp should still apply cleanly", 6.0, gain, TOLERANCE_DB)
     }
 
     /** The pad's horizontal axis: left warm, right bright, by equal amounts. */

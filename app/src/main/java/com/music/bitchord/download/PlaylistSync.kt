@@ -338,9 +338,25 @@ object PlaylistSync {
             )
         }
         val copies = Downloads.savedCopies.value
-        val (onDevice, fetch) = enrichedFresh.partition { song ->
+        val metadata = Downloads.savedMetadataSnapshot()
+        val recordingIndex = Downloads.buildRecordingIndex(metadata)
+        val onDevice = ArrayList<Song>()
+        val fetch = ArrayList<Song>()
+        enrichedFresh.forEach { song ->
             val targetFolder = Downloads.targetFolderFor(song, origin)
-            Downloads.copyInFolder(song.videoId, targetFolder, copies) != null
+            val match = Downloads.existingCopy(
+                song = song,
+                preferredFolder = targetFolder,
+                copies = copies,
+                metadata = metadata,
+                recordingIndex = recordingIndex,
+            ) { DownloadStore.exists(context, android.net.Uri.parse(it)) }
+            if (match != null) {
+                Downloads.adoptExistingCopy(song, match, origin)
+                onDevice += song
+            } else {
+                fetch += song
+            }
         }
         val handled = onDevice.mapTo(HashSet()) { it.videoId } +
             Downloads.downloadNow(context, fetch, record.title, origin)

@@ -6,6 +6,9 @@ package com.music.bitchord.playback.audio.bitperfect
  * it out, at most [LIMIT_MS]; a DAC that never comes back was unplugged.
  */
 internal class UsbHandback(private val clock: () -> Long) {
+    /** Called once when the wait ran out with the DAC's output still not listed. */
+    var onLimit: (Long) -> Unit = {}
+
     private data class Release(val atMs: Long, val settleMs: Long)
 
     @Volatile private var release: Release? = null
@@ -25,11 +28,16 @@ internal class UsbHandback(private val clock: () -> Long) {
     val recent: Boolean
         get() = release?.let { clock() - it.atMs <= LIMIT_MS } == true
 
+    /** Time since the direct driver let go of the DAC; null with no release on record. */
+    val sinceReleaseMs: Long?
+        get() = release?.let { clock() - it.atMs }
+
     fun pending(outputListed: () -> Boolean): Boolean {
         val current = release ?: return false
         val elapsed = clock() - current.atMs
         if (elapsed > LIMIT_MS) {
             release = null
+            if (!outputListed()) onLimit(elapsed)
             return false
         }
         return elapsed < current.settleMs || !outputListed()

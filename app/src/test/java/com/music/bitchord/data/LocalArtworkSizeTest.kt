@@ -5,6 +5,7 @@ import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.NOTIFICATION_ART_PX
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.playerArtPx
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,5 +22,15 @@ class LocalArtworkSizeTest {
             assertFalse("$it", LocalArtwork.usesThumbnail(it, it))
         }
         assertFalse("original size", LocalArtwork.usesThumbnail(null, null))
+    }
+
+    @Test
+    fun cacheKeySeparatesThumbnailsFromFullCoversAppWide() {
+        val url = "localcover:r3:1:2:|embedded%3Acontent%3A%2F%2F1"
+        assertEquals("$url#thumb", LocalArtwork.cacheKey(url, CARD_ART_PX, CARD_ART_PX))
+        assertEquals("$url#thumb", LocalArtwork.cacheKey(url, ROW_ART_PX, ROW_ART_PX))
+        assertEquals("$url#full", LocalArtwork.cacheKey(url, HEADER_ART_PX, HEADER_ART_PX))
+        assertEquals("$url#full", LocalArtwork.cacheKey(url, null, null))
+        assertEquals(null, LocalArtwork.cacheKey("https://example.com/art.jpg", CARD_ART_PX, CARD_ART_PX))
     }
 }

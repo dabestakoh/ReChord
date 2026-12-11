@@ -43,11 +43,80 @@ static void invalidFeedbackCannotOverrunEndpoint() {
     PacketClock clock(48000, 125);
     uint8_t high[4] = {255, 255, 255, 255};
     uint8_t zero[4] = {0, 0, 0, 0};
-    EXPECT(!clock.feedback(high, 4, true, 125));
-    EXPECT(!clock.feedback(zero, 4, true, 125));
+    EXPECT(clock.feedback(high, 4, true, 125) == Feedback::Unusable);
+    EXPECT(clock.feedback(zero, 4, true, 125) == Feedback::Unusable);
     uint32_t six = 6u << 16;
-    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&six), 4, true, 125));
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&six), 4, true, 125) == Feedback::Good);
+    EXPECT(clock.layoutShift() == 0);
     EXPECT(clock.next() == 6);
+}
+
+static void threeByteFeedbackReadsAsTenFourteen() {
+    PacketClock clock(44100, 1000);
+    const uint32_t value = static_cast<uint32_t>(44.1 * 16384);
+    const uint8_t bytes[3] = {static_cast<uint8_t>(value), static_cast<uint8_t>(value >> 8),
+                              static_cast<uint8_t>(value >> 16)};
+    EXPECT(clock.feedback(bytes, 3, false, 1000) == Feedback::Good);
+    EXPECT(clock.layoutShift() == 0);
+}
+
+static void otherFixedPointLayoutIsRescaledOnce() {
+    PacketClock clock(48000, 125);
+    // 10.14 sent in four bytes reads as a quarter of the true value. A clock
+    // stuck at a quarter of the rate looks the same, so it is not followed yet.
+    uint32_t value = static_cast<uint32_t>(6.06 * 16384);
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::Unverified);
+    EXPECT(clock.layoutShift() == 2);
+    EXPECT(clock.next() == 6);
+    // The clock read back right: the layout is followed.
+    clock.trustLayout();
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::Good);
+    size_t sum = 0;
+    for (int i = 0; i < 100; ++i) sum += clock.next();
+    EXPECT(sum >= 605);
+    // Once fixed, a value that only fits another factor is not followed.
+    value = 6u << 16;
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::Unusable);
+}
+
+static void clockAtTwiceTheRateIsNeverFollowedUnconfirmed() {
+    // Asked for 48 kHz, still at 96 kHz: reads as twice nominal.
+    PacketClock clock(48000, 125);
+    uint32_t value = 12u << 16;
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::Unverified);
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::Unverified);
+}
+
+static void otherRateFamilyIsReported() {
+    PacketClock at48(48000, 125);
+    uint32_t value = static_cast<uint32_t>(5.5125 * 65536); // 44.1 kHz in 125 us
+    EXPECT(at48.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::WrongFamily);
+    EXPECT(at48.next() == 6); // Never followed.
+    PacketClock at441(44100, 125);
+    value = 6u << 16; // 48 kHz
+    EXPECT(at441.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::WrongFamily);
+    // Seen through a layout factor too.
+    value = 6u << 14;
+    EXPECT(at441.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::WrongFamily);
+}
+
+static void packetsNeverExceedTheEndpoint() {
+    PacketClock clock(48000, 125);
+    uint32_t fast = static_cast<uint32_t>(6.1 * 65536);
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&fast), 4, true, 125) == Feedback::Good);
+    size_t sum = 0;
+    for (int i = 0; i < 1000; ++i) {
+        const size_t frames = clock.next(6);
+        EXPECT(frames <= 6);
+        sum += frames;
+    }
+    EXPECT(sum == 6000);
+    // What did not fit is carried, but never more than one packet of it.
+    PacketClock small(48000, 125);
+    EXPECT(small.next(4) == 4);
+    EXPECT(small.next(4) == 4);
+    EXPECT(small.next(4) == 4);
+    EXPECT(small.next() == 10);
 }
 
 static void dopMarkersAlternateAcrossTransfersAndUnderruns() {
@@ -178,9 +247,123 @@ static void handoffKeepsUnresolvedFramesAfterDisconnectOrTimeout() {
     EXPECT(completions.frames() == 0);
 }
 
+static void uac2RangeHonorsStepResolution() {
+    auto packU32 = [](std::vector<uint8_t> &out, uint32_t v) {
+        out.push_back(static_cast<uint8_t>(v));
+        out.push_back(static_cast<uint8_t>(v >> 8));
+        out.push_back(static_cast<uint8_t>(v >> 16));
+        out.push_back(static_cast<uint8_t>(v >> 24));
+    };
+    // Subrange 1: stepped 48000..192000 step 48000; subrange 2: discrete 44100.
+    std::vector<uint8_t> block = {2, 0};
+    packU32(block, 48000); packU32(block, 192000); packU32(block, 48000);
+    packU32(block, 44100); packU32(block, 44100); packU32(block, 0);
+    EXPECT(uac2RangeOffers(block.data(), block.size(), 44100));
+    EXPECT(uac2RangeOffers(block.data(), block.size(), 48000));
+    EXPECT(uac2RangeOffers(block.data(), block.size(), 96000));
+    EXPECT(uac2RangeOffers(block.data(), block.size(), 192000));
+    EXPECT(!uac2RangeOffers(block.data(), block.size(), 88200));
+    EXPECT(!uac2RangeOffers(block.data(), block.size(), 176400));
+    EXPECT(!uac2RangeOffers(block.data(), block.size(), 384000));
+    // Continuous range (res == 0) accepts any rate between low and high.
+    std::vector<uint8_t> continuous = {1, 0};
+    packU32(continuous, 44100); packU32(continuous, 96000); packU32(continuous, 0);
+    EXPECT(uac2RangeOffers(continuous.data(), continuous.size(), 88200));
+    EXPECT(!uac2RangeOffers(continuous.data(), continuous.size(), 192000));
+}
+
+static void unverifiedRescaledFeedbackFallsBackToNominalWithoutHidingWrongFamily() {
+    PacketClock clock(48000, 125);
+    uint32_t shifted = static_cast<uint32_t>(6.0 * 16384);
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&shifted), 4, true, 125) == Feedback::Unverified);
+    clock.ignoreUnverifiedFeedback();
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&shifted), 4, true, 125) == Feedback::Ignored);
+    EXPECT(clock.next() == 6);
+    uint32_t wrongFamily = static_cast<uint32_t>(5.5125 * 65536); // 44.1 kHz
+    EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&wrongFamily), 4, true, 125) == Feedback::WrongFamily);
+}
+
+static void completionWindowHandlesOver512ScatteredGaps() {
+    MusicCompletions completions;
+    completions.restart(1, 0);
+    // Complete 700 non-adjacent ranges (> old 512 cap, well within 48 x 32 = 1536) leaving odd slots missing.
+    for (uint64_t i = 1; i <= 700; ++i) {
+        EXPECT(completions.complete({1, i * 20, 10}, 10));
+    }
+    EXPECT(completions.frames() == 0);
+    // Fill all leading gaps and verify contiguous confirmation advances cleanly.
+    for (uint64_t i = 0; i <= 700; ++i) {
+        EXPECT(completions.complete({1, i * 20 + 10, 10}, 10));
+    }
+    EXPECT(completions.complete({1, 0, 10}, 10));
+    EXPECT(completions.frames() == 701 * 20);
+}
+
+static void applyPcmGainIsBitExactAtUnityAndScalesAllWidthsCleanly() {
+    // 1. Unity gain bypasses untouched across 16/24/32-bit PCM.
+    Format fmt16{44100, 2, 16, 2, Encoding::Pcm};
+    uint8_t buf16[4] = {0x34, 0x12, 0x00, 0x80}; // 0x1234, -32768
+    uint8_t orig16[4];
+    std::memcpy(orig16, buf16, sizeof(buf16));
+    float current = 1.0f;
+    applyPcmGain(buf16, sizeof(buf16), fmt16, 1.0f, current, 0.01f);
+    EXPECT(std::memcmp(buf16, orig16, sizeof(buf16)) == 0);
+    EXPECT(current == 1.0f);
+
+    // 2. 16-bit half gain with immediate step.
+    current = 0.5f;
+    applyPcmGain(buf16, sizeof(buf16), fmt16, 0.5f, current, 1.0f);
+    const int16_t s0 = static_cast<int16_t>(static_cast<uint16_t>(buf16[0]) | (static_cast<uint16_t>(buf16[1]) << 8));
+    const int16_t s1 = static_cast<int16_t>(static_cast<uint16_t>(buf16[2]) | (static_cast<uint16_t>(buf16[3]) << 8));
+    EXPECT(s0 == 0x091A);
+    EXPECT(s1 == -16384);
+
+    // 3. 24-bit packed LE scaling (positive and negative).
+    Format fmt24{48000, 2, 24, 3, Encoding::Pcm};
+    uint8_t buf24[6] = {0x00, 0x00, 0x40, 0x00, 0x00, 0xC0}; // +4194304, -4194304
+    current = 0.5f;
+    applyPcmGain(buf24, sizeof(buf24), fmt24, 0.5f, current, 1.0f);
+    EXPECT(buf24[0] == 0x00 && buf24[1] == 0x00 && buf24[2] == 0x20);
+    EXPECT(buf24[3] == 0x00 && buf24[4] == 0x00 && buf24[5] == 0xE0);
+
+    // 4. 32-bit container with 24 valid bits preserves zero LSB padding.
+    Format fmt24in32{96000, 1, 24, 4, Encoding::Pcm};
+    uint8_t buf32[4] = {0x00, 0x00, 0x00, 0x40}; // 0x40000000 -> +0x400000 in 24-bit
+    current = 0.25f;
+    applyPcmGain(buf32, sizeof(buf32), fmt24in32, 0.25f, current, 1.0f);
+    EXPECT(buf32[0] == 0x00 && buf32[1] == 0x00 && buf32[2] == 0x00 && buf32[3] == 0x10);
+
+    // 5. Smooth ramp advances per frame without jumping.
+    uint8_t rampBuf[8] = {0x00, 0x40, 0x00, 0x40, 0x00, 0x40, 0x00, 0x40}; // 2 stereo frames of +16384
+    current = 0.0f;
+    applyPcmGain(rampBuf, sizeof(rampBuf), fmt16, 1.0f, current, 0.25f);
+    EXPECT(std::fabs(current - 0.5f) < 1e-5f);
+    const int16_t f0 = static_cast<int16_t>(static_cast<uint16_t>(rampBuf[0]) | (static_cast<uint16_t>(rampBuf[1]) << 8));
+    const int16_t f1 = static_cast<int16_t>(static_cast<uint16_t>(rampBuf[4]) | (static_cast<uint16_t>(rampBuf[5]) << 8));
+    EXPECT(f0 == 4096 && f1 == 8192);
+
+    // 6. Non-PCM (DoP / DSD) is never modified.
+    Format fmtDop{176400, 2, 24, 4, Encoding::Dop};
+    uint8_t dopBuf[8] = {0x00, 0xAA, 0x55, 0x05, 0x00, 0x11, 0x22, 0x05};
+    uint8_t dopOrig[8];
+    std::memcpy(dopOrig, dopBuf, sizeof(dopBuf));
+    current = 0.25f;
+    applyPcmGain(dopBuf, sizeof(dopBuf), fmtDop, 0.25f, current, 1.0f);
+    EXPECT(std::memcmp(dopBuf, dopOrig, sizeof(dopBuf)) == 0);
+}
+
 int main() {
     fractionalRatesDoNotDrift();
     invalidFeedbackCannotOverrunEndpoint();
+    threeByteFeedbackReadsAsTenFourteen();
+    otherFixedPointLayoutIsRescaledOnce();
+    clockAtTwiceTheRateIsNeverFollowedUnconfirmed();
+    otherRateFamilyIsReported();
+    packetsNeverExceedTheEndpoint();
+    uac2RangeHonorsStepResolution();
+    unverifiedRescaledFeedbackFallsBackToNominalWithoutHidingWrongFamily();
+    completionWindowHandlesOver512ScatteredGaps();
+    applyPcmGainIsBitExactAtUnityAndScalesAllWidthsCleanly();
     dopMarkersAlternateAcrossTransfersAndUnderruns();
     dop32PaddingAndChannelMarkersMatch();
     nativeDsdAndPcmKeepOriginalDataAndUseDifferentSilence();

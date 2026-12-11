@@ -37,9 +37,9 @@ internal class OutputRouter(
     private val onRouteKind: (AudioRouting.Kind) -> Unit,
 ) {
     /** Set while a failing output is passed over for Android's own choice and normal output. */
-    var useSystemOutput = false
+    var useSystemOutput: Boolean
+        get() = BitPerfectOutput.systemOutputOnly
         set(value) {
-            field = value
             BitPerfectOutput.systemOutputOnly = value
         }
 
@@ -214,6 +214,7 @@ internal class OutputRouter(
             delegateSupportsPcm24 = false,
             processingEnabled = AppSettings.equalizerEnabled.value ||
                 AppSettings.loudnessNormalization.value ||
+                AppSettings.replayGainMode.value != com.music.bitchord.data.settings.ReplayGainMode.OFF ||
                 AppSettings.spatialAudio.value,
         )
 

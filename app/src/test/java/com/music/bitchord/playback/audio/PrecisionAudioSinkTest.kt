@@ -1125,7 +1125,15 @@ class PrecisionAudioSinkTest {
         sink.configure(AudioSink.AudioSinkConfig.Builder(format).build())
 
         // Set high preamp (+6 dB ~= 2x gain)
-        eq.setTuning(enabled = true, com.music.bitchord.playback.EqCurve(FloatArray(10), FloatArray(10), 6.0f), balance = 0f)
+        eq.setTuning(
+            enabled = true,
+            com.music.bitchord.playback.EqCurve(
+                FloatArray(com.music.bitchord.playback.EqLayout.SLOTS),
+                FloatArray(com.music.bitchord.playback.EqLayout.SLOTS) { com.music.bitchord.playback.EqLayout.MANUAL_SHELF_Q },
+                6.0f,
+            ),
+            balance = 0f,
+        )
 
         val frameCount = 2048
         val inputBuffer = ByteBuffer.allocateDirect(frameCount * 2 * 4).order(ByteOrder.LITTLE_ENDIAN)
@@ -1163,7 +1171,15 @@ class PrecisionAudioSinkTest {
         sink.configure(AudioSink.AudioSinkConfig.Builder(format).build())
 
         // Set high preamp (+6 dB ~= 2x gain)
-        eq.setTuning(enabled = true, com.music.bitchord.playback.EqCurve(FloatArray(10), FloatArray(10), 6.0f), balance = 0f)
+        eq.setTuning(
+            enabled = true,
+            com.music.bitchord.playback.EqCurve(
+                FloatArray(com.music.bitchord.playback.EqLayout.SLOTS),
+                FloatArray(com.music.bitchord.playback.EqLayout.SLOTS) { com.music.bitchord.playback.EqLayout.MANUAL_SHELF_Q },
+                6.0f,
+            ),
+            balance = 0f,
+        )
 
         val frameCount = 2048
         val inputBuffer = ByteBuffer.allocateDirect(frameCount * 2 * 2).order(ByteOrder.LITTLE_ENDIAN)

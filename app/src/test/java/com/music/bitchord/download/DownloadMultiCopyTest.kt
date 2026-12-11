@@ -134,4 +134,138 @@ class DownloadMultiCopyTest {
         assertNull(legacy.trackNumber)
         assertNotNull(legacy.toSong())
     }
+
+    @Test
+    fun `existingCopy deduplicates across folders by videoId and by same recording`() {
+        val albumUri = "content://media/external/audio/media/10"
+        val copies = mapOf(
+            "vid_album" to listOf(
+                SavedCopy(albumUri, "The Weeknd/After Hours", "MPREb1"),
+            ),
+        )
+        val metadata = mapOf(
+            "vid_album" to SavedSongMetadata(
+                videoId = "vid_album",
+                title = "Blinding Lights",
+                artist = "The Weeknd",
+                durationText = "3:20",
+                uri = albumUri,
+            ),
+        )
+
+        // Same videoId requested for a different playlist folder matches the existing album copy.
+        val sameIdSong = Song("vid_album", "Blinding Lights", "The Weeknd", null, durationText = "3:20")
+        val sameIdMatch = Downloads.existingCopy(
+            song = sameIdSong,
+            preferredFolder = "Playlists/Gym Mix",
+            copies = copies,
+            metadata = metadata,
+            mode = com.music.bitchord.data.settings.DownloadSaveMode.MUSIC,
+        )
+        assertNotNull(sameIdMatch)
+        assertTrue(sameIdMatch!!.sameVideoId)
+        assertEquals(albumUri, sameIdMatch.copy.uri)
+
+        // Different YouTube ID (e.g. single/playlist version) with same title + artist + duration within 3s matches.
+        val recIndex = Downloads.buildRecordingIndex(metadata)
+        val altIdSong = Song("vid_single", "  Blinding   Lights ", "the weeknd", null, durationText = "3:22")
+        val altMatch = Downloads.existingCopy(
+            song = altIdSong,
+            preferredFolder = "Playlists/Gym Mix",
+            copies = copies,
+            metadata = metadata,
+            recordingIndex = recIndex,
+            mode = com.music.bitchord.data.settings.DownloadSaveMode.MUSIC,
+        )
+        assertNotNull(altMatch)
+        assertFalse(altMatch!!.sameVideoId)
+        assertEquals("vid_album", altMatch.matchedVideoId)
+        assertEquals(albumUri, altMatch.copy.uri)
+
+        // Unknown duration on a different videoId must NOT match (avoids Intro/Outro collisions).
+        val untimedSong = Song("vid_untimed", "Blinding Lights", "The Weeknd", null, durationText = null)
+        assertNull(
+            Downloads.existingCopy(
+                song = untimedSong,
+                preferredFolder = "Playlists/Gym Mix",
+                copies = copies,
+                metadata = metadata,
+                recordingIndex = recIndex,
+                mode = com.music.bitchord.data.settings.DownloadSaveMode.MUSIC,
+            ),
+        )
+
+        // Distinct edit (Live) or duration outside ±3s does NOT collide.
+        val liveSong = Song("vid_live", "Blinding Lights (Live)", "The Weeknd", null, durationText = "3:20")
+        assertNull(
+            Downloads.existingCopy(
+                song = liveSong,
+                preferredFolder = "Playlists/Gym Mix",
+                copies = copies,
+                metadata = metadata,
+                mode = com.music.bitchord.data.settings.DownloadSaveMode.MUSIC,
+            ),
+        )
+        val extendedSong = Song("vid_ext", "Blinding Lights", "The Weeknd", null, durationText = "3:45")
+        assertNull(
+            Downloads.existingCopy(
+                song = extendedSong,
+                preferredFolder = "Playlists/Gym Mix",
+                copies = copies,
+                metadata = metadata,
+                mode = com.music.bitchord.data.settings.DownloadSaveMode.MUSIC,
+            ),
+        )
+
+        // Different storage mode does NOT match.
+        assertNull(
+            Downloads.existingCopy(
+                song = sameIdSong,
+                preferredFolder = "Playlists/Gym Mix",
+                copies = copies,
+                metadata = metadata,
+                mode = com.music.bitchord.data.settings.DownloadSaveMode.PRIVATE,
+            ),
+        )
+    }
+
+    @Test
+    fun `otherCollectionUris protects shared files while allowing legacy per-folder copies to be deleted`() {
+        val sharedUri = "content://media/external/audio/media/42"
+        val collections = mapOf(
+            "VLPL_A" to SavedCollection("VLPL_A", "Playlist A", "", null, true, listOf("vid_album")),
+            "VLPL_B" to SavedCollection("VLPL_B", "Playlist B", "", null, true, listOf("vid_single")),
+        )
+        val saved = mapOf("vid_album" to sharedUri, "vid_single" to sharedUri)
+        val copies = mapOf(
+            "vid_album" to listOf(SavedCopy(sharedUri, "Playlists/Playlist A", "VLPL_A")),
+            "vid_single" to listOf(SavedCopy(sharedUri, "Playlists/Playlist A", "VLPL_B")),
+        )
+        val protectedWhenDeletingA = Downloads.otherCollectionUris("VLPL_A", collections, saved, copies)
+        assertTrue(sharedUri in protectedWhenDeletingA)
+        assertTrue(Downloads.isUriSharedWithOtherVideoId("vid_single", sharedUri, copies, saved))
+
+        // Legacy multi-copy: same videoId has separate files for Album and Playlist.
+        // Deleting the playlist protects the album file while allowing the playlist's own file to be deleted.
+        val albumUri = "content://media/external/audio/media/100"
+        val playlistUri = "content://media/external/audio/media/101"
+        val multiCollections = mapOf(
+            "MPREb_1" to SavedCollection("MPREb_1", "Album", "", null, false, listOf("v1")),
+            "VLPL_1" to SavedCollection("VLPL_1", "Gym", "", null, true, listOf("v1")),
+        )
+        val multiCopies = mapOf(
+            "v1" to listOf(
+                SavedCopy(albumUri, "Artist/Album", "MPREb_1"),
+                SavedCopy(playlistUri, "Playlists/Gym", "VLPL_1"),
+            ),
+        )
+        val protectedWhenDeletingGym = Downloads.otherCollectionUris(
+            "VLPL_1",
+            multiCollections,
+            mapOf("v1" to albumUri),
+            multiCopies,
+        )
+        assertTrue(albumUri in protectedWhenDeletingGym)
+        assertFalse(playlistUri in protectedWhenDeletingGym)
+    }
 }

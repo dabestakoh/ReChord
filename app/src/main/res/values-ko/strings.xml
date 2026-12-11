@@ -87,6 +87,22 @@
         <item quantity="one">앨범 %1$d개</item>
         <item quantity="other">앨범 %1$d개</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="one">폴더 %1$d개</item>
+        <item quantity="other">폴더 %1$d개</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="one">재생목록 %1$d개</item>
+        <item quantity="other">재생목록 %1$d개</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="one">장르 %1$d개</item>
+        <item quantity="other">장르 %1$d개</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="one">연도 %1$d개</item>
+        <item quantity="other">연도 %1$d개</item>
+    </plurals>
     <string name="songs">음악</string>
     <string name="artists">아티스트</string>
     <string name="albums">앨범</string>
@@ -196,6 +212,8 @@
     <string name="dolby_atmos">Dolby Atmos</string>
     <string name="dolby_atmos_subtitle">더 몰입감 있고 입체적인 음원이 있다면 우선 재생합니다.</string>
     <string name="dolby_atmos_unavailable">이 기기에서는 Atmos를 재생할 수 없으므로, 해당 곡들은 일반 버전으로 재생됩니다</string>
+    <string name="force_dolby_atmos">Dolby Atmos 강제 사용</string>
+    <string name="force_dolby_atmos_subtitle">기기 검사 건너뛰기, Bit-Perfect USB 무시 및 애드온에 Atmos 요청</string>
     <string name="spatial_audio">공간 음향</string>
     <string name="spatial_audio_subtitle">더 입체적인 느낌을 내기 위해 스테레오 음원의 공간감을 넓힙니다</string>
     <string name="spatial_audio_atmos_subtitle">이 곡에서는 중지됨 — 이미 Dolby Atmos 입체 음향 제공</string>
@@ -207,6 +225,13 @@
     <string name="export_data_subtitle">설정 및 재생 기록을 JSON 파일 하나로 내보냅니다</string>
     <string name="import_data">데이터 가져오기</string>
     <string name="import_data_subtitle">이 기기에서 설정 및 기록을 교체합니다</string>
+    <string name="reset_listening_stats">청취 통계 초기화</string>
+    <string name="reset_listening_stats_subtitle">이 기기에 저장된 모든 Replay 통계를 삭제합니다</string>
+    <string name="reset_listening_stats_title">청취 통계를 초기화할까요?</string>
+    <string name="reset_listening_stats_warning">이 기기에 저장된 모든 ReChord Replay 청취 통계와 취향 기록이 영구적으로 삭제됩니다. 곡, 재생목록 및 설정은 유지됩니다.</string>
+    <string name="reset_listening_stats_include_local">로컬 음악 재생 기록도 함께 초기화</string>
+    <string name="reset_listening_stats_confirm">초기화</string>
+    <string name="reset_listening_stats_done">청취 통계가 초기화되었습니다</string>
     <string name="import_backup_title">백업을 가져오시겠습니까?</string>
     <string name="choose_file">파일 선택</string>
     <string name="top_artists">상위 아티스트</string>
@@ -293,6 +318,17 @@
     <string name="equalizer_bands">음역대</string>
     <string name="equalizer_bands_footer">음역대를 조정하면 프리셋은 그대로 남겨 두고 맞춤 설정을 시작합니다.</string>
     <string name="equalizer_reset">모든 음역대 초기화</string>
+    <string name="equalizer_preamp">프리앰프</string>
+    <string name="equalizer_auto_preamp">자동 프리앰프</string>
+    <string name="equalizer_auto_preamp_subtitle">밴드를 높일 때 클리핑을 방지하도록 자동으로 헤드룸을 낮춥니다</string>
+    <string name="equalizer_limiter">리미터</string>
+    <string name="equalizer_limiter_subtitle">증폭된 주파수가 최대 출력을 초과할 때 왜곡을 방지합니다</string>
+    <string name="equalizer_save_preset">프리셋으로 저장</string>
+    <string name="equalizer_save_preset_title">이퀄라이저 프리셋 저장</string>
+    <string name="equalizer_preset_name_hint">프리셋 이름</string>
+    <string name="equalizer_custom_presets">사용자 지정 프리셋</string>
+    <string name="equalizer_builtin_presets">기본 프리셋</string>
+    <string name="equalizer_rename_preset">프리셋 이름 변경</string>
     <string name="equalizer_balance">균형</string>
     <string name="equalizer_balance_left">좌</string>
     <string name="equalizer_balance_right">우</string>
@@ -601,9 +637,6 @@
         <item quantity="other">로그 복사함 · %1$d줄</item>
     </plurals>
     <string name="integrate_spotify_canvas">Spotify Canvas 설정</string>
-    <string name="lastfm_login">Last.fm 로그인</string>
-    <string name="lastfm_login_description">스크로블을 켜려면 Last.fm 계정으로 로그인하세요.</string>
-    <string name="lastfm_now_playing_subtitle">지금 듣는 곡을 Last.fm에 업데이트합니다</string>
     <string name="scrobble_primary_artist_only">주 아티스트만 스크로블</string>
     <string name="scrobble_primary_artist_only_subtitle">음악에 여러 아티스트가 참여한 경우 첫 아티스트만 사용</string>
     <string name="lead_with_song">음악 우선</string>
@@ -613,10 +646,6 @@
     <string name="listenbrainz_token_description">스크로블을 켜려면 ListenBrainz 사용자 토큰을 붙여넣으세요.</string>
     <string name="listening_history">청취 기록</string>
     <string name="lyrics_sources_order">소스를 드래그하여 순서를 변경하세요. 적합도가 같은 가사는 이 순서로 선택됩니다.</string>
-    <string name="max_delay">최대 지연</string>
-    <string name="max_delay_subtitle">초 단위로 최대 스크로블 지연을 설정합니다</string>
-    <string name="min_song_duration">최소 곡 길이</string>
-    <string name="min_song_duration_subtitle">이보다 짧은 곡은 스크로블하지 않습니다</string>
     <string name="addon_url_description">애드온의 루트 경로나 manifest.json으로 가는 URL을 붙여넣으세요. ReChord에서 애드온이 검색하고 스트리밍할 수 있는 항목을 읽은 뒤, 평문으로 음악을 요청합니다.</string>
     <string name="monthly_listeners">월간 청취자 %1$s</string>
     <string name="name">이름</string>
@@ -654,11 +683,6 @@
     <string name="tune_radio_to_this">이 곡으로 라디오 맞추기</string>
     <string name="saved_to_downloads">다운로드에 저장함</string>
     <string name="saved_to_youtube_music_account">YouTube Music 계정에 저장함</string>
-    <string name="scrobble_delay">스크로블 지연</string>
-    <string name="scrobble_delay_subtitle">스크로블을 시작할 곡 재생 시간입니다</string>
-    <string name="scrobble_timing">스크로블 타이밍</string>
-    <string name="scrobble_tracks">음악 스크로블</string>
-    <string name="scrobble_tracks_subtitle">Last.fm 타임라인에 재생한 음악을 기록합니다</string>
     <string name="scrobbling_footer">Last.fm 및 ListenBrainz에 재생 기록을 스크로블합니다.</string>
     <string name="scrobbling_paused_footer">이 버전에서는 Last.fm 및 ListenBrainz 연동이 잠시 중단되며 나중에 다시 지원할 예정입니다. 기존 연결은 유지됩니다.</string>
     <string name="search_this_folder">이 폴더 검색</string>
@@ -1040,6 +1064,8 @@
     <string name="loudness_off_on_speaker_subtitle">휴대전화 스피커로 재생할 때 음량 평준화를 끕니다</string>
     <string name="play_resets_shuffle">재생하면 셔플이 초기화됩니다</string>
     <string name="play_resets_shuffle_subtitle">끔: 재생할 때 셔플 설정을 그대로 유지합니다. 켬: 앨범이나 재생목록을 재생하면 셔플을 끄고 순서대로 재생합니다.</string>
+    <string name="continue_next_album">다음 앨범 이어서 재생</string>
+    <string name="continue_next_album_subtitle">앨범이 끝나면 자동 재생보다 먼저 다음 앨범을 자동으로 재생합니다</string>
 
     <string name="loudness_target">목표 체감 음량</string>
 
@@ -1382,6 +1408,8 @@
     <string name="unlock_feature_lyrics">가사 스타일</string>
     <string name="unlock_feature_vinyl_motion">바이닐 플레이어의 톤암 및 레코드 낙하 애니메이션</string>
     <string name="unlock_feature_colors">바이닐 및 Poster 컨트롤의 앨범 아트 색상</string>
+    <string name="unlock_support_note">ReChord는 무료 오픈소스 앱입니다. 마음에 드신다면 Buy Me a Coffee에서 지속적인 개발을 후원하실 수 있습니다.</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">플레이어의 가사 줄을 숨깁니다</string>
     <string name="show_total_duration">전체 재생 시간 표시</string>
     <string name="show_total_duration_subtitle">남은 시간 대신 곡의 전체 길이를 표시합니다</string>
@@ -1545,7 +1573,43 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">좋아요 표시한 곡에 추가</string>
+    <string name="local_tab_genres">장르</string>
+    <string name="local_tab_years">연도</string>
+    <string name="local_recently_played">최근 재생한 곡</string>
+    <string name="local_recently_played_note">최근 재생한 곡 %1$d개</string>
+    <string name="local_most_played">가장 많이 재생한 곡</string>
+    <string name="local_most_played_note">가장 많이 재생한 곡 상위 %1$d개</string>
+    <string name="local_unknown_genre">알 수 없는 장르</string>
+    <string name="local_unknown_year">알 수 없는 연도</string>
+    <string name="sort_artist">아티스트</string>
+    <string name="sort_album">앨범</string>
+    <string name="sort_year_newest">연도 (최신순)</string>
+    <string name="sort_year_oldest">연도 (오래된순)</string>
+    <string name="sort_duration_longest">길이 (긴 순)</string>
+    <string name="sort_duration_shortest">길이 (짧은 순)</string>
+    <string name="sort_filename">파일 이름</string>
+    <string name="sort_sample_rate">샘플 레이트 (높은 순)</string>
+    <string name="sort_title">제목</string>
+    <string name="sort_year">연도</string>
+    <string name="sort_duration">길이</string>
+    <string name="sort_sample_rate_label">샘플 레이트</string>
+    <string name="sort_track_count">트랙 수</string>
+    <string name="local_disc_header">디스크 %1$d</string>
+    <string name="local_open_folder">폴더 열기</string>
+    <string name="export_playlist">재생목록 내보내기 (.m3u8)</string>
+    <string name="export_playlist_success">“%1$s” 내보냄</string>
+    <string name="export_playlist_failed">재생목록을 내보낼 수 없습니다</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">내장된 ReplayGain 태그로 로컬 파일 음량을 균일하게 맞춥니다. 비트 퍼펙트 재생 중에는 자동으로 우회됩니다.</string>
+    <string name="replaygain_mode_off">꺼짐</string>
+    <string name="replaygain_mode_track">트랙</string>
+    <string name="replaygain_mode_album">앨범</string>
+    <string name="replaygain_mode_smart">스마트</string>
+    <string name="replaygain_preamp">ReplayGain 프리앰프</string>
+    <string name="replaygain_preamp_subtitle">ReplayGain 태그와 함께 적용되는 추가 게인</string>
+    <string name="replaygain_prevent_clipping">클리핑 방지</string>
+    <string name="replaygain_prevent_clipping_subtitle">파일 피크가 최대치를 초과하면 게인을 자동으로 낮춥니다</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>
@@ -1642,4 +1706,35 @@
     <string name="keep_screen_on_off">끄기</string>
     <string name="keep_screen_on_now_playing">재생 중</string>
     <string name="keep_screen_on_always">항상</string>
+    <string name="library_scroll_style_title">라이브러리 빠른 스크롤</string>
+    <string name="library_scroll_style_subtitle">A–Z 문자 인덱스 또는 연속 스크롤 막대 중 선택</string>
+    <string name="library_scroll_style_alphabet">알파벳 (A–Z)</string>
+    <string name="library_scroll_style_bar">스크롤 막대</string>
+    <string name="import_playlist">재생목록 가져오기</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">%1$s 가져옴 (%3$d곡 중 %2$d곡)</string>
+    <string name="import_playlist_empty">%1$s에서 일치하는 로컬 트랙을 찾지 못했습니다</string>
+    <string name="import_playlist_failed">재생목록 파일을 읽을 수 없습니다</string>
+    <string name="local_music_layout">로컬 음악 레이아웃</string>
+    <string name="local_music_layout_subtitle">카테고리 메뉴 그리드 또는 기본 가로 탭 중에서 선택하세요</string>
+    <string name="local_music_layout_hub">메뉴</string>
+    <string name="local_music_layout_tabs">탭</string>
+    <string name="local_customize_categories">카테고리 사용자 지정</string>
+    <string name="local_customize_categories_subtitle">로컬 음악에 표시할 카테고리를 선택하세요</string>
+    <string name="local_recently_played_empty">최근 재생한 노래가 아직 없습니다</string>
+    <string name="local_most_played_empty">재생 기록이 아직 없습니다</string>
+    <string name="local_scan_up_to_date">라이브러리가 최신 상태입니다 (%1$d곡)</string>
+    <string name="local_scan_added">%1$d곡 추가됨 (총 %2$d곡)</string>
+    <string name="local_scan_removed">%1$d곡 제거됨 (총 %2$d곡)</string>
+    <string name="local_scan_updated">%1$d곡 추가, %2$d곡 제거 (총 %3$d곡)</string>
+    <string name="local_exclude_folder">라이브러리에서 제외</string>
+    <string name="local_folder_excluded">%1$s 폴더를 라이브러리에서 제외했습니다</string>
+    <string name="local_respect_nomedia_title">.nomedia 폴더 건너뛰기</string>
+    <string name="local_respect_nomedia_subtitle">스캔 시 .nomedia 파일이 있는 폴더 무시</string>
+    <string name="app_mode_title">앱 모드</string>
+    <string name="app_mode_subtitle">온라인 스트리밍과 로컬 음악 함께 사용 또는 로컬 파일 전용 선택</string>
+    <string name="app_mode_online_local">온라인 및 로컬</string>
+    <string name="app_mode_local_only">로컬 전용</string>
+    <string name="playback_fade">재생, 일시정지 및 건너뛰기 페이드</string>
+    <string name="playback_fade_subtitle">트랙을 재생, 일시정지하거나 건너뛸 때 볼륨을 부드럽게 페이드합니다</string>
 </resources>

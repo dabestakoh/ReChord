@@ -98,6 +98,15 @@ object ListeningStats {
     @Volatile
     private var version = 0L
 
+    /** Bumped by [clearAll] so any queued background write from before the reset is dropped. */
+    @Volatile
+    private var clearGeneration = 0L
+
+    private val _changes = MutableStateFlow(0L)
+
+    /** Bumped by [clearAll] and [importAll] so Replay UI refreshes immediately. */
+    val changes: StateFlow<Long> = _changes.asStateFlow()
+
     /** The last summary handed out, and what it was computed from. */
     private var cached: Cached? = null
 
@@ -116,6 +125,17 @@ object ListeningStats {
         // seconds into the first track. Done here instead, it has happened long
         // before anything is playing.
         writer.launch { synchronized(lock) { bucketFor(YearMonth.now()) } }
+    }
+
+    internal fun initForTesting(dir: File) {
+        synchronized(lock) {
+            directory = dir
+            open = null
+            dirty = false
+            cached = null
+            clearGeneration++
+            version++
+        }
     }
 
     private val ready: Boolean get() = this::directory.isInitialized
@@ -247,23 +267,52 @@ object ListeningStats {
      * than re-serialising a month every time a track ticks over.
      */
     fun flush() {
-        pending()?.let { (key, snapshot) -> writer.launch { write(key, snapshot) } }
+        pending()?.let { (key, snapshot, expectedGeneration) ->
+            writer.launch { write(key, snapshot, expectedGeneration) }
+        }
     }
 
     /** As [flush], for a caller that is about to read back what it wrote. */
     private suspend fun flushAndAwait() {
-        pending()?.let { (key, snapshot) -> writer.launch { write(key, snapshot) }.join() }
+        pending()?.let { (key, snapshot, expectedGeneration) ->
+            writer.launch { write(key, snapshot, expectedGeneration) }.join()
+        }
     }
 
     /** The open month as bytes-to-be, or null when nothing has changed. */
-    private fun pending(): Pair<String, StoredBucket>? {
+    private fun pending(): Triple<String, StoredBucket, Long>? {
         if (!ready) return null
         return synchronized(lock) {
             if (!dirty) return null
             val bucket = open ?: return null
             dirty = false
-            bucket.key to bucket.snapshot()
+            Triple(bucket.key, bucket.snapshot(), clearGeneration)
         }
+    }
+
+    /**
+     * Permanently removes all on-device listening buckets and resets cached summaries.
+     * Serialized with [writeLock] and [clearGeneration] so in-flight or queued flushes
+     * from before the reset cannot recreate deleted files.
+     */
+    suspend fun clearAll() = withContext(Dispatchers.IO) {
+        writeLock.withLock {
+            synchronized(lock) {
+                open = null
+                dirty = false
+                cached = null
+                clearGeneration++
+                version++
+                if (ready) {
+                    directory.listFiles()?.forEach { file ->
+                        if (file.isFile && (file.name.endsWith(".json") || file.name.endsWith(".tmp"))) {
+                            runCatching { file.delete() }
+                        }
+                    }
+                }
+            }
+        }
+        _changes.value++
     }
 
     /**
@@ -278,7 +327,12 @@ object ListeningStats {
      * Written aside and renamed, so a kill mid-write leaves the previous
      * month rather than a truncated one.
      */
-    private suspend fun write(key: String, snapshot: StoredBucket) = writeLock.withLock {
+    private suspend fun write(
+        key: String,
+        snapshot: StoredBucket,
+        expectedGeneration: Long = clearGeneration,
+    ) = writeLock.withLock {
+        if (clearGeneration != expectedGeneration) return@withLock
         runCatching {
             directory.mkdirs()
             val file = File(directory, "$key.json")
@@ -301,7 +355,8 @@ object ListeningStats {
         // has to reach disk before it is dropped on the floor.
         open?.let { previous ->
             val stale = previous.snapshot()
-            writer.launch { write(previous.key, stale) }
+            val expectedGeneration = clearGeneration
+            writer.launch { write(previous.key, stale, expectedGeneration) }
         }
         val loaded = read(key) ?: StoredBucket(month = key)
         return OpenBucket.of(key, loaded).also {
@@ -321,6 +376,7 @@ object ListeningStats {
      */
     suspend fun summary(period: ReplayPeriod): ReplaySummary = withContext(Dispatchers.IO) {
         flushAndAwait()
+        val startVersion = version
         val today = LocalDate.now()
         val facts = ArtistFacts.revision.value
         // Every input to the merge, so the cache cannot be stale: which months
@@ -330,7 +386,7 @@ object ListeningStats {
         // Library tab asks for this, so it is asked often and usually for an
         // answer that has not changed.
         cached?.takeIf {
-            it.period == period && it.version == version && it.facts == facts && it.day == today
+            it.period == period && it.version == startVersion && it.facts == facts && it.day == today
         }?.let { return@withContext it.summary }
 
         val merged = MergedBucket()
@@ -357,7 +413,9 @@ object ListeningStats {
             }
         }
         merged.toSummary(period, today).also {
-            cached = Cached(period, version, facts, today, it)
+            if (version == startVersion) {
+                cached = Cached(period, startVersion, facts, today, it)
+            }
         }
     }
 
@@ -531,6 +589,7 @@ object ListeningStats {
             dirty = false
             directory.listFiles()?.forEach { it.delete() }
             directory.mkdirs()
+            clearGeneration++
             version++
             cached = null
             buckets.forEach { bucket ->
@@ -542,6 +601,7 @@ object ListeningStats {
                 }.onFailure { Log.w(TAG, "Could not import bucket $key", it) }
             }
         }
+        _changes.value++
     }
 
     // ── Shapes ──────────────────────────────────────────────────────────────

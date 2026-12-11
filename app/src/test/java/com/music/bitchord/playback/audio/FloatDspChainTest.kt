@@ -64,7 +64,7 @@ class FloatDspChainTest {
         val boostDb = 6.0f
         val gains = FloatArray(EqLayout.SLOTS)
         val qs = FloatArray(EqLayout.SLOTS) { 0.707f }
-        val targetSlot = 3 // 1000 Hz bell (slot 3 in EqLayout)
+        val targetSlot = EqLayout.MANUAL_BANDS_HZ.indexOfFirst { it == 1_000f }
         gains[targetSlot] = boostDb
         eq.setTuning(enabled = true, EqCurve(gains, qs, 0f), balance = 0f)
         eq.flush()
@@ -102,8 +102,8 @@ class FloatDspChainTest {
 
         val gains = FloatArray(EqLayout.SLOTS)
         val qs = FloatArray(EqLayout.SLOTS) { 0.707f }
-        gains[0] = 6.0f // 60 Hz shelf
-        gains[9] = 6.0f // 14 kHz shelf
+        gains[0] = 6.0f // low shelf
+        gains[EqLayout.MANUAL_COUNT - 1] = 6.0f // high shelf
         eq.setTuning(enabled = true, EqCurve(gains, qs, 0f), balance = 0f)
         eq.flush()
 

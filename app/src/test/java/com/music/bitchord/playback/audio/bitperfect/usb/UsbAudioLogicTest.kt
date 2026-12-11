@@ -157,6 +157,9 @@ class UsbAudioLogicTest {
         val matches = UsbDescriptors.formats(device, 96000, 2, 24, dsd = false, dop = false)
         assertEquals(1, matches.size)
         assertEquals(11, matches[0].first.clock)
+        // One pin: a refused write is tolerated. The multiplier means the clock's own rates say nothing.
+        assertEquals(listOf(UsbDescriptors.ClockSelector(9, 1, singlePin = true)), matches[0].first.selectors)
+        assertTrue(matches[0].first.multiplied)
     }
 
     // ---- Volume ---------------------------------------------------------------------------
@@ -250,11 +253,185 @@ class UsbAudioLogicTest {
     @Test
     fun failedReadbackCannotReportSafeVolume() {
         val io = Fake(0, mismatch = true)
-        val volume = UsbVolume.Volume.open(io, master)
+        var settles = 0
+        val volume = UsbVolume.Volume.open(io, master, settle = { settles++ })
         try {
             volume.set(io, -20.0)
             fail("expected a read-back failure")
-        } catch (_: IllegalStateException) {
+        } catch (error: IllegalStateException) {
+            val msg = error.message.orEmpty()
+            assertEquals(1, settles)
+            assertTrue(msg.contains("ch=0"))
+            assertTrue(msg.contains("target="))
+            assertTrue(msg.contains("actual="))
+            assertTrue(msg.contains("min="))
+            assertTrue(msg.contains("max="))
+        }
+    }
+
+    @Test
+    fun targetJustBelowMinClampsInsteadOfThrowing() {
+        val io = Fake(0)
+        val volume = UsbVolume.Volume.open(io, master, settle = {})
+        // Simulate floating-point floor landing 1 unit below channel min (-96 * 256).
+        val snapshot = volume.setTargets(io, listOf(-96 * 256 - 1))
+        assertEquals(-96.0, snapshot.currentDb, 0.0)
+        assertEquals(-96 * 256, io.db)
+    }
+
+    @Test
+    fun slowSettlingReadbackSucceedsAfterSingleSettle() {
+        var settled = false
+        var actual = 0
+        var pending = 0
+        var settles = 0
+        val io = UsbControl { input, request, _, _, data ->
+            if (!input) {
+                pending = (data[0].toInt() and 255) or (data[1].toInt() shl 8)
+                settled = false
+            } else if (request == 2) {
+                bytes(1, 0, 0, 0xa0, 0, 0, 0, 1).copyInto(data, 0, 0, data.size)
+            } else {
+                val value = if (settled) pending else actual
+                data[0] = value.toByte()
+                data[1] = (value shr 8).toByte()
+            }
+        }
+        val volume = UsbVolume.Volume.open(io, master, settle = {
+            settles++
+            settled = true
+            actual = pending
+        })
+        val snap = volume.set(io, -24.0)
+        assertEquals(1, settles)
+        assertEquals(-24.0, snap.currentDb, 0.0)
+    }
+
+    @Test
+    fun restoreRetriesOnceAfterClockSwitchTransientFailure() {
+        var writes = 0
+        var settles = 0
+        val io = Fake(-12 * 256)
+        val flaky = UsbControl { input, request, value, index, data ->
+            if (!input && writes++ == 0) error("clock busy")
+            io.transfer(input, request, value, index, data)
+        }
+        val volume = UsbVolume.Volume.open(flaky, master, settle = { settles++ })
+        val snap = volume.restore(flaky, listOf(-18 * 256))
+        assertEquals(1, settles)
+        assertEquals(2, writes)
+        assertEquals(-18.0, snap.currentDb, 0.0)
+    }
+
+    @Test
+    fun openVolumeCachesHardwareRejectionPerAttachmentAndPreservesSoftwareVolume() {
+        val deviceId = 90_123
+        UsbDirectTransport.clearDeviceSession(deviceId)
+        try {
+            var transfers = 0
+            val rejecting = UsbControl { input, request, value, index, data ->
+                transfers++
+                Fake(0, mismatch = true).transfer(input, request, value, index, data)
+            }
+            val notes = mutableListOf<String>()
+            val saved: (com.music.bitchord.playback.audio.bitperfect.VolumeKind) -> Float? = { kind ->
+                if (kind == com.music.bitchord.playback.audio.bitperfect.VolumeKind.DIRECT_SOFTWARE) 0.72f else 0.50f
+            }
+
+            // First open: probes hardware volume, fails safely, logs 1 recordUsb note, preserves 0.72f software volume.
+            val first = UsbDirectTransport.openVolume(
+                deviceId = deviceId,
+                usbIds = "20b1:301f",
+                feature = master,
+                control = rejecting,
+                savedLevel = saved,
+                settle = {},
+                recordDiagnostic = notes::add,
+            )
+            assertNull(first.control)
+            assertEquals(0.72f, first.startLevel, 0.0001f)
+            assertEquals(1, notes.size)
+            assertTrue(notes.single().contains("20b1:301f"))
+
+            // Second open (e.g. uncached song resolution): skips hardware probe completely, preserves 0.72f, zero new notes.
+            transfers = 0
+            val second = UsbDirectTransport.openVolume(
+                deviceId = deviceId,
+                usbIds = "20b1:301f",
+                feature = master,
+                control = rejecting,
+                savedLevel = saved,
+                settle = {},
+                recordDiagnostic = notes::add,
+            )
+            assertNull(second.control)
+            assertEquals(0.72f, second.startLevel, 0.0001f)
+            assertEquals(0, transfers)
+            assertEquals(1, notes.size)
+
+            // Detach clears session cache so replugging probes again once.
+            UsbDirectTransport.clearDeviceSession(deviceId)
+            val third = UsbDirectTransport.openVolume(
+                deviceId = deviceId,
+                usbIds = "20b1:301f",
+                feature = master,
+                control = rejecting,
+                savedLevel = saved,
+                settle = {},
+                recordDiagnostic = notes::add,
+            )
+            assertNull(third.control)
+            assertEquals(0.72f, third.startLevel, 0.0001f)
+            assertTrue(transfers > 0)
+            assertEquals(2, notes.size)
+        } finally {
+            UsbDirectTransport.clearDeviceSession(deviceId)
+        }
+    }
+
+    @Test
+    fun transientOpenVolumeFailureCapsStartLevelAndRecoversOnNextOpen() {
+        val deviceId = 90_124
+        UsbDirectTransport.clearDeviceSession(deviceId)
+        try {
+            var failWrites = true
+            val io = Fake(0)
+            val flaky = UsbControl { input, request, value, index, data ->
+                if (!input && failWrites) throw java.io.IOException("transient usb stall")
+                io.transfer(input, request, value, index, data)
+            }
+            val saved: (com.music.bitchord.playback.audio.bitperfect.VolumeKind) -> Float? = { kind ->
+                if (kind == com.music.bitchord.playback.audio.bitperfect.VolumeKind.DIRECT_SOFTWARE) 0.85f else 0.55f
+            }
+
+            // First open hits transient IO error: capped safely to START_CAP (0.4f) and NOT permanently cached.
+            val first = UsbDirectTransport.openVolume(
+                deviceId = deviceId,
+                usbIds = "1234:5678",
+                feature = master,
+                control = flaky,
+                savedLevel = saved,
+                settle = {},
+                recordDiagnostic = {},
+            )
+            assertNull(first.control)
+            assertEquals(0.4f, first.startLevel, 0.0001f)
+
+            // Next open succeeds: hardware volume recovers cleanly without needing replug.
+            failWrites = false
+            val second = UsbDirectTransport.openVolume(
+                deviceId = deviceId,
+                usbIds = "1234:5678",
+                feature = master,
+                control = flaky,
+                savedLevel = saved,
+                settle = {},
+                recordDiagnostic = {},
+            )
+            assertNotNull(second.control)
+            assertEquals(0.55f, second.startLevel, 0.0001f)
+        } finally {
+            UsbDirectTransport.clearDeviceSession(deviceId)
         }
     }
 
@@ -378,6 +555,65 @@ class UsbAudioLogicTest {
         assertEquals(2, monoMatches.size)
         assertEquals(listOf(11, 12), monoMatches.map { it.first.clock })
         assertEquals(2, monoMatches[0].second.channels)
+        // Each clock keeps the pin that leads to it, so the selector can be pointed there.
+        assertEquals(
+            listOf(
+                listOf(UsbDescriptors.ClockSelector(9, 1, singlePin = false)),
+                listOf(UsbDescriptors.ClockSelector(9, 2, singlePin = false)),
+            ),
+            monoMatches.map { it.first.selectors },
+        )
+        assertFalse(monoMatches[0].first.multiplied)
+    }
+
+    /** Any order of rates and depths: each track opens on a setup holding every bit, and none switches needlessly. */
+    @Test
+    fun everyFormatChangeLandsOnALosslessSetup() {
+        val raw = bytes(
+            9, 4, 2, 0, 0, 1, 1, 0x20, 0,
+            8, 0x24, 0x0a, 11, 1, 1, 0, 0,
+            17, 0x24, 2, 7, 1, 1, 0, 11, 2, 3, 0, 0, 0, 0, 0, 0, 0,
+            // Alt 1: 16 bits in 2 bytes; alt 2: 24 bits in 3 bytes.
+            9, 4, 3, 1, 1, 1, 2, 0x20, 0,
+            16, 0x24, 1, 7, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+            6, 0x24, 2, 1, 2, 16,
+            7, 5, 1, 5, 0, 4, 1,
+            9, 4, 3, 2, 1, 1, 2, 0x20, 0,
+            16, 0x24, 1, 7, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+            6, 0x24, 2, 1, 3, 24,
+            7, 5, 1, 5, 0, 4, 1,
+        )
+        val rates = listOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000)
+        val formats = rates.flatMap { rate -> listOf(16, 24).map { rate to it } }
+        for ((fromRate, fromBits) in formats) {
+            val current = UsbDirectTransport.plans(raw, fromRate, 2, fromBits, convert = false).first()
+            for ((rate, bits) in formats) {
+                val next = UsbDirectTransport.keepCurrent(
+                    current, UsbDirectTransport.plans(raw, rate, 2, bits, convert = false), bits,
+                ).first()
+                val change = "$fromRate/$fromBits -> $rate/$bits"
+                assertEquals(change, rate, next.format.sampleRate)
+                assertTrue(change, next.format.bits >= bits)
+                if (rate == fromRate && current.format.bits >= bits) assertEquals(change, current, next)
+            }
+        }
+    }
+
+    @Test
+    fun widerContainerMovesFirstOnlyWhenItHoldsEveryBit() {
+        fun plan(rate: Int, subslot: Int, bits: Int) = UsbDescriptors.Plan(
+            UsbDescriptors.Alternate(alternate = subslot, bits = bits, subslot = subslot),
+            UsbDescriptors.OutputFormat(rate, 2, bits, subslot, UsbDescriptors.Encoding.PCM),
+            UsbDescriptors.Endpoint(),
+            null,
+        )
+        val s16 = plan(44_100, 2, 16)
+        val s24in3 = plan(44_100, 3, 24)
+        val s24in4 = plan(44_100, 4, 24)
+        val other = plan(48_000, 4, 32)
+        assertEquals(listOf(s24in3, s16, s24in4, other), UsbDirectTransport.widerFirst(listOf(s16, s24in3, s24in4, other)))
+        // Nothing wider at that rate: order kept.
+        assertEquals(listOf(s24in4, other), UsbDirectTransport.widerFirst(listOf(s24in4, other)))
     }
 
     @Test
@@ -397,5 +633,93 @@ class UsbAudioLogicTest {
         val feature = UsbVolume.feature(raw, 0, 1, 2)
         assertNotNull(feature)
         assertEquals(2, feature!!.unit)
+    }
+
+    @Test
+    fun prefersInternalUac2ClockSourceOverExternal() {
+        val raw = bytes(
+            9, 4, 2, 0, 0, 1, 1, 0x20, 0,
+            // Clock Source id=11: external (bmAttributes = 0)
+            8, 0x24, 0x0a, 11, 0, 1, 0, 0,
+            // Clock Source id=12: internal fixed/variable (bmAttributes = 1)
+            8, 0x24, 0x0a, 12, 1, 1, 0, 0,
+            // Clock Selector id=9 (pins=[11, 12])
+            9, 0x24, 0x0b, 9, 2, 11, 12, 0, 0,
+            // Input Terminal id=7 (bCSourceID=9)
+            17, 0x24, 2, 7, 1, 1, 0, 9, 2, 3, 0, 0, 0, 0, 0, 0, 0,
+            // AS interface 3 alt 1
+            9, 4, 3, 1, 1, 1, 2, 0x20, 0,
+            16, 0x24, 1, 7, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+            6, 0x24, 2, 1, 4, 24,
+            7, 5, 1, 5, 0, 4, 1,
+        )
+        val device = UsbDescriptors.parse(raw)
+        val matches = UsbDescriptors.formats(device, 96000, 2, 24, dsd = false, dop = false)
+        assertEquals(listOf(12, 11), matches.map { it.first.clock })
+    }
+
+    @Test
+    fun matchesFeedbackEndpointWithZeroUsageTypeAndSmallPacket() {
+        val a = Alternate(
+            uac2 = true,
+            clock = 1,
+            channels = 2,
+            bits = 24,
+            subslot = 4,
+            pcm = true,
+            endpoints = listOf(
+                UsbDescriptors.Endpoint(address = 1, attributes = 0x05, maxPacket = 512, interval = 1),
+                // Buggy firmware sets usage type 0 instead of 0x10 on a 4-byte ISO IN feedback endpoint.
+                UsbDescriptors.Endpoint(address = 0x81, attributes = 0x01, maxPacket = 4, interval = 4),
+            ),
+        )
+        val format = UsbDescriptors.formats(Device(alternates = listOf(a)), 96000, 2, 24, dsd = false, dop = false)
+        val plan = UsbDescriptors.plan(format[0].first, format[0].second)!!
+        assertNotNull(plan.feedback)
+        assertEquals(0x81, plan.feedback!!.address)
+    }
+
+    @Test
+    fun hardwareVolumeUnmutesAfterSafeStartupToleratesQuantizationAndRejectsAmbiguousSelector() {
+        // UAC2 Feature Unit with writable mute (bits 1..0 = 3) and volume (bits 3..2 = 3) => 0x0f.
+        val raw = bytes(
+            9, 4, 0, 0, 0, 1, 1, 0x20, 0,
+            18, 0x24, 6, 2, 1, 0x0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            12, 0x24, 3, 3, 1, 3, 0, 2, 1, 0, 0, 0,
+        )
+        val feature = UsbVolume.feature(raw, 0, 1, 2)!!
+        assertEquals(listOf(0), feature.muteChannels)
+        val ops = mutableListOf<String>()
+        var db = 0
+        val control = UsbControl { input, request, value, _, data ->
+            if (!input && (value and 0xff00) == 0x100) {
+                ops += "unmute:${data[0].toInt()}"
+            } else if (!input && (value and 0xff00) == 0x200) {
+                val requested = (data[0].toInt() and 255) or (data[1].toInt() shl 8)
+                // Simulate a DAC that quantizes internally to 0.5 dB (128 units) despite reporting 1/256 dB res.
+                db = (requested / 128) * 128
+                ops += "vol:$db"
+            } else if (input && request == 2) {
+                bytes(1, 0, 0, 0xa0, 0, 0, 1, 0).copyInto(data, 0, 0, data.size)
+            } else {
+                data[0] = db.toByte()
+                data[1] = (db shr 8).toByte()
+            }
+        }
+        val volume = UsbVolume.Volume.open(control, feature)
+        volume.start(control, 0.4f, fallback = 0.4f)
+        assertTrue(ops.size == 2 && ops[0].startsWith("vol:") && ops[1] == "unmute:0")
+        // Small quantization difference is accepted and reflected in snapshot.
+        val snap = volume.set(control, -20.25)
+        assertEquals(-20.0, snap.currentDb, 0.5)
+
+        // Multi-input selector (bNrInPins = 2) is ambiguous and must return null.
+        val ambiguous = bytes(
+            9, 4, 0, 0, 0, 1, 1, 0, 0,
+            10, 0x24, 6, 2, 1, 1, 3, 0, 0, 0,
+            7, 0x24, 5, 4, 2, 2, 9,
+            9, 0x24, 3, 3, 1, 3, 0, 4, 0,
+        )
+        assertNull(UsbVolume.feature(ambiguous, 0, 1, 2))
     }
 }

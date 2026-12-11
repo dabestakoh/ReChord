@@ -9,6 +9,7 @@ import com.music.bitchord.data.model.Song
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -40,6 +41,13 @@ object BoundedContextPersistence {
     )
 
     private lateinit var prefs: SharedPreferences
+    /**
+     * File-backed storage for the heavy canonical context and physical window.
+     * Kept out of [SharedPreferences] so 5-second [savePlaybackState] position updates
+     * only write ~100 bytes instead of re-XML-escaping and fsyncing a multi-MiB queue.
+     * Null in unit tests that call [initForTesting] without a directory (prefs fallback).
+     */
+    private var storageDir: File? = null
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -49,13 +57,21 @@ object BoundedContextPersistence {
     @Synchronized
     fun init(context: Context) {
         prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        storageDir = File(context.filesDir, DIR_NAME)
+        writtenContextKey = null
+        validatedContextKey = null
     }
 
     /** Test-only dependency injection; production uses [init]. */
     @Synchronized
-    internal fun initForTesting(testPrefs: SharedPreferences) {
+    internal fun initForTesting(testPrefs: SharedPreferences, dir: File? = null) {
         prefs = testPrefs
+        storageDir = dir
         writer = Executor { it.run() }
+        pending = null
+        generation += 1
+        writtenContextKey = null
+        validatedContextKey = null
     }
 
     /**
@@ -73,6 +89,12 @@ object BoundedContextPersistence {
     /** Bumped by every clear and synchronous write, so an older queued write is dropped. */
     private var generation = 0L
 
+    /** Fingerprint of the canonical context already persisted in [CONTEXT_FILE]. */
+    private var writtenContextKey: String? = null
+
+    /** Fingerprint of the canonical context already validated in-process. */
+    private var validatedContextKey: String? = null
+
     fun save(state: State) {
         synchronized(this) {
             val queued = pending != null
@@ -83,10 +105,20 @@ object BoundedContextPersistence {
     }
 
     private fun flushPending() {
-        val (state, startedAt) = synchronized(this) {
+        val (state, startedAt, dir) = synchronized(this) {
             val next = pending ?: return
             pending = null
-            next to generation
+            Triple(next, generation, storageDir)
+        }
+        if (dir != null) {
+            val split = prepareSplit(state, dir) ?: return
+            synchronized(this) {
+                if (startedAt != generation) return
+                if (writeSplitFiles(dir, split)) {
+                    writeScalarsOnly(state).apply()
+                }
+            }
+            return
         }
         val encoded = encode(state) ?: return
         synchronized(this) {
@@ -96,9 +128,19 @@ object BoundedContextPersistence {
     }
 
     fun saveImmediately(state: State) {
-        synchronized(this) {
+        val dir = synchronized(this) {
             generation += 1
             pending = null
+            storageDir
+        }
+        if (dir != null) {
+            val split = prepareSplit(state, dir) ?: return
+            synchronized(this) {
+                if (writeSplitFiles(dir, split)) {
+                    writeScalarsOnly(state).commit()
+                }
+            }
+            return
         }
         val encoded = encode(state) ?: return
         synchronized(this) { write(state, encoded).commit() }
@@ -110,6 +152,118 @@ object BoundedContextPersistence {
             .putString(KEY_CURRENT_ENTRY_ID, state.entries.getOrNull(state.currentIndex)?.song?.queueEntryId)
             .putLong(KEY_POSITION, state.positionMs.coerceAtLeast(0L))
 
+    /** Writes only tiny scalar markers to prefs and purges any legacy multi-MiB [KEY_STATE]. */
+    private fun writeScalarsOnly(state: State): SharedPreferences.Editor =
+        prefs.edit()
+            .remove(KEY_STATE)
+            .putBoolean(KEY_FILE_BACKED, true)
+            .putString(KEY_CURRENT_ENTRY_ID, state.entries.getOrNull(state.currentIndex)?.song?.queueEntryId)
+            .putLong(KEY_POSITION, state.positionMs.coerceAtLeast(0L))
+
+    private class PreparedSplit(
+        val contextKey: String,
+        val contextJson: String?,
+        val windowJson: String,
+    )
+
+    private fun contextFingerprint(state: State): String {
+        var songsHash = 1L
+        for (song in state.context.songs) {
+            songsHash = 31L * songsHash + song.videoId.hashCode()
+            songsHash = 31L * songsHash + (song.queueEntryId?.hashCode() ?: 0)
+        }
+        return "${state.context.contextToken}|${state.context.sourceKey}|${state.source.title}|${state.source.id.orEmpty()}|${state.context.songs.size}|$songsHash|${state.context.continuationState.name}|${state.context.continuationToken.orEmpty()}|${state.context.seenContinuationTokens.size}"
+    }
+
+    private fun prepareSplit(state: State, dir: File): PreparedSplit? = runCatching {
+        val ctxKey = contextFingerprint(state)
+        val contextAlreadyValid = synchronized(this) { validatedContextKey == ctxKey }
+        if (contextAlreadyValid) {
+            require(validateWindowAndEntries(state) != null) { "invalid bounded context window" }
+        } else {
+            require(validateState(state) != null) { "invalid bounded context state" }
+            synchronized(this) { validatedContextKey = ctxKey }
+        }
+        val needContextWrite = synchronized(this) {
+            writtenContextKey != ctxKey || !File(dir, CONTEXT_FILE).isFile
+        }
+        val contextJson = if (needContextWrite) {
+            val rawCtx = json.encodeToString(
+                StoredContextFile.serializer(),
+                StoredContextFile(SCHEMA_VERSION, StoredContext.from(state.context, state.source)),
+            )
+            if (rawCtx.toByteArray(StandardCharsets.UTF_8).size > MAX_SERIALIZED_BYTES) return null
+            rawCtx
+        } else {
+            null
+        }
+        val windowJson = json.encodeToString(
+            StoredWindowFile.serializer(),
+            StoredWindowFile(
+                schemaVersion = SCHEMA_VERSION,
+                contextToken = state.context.contextToken,
+                window = StoredWindow.from(state.window),
+                entries = state.entries.map(StoredEntry::from),
+                currentIndex = state.currentIndex,
+                positionMs = state.positionMs.coerceAtLeast(0L),
+            ),
+        )
+        if (windowJson.toByteArray(StandardCharsets.UTF_8).size > MAX_SERIALIZED_BYTES) return null
+        PreparedSplit(ctxKey, contextJson, windowJson)
+    }.getOrNull()
+
+    private fun writeSplitFiles(dir: File, split: PreparedSplit): Boolean = runCatching {
+        dir.mkdirs()
+        if (split.contextJson != null) {
+            if (!atomicWriteText(File(dir, CONTEXT_FILE), split.contextJson)) return@runCatching false
+            writtenContextKey = split.contextKey
+        }
+        atomicWriteText(File(dir, WINDOW_FILE), split.windowJson)
+    }.getOrDefault(false)
+
+    private fun atomicWriteText(target: File, text: String): Boolean {
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(text, StandardCharsets.UTF_8)
+        if (tmp.renameTo(target)) return true
+        if (target.delete() && tmp.renameTo(target)) return true
+        tmp.delete()
+        return false
+    }
+
+    private fun deleteSplitFiles(dir: File?) {
+        dir ?: return
+        runCatching { File(dir, CONTEXT_FILE).delete() }
+        runCatching { File(dir, "$CONTEXT_FILE.tmp").delete() }
+        runCatching { File(dir, WINDOW_FILE).delete() }
+        runCatching { File(dir, "$WINDOW_FILE.tmp").delete() }
+    }
+
+    private fun loadFromSplitFiles(dir: File): State? {
+        if (!runCatching { prefs.getBoolean(KEY_FILE_BACKED, false) }.getOrDefault(false)) return null
+        val ctxFile = File(dir, CONTEXT_FILE)
+        val winFile = File(dir, WINDOW_FILE)
+        if (!ctxFile.isFile || !winFile.isFile) return null
+        if (ctxFile.length() > MAX_SERIALIZED_BYTES || winFile.length() > MAX_SERIALIZED_BYTES) return null
+        return runCatching {
+            val ctxStored = json.decodeFromString<StoredContextFile>(ctxFile.readText(StandardCharsets.UTF_8))
+            val winStored = json.decodeFromString<StoredWindowFile>(winFile.readText(StandardCharsets.UTF_8))
+            if (ctxStored.schemaVersion != SCHEMA_VERSION || winStored.schemaVersion != SCHEMA_VERSION) return null
+            if (ctxStored.context.contextToken != winStored.contextToken) return null
+            StoredState(
+                schemaVersion = SCHEMA_VERSION,
+                context = ctxStored.context,
+                window = winStored.window,
+                entries = winStored.entries,
+                currentIndex = winStored.currentIndex,
+                positionMs = winStored.positionMs,
+            ).toState()?.also { state ->
+                val fp = contextFingerprint(state)
+                writtenContextKey = fp
+                validatedContextKey = fp
+            }
+        }.getOrNull()
+    }
+
     /**
      * Update only the cheap progress scalars for the entry that was persisted.
      *
@@ -120,7 +274,8 @@ object BoundedContextPersistence {
      */
     @Synchronized
     fun savePlaybackState(currentEntryId: String?, positionMs: Long) {
-        if (currentEntryId.isNullOrBlank() || !prefs.contains(KEY_STATE)) return
+        val hasState = prefs.getBoolean(KEY_FILE_BACKED, false) || prefs.contains(KEY_STATE)
+        if (currentEntryId.isNullOrBlank() || !hasState) return
         if (runCatching { prefs.getString(KEY_CURRENT_ENTRY_ID, null) }.getOrNull() != currentEntryId) return
         prefs.edit()
             .putLong(KEY_POSITION, positionMs.coerceAtLeast(0L))
@@ -130,8 +285,9 @@ object BoundedContextPersistence {
     /** A malformed snapshot is treated as absent by design. */
     @Synchronized
     fun load(): State? {
-        val raw = runCatching { prefs.getString(KEY_STATE, null) }.getOrNull() ?: return null
-        val state = decode(raw) ?: return null
+        val state = storageDir?.let(::loadFromSplitFiles)
+            ?: runCatching { prefs.getString(KEY_STATE, null) }.getOrNull()?.let(::decode)
+            ?: return null
         val currentEntryId = state.entries[state.currentIndex].song.queueEntryId
         val scalarEntryId = runCatching { prefs.getString(KEY_CURRENT_ENTRY_ID, null) }.getOrNull()
         if (currentEntryId != scalarEntryId) return state
@@ -142,15 +298,28 @@ object BoundedContextPersistence {
 
     @Synchronized
     fun clear() {
-        generation += 1
+        val clearGen = ++generation
         pending = null
+        writtenContextKey = null
+        validatedContextKey = null
+        val dir = storageDir
         prefs.edit().clear().apply()
+        if (dir != null) {
+            writer.execute {
+                synchronized(this@BoundedContextPersistence) {
+                    if (generation == clearGen) deleteSplitFiles(dir)
+                }
+            }
+        }
     }
 
     @Synchronized
     fun clearImmediately() {
         generation += 1
         pending = null
+        writtenContextKey = null
+        validatedContextKey = null
+        deleteSplitFiles(storageDir)
         prefs.edit().clear().commit()
     }
 
@@ -255,6 +424,22 @@ object BoundedContextPersistence {
         entries = entries.map(StoredEntry::from),
         currentIndex = currentIndex,
         positionMs = positionMs.coerceAtLeast(0L),
+    )
+
+    @Serializable
+    private data class StoredContextFile(
+        val schemaVersion: Int = SCHEMA_VERSION,
+        val context: StoredContext,
+    )
+
+    @Serializable
+    private data class StoredWindowFile(
+        val schemaVersion: Int = SCHEMA_VERSION,
+        val contextToken: String,
+        val window: StoredWindow,
+        val entries: List<StoredEntry>,
+        val currentIndex: Int,
+        val positionMs: Long,
     )
 
     @Serializable
@@ -480,6 +665,8 @@ object BoundedContextPersistence {
         val playbackSource: String? = null,
         val playbackSourceType: String? = null,
         val playbackSourceId: String? = null,
+        val clipStartMs: Long? = null,
+        val clipEndMs: Long? = null,
     ) {
         fun toSong(): Song? {
             if (videoId.isBlank()) return null
@@ -514,6 +701,8 @@ object BoundedContextPersistence {
                 playbackSource = playbackSource,
                 playbackSourceType = sourceType,
                 playbackSourceId = playbackSourceId,
+                clipStartMs = clipStartMs,
+                clipEndMs = clipEndMs,
             )
         }
 
@@ -544,6 +733,8 @@ object BoundedContextPersistence {
                 playbackSource = song.playbackSource,
                 playbackSourceType = song.playbackSourceType?.name,
                 playbackSourceId = song.playbackSourceId,
+                clipStartMs = song.clipStartMs,
+                clipEndMs = song.clipEndMs,
             )
         }
     }
@@ -576,6 +767,22 @@ object BoundedContextPersistence {
         if (canonical.any { !it.matchesSource(source) }) return null
 
         val window = runCatching { QueueWindow.restore(state.window) }.getOrNull() ?: return null
+        return validateWindowEntriesLocked(state, canonical, window)
+    }
+
+    /** Fast-path validation for track changes when the canonical context was already validated. */
+    private fun validateWindowAndEntries(state: State): QueueWindow? {
+        val canonical = state.context.songs
+        if (canonical.isEmpty() || canonical.size > MAX_CANONICAL_SONGS) return null
+        val window = runCatching { QueueWindow.restore(state.window) }.getOrNull() ?: return null
+        return validateWindowEntriesLocked(state, canonical, window)
+    }
+
+    private fun validateWindowEntriesLocked(
+        state: State,
+        canonical: List<Song>,
+        window: QueueWindow,
+    ): QueueWindow? {
         if (state.window.canonicalSize != canonical.size) return null
         if (window.currentCanonicalIndex == null || window.cursor < 0) return null
 
@@ -658,7 +865,11 @@ object BoundedContextPersistence {
     private const val MAX_HISTORY = 25
     private const val MAX_CONTEXT_UPCOMING = 25
     private const val PREFS_NAME = "bitchord_bounded_context"
+    private const val DIR_NAME = "bounded_context"
+    private const val CONTEXT_FILE = "context.json"
+    private const val WINDOW_FILE = "window.json"
     private const val KEY_STATE = "state"
+    private const val KEY_FILE_BACKED = "file_backed"
     private const val KEY_CURRENT_ENTRY_ID = "current_entry_id"
     private const val KEY_POSITION = "position"
 }

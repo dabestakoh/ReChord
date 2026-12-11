@@ -11,6 +11,8 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LocalMusicScanMode
 import com.music.bitchord.download.Downloads
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,8 +31,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collect
@@ -40,8 +45,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 
 internal object LocalLibraryIndex {
 
@@ -69,6 +77,7 @@ internal object LocalLibraryIndex {
         val sizeBytes: Long = 0L,
         val coverSignature: String = "",
         val artworkRevisionVersion: Int = 0,
+        val tagSchemaVersion: Int = 0,
     )
 
     @Serializable
@@ -77,7 +86,14 @@ internal object LocalLibraryIndex {
         val mediaStoreSignature: String? = null,
         val entries: List<CachedEntry> = emptyList(),
         val rejectedFiles: Map<String, FileRevision> = emptyMap(),
-    )
+        val cueSignature: String = "",
+        val cueExpansion: PlaylistFileParser.CueExpansionPlan? = null,
+    ) {
+        fun publishedSongs(): List<Song> {
+            val raw = entries.map { it.song }
+            return cueExpansion?.applyTo(raw) ?: raw
+        }
+    }
 
     @Serializable
     private data class FileRevision(val modifiedMs: Long, val sizeBytes: Long)
@@ -93,15 +109,19 @@ internal object LocalLibraryIndex {
 
     private const val INDEX_V2_NAME = "local-music-index-v2.json"
     private const val INDEX_V1_NAME = "local-music-index-v1.json"
+    private const val TAG_SCHEMA_VERSION = 1
     private const val FIRST_EMIT_COUNT = 10
     private const val FIRST_EMIT_MS = 120L
     private const val PROGRESS_BATCH_SIZE = 25
-    private const val FIRST_SCAN_BATCH_SIZE = 150
-    private const val FIRST_SCAN_UPDATE_MS = 750L
+    private const val FIRST_SCAN_INITIAL_COUNT = 60
+    private const val FIRST_SCAN_BATCH_SIZE = 500
+    private const val FIRST_SCAN_UPDATE_MS = 1_500L
     private const val EMIT_INTERVAL_MS = 200L
-    private const val CHECKPOINT_EVERY_NEW = 500
+    private const val CHECKPOINT_EVERY_NEW = 2_000
+    private const val CHECKPOINT_INTERVAL_MS = 10_000L
     private const val AUTO_REFRESH_COOLDOWN_MS = 15_000L
-    private const val MEDIA_CHANGE_DEBOUNCE_MS = 500L
+    private const val MEDIA_CHANGE_DEBOUNCE_MS = 2_000L
+    private const val MAX_DIRECTORY_FILE_OBSERVERS = 128
 
     /** Application-scoped coroutine scope so scans survive navigating out of Local Music. */
     private val indexScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -128,8 +148,14 @@ internal object LocalLibraryIndex {
     private var completedArtworkKeys: Set<String> = emptySet()
     @Volatile private var lastCompletedScanMs: Long = 0L
 
+    data class ScanCompletion(val total: Int, val added: Int, val removed: Int)
+
     private val mutableProgress = MutableStateFlow(ScanProgress())
     val progress: StateFlow<ScanProgress> = mutableProgress.asStateFlow()
+
+    private val mutableScanCompletions = MutableSharedFlow<ScanCompletion>(extraBufferCapacity = 4)
+    /** Emits once per manual (non-silent) scan completion so the UI can show a brief status notice. */
+    val scanCompletions: SharedFlow<ScanCompletion> = mutableScanCompletions.asSharedFlow()
 
     private val mutableArtworkProgress = MutableStateFlow<Pair<Int, Int>?>(null)
     /** Non-null (`done to total`) while background thumbnail pre-caching is active. */
@@ -137,6 +163,16 @@ internal object LocalLibraryIndex {
 
     private val mutableSongs = MutableStateFlow<List<Song>>(emptyList())
     val songs: StateFlow<List<Song>> = mutableSongs.asStateFlow()
+
+    init {
+        // Single StateFlow collector (natively conflated) keeps ReplayGainStore synced across scans,
+        // tag edits, ignores, removals, and clear() without holding index locks.
+        indexScope.launch(Dispatchers.Default) {
+            songs.collect { snapshot ->
+                com.music.bitchord.playback.audio.ReplayGainStore.syncFromLibrary(snapshot)
+            }
+        }
+    }
 
     internal fun sourceKey(): String = buildString {
         append(AppSettings.localMusicScanMode.value.name)
@@ -146,6 +182,8 @@ internal object LocalLibraryIndex {
         append(AppSettings.localMusicMinDurationSec.value)
         append('|')
         append(AppSettings.localLegacyScanMode.value.name)
+        append('|')
+        append(AppSettings.localMusicRespectNomedia.value)
         append('|')
         AppSettings.localMusicFolders.value.forEach { f ->
             append(f.isTreeUri).append(':').append(f.id).append(':').append(f.includeSubfolders).append(';')
@@ -159,13 +197,24 @@ internal object LocalLibraryIndex {
     private fun fileV2(context: Context) = AtomicFile(File(context.filesDir, INDEX_V2_NAME))
     private fun fileV1(context: Context) = File(context.filesDir, INDEX_V1_NAME)
 
+    private fun songStableKey(song: Song): String =
+        if (song.clipStartMs != null) song.videoId else (song.localUri ?: song.videoId)
+
+    private fun cueSignatureOf(cues: List<LocalMediaRepository.DiscoveredPlaylistFile>): String {
+        if (cues.isEmpty()) return ""
+        return cues.asSequence()
+            .map { "${it.path ?: it.uri}|${it.lastModifiedMs}" }
+            .sorted()
+            .joinToString("\n")
+    }
+
     internal fun applyTagOverrides(
         songs: List<Song>,
         overrides: Map<String, com.music.bitchord.data.settings.LocalTagOverride> = AppSettings.localMusicTagOverrides.value,
     ): List<Song> {
         if (overrides.isEmpty()) return songs
         return songs.map { song ->
-            val key = song.localUri ?: song.videoId
+            val key = songStableKey(song)
             val ov = overrides[key] ?: overrides[song.videoId] ?: return@map song
             song.copy(
                 title = ov.title?.takeIf { it.isNotBlank() } ?: song.title,
@@ -174,14 +223,16 @@ internal object LocalLibraryIndex {
                 localAlbumArtist = ov.albumArtist ?: song.localAlbumArtist,
                 trackNumber = ov.trackNumber ?: song.trackNumber,
                 localDiscNumber = ov.discNumber ?: song.localDiscNumber,
+                localGenre = ov.genre ?: song.localGenre,
+                localYear = ov.year ?: song.localYear,
             )
         }
     }
 
     internal fun filterIgnored(songs: List<Song>, ignored: Set<String> = AppSettings.localMusicIgnoredUris.value): List<Song> {
         val visible = if (ignored.isEmpty()) songs else songs.filter { song ->
-            val key = song.localUri ?: song.videoId
-            key !in ignored && song.videoId !in ignored
+            val uri = song.localUri
+            (uri == null || uri !in ignored) && song.videoId !in ignored
         }
         return applyTagOverrides(visible)
     }
@@ -189,25 +240,39 @@ internal object LocalLibraryIndex {
     /** Updates a single edited song immediately in memory and disk index without rescanning. */
     suspend fun updateSongInPlace(context: Context, updated: Song, newLastModifiedMs: Long? = null) = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        val matchKey = updated.localUri ?: updated.videoId
+        val matchKey = songStableKey(updated)
+        val isCueTrack = updated.clipStartMs != null
+        fun matchesSong(s: Song): Boolean =
+            if (isCueTrack) s.videoId == updated.videoId
+            else songStableKey(s) == matchKey || s.videoId == updated.videoId
         lock.withLock {
             if (mutableClearing.value) return@withLock
             mutableSongs.value = mutableSongs.value.map { s ->
-                if ((s.localUri ?: s.videoId) == matchKey || s.videoId == updated.videoId) updated else s
+                if (matchesSong(s)) updated else s
             }
             val saved = read(appContext) ?: return@withLock
-            val nextEntries = saved.entries.map { entry ->
-                val k = entry.song.localUri ?: entry.song.videoId
-                if (k == matchKey || entry.song.videoId == updated.videoId) {
-                    entry.copy(
-                        song = updated,
-                        lastModifiedMs = newLastModifiedMs ?: entry.lastModifiedMs,
-                    )
-                } else {
-                    entry
+            val nextEntries = if (isCueTrack) {
+                saved.entries
+            } else {
+                saved.entries.map { entry ->
+                    if (matchesSong(entry.song)) {
+                        entry.copy(
+                            song = updated,
+                            lastModifiedMs = newLastModifiedMs ?: entry.lastModifiedMs,
+                        )
+                    } else {
+                        entry
+                    }
                 }
             }
-            persistIndex(appContext, saved.copy(entries = nextEntries))
+            val nextExpansion = saved.cueExpansion?.let { plan ->
+                plan.copy(
+                    replacementsByAnchor = plan.replacementsByAnchor.mapValues { (_, list) ->
+                        list.map { s -> if (matchesSong(s)) updated else s }
+                    },
+                )
+            }
+            persistIndex(appContext, saved.copy(entries = nextEntries, cueExpansion = nextExpansion))
         }
     }
 
@@ -227,13 +292,22 @@ internal object LocalLibraryIndex {
             val nextEntries = saved.entries.filterNot { entry ->
                 (entry.song.localUri != null && entry.song.localUri in keys) || entry.song.videoId in keys
             }
-            persistIndex(appContext, saved.copy(entries = nextEntries))
+            val nextExpansion = saved.cueExpansion?.let { plan ->
+                val filteredMap = plan.replacementsByAnchor.mapValues { (_, list) ->
+                    list.filterNot { s -> (s.localUri != null && s.localUri in keys) || s.videoId in keys }
+                }.filterValues { it.isNotEmpty() }
+                if (filteredMap.isEmpty()) null else plan.copy(
+                    consumedContainerKeys = plan.consumedContainerKeys - keys,
+                    replacementsByAnchor = filteredMap,
+                )
+            }
+            persistIndex(appContext, saved.copy(entries = nextEntries, cueExpansion = nextExpansion))
         }
     }
 
     /** Hides [songs] from Local Music without deleting audio files; survives rescans. */
     fun hideSongs(songs: Collection<Song>) {
-        val uris = songs.mapNotNull { it.localUri ?: it.videoId.takeIf { id -> id.isNotBlank() } }
+        val uris = songs.mapNotNull { songStableKey(it).takeIf { id -> id.isNotBlank() } }
         if (uris.isEmpty()) return
         AppSettings.addIgnoredLocalSongUris(uris)
         mutableSongs.value = filterIgnored(mutableSongs.value)
@@ -244,7 +318,17 @@ internal object LocalLibraryIndex {
         AppSettings.clearIgnoredLocalSongUris()
         val saved = read(context.applicationContext)
         if (saved != null && saved.entries.isNotEmpty()) {
-            mutableSongs.value = filterIgnored(saved.entries.map { it.song })
+            mutableSongs.value = filterIgnored(saved.publishedSongs())
+        }
+    }
+
+    /** Returns raw unsplit physical library songs for playlist/CUE matching so paths never bind to clips. */
+    internal suspend fun rawPhysicalSongs(context: Context): List<Song> = withContext(Dispatchers.IO) {
+        val saved = read(context.applicationContext)
+        if (saved != null && saved.entries.isNotEmpty()) {
+            filterIgnored(saved.entries.map { it.song })
+        } else {
+            mutableSongs.value.filter { it.clipStartMs == null }
         }
     }
 
@@ -268,7 +352,7 @@ internal object LocalLibraryIndex {
             val gen = scanGeneration.get()
             val saved = read(context)
             if (saved != null && saved.entries.isNotEmpty()) {
-                val loaded = filterIgnored(saved.entries.map { it.song })
+                val loaded = filterIgnored(saved.publishedSongs())
                 synchronized(jobsLock) {
                     if (scanGeneration.get() == gen && !mutableClearing.value && mutableSongs.value.isEmpty()) {
                         mutableSongs.value = loaded
@@ -296,21 +380,36 @@ internal object LocalLibraryIndex {
             automaticRefresh = indexScope.launch {
                 while (true) {
                     delay(MEDIA_CHANGE_DEBOUNCE_MS)
+                    var cooldownWaitMs = 0L
                     val job = synchronized(jobsLock) {
                         val running = activeJob?.takeIf { it.isActive }
                         if (running != null) {
                             running
                         } else {
                             val reasons = pendingReasons.toMap()
-                            pendingReasons.clear()
                             if (mutableClearing.value || reasons.isEmpty()) {
+                                pendingReasons.clear()
                                 automaticRefresh = null
                                 return@launch
                             }
-                            val recentCheck = System.currentTimeMillis() - lastCompletedScanMs < AUTO_REFRESH_COOLDOWN_MS
-                            if (reasons.keys == setOf(RefreshReason.SETTINGS_OR_PERMISSION) && recentCheck) null
-                            else startScan(appContext, silent = true, reasons = reasons)
+                            val elapsed = System.currentTimeMillis() - lastCompletedScanMs
+                            val canThrottle = reasons.keys.all {
+                                it == RefreshReason.SETTINGS_OR_PERMISSION || it == RefreshReason.IMAGE_CHANGED
+                            }
+                            if (canThrottle && elapsed < AUTO_REFRESH_COOLDOWN_MS) {
+                                // Keep pending reasons intact and run once the cooldown expires
+                                // instead of silently dropping newly added cover art.
+                                cooldownWaitMs = (AUTO_REFRESH_COOLDOWN_MS - elapsed).coerceAtLeast(250L)
+                                null
+                            } else {
+                                pendingReasons.clear()
+                                startScan(appContext, silent = true, reasons = reasons)
+                            }
                         }
+                    }
+                    if (cooldownWaitMs > 0L) {
+                        delay(cooldownWaitMs)
+                        continue
                     }
                     job?.join()
                     synchronized(jobsLock) {
@@ -457,10 +556,8 @@ internal object LocalLibraryIndex {
         }
         val audio = observer(RefreshReason.AUDIO_CHANGED)
         val images = observer(RefreshReason.IMAGE_CHANGED)
-        val files = observer(RefreshReason.IMAGE_CHANGED)
         runCatching { resolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, audio) }
         runCatching { resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, images) }
-        runCatching { resolver.registerContentObserver(MediaStore.Files.getContentUri("external"), true, files) }
 
         val dynamicLock = Any()
         val treeObservers = mutableListOf<ContentObserver>()
@@ -502,8 +599,25 @@ internal object LocalLibraryIndex {
                     .sorted()
             }.distinctUntilChanged().collect { directories ->
                 stopDirectoryObservers()
+                // Cap inotify watches at MAX_DIRECTORY_FILE_OBSERVERS: for large libraries,
+                // watch configured non-SAF roots + parent directories instead of dropping
+                // auto-refresh completely.
+                val watchedDirs = if (directories.size <= MAX_DIRECTORY_FILE_OBSERVERS) {
+                    directories
+                } else {
+                    val roots = LinkedHashSet<String>(MAX_DIRECTORY_FILE_OBSERVERS)
+                    AppSettings.localMusicFolders.value
+                        .filter { !it.isTreeUri }
+                        .map { it.id }
+                        .forEach { if (roots.size < MAX_DIRECTORY_FILE_OBSERVERS) roots += it }
+                    directories.mapNotNull { File(it).parentFile?.path }
+                        .distinct()
+                        .sorted()
+                        .forEach { if (roots.size < MAX_DIRECTORY_FILE_OBSERVERS) roots += it }
+                    roots.toList()
+                }
                 synchronized(dynamicLock) {
-                    directories.forEach { directoryPath ->
+                    watchedDirs.forEach { directoryPath ->
                         runCatching {
                             object : FileObserver(
                                 directoryPath,
@@ -515,9 +629,16 @@ internal object LocalLibraryIndex {
                                     val baseEvent = event and FileObserver.ALL_EVENTS
                                     val selfEvent = baseEvent == FileObserver.DELETE_SELF ||
                                         baseEvent == FileObserver.MOVE_SELF
-                                    if (selfEvent || (path != null && LocalArtwork.isCoverFileName(path))) {
+                                    val isCover = path != null && LocalArtwork.isCoverFileName(path)
+                                    val ext = path?.substringAfterLast('.', "")?.lowercase(java.util.Locale.ROOT).orEmpty()
+                                    val isPlaylistOrAudio = ext in setOf(
+                                        "m3u", "m3u8", "pls", "cue", "xspf", "wpl",
+                                        "flac", "mp3", "m4a", "alac", "wav", "aiff", "aif", "ogg", "opus", "dsf", "aac",
+                                    )
+                                    if (selfEvent || isCover || isPlaylistOrAudio) {
                                         val uri = path?.let { Uri.fromFile(File(directoryPath, it)) }
-                                        trySend(MediaChange(RefreshReason.IMAGE_CHANGED, uri))
+                                        val reason = if (isPlaylistOrAudio) RefreshReason.AUDIO_CHANGED else RefreshReason.IMAGE_CHANGED
+                                        trySend(MediaChange(reason, uri))
                                     }
                                 }
                             }.also { it.startWatching() }
@@ -533,10 +654,10 @@ internal object LocalLibraryIndex {
             stopDirectoryObservers()
             runCatching { resolver.unregisterContentObserver(audio) }
             runCatching { resolver.unregisterContentObserver(images) }
-            runCatching { resolver.unregisterContentObserver(files) }
         }
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     private fun read(context: Context): SavedV2? {
         pendingSave?.let { return it }
         cached?.let { return it }
@@ -545,17 +666,28 @@ internal object LocalLibraryIndex {
             if (!mutableClearing.value && scanGeneration.get() == now && cached == null) cached = saved
             pendingSave ?: cached ?: saved
         }
-        val v2 = runCatching {
-            val raw = fileV2(context).readFully().decodeToString()
-            json.decodeFromString(SavedV2.serializer(), raw)
-        }.getOrNull()
+        val v2 = try {
+            fileV2(context).openRead().use { input ->
+                BufferedInputStream(input, 16 * 1024).use { buffered ->
+                    json.decodeFromStream(SavedV2.serializer(), buffered)
+                }
+            }
+        } catch (_: Throwable) {
+            null
+        }
         if (v2 != null) return rememberRead(v2)
         // Migrate v1 cache seamlessly so existing users see their library immediately.
         val v1File = fileV1(context)
         if (v1File.exists()) {
-            val v1 = runCatching {
-                json.decodeFromString(SavedV1.serializer(), v1File.readText())
-            }.getOrNull()
+            val v1 = try {
+                v1File.inputStream().use { input ->
+                    BufferedInputStream(input, 16 * 1024).use { buffered ->
+                        json.decodeFromStream(SavedV1.serializer(), buffered)
+                    }
+                }
+            } catch (_: Throwable) {
+                null
+            }
             if (v1 != null) {
                 val migrated = SavedV2(
                     source = sourceKey(),
@@ -572,16 +704,22 @@ internal object LocalLibraryIndex {
         return null
     }
 
-    private fun writeDisk(context: Context, saved: SavedV2, canCommit: () -> Boolean = { !mutableClearing.value }): Boolean {
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun writeDisk(
+        context: Context,
+        saved: SavedV2,
+        canCommit: () -> Boolean = { !mutableClearing.value },
+    ): Boolean {
         if (!canCommit()) return false
         val atomic = fileV2(context)
         return try {
-            val bytes = json.encodeToString(SavedV2.serializer(), saved).encodeToByteArray()
-            if (!canCommit()) return false
             val stream = atomic.startWrite()
             try {
-                stream.write(bytes)
-                stream.fd.sync()
+                // Stream directly to disk instead of building a giant in-memory JSON String
+                // (avoids OutOfMemoryError on 8,000+ track libraries).
+                val buffered = BufferedOutputStream(stream, 16 * 1024)
+                json.encodeToStream(SavedV2.serializer(), saved, buffered)
+                buffered.flush()
                 synchronized(jobsLock) {
                     if (!canCommit()) {
                         atomic.failWrite(stream)
@@ -590,13 +728,16 @@ internal object LocalLibraryIndex {
                     atomic.finishWrite(stream)
                     cached = saved
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 atomic.failWrite(stream)
                 throw e
             }
             true
         } catch (e: Exception) {
             Log.w("LocalLibraryIndex", "Could not save Local Music index", e)
+            false
+        } catch (e: OutOfMemoryError) {
+            Log.w("LocalLibraryIndex", "Out of memory saving Local Music index", e)
             false
         }
     }
@@ -606,7 +747,7 @@ internal object LocalLibraryIndex {
         if (!canCommit()) return
         saveRetry?.cancel()
         pendingSave = saved
-        if (writeDisk(context, saved, canCommit)) {
+        if (writeDisk(context, saved, canCommit = canCommit)) {
             pendingSave = null
             return
         }
@@ -615,13 +756,22 @@ internal object LocalLibraryIndex {
                 delay(waitMs)
                 val stop = lock.withLock {
                     if (pendingSave !== saved || mutableClearing.value || sourceKey() != saved.source) return@withLock true
-                    val written = writeDisk(context, saved) {
+                    val written = writeDisk(context, saved, canCommit = {
                         pendingSave === saved && !mutableClearing.value && sourceKey() == saved.source
-                    }
+                    })
                     if (written) pendingSave = null
                     written
                 }
                 if (stop) break
+            }
+        }
+    }
+
+    /** Drops the in-memory disk-index mirror when no write is pending; reloaded lazily on next scan. */
+    internal fun trimMemory() {
+        synchronized(jobsLock) {
+            if (pendingSave == null && activeJob?.isActive != true) {
+                cached = null
             }
         }
     }
@@ -647,7 +797,7 @@ internal object LocalLibraryIndex {
                     if (finished) {
                         synchronized(artworkLock) {
                             if (prewarmJob === owner) {
-                                completedArtworkKeys = completedArtworkKeys + keys
+                                completedArtworkKeys = keys.toSet()
                             }
                         }
                     }
@@ -704,12 +854,12 @@ internal object LocalLibraryIndex {
         // drop the songs of removed folders instantly instead of blanking the list.
         if (sameSource) {
             if (mutableSongs.value.isEmpty() && oldEntries.isNotEmpty() && !isCancelledNow()) {
-                publishSongs(gen, filterIgnored(oldEntries.map { it.song }))
+                publishSongs(gen, filterIgnored(previous!!.publishedSongs()))
             }
         } else if (previous != null) {
             val folders = AppSettings.localMusicFolders.value
             val excluded = AppSettings.localMusicExcludedFolders.value
-            val kept = previous.entries.map { it.song }.filter {
+            val kept = previous.publishedSongs().filter {
                 LocalMediaRepository.isSongInScope(it, mode, folders, excluded)
             }
             val visibleKept = filterIgnored(kept)
@@ -728,16 +878,27 @@ internal object LocalLibraryIndex {
             return
         }
 
-        // Fast-path: pure MediaStore ALL_FOLDERS with unchanged COUNT/MAX(date_modified)/MAX(_id).
+        // Fast-path: pure MediaStore ALL_FOLDERS with unchanged COUNT/MAX(date_modified)/MAX(_id)
+        // AND unchanged sibling .cue sheets (so newly added, edited, or removed .cue files still trigger expansion).
         if (isSilentCheck && reasons.keys == setOf(RefreshReason.SETTINGS_OR_PERMISSION) &&
             sameSource && mode == LocalMusicScanMode.ALL_FOLDERS && !useLegacy
         ) {
             val currentSig = LocalMediaRepository.mediaStoreSignature(context)
             ensureGeneration()
             if (currentSig != null && currentSig == previous?.mediaStoreSignature && oldEntries.isNotEmpty()) {
-                lastCompletedScanMs = System.currentTimeMillis()
-                warmArtwork(context, filterIgnored(oldEntries.map { it.song }), gen)
-                return
+                val probedCueSig = cueSignatureOf(
+                    LocalMediaRepository.probeSiblingCueFilesForPaths(
+                        paths = oldEntries.map { it.song.localPath },
+                        filterNonMusic = AppSettings.filterNonMusicAudio.value,
+                        isCancelled = ::isCancelledNow,
+                    ),
+                )
+                ensureGeneration()
+                if (probedCueSig == previous.cueSignature) {
+                    lastCompletedScanMs = System.currentTimeMillis()
+                    warmArtwork(context, filterIgnored(previous.publishedSongs()), gen)
+                    return
+                }
             }
         }
 
@@ -789,6 +950,11 @@ internal object LocalLibraryIndex {
         }
 
         val total = discovery.files.size
+        val currentCueSignature = cueSignatureOf(discovery.cueFiles)
+        // Compare against previous?.publishedSongs() (not oldEntries, which is empty after a
+        // sourceKey change such as toggling .nomedia or updating the app) so the
+        // completion notice reports real deltas instead of claiming the whole library was added.
+        val previousKeys = previous?.publishedSongs().orEmpty().mapTo(HashSet()) { songStableKey(it) }
         if (total == 0) {
             ensureGeneration()
             val emptySaved = SavedV2(key, discovery.mediaStoreSignature, emptyList())
@@ -796,6 +962,9 @@ internal object LocalLibraryIndex {
             publishSongs(gen, emptyList())
             updateScanProgress(gen, ScanProgress(revokedFolders = discovery.revokedSafFolders))
             lastCompletedScanMs = System.currentTimeMillis()
+            if (!isSilentCheck) {
+                mutableScanCompletions.tryEmit(ScanCompletion(total = 0, added = 0, removed = previousKeys.size))
+            }
             return
         }
 
@@ -809,7 +978,7 @@ internal object LocalLibraryIndex {
         else emptySet()
         val checkExistingCovers = !isSilentCheck || RefreshReason.AUDIO_CHANGED !in reasons ||
             RefreshReason.IMAGE_CHANGED in reasons || RefreshReason.SETTINGS_OR_PERMISSION in reasons
-        val dirCovers = ConcurrentHashMap<String, List<LocalArtwork.SidecarCover>>()
+        val dirCovers = ConcurrentHashMap<String, List<LocalArtwork.SidecarCover>>(discovery.directoryCovers)
         fun sidecarsFor(item: LocalMediaRepository.DiscoveredAudioFile): List<LocalArtwork.SidecarCover> {
             if (!item.isMediaStore) return item.sidecarCovers
             val path = item.path?.let { File(it).parentFile?.path } ?: return emptyList()
@@ -817,6 +986,7 @@ internal object LocalLibraryIndex {
         }
 
         if (isSilentCheck && sameSource &&
+            currentCueSignature == previous?.cueSignature &&
             total == oldEntries.size + previouslyRejected.size &&
             discovery.files.all { item ->
                 ensureGeneration()
@@ -832,7 +1002,7 @@ internal object LocalLibraryIndex {
             if (unchanged != previous || pendingSave != null) persistIndex(context, unchanged) { !isCancelledNow() }
             lastCompletedScanMs = System.currentTimeMillis()
             updateScanProgress(gen, ScanProgress(revokedFolders = discovery.revokedSafFolders))
-            warmArtwork(context, filterIgnored(unchanged.entries.map { it.song }), gen)
+            warmArtwork(context, filterIgnored(unchanged.publishedSongs()), gen)
             return
         }
 
@@ -906,7 +1076,7 @@ internal object LocalLibraryIndex {
             // A rescan keeps the established view until the complete result is ready.
             // Only the first scan needs progressive results to become browsable early.
             if (firstLibraryScan && (
-                    (!emittedFirstBatch && (first || lastEmitCount > 0)) ||
+                    (!emittedFirstBatch && processed >= FIRST_SCAN_INITIAL_COUNT) ||
                         processed - lastBrowseUpdateCount >= FIRST_SCAN_BATCH_SIZE ||
                         now - lastBrowseUpdateTime >= FIRST_SCAN_UPDATE_MS
                     )
@@ -920,13 +1090,18 @@ internal object LocalLibraryIndex {
             }
         }
 
+        var lastCheckpointTime = android.os.SystemClock.elapsedRealtime()
         fun maybeCheckpointLocked(newlyParsed: Int) {
             if (isCancelledNow()) return
-            if (newlyParsed - lastCheckpointNew < CHECKPOINT_EVERY_NEW) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (newlyParsed - lastCheckpointNew < CHECKPOINT_EVERY_NEW ||
+                now - lastCheckpointTime < CHECKPOINT_INTERVAL_MS
+            ) return
             // Never block the workers on JSON encoding: snapshot under the lock, write on a
             // single-flight background coroutine, and skip if one is already running.
             if (!checkpointWriting.compareAndSet(false, true)) return
             lastCheckpointNew = newlyParsed
+            lastCheckpointTime = now
             val partialEntries = snapshotEntriesLocked()
             if (partialEntries.isEmpty()) {
                 checkpointWriting.set(false)
@@ -934,7 +1109,11 @@ internal object LocalLibraryIndex {
             }
             checkpointJob = scanScope.launch {
                 try {
-                    writeDisk(context, SavedV2(key, null, partialEntries, rejected.toMap())) { !isCancelledNow() }
+                    writeDisk(
+                        context = context,
+                        saved = SavedV2(key, null, partialEntries, rejected.toMap()),
+                        canCommit = { !isCancelledNow() },
+                    )
                 } finally {
                     checkpointWriting.set(false)
                 }
@@ -979,7 +1158,8 @@ internal object LocalLibraryIndex {
                             } else if (
                                 !forceFull &&
                                 prior != null &&
-                                revisionUnchanged
+                                revisionUnchanged &&
+                                prior.tagSchemaVersion == TAG_SCHEMA_VERSION
                             ) {
                                 if (prior.coverSignature == coverSig &&
                                     prior.artworkRevisionVersion == LocalArtwork.REVISION_VERSION
@@ -997,6 +1177,7 @@ internal object LocalLibraryIndex {
                                         sizeBytes = sizeBytes,
                                         coverSignature = coverSig,
                                         artworkRevisionVersion = LocalArtwork.REVISION_VERSION,
+                                        tagSchemaVersion = TAG_SCHEMA_VERSION,
                                     )
                                 }
                             } else {
@@ -1033,6 +1214,7 @@ internal object LocalLibraryIndex {
                                         sizeBytes = sizeBytes,
                                         coverSignature = coverSig,
                                         artworkRevisionVersion = LocalArtwork.REVISION_VERSION,
+                                        tagSchemaVersion = TAG_SCHEMA_VERSION,
                                     )
                                 }
                             }
@@ -1080,8 +1262,22 @@ internal object LocalLibraryIndex {
         }
 
         val finalEntries = orderedResults.filterNotNull()
-        val finalSongs = filterIgnored(finalEntries.map { it.song })
-        val saved = SavedV2(key, discovery.mediaStoreSignature, finalEntries, rejected.toMap())
+        val rawSongs = finalEntries.map { it.song }
+        val cueExpansion = if (discovery.cueFiles.isNotEmpty() && rawSongs.isNotEmpty()) {
+            PlaylistFileParser.planCueExpansionsForLibrary(context, discovery.cueFiles, rawSongs)
+        } else {
+            null
+        }
+        val expandedRaw = cueExpansion?.applyTo(rawSongs) ?: rawSongs
+        val finalSongs = filterIgnored(expandedRaw)
+        val saved = SavedV2(
+            source = key,
+            mediaStoreSignature = discovery.mediaStoreSignature,
+            entries = finalEntries,
+            rejectedFiles = rejected.toMap(),
+            cueSignature = currentCueSignature,
+            cueExpansion = cueExpansion,
+        )
         checkpointJob?.join()
         ensureGeneration()
         if (saved != previous || pendingSave != null || checkpointJob != null) {
@@ -1099,10 +1295,24 @@ internal object LocalLibraryIndex {
         }
         lastCompletedScanMs = System.currentTimeMillis()
         updateScanProgress(gen, ScanProgress(revokedFolders = discovery.revokedSafFolders))
+        if (!isSilentCheck) {
+            val newKeysSet = finalSongs.mapTo(HashSet(finalSongs.size)) { songStableKey(it) }
+            val added = newKeysSet.count { it !in previousKeys }
+            val removed = previousKeys.count { it !in newKeysSet }
+            mutableScanCompletions.tryEmit(ScanCompletion(total = finalSongs.size, added = added, removed = removed))
+        }
         // The worker itself checks the disk cache and reports only genuine misses.
         // Passing the full library lets an interrupted/thermally-paused pass resume
         // later and avoids the old 96-cover partial-cache regression.
         warmArtwork(context, finalSongs, gen)
+        if (discovery.playlistFiles.isNotEmpty() && rawSongs.isNotEmpty()) {
+            try {
+                PlaylistFileParser.autoImportDiscovered(context, discovery.playlistFiles, filterIgnored(rawSongs))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     private fun publishSongs(gen: Long, songs: List<Song>) = synchronized(jobsLock) {

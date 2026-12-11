@@ -94,7 +94,7 @@ internal fun DownloadSaveToChoicePage(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val showCustomFolder = remember(context) {
-        !isTelevisionDevice(context) && LocalStorageVolumes.isSafFolderPickerAvailable(context)
+        !isTelevisionDevice(context)
     }
 
     val folderPicker = rememberLauncherForActivityResult(

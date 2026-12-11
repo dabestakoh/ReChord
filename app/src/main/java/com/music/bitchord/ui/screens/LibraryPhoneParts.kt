@@ -37,7 +37,7 @@ import com.music.bitchord.ui.replay.ReplayStoryPage
  * libraries it can reach.
  */
 @Composable
-fun libraryLinks(): List<LibraryLink> {
+fun libraryLinks(localOnly: Boolean = false): List<LibraryLink> {
     val webdavConfigured by AppSettings.webdavUrl.collectAsStateWithLifecycle()
     val smbHost by AppSettings.smbHost.collectAsStateWithLifecycle()
     val smbShare by AppSettings.smbShare.collectAsStateWithLifecycle()
@@ -58,11 +58,6 @@ fun libraryLinks(): List<LibraryLink> {
             stringResource(R.string.downloads),
             stringResource(R.string.downloaded_songs),
             "local:downloads",
-        ),
-        link(
-            stringResource(R.string.local_music),
-            stringResource(R.string.audio_files_on_device),
-            "local:all",
         ),
         // Opt-in from Settings → Storage: what the song cache is holding from
         // YouTube and JioSaavn. See [com.music.bitchord.playback.AudioCache.cachedSongs].
@@ -88,7 +83,7 @@ fun libraryLinks(): List<LibraryLink> {
             stringResource(R.string.spotify),
             stringResource(R.string.spotify_library_subtitle),
             SPOTIFY_BROWSE_ID,
-        ).takeIf { spotifyConnected.isNotBlank() }?.copy(logo = Res.drawable.spotify_logo),
+        ).takeIf { !localOnly && spotifyConnected.isNotBlank() }?.copy(logo = Res.drawable.spotify_logo),
     )
 }
 

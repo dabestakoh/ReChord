@@ -32,12 +32,16 @@ class YouTubeThumbnailFallback : Interceptor {
             // Only YouTube saying the size doesn't exist is worth remembering.
             // A dropped connection falls back this once, and the large copy is
             // tried again next time rather than given up on until a restart.
-            if ((result.throwable as? HttpException)?.response?.code == 404) missing.add(url)
+            if ((result.throwable as? HttpException)?.response?.code == 404) {
+                if (missing.size >= MAX_MISSING_ENTRIES) missing.clear()
+                missing.add(url)
+            }
         }
         return chain.withRequest(request.newBuilder().data(fallback).build()).proceed()
     }
 
     private companion object {
+        const val MAX_MISSING_ENTRIES = 1_024
         val missing: MutableSet<String> = ConcurrentHashMap.newKeySet()
     }
 }

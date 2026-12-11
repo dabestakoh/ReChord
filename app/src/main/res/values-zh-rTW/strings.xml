@@ -56,6 +56,18 @@
     <plurals name="album_count">
         <item quantity="other">%1$d 張專輯</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="other">%1$d 個資料夾</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="other">%1$d 個播放清單</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="other">%1$d 種曲風</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="other">%1$d 個年份</item>
+    </plurals>
     <string name="songs">歌曲</string>
     <string name="artists">藝人</string>
     <string name="albums">專輯</string>
@@ -149,6 +161,13 @@
     <string name="export_data_subtitle">將設定和收聽記錄匯出為一個 JSON 檔案</string>
     <string name="import_data">匯入資料</string>
     <string name="import_data_subtitle">替換此裝置上的設定和記錄</string>
+    <string name="reset_listening_stats">重設聽歌統計</string>
+    <string name="reset_listening_stats_subtitle">清除此裝置上儲存的所有 Replay 統計資料</string>
+    <string name="reset_listening_stats_title">重設聽歌統計？</string>
+    <string name="reset_listening_stats_warning">這會永久清除此裝置上儲存的所有 ReChord Replay 聽歌統計與偏好記錄。您的歌曲、播放清單和設定不受影響。</string>
+    <string name="reset_listening_stats_include_local">同時重設本地音樂播放記錄</string>
+    <string name="reset_listening_stats_confirm">重設</string>
+    <string name="reset_listening_stats_done">已重設聽歌統計</string>
     <string name="import_backup_title">要匯入備份嗎？</string>
     <string name="choose_file">選擇檔案</string>
     <string name="top_artists">熱門藝人</string>
@@ -379,9 +398,6 @@
         <item quantity="other">日誌已複製 · %1$d 行</item>
     </plurals>
     <string name="integrate_spotify_canvas">設定 Spotify Canvas</string>
-    <string name="lastfm_login">Last.fm 登入</string>
-    <string name="lastfm_login_description">使用你的 Last.fm 賬號登入以啟用 Scrobbling。</string>
-    <string name="lastfm_now_playing_subtitle">將你正在收聽的內容更新到 Last.fm</string>
     <string name="lead_with_song">優先顯示歌曲</string>
     <string name="lead_with_song_subtitle">將歌曲標題顯示在粗體行，而不是藝人名</string>
     <string name="like">喜歡</string>
@@ -389,10 +405,6 @@
     <string name="listenbrainz_token_description">貼上你的 ListenBrainz 使用者令牌以啟用 Scrobbling。</string>
     <string name="listening_history">收聽記錄</string>
     <string name="lyrics_sources_order">拖曳可調整來源順序。多個歌詞同樣合適時，依此順序選擇。</string>
-    <string name="max_delay">最大延遲</string>
-    <string name="max_delay_subtitle">Scrobble 的最大延遲（秒）</string>
-    <string name="min_song_duration">最短歌曲時長</string>
-    <string name="min_song_duration_subtitle">短於此時長的歌曲不會被 Scrobble</string>
     <string name="monthly_listeners">%1$s 位月度聽眾</string>
     <string name="name">名稱</string>
     <string name="no_playlists_yet">還沒有播放列表，使用上方的選項建立一個吧。</string>
@@ -429,11 +441,6 @@
     <string name="save_name">儲存名稱</string>
     <string name="saved_to_downloads">已儲存到 Downloads</string>
     <string name="saved_to_youtube_music_account">已儲存到你的 YouTube Music 賬號</string>
-    <string name="scrobble_delay">Scrobble 延遲</string>
-    <string name="scrobble_delay_subtitle">歌曲播放到什麼進度時進行 Scrobble</string>
-    <string name="scrobble_timing">Scrobble 時機</string>
-    <string name="scrobble_tracks">Scrobble 曲目</string>
-    <string name="scrobble_tracks_subtitle">將播放記錄同步到你的 Last.fm 時間線</string>
     <string name="scrobbling_footer">將你的收聽記錄 Scrobble 到 Last.fm 和 ListenBrainz。</string>
     <string name="scrobbling_paused_footer">Last.fm 和 ListenBrainz 在此版本中已暫停，稍後會恢復。已有的連線仍會保留。</string>
     <string name="search_this_folder">搜尋此資料夾</string>
@@ -838,6 +845,8 @@
     <string name="dolby_atmos_subtitle">如果歌曲有更沉浸的環繞聲版本，則優先播放。</string>
 
     <string name="dolby_atmos_unavailable">此裝置不支援杜比全景聲，歌曲將以普通版本播放</string>
+    <string name="force_dolby_atmos">強制開啟杜比全景聲</string>
+    <string name="force_dolby_atmos_subtitle">略過裝置檢測、覆寫獨佔 USB 模式並向擴充功能請求 Atmos 音訊</string>
 
     <string name="export_compatible_downloads">匯出相容的下載</string>
     <string name="sync_downloaded_playlists">保持播放清單更新</string>
@@ -883,6 +892,8 @@
     <string name="loudness_off_on_speaker_subtitle">透過手機喇叭播放時關閉響度標準化</string>
     <string name="play_resets_shuffle">播放會重設隨機播放</string>
     <string name="play_resets_shuffle_subtitle">關：播放時保留你設定的隨機播放。開：播放專輯或播放列表時會關閉隨機播放，依序播放。</string>
+    <string name="continue_next_album">繼續播放下一張專輯</string>
+    <string name="continue_next_album_subtitle">專輯播放完畢後，優先自動播放下一張專輯，再啟用自動播放</string>
     <string name="loudness_target">目標響度</string>
     <string name="loudness_target_subtitle">較低適合耳機；較高適合車載或手機揚聲器</string>
     <string name="loudness_target_value">%1$s LUFS</string>
@@ -1104,6 +1115,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">前級增益</string>
+    <string name="equalizer_auto_preamp">自動前級增益</string>
+    <string name="equalizer_auto_preamp_subtitle">提升頻段時自動降低餘量以防止削波失真</string>
+    <string name="equalizer_limiter">限幅器</string>
+    <string name="equalizer_limiter_subtitle">當提升後的頻段超過滿刻度時防止輸出失真</string>
+    <string name="equalizer_save_preset">儲存為預設</string>
+    <string name="equalizer_save_preset_title">儲存等化器預設</string>
+    <string name="equalizer_preset_name_hint">預設名稱</string>
+    <string name="equalizer_custom_presets">自訂預設</string>
+    <string name="equalizer_builtin_presets">內建預設</string>
+    <string name="equalizer_rename_preset">重新命名預設</string>
 
     <string name="equalizer_balance">Balance</string>
 
@@ -1506,6 +1528,8 @@
     <string name="unlock_feature_lyrics">歌詞樣式</string>
     <string name="unlock_feature_vinyl_motion">黑膠播放器上的唱臂與唱片落下動畫</string>
     <string name="unlock_feature_colors">黑膠和 Poster 控制項的專輯封面配色</string>
+    <string name="unlock_support_note">ReChord 是免費的開源應用程式。如果您喜歡使用它，歡迎在 Buy Me a Coffee 支持持續開發。</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">隱藏播放器上的歌詞行</string>
     <string name="show_total_duration">顯示總時長</string>
     <string name="show_total_duration_subtitle">顯示歌曲的完整長度，而非剩餘時間</string>
@@ -1669,7 +1693,43 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">新增至喜歡的歌曲</string>
+    <string name="local_tab_genres">曲風</string>
+    <string name="local_tab_years">年份</string>
+    <string name="local_recently_played">最近播放</string>
+    <string name="local_recently_played_note">最近播放的 %1$d 首歌曲</string>
+    <string name="local_most_played">最常播放</string>
+    <string name="local_most_played_note">最常播放的 %1$d 首歌曲</string>
+    <string name="local_unknown_genre">未知曲風</string>
+    <string name="local_unknown_year">未知年份</string>
+    <string name="sort_artist">歌手</string>
+    <string name="sort_album">專輯</string>
+    <string name="sort_year_newest">年份（最新）</string>
+    <string name="sort_year_oldest">年份（最舊）</string>
+    <string name="sort_duration_longest">時長（最長）</string>
+    <string name="sort_duration_shortest">時長（最短）</string>
+    <string name="sort_filename">檔案名稱</string>
+    <string name="sort_sample_rate">取樣率（最高）</string>
+    <string name="sort_title">標題</string>
+    <string name="sort_year">年份</string>
+    <string name="sort_duration">時長</string>
+    <string name="sort_sample_rate_label">取樣率</string>
+    <string name="sort_track_count">曲目數</string>
+    <string name="local_disc_header">光碟 %1$d</string>
+    <string name="local_open_folder">開啟資料夾</string>
+    <string name="export_playlist">匯出播放清單 (.m3u8)</string>
+    <string name="export_playlist_success">已匯出「%1$s」</string>
+    <string name="export_playlist_failed">無法匯出播放清單</string>
+    <string name="replaygain_title">ReplayGain 音量增益</string>
+    <string name="replaygain_subtitle">使用內嵌 ReplayGain 標籤平衡本機檔案音量。啟用 Bit-Perfect 播放時會自動繞過。</string>
+    <string name="replaygain_mode_off">關閉</string>
+    <string name="replaygain_mode_track">單曲</string>
+    <string name="replaygain_mode_album">專輯</string>
+    <string name="replaygain_mode_smart">智慧</string>
+    <string name="replaygain_preamp">ReplayGain 前置增益</string>
+    <string name="replaygain_preamp_subtitle">配合 ReplayGain 標籤套用的額外增益</string>
+    <string name="replaygain_prevent_clipping">防止削波失真</string>
+    <string name="replaygain_prevent_clipping_subtitle">若檔案峰值超出滿量程則自動降低增益</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>
@@ -1766,4 +1826,35 @@
     <string name="keep_screen_on_off">關閉</string>
     <string name="keep_screen_on_now_playing">正在播放</string>
     <string name="keep_screen_on_always">永遠</string>
+    <string name="library_scroll_style_title">資料庫快速捲動</string>
+    <string name="library_scroll_style_subtitle">選擇 A–Z 字母索引或連續捲動軸</string>
+    <string name="library_scroll_style_alphabet">字母索引 (A–Z)</string>
+    <string name="library_scroll_style_bar">捲動軸</string>
+    <string name="import_playlist">匯入播放清單</string>
+    <string name="import_playlist_subtitle">M3U、M3U8、PLS、XSPF、WPL、CUE</string>
+    <string name="import_playlist_success">已匯入 %1$s（%2$d / %3$d 首）</string>
+    <string name="import_playlist_empty">在 %1$s 中找不到相符的本機歌曲</string>
+    <string name="import_playlist_failed">無法讀取播放清單檔案</string>
+    <string name="local_music_layout">本機音樂版面</string>
+    <string name="local_music_layout_subtitle">在分類選單格線或經典橫向分頁之間選擇</string>
+    <string name="local_music_layout_hub">選單</string>
+    <string name="local_music_layout_tabs">分頁</string>
+    <string name="local_customize_categories">自訂分類</string>
+    <string name="local_customize_categories_subtitle">選擇在本機音樂中顯示的分類</string>
+    <string name="local_recently_played_empty">尚無最近播放的歌曲</string>
+    <string name="local_most_played_empty">尚無播放記錄</string>
+    <string name="local_scan_up_to_date">資料庫已是最新（%1$d 首歌曲）</string>
+    <string name="local_scan_added">已新增 %1$d 首歌曲（共 %2$d 首）</string>
+    <string name="local_scan_removed">已移除 %1$d 首歌曲（共 %2$d 首）</string>
+    <string name="local_scan_updated">已新增 %1$d 首，移除 %2$d 首（共 %3$d 首）</string>
+    <string name="local_exclude_folder">從資料庫排除</string>
+    <string name="local_folder_excluded">已將 %1$s 從資料庫排除</string>
+    <string name="local_respect_nomedia_title">略過 .nomedia 資料夾</string>
+    <string name="local_respect_nomedia_subtitle">掃描時忽略包含 .nomedia 檔案的資料夾</string>
+    <string name="app_mode_title">應用程式模式</string>
+    <string name="app_mode_subtitle">選擇線上串流搭配本機音樂，或僅使用本機檔案</string>
+    <string name="app_mode_online_local">線上與本機</string>
+    <string name="app_mode_local_only">僅本機</string>
+    <string name="playback_fade">播放、暫停與切歌淡入淡出</string>
+    <string name="playback_fade_subtitle">在開始播放、暫停或切換曲目時平滑過渡音量</string>
 </resources>

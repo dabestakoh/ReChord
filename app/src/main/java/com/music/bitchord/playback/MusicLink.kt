@@ -102,8 +102,10 @@ object MusicLink {
      * next one, which is the shared song starting over on the first
      * configuration change.
      */
-    fun handled() {
-        _pending.value = null
+    fun handled(expected: LinkRequest? = null) {
+        if (expected == null || _pending.value === expected) {
+            _pending.value = null
+        }
     }
 
     /**
@@ -116,22 +118,38 @@ object MusicLink {
      * through a share sheet — where the manifest's host list never applies —
      * as through the browser.
      */
-    fun parse(uri: Uri): LinkRequest? {
-        val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
-        val segments = uri.pathSegments.orEmpty()
+    fun parse(uri: Uri): LinkRequest? = parseUrl(uri.toString())
+
+    /**
+     * Pure JVM-testable URL parser for YouTube and YouTube Music links.
+     * Supports songs, playlists, albums (`MPREb...` / `OLAK5uy_...`), artists (`UC...` / `@handle`),
+     * podcasts, and search URLs.
+     */
+    fun parseUrl(raw: String): LinkRequest? {
+        val parsed = runCatching { java.net.URI(raw.trim()) }.getOrNull() ?: return null
+        val host = parsed.host?.lowercase()?.removePrefix("www.") ?: return null
+        val segments = parsed.rawPath.orEmpty()
+            .split('/')
+            .filter { it.isNotEmpty() }
+            .map { java.net.URLDecoder.decode(it, "UTF-8") }
         if (host == "youtu.be") {
             return segments.firstOrNull()?.let(::track)
         }
         if (host != "youtube.com" && host != "music.youtube.com" && host != "m.youtube.com") {
             return null
         }
-        val list = uri.getQueryParameter("list")?.trim().orEmpty()
-        return when (segments.firstOrNull()) {
+        val params = parseQuery(parsed.rawQuery)
+        val list = params["list"].orEmpty().trim()
+        val first = segments.firstOrNull()
+        if (first != null && first.startsWith("@") && first.length > 1) {
+            return LinkRequest.Search(first.removePrefix("@"), play = false)
+        }
+        return when (first) {
             // A watch link often carries the playlist it was opened from as
             // well. The video is what was tapped, so it wins; the list only
             // stands in when the link names no video at all, which is how YT
             // Music writes "play this album" links.
-            "watch" -> uri.getQueryParameter("v")?.let(::track) ?: playlist(list)
+            "watch" -> params["v"]?.let(::track) ?: playlist(list)
             "playlist" -> playlist(list)
             // A Short and an embed are both a bare id in the path.
             "shorts", "embed", "v" -> segments.getOrNull(1)?.let(::track)
@@ -139,13 +157,35 @@ object MusicLink {
             // are browse ids already, so neither needs rewriting.
             "channel", "browse" -> segments.getOrNull(1)?.takeIf { it.isNotBlank() }
                 ?.let(LinkRequest::Page)
-            "search" -> uri.getQueryParameter("q")?.trim()?.takeIf { it.isNotEmpty() }
+            "podcast" -> segments.getOrNull(1)?.takeIf { it.isNotBlank() }?.let { id ->
+                when {
+                    id.startsWith("MP") || id.startsWith("VL") -> LinkRequest.Page(id)
+                    id.length == 11 -> track(id)
+                    else -> playlist(id)
+                }
+            } ?: playlist(list)
+            "search" -> params["q"]?.trim()?.takeIf { it.isNotEmpty() }
                 ?.let { LinkRequest.Search(it, play = false) }
             // A link to nothing in particular — music.youtube.com itself, an
             // account page. Opening the app on its own tab is the right answer,
             // and that has already happened by the time this is read.
             else -> list.takeIf { it.isNotEmpty() }?.let { playlist(it) }
         }
+    }
+
+    private fun parseQuery(rawQuery: String?): Map<String, String> {
+        if (rawQuery.isNullOrEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for (pair in rawQuery.split('&')) {
+            if (pair.isEmpty()) continue
+            val eq = pair.indexOf('=')
+            val key = if (eq >= 0) pair.substring(0, eq) else pair
+            val value = if (eq >= 0) pair.substring(eq + 1) else ""
+            val decodedKey = runCatching { java.net.URLDecoder.decode(key, "UTF-8") }.getOrDefault(key)
+            val decodedValue = runCatching { java.net.URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
+            if (decodedKey.isNotEmpty() && !out.containsKey(decodedKey)) out[decodedKey] = decodedValue
+        }
+        return out
     }
 
     private fun track(videoId: String): LinkRequest.Track? =
@@ -169,8 +209,8 @@ object MusicLink {
      * Share sheets rarely send the bare link: YT Music sends the song's title
      * and a newline before it, other apps wrap it in a sentence.
      */
-    private fun firstUrl(text: String): String? =
-        URL_IN_TEXT.find(text)?.value
+    internal fun firstUrl(text: String): String? =
+        URL_IN_TEXT.find(text)?.value?.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', '\'')
 
     private val URL_IN_TEXT = Regex("""https?://\S+""")
 }

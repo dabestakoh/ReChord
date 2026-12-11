@@ -1384,6 +1384,7 @@ internal fun OutputCaption(
     onOpenOutput: () -> Unit,
     /** Who's in it, before the settings page — see [ListenTogetherMembersSheet]. */
     onOpenMembers: () -> Unit,
+    isPlaying: Boolean = true,
 ) {
     val badge = rememberPartyBadge()
     val outputName = rememberAudioOutputName(accountName)
@@ -1412,6 +1413,7 @@ internal fun OutputCaption(
     if (!badge.inParty && shines) {
         ShimmerText(
             text = caption,
+            active = isPlaying,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -2095,37 +2097,41 @@ private fun LosslessLabel(
 private fun ShimmerText(
     text: String,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
     style: TextStyle = MaterialTheme.typography.labelMedium.copy(
         fontWeight = FontWeight.Medium,
         fontSize = (MaterialTheme.typography.labelMedium.fontSize.value + BADGE_SIZE_BUMP).sp,
     ),
     baseAlpha: Float = 0.55f,
 ) {
-    val transition = rememberInfiniteTransition(label = "lossless-shimmer")
-    val progress = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "lossless-shimmer-progress",
-    )
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val tint = LocalPlayerAccent.current.copy(alpha = if (LocalPlayerChrome.current) CHROME_FULL_ALPHA else 1f)
     val baseColor = chromeWhite(baseAlpha)
-    // The glyphs are laid out and drawn once, in the plain tint, and the moving
-    // band is painted over them in the draw phase with SrcIn — which keeps the
-    // glyphs' coverage and takes the gradient's colour, the same pixels a
-    // brush in the text style draws. As a brush the band was part of the
-    // style, so every frame of the sweep recomposed the text for the whole
-    // length of a lossless track.
-    Text(
-        text = text,
-        style = style,
-        color = tint,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier
+    val allowMotion = active && !reduceAnimation
+    val progress = remember { Animatable(0f) }
+    var sweeping by remember { mutableStateOf(false) }
+    LaunchedEffect(allowMotion) {
+        if (!allowMotion) {
+            sweeping = false
+            progress.snapTo(0f)
+            return@LaunchedEffect
+        }
+        while (true) {
+            sweeping = true
+            progress.snapTo(0f)
+            progress.animateTo(1f, tween(durationMillis = 1_400, easing = LinearEasing))
+            sweeping = false
+            delay(4_600L)
+        }
+    }
+    val colorStops = remember(baseColor, tint) {
+        arrayOf(0f to baseColor, 0.5f to tint, 1f to baseColor)
+    }
+    // Only allocate an Offscreen compositing layer and draw the moving highlight
+    // during the 1.4s sweep. During the 4.6s rest (and whenever paused or Reduce
+    // animation is enabled), zero animation frames run so LTPO displays and GPUs rest.
+    val shimmerModifier = if (sweeping) {
+        modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
@@ -2134,13 +2140,23 @@ private fun ShimmerText(
                 val center = -band + progress.value * (width + 2 * band)
                 drawRect(
                     brush = Brush.linearGradient(
-                        colorStops = arrayOf(0f to baseColor, 0.5f to tint, 1f to baseColor),
+                        colorStops = colorStops,
                         start = Offset(center - band, 0f),
                         end = Offset(center + band, 0f),
                     ),
                     blendMode = BlendMode.SrcIn,
                 )
-            },
+            }
+    } else {
+        modifier
+    }
+    Text(
+        text = text,
+        style = style,
+        color = if (sweeping) tint else baseColor,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = shimmerModifier,
     )
 }
 

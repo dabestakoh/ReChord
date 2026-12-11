@@ -21,7 +21,8 @@ object RemoteArtReader {
      * reachable that way.
      */
     fun http(url: String): EmbeddedArt.Reader = object : EmbeddedArt.Reader {
-        override val size: Long = Long.MAX_VALUE
+        private var knownSize: Long = Long.MAX_VALUE
+        override val size: Long get() = knownSize
 
         override fun read(offset: Long, length: Int): ByteArray {
             if (length <= 0 || offset < 0) return ByteArray(0)
@@ -33,6 +34,16 @@ object RemoteArtReader {
             Http.client.newCall(request).execute().use { response ->
                 if (response.code != 206 && response.code != 200) {
                     throw java.io.IOException("Range read failed with ${response.code}")
+                }
+                if (response.code == 206) {
+                    response.header("Content-Range")
+                        ?.substringAfter('/', "")
+                        ?.trim()
+                        ?.toLongOrNull()
+                        ?.takeIf { it > 0L }
+                        ?.let { knownSize = it }
+                } else if (response.code == 200) {
+                    response.body?.contentLength()?.takeIf { it > 0L }?.let { knownSize = it }
                 }
                 if (response.code == 200 && offset > 0) {
                     // No range support: only the front is usable.
@@ -61,7 +72,8 @@ object RemoteArtReader {
      * per extraction, never shared across threads.
      */
     fun smb(streamUrl: String): EmbeddedArt.Reader = object : EmbeddedArt.Reader {
-        override val size: Long = Long.MAX_VALUE
+        private var knownSize: Long = Long.MAX_VALUE
+        override val size: Long get() = knownSize
 
         private var file: com.hierynomus.smbj.share.File? = null
         private var path: String? = null
@@ -72,7 +84,13 @@ object RemoteArtReader {
             val resolved = SmbConfig.relativePath(streamUrl, share)
                 ?: throw java.io.IOException("Not an SMB file: $streamUrl")
             path = resolved
-            return SmbClient.openFile(resolved).also { file = it }
+            val opened = SmbClient.openFile(resolved)
+            runCatching { opened.fileInformation.standardInformation.endOfFile }
+                .getOrNull()
+                ?.takeIf { it > 0L }
+                ?.let { knownSize = it }
+            file = opened
+            return opened
         }
 
         override fun read(offset: Long, length: Int): ByteArray {

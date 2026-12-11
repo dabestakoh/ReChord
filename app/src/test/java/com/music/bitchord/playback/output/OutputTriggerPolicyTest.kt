@@ -22,6 +22,23 @@ class OutputTriggerPolicyTest {
     }
 
     @Test
+    fun aDacListedWhileNothingExclusivePlaysIsAnArrivalNotAHandoff() {
+        for (mode in modes) {
+            assertFalse(
+                OutputTriggerPolicy.foldsUsbHandoff(
+                    onlyUsb = true, mode, handbackRecent = false, exclusivePlaying = false,
+                ),
+            )
+            // Right after Direct USB let go, Android listing the DAC is still the handoff.
+            assertTrue(
+                OutputTriggerPolicy.foldsUsbHandoff(
+                    onlyUsb = true, mode, handbackRecent = true, exclusivePlaying = false,
+                ),
+            )
+        }
+    }
+
+    @Test
     fun playersAreRebuiltOnlyWithBitPerfectOn() {
         for (mode in modes) {
             val on = mode != BitPerfectMode.OFF

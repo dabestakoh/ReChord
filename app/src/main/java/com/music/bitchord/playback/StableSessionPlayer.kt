@@ -74,6 +74,13 @@ internal class StableSessionPlayer(
         }
 
         override fun onEvents(player: Player, events: Player.Events) {
+            // Pure mid-ramp volume automation ticks (crossfade, sleep fade, transport fade) run
+            // up to 60 Hz and do not need to rebuild/broadcast MediaSession state, while endpoint
+            // arrivals (0f or 1f) still invalidate so controllers never keep a stale volume.
+            if (events.size() == 1 && events.contains(Player.EVENT_VOLUME_CHANGED)) {
+                val vol = player.volume
+                if (vol > 0f && vol < 1f) return
+            }
             invalidateState()
         }
     }
@@ -84,8 +91,13 @@ internal class StableSessionPlayer(
 
     fun switchTo(next: Player) {
         if (released || next === delegate) return
+        val pausedDuringSwitch = (delegate as? com.music.bitchord.playback.session.SessionPlayer)
+            ?.flushPendingTransportFade() == true
         delegate.removeListener(relay)
         delegate = next
+        if (pausedDuringSwitch && next.playWhenReady) {
+            (next as? com.music.bitchord.playback.session.SessionPlayer)?.pauseNow() ?: next.pause()
+        }
         next.addListener(relay)
         playWhenReadyReason = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
         invalidateState()
@@ -160,9 +172,17 @@ internal class StableSessionPlayer(
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         // play()/pause(), not the playWhenReady setter: SessionPlayer gives
-        // play() a party-deferral and Cast path of its own.
-        if (playWhenReady) delegate.play() else delegate.pause()
-        return done()
+        // play() a party-deferral and Cast path of its own, and pauseAsync()
+        // holds SimpleBasePlayer's optimistic paused state until fade-out commits.
+        if (playWhenReady) {
+            delegate.play()
+            return done()
+        }
+        val session = delegate as? com.music.bitchord.playback.session.SessionPlayer
+        return session?.pauseAsync() ?: run {
+            delegate.pause()
+            done()
+        }
     }
 
     override fun handlePrepare(): ListenableFuture<*> {
@@ -303,25 +323,29 @@ internal class StableSessionPlayer(
         seekCommand: Int,
     ): ListenableFuture<*> {
         val d = delegate
-        when (seekCommand) {
-            Player.COMMAND_SEEK_TO_NEXT -> d.seekToNext()
-            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> d.seekToNextMediaItem()
-            Player.COMMAND_SEEK_TO_PREVIOUS -> d.seekToPrevious()
-            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> d.seekToPreviousMediaItem()
-            Player.COMMAND_SEEK_BACK -> d.seekBack()
-            Player.COMMAND_SEEK_FORWARD -> d.seekForward()
-            Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM -> d.seekTo(positionMs)
-            Player.COMMAND_SEEK_TO_DEFAULT_POSITION ->
+        val session = d as? com.music.bitchord.playback.session.SessionPlayer
+        return when (seekCommand) {
+            Player.COMMAND_SEEK_TO_NEXT -> session?.seekToNextAsync() ?: run { d.seekToNext(); done() }
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> session?.seekToNextMediaItemAsync() ?: run { d.seekToNextMediaItem(); done() }
+            Player.COMMAND_SEEK_TO_PREVIOUS -> session?.seekToPreviousAsync() ?: run { d.seekToPrevious(); done() }
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> session?.seekToPreviousMediaItemAsync() ?: run { d.seekToPreviousMediaItem(); done() }
+            Player.COMMAND_SEEK_BACK -> { d.seekBack(); done() }
+            Player.COMMAND_SEEK_FORWARD -> { d.seekForward(); done() }
+            Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM -> { d.seekTo(positionMs); done() }
+            Player.COMMAND_SEEK_TO_DEFAULT_POSITION -> {
                 if (mediaItemIndex == C.INDEX_UNSET || mediaItemIndex == d.currentMediaItemIndex) {
                     d.seekToDefaultPosition()
                 } else {
                     d.seekToDefaultPosition(mediaItemIndex)
                 }
-            else ->
+                done()
+            }
+            else -> {
                 if (mediaItemIndex == C.INDEX_UNSET) d.seekTo(positionMs)
                 else d.seekTo(mediaItemIndex, positionMs)
+                done()
+            }
         }
-        return done()
     }
 }
 

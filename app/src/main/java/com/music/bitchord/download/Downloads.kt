@@ -17,6 +17,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.DownloadQuality
 import com.music.bitchord.data.sources.SourceRegistry
@@ -392,6 +393,116 @@ object Downloads {
         }
     }
 
+    internal data class ExistingCopyMatch(
+        val copy: SavedCopy,
+        val matchedVideoId: String,
+        val sameVideoId: Boolean,
+    )
+
+    internal fun savedMetadataSnapshot(): Map<String, SavedSongMetadata> = _savedMetadata.value
+
+    private val whitespaceCollapse = Regex("""\s+""")
+    private const val RECORDING_DURATION_TOLERANCE_MS = 3_000L
+
+    private fun normalizeRecordingField(raw: String?): String =
+        raw.orEmpty().trim().replace(whitespaceCollapse, " ").lowercase(java.util.Locale.ROOT)
+
+    private fun recordingDurationsMatch(a: String?, b: String?): Boolean {
+        val msA = a.durationMillis()
+        val msB = b.durationMillis()
+        // Require both durations to be valid when deduplicating across different videoIds so
+        // untimed "Intro"/"Outro"/remaster tracks never collide across albums.
+        if (msA <= 0L || msB <= 0L) return false
+        return kotlin.math.abs(msA - msB) <= RECORDING_DURATION_TOLERANCE_MS
+    }
+
+    /** Pre-indexes saved metadata by normalized `title|artist` for O(N+M) batch deduplication. */
+    internal fun buildRecordingIndex(
+        metadata: Map<String, SavedSongMetadata>,
+    ): Map<String, List<String>> {
+        if (metadata.isEmpty()) return emptyMap()
+        val index = HashMap<String, MutableList<String>>(metadata.size)
+        for ((id, meta) in metadata) {
+            val t = normalizeRecordingField(meta.title)
+            val a = normalizeRecordingField(meta.artist)
+            if (t.isEmpty() || a.isEmpty()) continue
+            index.getOrPut("$t|$a") { ArrayList(1) }.add(id)
+        }
+        return index
+    }
+
+    /**
+     * Finds any already-downloaded copy of [song] across ALL folders under the active storage
+     * location — first by exact `videoId` (preferring [preferredFolder] if present), then by
+     * matching recording (normalized title + artist + duration within ±3 s) when the same song
+     * appears under a different YouTube ID in another album or playlist.
+     */
+    internal fun existingCopy(
+        song: Song,
+        preferredFolder: String = "",
+        copies: Map<String, List<SavedCopy>> = _savedCopies.value,
+        metadata: Map<String, SavedSongMetadata> = _savedMetadata.value,
+        recordingIndex: Map<String, List<String>>? = null,
+        mode: com.music.bitchord.data.settings.DownloadSaveMode = AppSettings.downloadSaveMode.value,
+        customTreeUri: String? = AppSettings.downloadFolderUri.value,
+        exists: (String) -> Boolean = { true },
+    ): ExistingCopyMatch? {
+        val id = song.videoId
+        val wantFolder = preferredFolder.trim('/').lowercase(java.util.Locale.ROOT)
+        val sameIdCopies = copies[id].orEmpty().filter { copy ->
+            matchesStorageLocation(copy.uri, mode, customTreeUri) && exists(copy.uri)
+        }
+        if (sameIdCopies.isNotEmpty()) {
+            val picked = sameIdCopies.firstOrNull {
+                it.relativeFolder.trim('/').lowercase(java.util.Locale.ROOT) == wantFolder
+            } ?: sameIdCopies.first()
+            return ExistingCopyMatch(copy = picked, matchedVideoId = id, sameVideoId = true)
+        }
+
+        val wantTitle = normalizeRecordingField(song.title)
+        val wantArtist = normalizeRecordingField(song.artist)
+        if (wantTitle.isEmpty() || wantArtist.isEmpty()) return null
+        if (song.durationText.durationMillis() <= 0L) return null
+
+        val candidates: Iterable<String> = recordingIndex?.get("$wantTitle|$wantArtist") ?: metadata.keys
+        for (otherId in candidates) {
+            if (otherId == id) continue
+            val meta = metadata[otherId] ?: continue
+            if (recordingIndex == null) {
+                if (normalizeRecordingField(meta.title) != wantTitle) continue
+                if (normalizeRecordingField(meta.artist) != wantArtist) continue
+            }
+            if (!recordingDurationsMatch(song.durationText, meta.durationText)) continue
+            val otherCopy = copies[otherId].orEmpty().firstOrNull { copy ->
+                matchesStorageLocation(copy.uri, mode, customTreeUri) && exists(copy.uri)
+            } ?: continue
+            return ExistingCopyMatch(copy = otherCopy, matchedVideoId = otherId, sameVideoId = false)
+        }
+        return null
+    }
+
+    /**
+     * Links [song] to an already-downloaded file matched by [existingCopy] without writing a
+     * second copy to storage or using network data.
+     */
+    internal fun adoptExistingCopy(
+        song: Song,
+        match: ExistingCopyMatch,
+        origin: DownloadOrigin? = null,
+    ) {
+        if (match.sameVideoId) return
+        val matchedMeta = _savedMetadata.value[match.matchedVideoId]
+        remember(
+            asked = song,
+            fetched = song,
+            uri = match.copy.uri.toUri(),
+            downloadFormat = matchedMeta?.downloadFormat,
+            artworkUri = matchedMeta?.thumbnailUrl,
+            relativeFolder = match.copy.relativeFolder,
+            collectionId = origin?.collectionId,
+        )
+    }
+
     /** Every saved file URI across all copies and legacy entries. */
     fun allSavedUris(): Set<String> {
         val uris = HashSet<String>(_saved.value.values)
@@ -410,8 +521,17 @@ object Downloads {
     private fun enqueueNow(app: Context, song: Song, from: String?, origin: DownloadOrigin?) {
         val id = song.videoId
         val targetFolder = targetFolderFor(song, origin)
-        // A track already on disk in this destination folder is never re-queued.
-        if (copyInFolder(id, targetFolder, _savedCopies.value) { DownloadStore.exists(app, it.toUri()) } != null) return
+        // A track already on disk in any folder under the active storage location is never
+        // re-downloaded; if it matched under a different YouTube ID, alias it directly.
+        existingCopy(
+            song = song,
+            preferredFolder = targetFolder,
+            copies = _savedCopies.value,
+            metadata = _savedMetadata.value,
+        ) { DownloadStore.exists(app, it.toUri()) }?.let { match ->
+            adoptExistingCopy(song, match, origin)
+            return
+        }
         // A copy straight out of the song cache spends no data, so the Wi-Fi
         // rule has nothing to say about it.
         if (!AppSettings.downloadsAllowedNow && !servableFromCache(id)) {
@@ -658,24 +778,43 @@ object Downloads {
     suspend fun delete(context: Context, videoId: String): Boolean =
         delete(context, videoId, uri = null)
 
+    /** Whether any saved videoId other than [videoId] still references [uri]. */
+    internal fun isUriSharedWithOtherVideoId(
+        videoId: String,
+        uri: String,
+        copies: Map<String, List<SavedCopy>> = _savedCopies.value,
+        saved: Map<String, String> = _saved.value,
+    ): Boolean {
+        for ((otherId, list) in copies) {
+            if (otherId != videoId && list.any { it.uri == uri }) return true
+        }
+        for ((otherId, savedUri) in saved) {
+            if (otherId != videoId && savedUri == uri) return true
+        }
+        return false
+    }
+
     /** Delete one copy (when [uri] is given) or all copies saved for [videoId]. */
     suspend fun delete(context: Context, videoId: String, uri: String?): Boolean = withContext(Dispatchers.IO) {
         if (uri != null) {
-            val deleted = DownloadStore.delete(context, uri.toUri())
-            forgetCopy(videoId, uri)
+            val shared = isUriSharedWithOtherVideoId(videoId, uri)
+            val deleted = if (shared) true else DownloadStore.delete(context, uri.toUri())
+            forgetCopy(videoId, uri, removeAcrossAllIds = !shared)
             return@withContext deleted
         }
         val copies = _savedCopies.value[videoId].orEmpty()
         if (copies.isNotEmpty()) {
             var any = false
             copies.forEach { copy ->
-                if (DownloadStore.delete(context, copy.uri.toUri())) any = true
+                val shared = isUriSharedWithOtherVideoId(videoId, copy.uri)
+                if (shared || DownloadStore.delete(context, copy.uri.toUri())) any = true
             }
             forget(videoId)
             return@withContext any
         }
-        val singleUri = _saved.value[videoId]?.toUri() ?: return@withContext false
-        val deleted = DownloadStore.delete(context, singleUri)
+        val singleUriStr = _saved.value[videoId] ?: return@withContext false
+        val shared = isUriSharedWithOtherVideoId(videoId, singleUriStr)
+        val deleted = if (shared) true else DownloadStore.delete(context, singleUriStr.toUri())
         forget(videoId)
         deleted
     }
@@ -687,24 +826,49 @@ object Downloads {
         )
     }
 
-    private fun forgetCopy(videoId: String, uri: String) {
+    private fun forgetCopy(videoId: String, uri: String, removeAcrossAllIds: Boolean = false) {
         record(
             copies = { current ->
-                val list = current[videoId].orEmpty().filterNot { it.uri == uri }
-                if (list.isEmpty()) current - videoId else current + (videoId to list)
+                if (!removeAcrossAllIds) {
+                    val list = current[videoId].orEmpty().filterNot { it.uri == uri }
+                    if (list.isEmpty()) current - videoId else current + (videoId to list)
+                } else {
+                    val updated = LinkedHashMap<String, List<SavedCopy>>(current.size)
+                    current.forEach { (id, list) ->
+                        val filtered = list.filterNot { it.uri == uri }
+                        if (filtered.isNotEmpty()) updated[id] = filtered
+                    }
+                    updated
+                }
             },
             meta = { current ->
-                val remaining = _savedCopies.value[videoId].orEmpty().filterNot { it.uri == uri }
-                val primary = remaining.firstOrNull()
-                if (primary == null) {
-                    current - videoId
-                } else {
-                    val existing = current[videoId]
-                    if (existing != null && existing.uri == uri) {
-                        current + (videoId to existing.copy(uri = primary.uri))
+                val copiesAfter = _savedCopies.value
+                if (!removeAcrossAllIds) {
+                    val remaining = copiesAfter[videoId].orEmpty().filterNot { it.uri == uri }
+                    val primary = remaining.firstOrNull()
+                    if (primary == null) {
+                        current - videoId
                     } else {
-                        current
+                        val existing = current[videoId]
+                        if (existing != null && existing.uri == uri) {
+                            current + (videoId to existing.copy(uri = primary.uri))
+                        } else {
+                            current
+                        }
                     }
+                } else {
+                    val updated = LinkedHashMap<String, SavedSongMetadata>(current.size)
+                    current.forEach { (id, entry) ->
+                        val remaining = copiesAfter[id].orEmpty().filterNot { it.uri == uri }
+                        val primary = remaining.firstOrNull()
+                        when {
+                            id == videoId && primary == null -> Unit
+                            entry.uri == uri && primary == null -> Unit
+                            entry.uri == uri && primary != null -> updated[id] = entry.copy(uri = primary.uri)
+                            else -> updated[id] = entry
+                        }
+                    }
+                    updated
                 }
             },
         )
@@ -803,20 +967,56 @@ object Downloads {
     suspend fun deleteCollection(context: Context, id: String): Boolean {
         if (id == com.music.bitchord.data.YtMusicRepository.LIKED_MUSIC) AppSettings.setDownloadLikedSongs(false)
         val record = _collections.value[id]
-        val legacyOnly = tracksOnlyIn(id, _collections.value, _saved.value).toSet()
+        val protectedUris = otherCollectionUris(id, _collections.value, _saved.value, _savedCopies.value)
         var any = false
         record?.videoIds.orEmpty().forEach { videoId ->
-            val ownedCopies = _savedCopies.value[videoId].orEmpty().filter { it.collectionId == id }
+            val allCopies = _savedCopies.value[videoId].orEmpty()
+            val ownedCopies = allCopies.filter { it.collectionId == id }
             if (ownedCopies.isNotEmpty()) {
                 ownedCopies.forEach { copy ->
-                    if (delete(context, videoId, copy.uri)) any = true
+                    if (copy.uri in protectedUris) {
+                        // Another collection still references this exact file: unlink only this collection's record.
+                        forgetCopy(videoId, copy.uri, removeAcrossAllIds = false)
+                    } else if (delete(context, videoId, copy.uri)) {
+                        any = true
+                    }
                 }
-            } else if (videoId in legacyOnly) {
-                if (delete(context, videoId)) any = true
+            } else if (allCopies.isEmpty()) {
+                // Legacy pre-SavedCopy entry without per-collection metadata (never touch standalone collectionId=null SavedCopies).
+                val primaryUri = _saved.value[videoId]
+                if (primaryUri != null && primaryUri !in protectedUris) {
+                    if (delete(context, videoId)) any = true
+                }
             }
         }
         forgetCollection(id)
         return any
+    }
+
+    /** Every file URI referenced by any downloaded collection other than [excludingId] (excluding copies owned solely by [excludingId]). */
+    internal fun otherCollectionUris(
+        excludingId: String,
+        collections: Map<String, SavedCollection>,
+        saved: Map<String, String>,
+        copies: Map<String, List<SavedCopy>>,
+    ): Set<String> {
+        val otherIds = collections.values
+            .filter { it.id != excludingId }
+            .flatMapTo(HashSet()) { it.videoIds }
+        val uris = HashSet<String>(otherIds.size)
+        otherIds.forEach { vid ->
+            val vidCopies = copies[vid].orEmpty()
+            val nonExcludedCopies = vidCopies.filter { it.collectionId != excludingId }
+            if (nonExcludedCopies.isNotEmpty()) {
+                nonExcludedCopies.forEach { uris += it.uri }
+            } else if (vidCopies.isNotEmpty()) {
+                // Another collection shares a single deduplicated file originally tagged with excludingId.
+                vidCopies.forEach { uris += it.uri }
+            } else {
+                saved[vid]?.let(uris::add)
+            }
+        }
+        return uris
     }
 
     /**
@@ -1352,12 +1552,24 @@ object Downloads {
         val quality = AppSettings.downloadQuality.value
         val targetFolder = targetFolderFor(track, origin)
 
-        // Record-first duplicate check: changing the template never forces
-        // re-downloading a song that already has a valid copy in this folder.
-        copyInFolder(song.videoId, targetFolder, _savedCopies.value) {
-            DownloadStore.exists(context, it.toUri())
-        }?.let { existingCopy ->
-            return@withContext Prepared(song.videoId, track, route = null, alreadyAt = existingCopy.uri.toUri())
+        // Record-first duplicate check: never re-download a song that already has a valid copy
+        // anywhere under the active storage location (same ID or same recording).
+        existingCopy(
+            song = song,
+            preferredFolder = targetFolder,
+            copies = _savedCopies.value,
+            metadata = _savedMetadata.value,
+        ) { DownloadStore.exists(context, it.toUri()) }?.let { match ->
+            return@withContext Prepared(
+                videoId = song.videoId,
+                track = track,
+                route = null,
+                alreadyAt = match.copy.uri.toUri(),
+                alreadyFolder = match.copy.relativeFolder,
+                alreadyFormat = _savedMetadata.value[match.matchedVideoId]?.downloadFormat,
+                alreadyArtwork = _savedMetadata.value[match.matchedVideoId]?.thumbnailUrl,
+                alreadySameVideoId = match.sameVideoId,
+            )
         }
 
         LOSSLESS_EXTENSIONS.firstNotNullOfOrNull { extension ->
@@ -1413,6 +1625,10 @@ object Downloads {
         val route: Route?,
         /** A file already in Music that is this download, if there is one. */
         val alreadyAt: Uri?,
+        val alreadyFolder: String? = null,
+        val alreadyFormat: String? = null,
+        val alreadyArtwork: String? = null,
+        val alreadySameVideoId: Boolean = false,
     )
 
     /**
@@ -1441,10 +1657,21 @@ object Downloads {
         val track = plan.track
         val targetFolder = targetFolderFor(track, origin)
 
-        // Already there from a previous run the record lost track of — adopt it
-        // rather than writing a second copy beside it.
+        // Already there from a previous run or another folder — adopt it
+        // rather than writing a second copy beside it. When the same videoId
+        // already owns the copy, keep its original collection ownership intact.
         plan.alreadyAt?.let { uri ->
-            remember(song, track, uri, relativeFolder = targetFolder, collectionId = origin?.collectionId)
+            if (!plan.alreadySameVideoId) {
+                remember(
+                    asked = song,
+                    fetched = track,
+                    uri = uri,
+                    downloadFormat = plan.alreadyFormat,
+                    artworkUri = plan.alreadyArtwork,
+                    relativeFolder = plan.alreadyFolder ?: targetFolder,
+                    collectionId = origin?.collectionId,
+                )
+            }
             DownloadSession.done(id)
             clear(id)
             return

@@ -60,6 +60,22 @@
         <item quantity="one">%1$d एल्बम</item>
         <item quantity="other">%1$d एल्बम</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="one">%1$d फ़ोल्डर</item>
+        <item quantity="other">%1$d फ़ोल्डर</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="one">%1$d प्लेलिस्ट</item>
+        <item quantity="other">%1$d प्लेलिस्ट</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="one">%1$d शैली</item>
+        <item quantity="other">%1$d शैलियाँ</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="one">%1$d वर्ष</item>
+        <item quantity="other">%1$d वर्ष</item>
+    </plurals>
     <string name="songs">गाने</string>
     <string name="artists">कलाकार</string>
     <string name="albums">एल्बम</string>
@@ -154,6 +170,13 @@
     <string name="export_data_subtitle">सेटिंग्स और सुनने का इतिहास, एक JSON फ़ाइल के रूप में</string>
     <string name="import_data">डेटा इंपोर्ट करें</string>
     <string name="import_data_subtitle">इस डिवाइस की सेटिंग्स और इतिहास बदल देता है</string>
+    <string name="reset_listening_stats">सुनने के आँकड़े रीसेट करें</string>
+    <string name="reset_listening_stats_subtitle">इस डिवाइस पर सहेजे गए सभी Replay आँकड़े साफ़ करता है</string>
+    <string name="reset_listening_stats_title">सुनने के आँकड़े रीसेट करें?</string>
+    <string name="reset_listening_stats_warning">यह इस डिवाइस पर सहेजे गए सभी ReChord Replay आँकड़े स्थायी रूप से मिटा देगा। आपके गाने, प्लेलिस्ट और सेटिंग्स सुरक्षित रहेंगी।</string>
+    <string name="reset_listening_stats_include_local">लोकल संगीत प्ले इतिहास भी रीसेट करें</string>
+    <string name="reset_listening_stats_confirm">रीसेट करें</string>
+    <string name="reset_listening_stats_done">सुनने के आँकड़े रीसेट हो गए</string>
     <string name="import_backup_title">बैकअप इंपोर्ट करें?</string>
     <string name="choose_file">फ़ाइल चुनें</string>
     <string name="top_artists">टॉप कलाकार</string>
@@ -393,9 +416,6 @@
         <item quantity="other">लॉग कॉपी किया गया · %1$d लाइनें</item>
     </plurals>
     <string name="integrate_spotify_canvas">Spotify Canvas सेट अप करें</string>
-    <string name="lastfm_login">Last.fm लॉगिन</string>
-    <string name="lastfm_login_description">स्क्रॉबलिंग चालू करने के लिए अपने Last.fm खाते से साइन इन करें।</string>
-    <string name="lastfm_now_playing_subtitle">आप जो सुन रहे हैं उससे Last.fm अपडेट करें</string>
     <string name="lead_with_song">गाने को आगे रखें</string>
     <string name="lead_with_song_subtitle">कलाकार की जगह शीर्षक को बोल्ड लाइन पर रखता है</string>
     <string name="like">पसंद</string>
@@ -403,10 +423,6 @@
     <string name="listenbrainz_token_description">स्क्रॉबलिंग चालू करने के लिए अपना ListenBrainz यूज़र टोकन पेस्ट करें।</string>
     <string name="listening_history">सुनने का इतिहास</string>
     <string name="lyrics_sources_order">स्रोतों का क्रम बदलने के लिए उन्हें खींचें। समान रूप से उपयुक्त गीतों में क्रम से चुनाव होता है।</string>
-    <string name="max_delay">अधिकतम देरी</string>
-    <string name="max_delay_subtitle">सेकंड में अधिकतम स्क्रॉबल देरी</string>
-    <string name="min_song_duration">गाने की न्यूनतम अवधि</string>
-    <string name="min_song_duration_subtitle">इससे छोटे गाने स्क्रॉबल नहीं होंगे</string>
     <string name="monthly_listeners">%1$s मासिक श्रोता</string>
     <string name="name">नाम</string>
     <string name="no_playlists_yet">अभी तक कोई प्लेलिस्ट नहीं है। एक बनाने के लिए ऊपर दी गई पंक्ति का इस्तेमाल करें।</string>
@@ -443,11 +459,6 @@
     <string name="save_name">नाम सेव करें</string>
     <string name="saved_to_downloads">डाउनलोड्स में सेव किया गया</string>
     <string name="saved_to_youtube_music_account">आपके YouTube Music खाते में सेव किया गया</string>
-    <string name="scrobble_delay">स्क्रॉबल देरी</string>
-    <string name="scrobble_delay_subtitle">गाने में कितनी देर बाद उसे स्क्रॉबल करना है</string>
-    <string name="scrobble_timing">स्क्रॉबल टाइमिंग</string>
-    <string name="scrobble_tracks">ट्रैक स्क्रॉबल करें</string>
-    <string name="scrobble_tracks_subtitle">अपनी Last.fm टाइमलाइन पर प्ले लॉग करें</string>
     <string name="scrobbling_footer">अपनी सुनी चीज़ों को Last.fm और ListenBrainz पर स्क्रॉबल करें।</string>
     <string name="scrobbling_paused_footer">इस रिलीज़ के लिए Last.fm और ListenBrainz को रोक दिया गया है और वे बाद में वापस आएंगे। मौजूदा कनेक्शन सेव रहेंगे।</string>
     <string name="search_this_folder">इस फ़ोल्डर में खोजें</string>
@@ -859,6 +870,8 @@
     <string name="dolby_atmos_subtitle">उपलब्ध होने पर अधिक सराउंड और इमर्सिव संस्करण चलाएं।</string>
 
     <string name="dolby_atmos_unavailable">यह डिवाइस Atmos का समर्थन नहीं करता, गाने सामान्य संस्करण में बजेंगे</string>
+    <string name="force_dolby_atmos">Dolby Atmos जबरन चालू करें</string>
+    <string name="force_dolby_atmos_subtitle">डिवाइस जांच छोड़ें, Bit-Perfect USB को ओवरराइड करें और ऐड-ऑन से Atmos का अनुरोध करें</string>
 
     <string name="export_compatible_downloads">संगत डाउनलोड निर्यात करें</string>
     <string name="sync_downloaded_playlists">प्लेलिस्ट अपडेट रखें</string>
@@ -904,6 +917,8 @@
     <string name="loudness_off_on_speaker_subtitle">फ़ोन के स्पीकर पर चलाते समय लाउडनेस नॉर्मलाइज़ेशन बंद करता है</string>
     <string name="play_resets_shuffle">चलाने से शफ़ल रीसेट होता है</string>
     <string name="play_resets_shuffle_subtitle">बंद: चलाने पर शफ़ल वैसा ही रहता है जैसा आपने छोड़ा था। चालू: एल्बम या प्लेलिस्ट चलाने पर शफ़ल बंद हो जाता है, ताकि वह क्रम से चले।</string>
+    <string name="continue_next_album">अगले एल्बम पर जारी रखें</string>
+    <string name="continue_next_album_subtitle">एल्बम समाप्त होने पर ऑटोप्ले से पहले अपने आप अगला एल्बम चलाएं</string>
     <string name="loudness_target">लक्ष्य लाउडनेस</string>
     <string name="loudness_target_subtitle">कम हेडफ़ोन के लिए ठीक है; ज़्यादा कार या फ़ोन स्पीकर के लिए</string>
     <string name="loudness_target_value">%1$s LUFS</string>
@@ -1125,6 +1140,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">प्रीऐम्प</string>
+    <string name="equalizer_auto_preamp">ऑटो प्रीऐम्प</string>
+    <string name="equalizer_auto_preamp_subtitle">बैंड बढ़ाने पर क्लिपिंग रोकने के लिए स्वचालित रूप से स्तर कम करें</string>
+    <string name="equalizer_limiter">लिमिटर</string>
+    <string name="equalizer_limiter_subtitle">बढ़ी हुई फ़्रीक्वेंसी सीमा से अधिक होने पर आउटपुट विरूपण रोकें</string>
+    <string name="equalizer_save_preset">प्रीसेट के रूप में सहेजें</string>
+    <string name="equalizer_save_preset_title">इक्वलाइज़र प्रीसेट सहेजें</string>
+    <string name="equalizer_preset_name_hint">प्रीसेट का नाम</string>
+    <string name="equalizer_custom_presets">कस्टम प्रीसेट</string>
+    <string name="equalizer_builtin_presets">अंतर्निहित प्रीसेट</string>
+    <string name="equalizer_rename_preset">प्रीसेट का नाम बदलें</string>
 
     <string name="equalizer_balance">Balance</string>
 
@@ -1529,6 +1555,8 @@
     <string name="unlock_feature_lyrics">गीत-बोल की शैलियाँ</string>
     <string name="unlock_feature_vinyl_motion">विनाइल प्लेयर पर टोनआर्म और रिकॉर्ड-ड्रॉप एनिमेशन</string>
     <string name="unlock_feature_colors">विनाइल और Poster नियंत्रणों के लिए एल्बम-आर्ट के रंग</string>
+    <string name="unlock_support_note">ReChord निःशुल्क और ओपन-सोर्स है। यदि आपको इसका उपयोग पसंद आता है, तो आप Buy Me a Coffee पर निरंतर विकास का समर्थन कर सकते हैं।</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">प्लेयर पर लिरिक्स की लाइन छिपाता है</string>
     <string name="show_total_duration">कुल अवधि दिखाएँ</string>
     <string name="show_total_duration_subtitle">बचे हुए समय की जगह गाने की पूरी अवधि दिखाता है</string>
@@ -1698,7 +1726,43 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">पसंद किए गए गानों में जोड़ें</string>
+    <string name="local_tab_genres">शैलियाँ</string>
+    <string name="local_tab_years">वर्ष</string>
+    <string name="local_recently_played">हाल में चलाए गए</string>
+    <string name="local_recently_played_note">हाल में चलाए गए %1$d गाने</string>
+    <string name="local_most_played">सबसे ज़्यादा चलाए गए</string>
+    <string name="local_most_played_note">शीर्ष %1$d सबसे ज़्यादा चलाए गए गाने</string>
+    <string name="local_unknown_genre">अज्ञात शैली</string>
+    <string name="local_unknown_year">अज्ञात वर्ष</string>
+    <string name="sort_artist">कलाकार</string>
+    <string name="sort_album">एल्बम</string>
+    <string name="sort_year_newest">वर्ष (नवीनतम)</string>
+    <string name="sort_year_oldest">वर्ष (सबसे पुराना)</string>
+    <string name="sort_duration_longest">अवधि (सबसे लंबी)</string>
+    <string name="sort_duration_shortest">अवधि (सबसे छोटी)</string>
+    <string name="sort_filename">फ़ाइल नाम</string>
+    <string name="sort_sample_rate">सैंपल दर (उच्चतम)</string>
+    <string name="sort_title">शीर्षक</string>
+    <string name="sort_year">वर्ष</string>
+    <string name="sort_duration">अवधि</string>
+    <string name="sort_sample_rate_label">सैंपल दर</string>
+    <string name="sort_track_count">ट्रैक संख्या</string>
+    <string name="local_disc_header">डिस्क %1$d</string>
+    <string name="local_open_folder">फ़ोल्डर खोलें</string>
+    <string name="export_playlist">प्लेलिस्ट निर्यात करें (.m3u8)</string>
+    <string name="export_playlist_success">“%1$s” निर्यात की गई</string>
+    <string name="export_playlist_failed">प्लेलिस्ट निर्यात नहीं हो सकी</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">एम्बेडेड ReplayGain टैग का उपयोग करके लोकल फ़ाइलों का वॉल्यूम संतुलित करें। Bit-Perfect प्लेबैक के दौरान स्वचालित रूप से बायपास होता है।</string>
+    <string name="replaygain_mode_off">बंद</string>
+    <string name="replaygain_mode_track">ट्रैक</string>
+    <string name="replaygain_mode_album">एल्बम</string>
+    <string name="replaygain_mode_smart">स्मार्ट</string>
+    <string name="replaygain_preamp">ReplayGain प्रीएम्प</string>
+    <string name="replaygain_preamp_subtitle">ReplayGain टैग के साथ लागू अतिरिक्त गेन</string>
+    <string name="replaygain_prevent_clipping">क्लिपिंग रोकें</string>
+    <string name="replaygain_prevent_clipping_subtitle">फ़ाइल का पीक सीमा से अधिक होने पर गेन स्वचालित रूप से कम करें</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>
@@ -1795,4 +1859,35 @@
     <string name="keep_screen_on_off">बंद</string>
     <string name="keep_screen_on_now_playing">अभी चल रहा है</string>
     <string name="keep_screen_on_always">हमेशा</string>
+    <string name="library_scroll_style_title">लाइब्रेरी फ़ास्ट स्क्रॉल</string>
+    <string name="library_scroll_style_subtitle">A–Z अक्षर सूचकांक या निरंतर स्क्रॉल बार में से चुनें</string>
+    <string name="library_scroll_style_alphabet">वर्णमाला (A–Z)</string>
+    <string name="library_scroll_style_bar">स्क्रॉल बार</string>
+    <string name="import_playlist">प्लेलिस्ट आयात करें</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">%1$s आयात किया गया (%3$d में से %2$d ट्रैक)</string>
+    <string name="import_playlist_empty">%1$s में कोई मेल खाने वाला स्थानीय ट्रैक नहीं मिला</string>
+    <string name="import_playlist_failed">प्लेलिस्ट फ़ाइल नहीं पढ़ी जा सकी</string>
+    <string name="local_music_layout">स्थानीय संगीत लेआउट</string>
+    <string name="local_music_layout_subtitle">श्रेणी मेनू ग्रिड या क्लासिक क्षैतिज टैब में से चुनें</string>
+    <string name="local_music_layout_hub">मेनू</string>
+    <string name="local_music_layout_tabs">टैब</string>
+    <string name="local_customize_categories">श्रेणियां कस्टमाइज़ करें</string>
+    <string name="local_customize_categories_subtitle">चुनें कि स्थानीय संगीत में कौन सी श्रेणियां दिखें</string>
+    <string name="local_recently_played_empty">अभी तक कोई हाल ही में चलाया गया गाना नहीं है</string>
+    <string name="local_most_played_empty">अभी तक कोई प्ले इतिहास नहीं है</string>
+    <string name="local_scan_up_to_date">लाइब्रेरी अप टू डेट है (%1$d गाने)</string>
+    <string name="local_scan_added">%1$d गाने जोड़े गए (कुल %2$d)</string>
+    <string name="local_scan_removed">%1$d गाने हटाए गए (कुल %2$d)</string>
+    <string name="local_scan_updated">%1$d जोड़े गए, %2$d हटाए गए (कुल %3$d)</string>
+    <string name="local_exclude_folder">लाइब्रेरी से बाहर करें</string>
+    <string name="local_folder_excluded">%1$s को लाइब्रेरी से बाहर किया गया</string>
+    <string name="local_respect_nomedia_title">.nomedia फ़ोल्डर छोड़ें</string>
+    <string name="local_respect_nomedia_subtitle">स्कैन करते समय .nomedia फ़ाइल वाले फ़ोल्डर अनदेखा करें</string>
+    <string name="app_mode_title">ऐप मोड</string>
+    <string name="app_mode_subtitle">लोकल संगीत के साथ ऑनलाइन स्ट्रीमिंग या केवल लोकल फ़ाइलें चुनें</string>
+    <string name="app_mode_online_local">ऑनलाइन और लोकल</string>
+    <string name="app_mode_local_only">केवल लोकल</string>
+    <string name="playback_fade">प्ले, पॉज़ और स्किप पर फ़ेड</string>
+    <string name="playback_fade_subtitle">ट्रैक शुरू, पॉज़ या बदलने पर वॉल्यूम को धीरे से फ़ेड करता है</string>
 </resources>

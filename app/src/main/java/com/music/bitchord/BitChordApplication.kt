@@ -39,7 +39,6 @@ import com.music.bitchord.playback.OriginalVersion
 import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.innertube.AndroidStreamHooks
 import com.music.bitchord.data.listentogether.ListenTogether
-import com.music.bitchord.data.scrobbling.LastFM
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.SearchHistory
@@ -119,6 +118,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // The per-app language picker, which YouTube Music's `hl` follows.
         // Full tag (zh-Hant / zh-Hans preserved); Innertube maps to hl/gl.
         Innertube.appLanguage = { AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag() }
+        Innertube.configureParseConcurrency(memoryBudget.innertubeParsePermits)
+        com.music.bitchord.data.PlaylistSnapshotCache.configureMemoryLimit(memoryBudget.playlistSnapshotCacheEntries)
+        com.music.bitchord.data.spotify.SpotifySnapshotCache.configureMemoryLimit(memoryBudget.playlistSnapshotCacheEntries)
         migrateScriptOnlyAppLocale()
         LyricsTranslation.cacheDir = cacheDir
         // PlaybackService shares this process, so seeding the cookie here means
@@ -184,11 +186,11 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices.installForegroundPrompt(this)
         ListenTogether.init(this)
         LastPlayed.init(this)
+        com.music.bitchord.data.LocalPlayHistory.init(this)
         BoundedContextPersistence.init(this)
         com.music.bitchord.playback.PartyPersonalQueueStash.init(this)
         OriginalVersion.init(this)
         SpotifyToken.init(this)
-        initLastfm()
         com.music.bitchord.data.presence.AndroidPresence.install(this)
         val versionUpdated = AppSettings.consumeVersionUpdate(BuildConfig.VERSION_CODE)
         // Join the 3 parallel critical workers so playback/resolution/offline
@@ -251,34 +253,51 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
      * Naming a directory alongside it keeps that cache somewhere identifiable
      * rather than in the process's temp dir.
      */
-    private val artworkMemoryCache by lazy {
-        val budget = com.music.bitchord.playback.PlaybackMemoryBudget(
+    private val memoryBudget by lazy {
+        com.music.bitchord.playback.PlaybackMemoryBudget(
             Runtime.getRuntime().maxMemory(),
             getSystemService(ActivityManager::class.java)?.isLowRamDevice == true,
         )
-        MemoryCache.Builder().maxSizeBytes(budget.artworkCacheBytes).build()
+    }
+
+    private val artworkMemoryCache by lazy {
+        MemoryCache.Builder().maxSizeBytes(memoryBudget.artworkCacheBytes).build()
     }
 
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (shouldTrimUiMemory(level)) {
-            trimUiCaches()
+            val backgrounded = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+            trimUiCaches(includeVisualSurfaces = backgrounded)
         } else if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             artworkMemoryCache.trimToSize(artworkMemoryCache.maxSize / 2)
+            com.music.bitchord.ui.player.trimSharedUiPlayerCaches()
         }
     }
 
     @Suppress("DEPRECATION")
     override fun onLowMemory() {
         super.onLowMemory()
-        trimUiCaches()
+        trimUiCaches(includeVisualSurfaces = true)
     }
 
-    private fun trimUiCaches() {
+    private fun trimUiCaches(includeVisualSurfaces: Boolean) {
         artworkMemoryCache.clear()
         com.music.bitchord.ui.theme.clearArtworkAnalysisCache()
         com.music.bitchord.widget.MediaWidgetArt.clear()
+        if (includeVisualSurfaces) {
+            // Only drop live animated-cover stills and widget fallback bitmaps once the UI is
+            // backgrounded (or onLowMemory) so foreground gestures and widgets never flash blank.
+            com.music.bitchord.ui.player.trimSharedUiPlayerCaches()
+            com.music.bitchord.widget.MediaWidget.trimMemory()
+            com.music.bitchord.widget.MediaWidgetPill.trimMemory()
+        }
+        com.music.bitchord.data.LocalGroups.clearCaches()
+        com.music.bitchord.data.LocalLibraryIndex.trimMemory()
+        com.music.bitchord.data.PlaylistSnapshotCache.trimMemory()
+        com.music.bitchord.data.spotify.SpotifySnapshotCache.trimMemory()
+        com.music.bitchord.data.YtMusicRepository.trimMemory()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
@@ -295,6 +314,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                 // Covers filed on the SMB share; anything else falls
                 // through to Coil's own fetchers. See SmbCoverFetcher.
                 add(SmbCoverFetcher.Factory())
+                add(com.music.bitchord.data.LocalArtwork.Keyer())
                 add(com.music.bitchord.data.LocalArtwork.Factory(context))
                 // Artist signatures are usually SVG, which Coil can't
                 // decode without this. See ArtistSignatureRepository.
@@ -334,21 +354,6 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
     private val emulatedGpu: Boolean by lazy {
         listOf("/vendor/lib64", "/vendor/lib", "/system/lib64", "/system/lib")
             .any { java.io.File("$it/egl/libEGL_emulation.so").exists() }
-    }
-
-    private fun initLastfm() {
-        val sessionKey = AppSettings.lastfmSessionKey.value
-        if (sessionKey.isBlank()) return
-        val endpoint = AppSettings.lastfmEndpoint.value.ifBlank { LastFM.DEFAULT_API_ENDPOINT }
-        val apiKey = AppSettings.lastfmApiKey.value.trim()
-        val secret = AppSettings.lastfmSecret.value.trim()
-        if (apiKey.isBlank() || secret.isBlank()) return
-        LastFM.configure(
-            endpoint = endpoint,
-            apiKey = apiKey,
-            secret = secret,
-            sessionKey = sessionKey,
-        )
     }
 
     companion object {

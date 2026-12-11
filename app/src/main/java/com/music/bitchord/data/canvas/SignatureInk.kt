@@ -27,10 +27,13 @@ object SignatureInkTransformation : Transformation() {
     /** Share of paper pixels required before treating the image as a scan. */
     private const val SCAN_WHITE_FRACTION = 0.55f
 
+    /** Defensive cap (~16 MiB IntArray) so an oversized scan can never trigger OOM. */
+    private const val MAX_PIXELS = 4_000_000L
+
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val width = input.width
         val height = input.height
-        if (width <= 0 || height <= 0) return input
+        if (width <= 0 || height <= 0 || width.toLong() * height > MAX_PIXELS) return input
 
         val pixels = IntArray(width * height)
         input.getPixels(pixels, 0, width, 0, 0, width, height)

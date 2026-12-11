@@ -205,6 +205,15 @@ class OutputRoutePlannerTest {
         assertEquals(listOf(24, 32, 16), OutputRoutePlanner.directDepthLadder(24, all, convert = true))
         assertEquals(emptyList<Int>(), OutputRoutePlanner.directDepthLadder(24, setOf(16), convert = false))
         assertEquals(listOf(32, 24), OutputRoutePlanner.directDepthLadder(24, all, false, preferred = listOf(32)))
+        // The output's own containers first.
+        assertEquals(listOf(32, 16, 24), OutputRoutePlanner.directDepthLadder(16, all, false, native = setOf(32)))
+        assertEquals(listOf(32, 24), OutputRoutePlanner.directDepthLadder(24, all, false, native = setOf(32)))
+        assertEquals(listOf(16, 32, 24), OutputRoutePlanner.directDepthLadder(16, all, false, native = setOf(16, 32)))
+        assertEquals(listOf(32, 24), OutputRoutePlanner.directDepthLadder(24, all, false, native = setOf(16, 32)))
+        assertEquals(listOf(24, 32), OutputRoutePlanner.directDepthLadder(24, all, false, native = setOf(16, 24, 32)))
+        assertEquals(listOf(24, 32), OutputRoutePlanner.directDepthLadder(24, all, false, native = emptySet()))
+        // A named device profile still wins.
+        assertEquals(listOf(24, 32), OutputRoutePlanner.directDepthLadder(24, all, false, preferred = listOf(24), native = setOf(32)))
     }
 
     @Test fun convertingDirectPcmWalksTheRankedRates() {

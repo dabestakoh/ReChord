@@ -67,6 +67,17 @@
         android:name="android.permission.READ_PHONE_STATE"
         tools:node="remove" />
 
+    <!-- Android 11+ package visibility for SAF folder & playlist document pickers. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT" />
+            <data android:mimeType="*/*" />
+        </intent>
+    </queries>
+
     <application
         android:name=".BitChordApplication"
         android:allowBackup="true"
@@ -224,6 +235,8 @@
                 <data android:pathPrefix="/browse" />
                 <data android:pathPrefix="/channel" />
                 <data android:pathPrefix="/search" />
+                <data android:pathPrefix="/podcast" />
+                <data android:pathPrefix="/@" />
             </intent-filter>
             <!--
               youtu.be short links, which are a bare video id and nothing else.

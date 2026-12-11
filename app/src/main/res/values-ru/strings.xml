@@ -68,6 +68,30 @@
         <item quantity="many">%1$d альбомов</item>
         <item quantity="other">%1$d альбома</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="one">%1$d папка</item>
+        <item quantity="few">%1$d папки</item>
+        <item quantity="many">%1$d папок</item>
+        <item quantity="other">%1$d папки</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="one">%1$d плейлист</item>
+        <item quantity="few">%1$d плейлиста</item>
+        <item quantity="many">%1$d плейлистов</item>
+        <item quantity="other">%1$d плейлиста</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="one">%1$d жанр</item>
+        <item quantity="few">%1$d жанра</item>
+        <item quantity="many">%1$d жанров</item>
+        <item quantity="other">%1$d жанра</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="one">%1$d год</item>
+        <item quantity="few">%1$d года</item>
+        <item quantity="many">%1$d лет</item>
+        <item quantity="other">%1$d года</item>
+    </plurals>
     <string name="songs">Песни</string>
     <string name="artists">Исполнители</string>
     <string name="albums">Альбомы</string>
@@ -164,6 +188,13 @@
     <string name="export_data_subtitle">Настройки и история прослушивания в одном файле JSON</string>
     <string name="import_data">Импорт данных</string>
     <string name="import_data_subtitle">Заменяет настройки и историю на этом устройстве</string>
+    <string name="reset_listening_stats">Сбросить статистику прослушивания</string>
+    <string name="reset_listening_stats_subtitle">Удаляет всю статистику Replay, сохранённую на этом устройстве</string>
+    <string name="reset_listening_stats_title">Сбросить статистику прослушивания?</string>
+    <string name="reset_listening_stats_warning">Это навсегда удалит всю статистику ReChord Replay, сохранённую на этом устройстве. Ваши треки, плейлисты и настройки останутся нетронутыми.</string>
+    <string name="reset_listening_stats_include_local">Также сбросить историю локальной музыки</string>
+    <string name="reset_listening_stats_confirm">Сбросить</string>
+    <string name="reset_listening_stats_done">Статистика прослушивания сброшена</string>
     <string name="import_backup_title">Импортировать резервную копию?</string>
     <string name="choose_file">Выбрать файл</string>
     <string name="top_artists">Топ исполнителей</string>
@@ -412,9 +443,6 @@
         <item quantity="many">Журнал скопирован · %1$d строк</item>
     </plurals>
     <string name="integrate_spotify_canvas">Настроить Spotify Canvas</string>
-    <string name="lastfm_login">Вход в Last.fm</string>
-    <string name="lastfm_login_description">Войдите в свой аккаунт Last.fm, чтобы включить скробблинг.</string>
-    <string name="lastfm_now_playing_subtitle">Обновляет Last.fm информацией о том, что вы сейчас слушаете</string>
     <string name="lead_with_song">Сначала песня</string>
     <string name="lead_with_song_subtitle">Помещает название на жирную строку вместо исполнителя</string>
     <string name="like">Нравится</string>
@@ -422,10 +450,6 @@
     <string name="listenbrainz_token_description">Вставьте токен пользователя ListenBrainz, чтобы включить скробблинг.</string>
     <string name="listening_history">История прослушивания</string>
     <string name="lyrics_sources_order">Перетащите источники, чтобы изменить порядок. Порядок определяет выбор между одинаково подходящими текстами.</string>
-    <string name="max_delay">Максимальная задержка</string>
-    <string name="max_delay_subtitle">Максимальная задержка скробблинга в секундах</string>
-    <string name="min_song_duration">Минимальная длительность песни</string>
-    <string name="min_song_duration_subtitle">Более короткие песни не будут скробблиться</string>
     <string name="monthly_listeners">%1$s слушателей в месяц</string>
     <string name="name">Название</string>
     <string name="no_playlists_yet">Пока нет плейлистов. Используйте строку выше, чтобы создать новый.</string>
@@ -462,11 +486,6 @@
     <string name="save_name">Сохранить название</string>
     <string name="saved_to_downloads">Сохранено в Загрузки</string>
     <string name="saved_to_youtube_music_account">Сохранено в вашем аккаунте YouTube Music</string>
-    <string name="scrobble_delay">Задержка скробблинга</string>
-    <string name="scrobble_delay_subtitle">Насколько далеко в песню скробблить</string>
-    <string name="scrobble_timing">Время скробблинга</string>
-    <string name="scrobble_tracks">Скробблить треки</string>
-    <string name="scrobble_tracks_subtitle">Записывать прослушивания в вашу ленту Last.fm</string>
     <string name="scrobbling_footer">Отправляйте свои прослушивания в Last.fm и ListenBrainz.</string>
     <string name="scrobbling_paused_footer">Last.fm и ListenBrainz приостановлены для этого релиза и вернутся позже. Существующие подключения остаются сохранёнными.</string>
     <string name="search_this_folder">Искать в этой папке</string>
@@ -887,6 +906,8 @@
     <string name="dolby_atmos_subtitle">Воспроизводит более объемный объемный звук, если доступно.</string>
 
     <string name="dolby_atmos_unavailable">Это устройство не поддерживает Atmos, треки будут играть в обычном формате</string>
+    <string name="force_dolby_atmos">Принудительно включить Dolby Atmos</string>
+    <string name="force_dolby_atmos_subtitle">Пропустить проверку устройства, отключить Bit-Perfect USB и запрашивать Atmos у дополнений</string>
 
     <string name="export_compatible_downloads">Экспорт совместимых загрузок</string>
     <string name="sync_downloaded_playlists">Обновлять плейлисты</string>
@@ -932,6 +953,8 @@
     <string name="loudness_off_on_speaker_subtitle">Отключает нормализацию громкости при воспроизведении через динамик телефона</string>
     <string name="play_resets_shuffle">Играть сбрасывает перемешивание</string>
     <string name="play_resets_shuffle_subtitle">Выключено: «Играть» сохраняет перемешивание как есть. Включено: запуск альбома или плейлиста выключает перемешивание, и треки идут по порядку.</string>
+    <string name="continue_next_album">Переходить к следующему альбому</string>
+    <string name="continue_next_album_subtitle">По окончании альбома автоматически включать следующий перед автовоспроизведением</string>
     <string name="loudness_target">Целевая громкость</string>
     <string name="loudness_target_subtitle">Тише — для наушников; громче — для машины или динамика телефона</string>
     <string name="loudness_target_value">%1$s LUFS</string>
@@ -1153,6 +1176,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">Предусилитель</string>
+    <string name="equalizer_auto_preamp">Автопредусилитель</string>
+    <string name="equalizer_auto_preamp_subtitle">Автоматически снижает уровень для защиты от клиппинга при усилении полос</string>
+    <string name="equalizer_limiter">Лимитер</string>
+    <string name="equalizer_limiter_subtitle">Предотвращает искажения при превышении полной шкалы усиленными частотами</string>
+    <string name="equalizer_save_preset">Сохранить как пресет</string>
+    <string name="equalizer_save_preset_title">Сохранить пресет эквалайзера</string>
+    <string name="equalizer_preset_name_hint">Название пресета</string>
+    <string name="equalizer_custom_presets">Пользовательские пресеты</string>
+    <string name="equalizer_builtin_presets">Встроенные пресеты</string>
+    <string name="equalizer_rename_preset">Переименовать пресет</string>
 
     <string name="equalizer_balance">Balance</string>
 
@@ -1561,6 +1595,8 @@
     <string name="unlock_feature_lyrics">Стили текстов</string>
     <string name="unlock_feature_vinyl_motion">Анимация тонарма и опускания пластинки в виниловом плеере</string>
     <string name="unlock_feature_colors">Цвета обложки альбома для элементов управления Vinyl и Poster</string>
+    <string name="unlock_support_note">ReChord — бесплатное приложение с открытым исходным кодом. Если оно вам нравится, вы можете поддержать дальнейшую разработку на Buy Me a Coffee.</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">Скрывает строку текста в плеере</string>
     <string name="show_total_duration">Показывать общую длительность</string>
     <string name="show_total_duration_subtitle">Показывает полную длительность трека вместо оставшегося времени</string>
@@ -1742,7 +1778,43 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">Добавить в Понравившиеся треки</string>
+    <string name="local_tab_genres">Жанры</string>
+    <string name="local_tab_years">Годы</string>
+    <string name="local_recently_played">Недавно воспроизведённые</string>
+    <string name="local_recently_played_note">Последние воспроизведённые треки: %1$d</string>
+    <string name="local_most_played">Часто воспроизводимые</string>
+    <string name="local_most_played_note">Топ %1$d самых популярных треков</string>
+    <string name="local_unknown_genre">Неизвестный жанр</string>
+    <string name="local_unknown_year">Неизвестный год</string>
+    <string name="sort_artist">Исполнитель</string>
+    <string name="sort_album">Альбом</string>
+    <string name="sort_year_newest">Год (сначала новые)</string>
+    <string name="sort_year_oldest">Год (сначала старые)</string>
+    <string name="sort_duration_longest">Длительность (дольше)</string>
+    <string name="sort_duration_shortest">Длительность (короче)</string>
+    <string name="sort_filename">Имя файла</string>
+    <string name="sort_sample_rate">Частота дискретизации (выше)</string>
+    <string name="sort_title">Название</string>
+    <string name="sort_year">Год</string>
+    <string name="sort_duration">Длительность</string>
+    <string name="sort_sample_rate_label">Частота дискретизации</string>
+    <string name="sort_track_count">Количество треков</string>
+    <string name="local_disc_header">Диск %1$d</string>
+    <string name="local_open_folder">Открыть папку</string>
+    <string name="export_playlist">Экспорт плейлиста (.m3u8)</string>
+    <string name="export_playlist_success">Плейлист «%1$s» экспортирован</string>
+    <string name="export_playlist_failed">Не удалось экспортировать плейлист</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">Нормализация громкости локальных файлов по встроенным тегам ReplayGain. Автоматически отключается в режиме Bit-Perfect.</string>
+    <string name="replaygain_mode_off">Выкл.</string>
+    <string name="replaygain_mode_track">Трек</string>
+    <string name="replaygain_mode_album">Альбом</string>
+    <string name="replaygain_mode_smart">Умный</string>
+    <string name="replaygain_preamp">Предусиление ReplayGain</string>
+    <string name="replaygain_preamp_subtitle">Дополнительное усиление вместе с тегами ReplayGain</string>
+    <string name="replaygain_prevent_clipping">Предотвращать клиппинг</string>
+    <string name="replaygain_prevent_clipping_subtitle">Автоматически снижать усиление, если пик файла превышает максимум</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>
@@ -1839,4 +1911,35 @@
     <string name="keep_screen_on_off">Выкл</string>
     <string name="keep_screen_on_now_playing">Сейчас играет</string>
     <string name="keep_screen_on_always">Всегда</string>
+    <string name="library_scroll_style_title">Быстрая прокрутка библиотеки</string>
+    <string name="library_scroll_style_subtitle">Выберите буквенный указатель A–Z или непрерывную полосу прокрутки</string>
+    <string name="library_scroll_style_alphabet">Алфавит (A–Z)</string>
+    <string name="library_scroll_style_bar">Полоса прокрутки</string>
+    <string name="import_playlist">Импорт плейлиста</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">Импортировано %1$s (%2$d из %3$d треков)</string>
+    <string name="import_playlist_empty">Подходящие локальные треки в %1$s не найдены</string>
+    <string name="import_playlist_failed">Не удалось прочитать файл плейлиста</string>
+    <string name="local_music_layout">Вид «Локальной музыки»</string>
+    <string name="local_music_layout_subtitle">Выберите сетку меню категорий или классические горизонтальные вкладки</string>
+    <string name="local_music_layout_hub">Меню</string>
+    <string name="local_music_layout_tabs">Вкладки</string>
+    <string name="local_customize_categories">Настроить категории</string>
+    <string name="local_customize_categories_subtitle">Выберите, какие категории показывать в «Локальной музыке»</string>
+    <string name="local_recently_played_empty">Нет недавно прослушанных треков</string>
+    <string name="local_most_played_empty">История воспроизведения пока пуста</string>
+    <string name="local_scan_up_to_date">Медиатека актуальна (%1$d треков)</string>
+    <string name="local_scan_added">Добавлено %1$d треков (всего %2$d)</string>
+    <string name="local_scan_removed">Удалено %1$d треков (всего %2$d)</string>
+    <string name="local_scan_updated">Добавлено %1$d, удалено %2$d (всего %3$d)</string>
+    <string name="local_exclude_folder">Исключить из медиатеки</string>
+    <string name="local_folder_excluded">Папка %1$s исключена из медиатеки</string>
+    <string name="local_respect_nomedia_title">Пропускать папки .nomedia</string>
+    <string name="local_respect_nomedia_subtitle">Игнорировать папки с файлом .nomedia при сканировании</string>
+    <string name="app_mode_title">Режим приложения</string>
+    <string name="app_mode_subtitle">Выберите онлайн-стриминг с локальной музыкой или только локальные файлы</string>
+    <string name="app_mode_online_local">Онлайн и локально</string>
+    <string name="app_mode_local_only">Только локально</string>
+    <string name="playback_fade">Плавное затухание при воспроизведении, паузе и переключении</string>
+    <string name="playback_fade_subtitle">Плавно изменяет громкость при запуске, паузе или переключении треков</string>
 </resources>

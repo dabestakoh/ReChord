@@ -64,6 +64,22 @@
         <item quantity="one">%1$d albüm</item>
         <item quantity="other">%1$d albüm</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="one">%1$d klasör</item>
+        <item quantity="other">%1$d klasör</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="one">%1$d çalma listesi</item>
+        <item quantity="other">%1$d çalma listesi</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="one">%1$d tür</item>
+        <item quantity="other">%1$d tür</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="one">%1$d yıl</item>
+        <item quantity="other">%1$d yıl</item>
+    </plurals>
     <string name="songs">Şarkılar</string>
     <string name="artists">Sanatçılar</string>
     <string name="albums">Albümler</string>
@@ -167,6 +183,13 @@
     <string name="export_data_subtitle">Ayarlar ve dinleme geçmişi, tek bir JSON dosyası olarak</string>
     <string name="import_data">Verileri içe aktar</string>
     <string name="import_data_subtitle">Bu cihazdaki ayarları ve geçmişi değiştirir</string>
+    <string name="reset_listening_stats">Dinleme istatistiklerini sıfırla</string>
+    <string name="reset_listening_stats_subtitle">Bu cihazda saklanan tüm Replay istatistiklerini temizler</string>
+    <string name="reset_listening_stats_title">Dinleme istatistikleri sıfırlansın mı?</string>
+    <string name="reset_listening_stats_warning">Bu işlem, bu cihazda saklanan tüm ReChord Replay dinleme istatistiklerini kalıcı olarak siler. Şarkılarınız, çalma listeleriniz ve ayarlarınız etkilenmez.</string>
+    <string name="reset_listening_stats_include_local">Yerel müzik oynatma geçmişini de sıfırla</string>
+    <string name="reset_listening_stats_confirm">Sıfırla</string>
+    <string name="reset_listening_stats_done">Dinleme istatistikleri sıfırlandı</string>
     <string name="import_backup_title">Bir yedek içe aktarılsın mı?</string>
     <string name="choose_file">Dosya seç</string>
     <string name="top_artists">En çok dinlenen sanatçılar</string>
@@ -420,9 +443,6 @@
         <item quantity="other">Günlük kopyalandı · %1$d satır</item>
     </plurals>
     <string name="integrate_spotify_canvas">Spotify Canvas\'ı kur</string>
-    <string name="lastfm_login">Last.fm girişi</string>
-    <string name="lastfm_login_description">Scrobbling\'i etkinleştirmek için Last.fm hesabınızla giriş yapın.</string>
-    <string name="lastfm_now_playing_subtitle">Last.fm\'i ne dinlediğinle güncelle</string>
     <string name="scrobble_primary_artist_only">Yalnızca birincil sanatçıyı scrobble et</string>
     <string name="scrobble_primary_artist_only_subtitle">Bir parçanın birden fazla sanatçısı olduğunda ilk sanatçıyı kullan</string>
     <string name="lead_with_song">Şarkıyla başla</string>
@@ -432,10 +452,6 @@
     <string name="listenbrainz_token_description">Scrobbling\'i etkinleştirmek için ListenBrainz kullanıcı belirtecinizi yapıştırın.</string>
     <string name="listening_history">Dinleme geçmişi</string>
     <string name="lyrics_sources_order">Kaynakları yeniden sıralamak için sürükleyin. Eşit derecede uygun şarkı sözlerinde sıra belirleyicidir.</string>
-    <string name="max_delay">Maksimum gecikme</string>
-    <string name="max_delay_subtitle">Saniye cinsinden maksimum scrobble gecikmesi</string>
-    <string name="min_song_duration">Minimum şarkı süresi</string>
-    <string name="min_song_duration_subtitle">Daha kısa şarkılar scrobble edilmez</string>
     <string name="monthly_listeners">%1$s aylık dinleyici</string>
     <string name="name">Ad</string>
     <string name="no_playlists_yet">Henüz çalma listesi yok. Bir tane oluşturmak için yukarıdaki satırı kullan.</string>
@@ -472,11 +488,6 @@
     <string name="save_name">Adı kaydet</string>
     <string name="saved_to_downloads">İndirilenlere kaydedildi</string>
     <string name="saved_to_youtube_music_account">YouTube Music hesabına kaydedildi</string>
-    <string name="scrobble_delay">Scrobble gecikmesi</string>
-    <string name="scrobble_delay_subtitle">Bir şarkının ne kadarı çalındığında scrobble edileceği</string>
-    <string name="scrobble_timing">Scrobble zamanlaması</string>
-    <string name="scrobble_tracks">Parçaları scrobble et</string>
-    <string name="scrobble_tracks_subtitle">Çalmaları Last.fm zaman çizelgenize kaydet</string>
     <string name="scrobbling_footer">Dinlediklerini Last.fm ve ListenBrainz\'e scrobble et.</string>
     <string name="scrobbling_paused_footer">Last.fm ve ListenBrainz bu sürüm için duraklatıldı ve daha sonra geri dönecek. Mevcut bağlantılar kayıtlı kalır.</string>
     <string name="search_this_folder">Bu klasörde ara</string>
@@ -855,6 +866,8 @@
     <string name="dolby_atmos_subtitle">Varsa parçanın daha etkileyici surround versiyonunu oynatır.</string>
 
     <string name="dolby_atmos_unavailable">Bu cihaz Atmos\'u desteklemiyor, parçalar normal versiyonda çalınacak</string>
+    <string name="force_dolby_atmos">Dolby Atmos\'u Zorla Aç</string>
+    <string name="force_dolby_atmos_subtitle">Cihaz kontrolünü atla, Bit-Perfect USB\'yi geçersiz kıl ve eklentilerden Atmos iste</string>
 
     <string name="export_compatible_downloads">Uyumlu indirmeleri dışa aktar</string>
     <string name="sync_downloaded_playlists">Çalma listelerini güncel tut</string>
@@ -885,6 +898,8 @@
     <string name="loudness_off_on_speaker_subtitle">Telefon hoparlöründe çalarken ses düzeyi normalleştirmeyi kapatır</string>
     <string name="play_resets_shuffle">Çal, karışık çalmayı sıfırlar</string>
     <string name="play_resets_shuffle_subtitle">Kapalı: Çal, karışık çalmayı bıraktığın gibi tutar. Açık: albüm veya çalma listesi çalmak karışık çalmayı kapatır, böylece sırayla çalar.</string>
+    <string name="continue_next_album">Sonraki albüme devam et</string>
+    <string name="continue_next_album_subtitle">Albüm bittiğinde Otomatik Oynatma\'dan önce sonraki albümü otomatik oynatır</string>
     <string name="loudness_target">Hedef ses yüksekliği</string>
     <string name="loudness_target_subtitle">Daha düşük kulaklığa, daha yüksek araba veya telefon hoparlörüne uygundur</string>
     <string name="loudness_target_value">%1$s LUFS</string>
@@ -1080,6 +1095,17 @@
     <string name="equalizer_bands_footer">Bir bandı oynattığınızda ön ayar devre dışı kalır ve eğri size özel olur.</string>
 
     <string name="equalizer_reset">Tüm bantları sıfırla</string>
+    <string name="equalizer_preamp">Preamp</string>
+    <string name="equalizer_auto_preamp">Otomatik preamp</string>
+    <string name="equalizer_auto_preamp_subtitle">Bantları yükseltirken kırpılmayı önlemek için kazancı otomatik düşürür</string>
+    <string name="equalizer_limiter">Sınırlayıcı</string>
+    <string name="equalizer_limiter_subtitle">Yükseltilen frekanslar tam ölçeği aştığında bozulmayı önler</string>
+    <string name="equalizer_save_preset">Ön ayar olarak kaydet</string>
+    <string name="equalizer_save_preset_title">Ekolayzır ön ayarını kaydet</string>
+    <string name="equalizer_preset_name_hint">Ön ayar adı</string>
+    <string name="equalizer_custom_presets">Özel ön ayarlar</string>
+    <string name="equalizer_builtin_presets">Yerleşik ön ayarlar</string>
+    <string name="equalizer_rename_preset">Ön ayarı yeniden adlandır</string>
 
     <string name="equalizer_balance">Denge</string>
 
@@ -1486,6 +1512,8 @@
     <string name="unlock_feature_lyrics">Şarkı sözü stilleri</string>
     <string name="unlock_feature_vinyl_motion">Vinil oynatıcıda pikap kolu ve plak düşme animasyonu</string>
     <string name="unlock_feature_colors">Vinil ve Poster denetimleri için albüm kapağı renkleri</string>
+    <string name="unlock_support_note">ReChord ücretsiz ve açık kaynaklıdır. Kullanmaktan keyif alıyorsanız Buy Me a Coffee üzerinden geliştirme sürecini destekleyebilirsiniz.</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">Oynatıcıdaki şarkı sözü satırını gizler</string>
     <string name="show_total_duration">Toplam süreyi göster</string>
     <string name="show_total_duration_subtitle">Kalan süre yerine şarkının tam uzunluğunu gösterir</string>
@@ -1655,7 +1683,43 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">Beğenilen şarkılara ekle</string>
+    <string name="local_tab_genres">Türler</string>
+    <string name="local_tab_years">Yıllar</string>
+    <string name="local_recently_played">Son Çalınanlar</string>
+    <string name="local_recently_played_note">Son çalınan %1$d şarkı</string>
+    <string name="local_most_played">En Çok Çalınanlar</string>
+    <string name="local_most_played_note">En çok çalınan %1$d şarkı</string>
+    <string name="local_unknown_genre">Bilinmeyen Tür</string>
+    <string name="local_unknown_year">Bilinmeyen Yıl</string>
+    <string name="sort_artist">Sanatçı</string>
+    <string name="sort_album">Albüm</string>
+    <string name="sort_year_newest">Yıl (en yeni)</string>
+    <string name="sort_year_oldest">Yıl (en eski)</string>
+    <string name="sort_duration_longest">Süre (en uzun)</string>
+    <string name="sort_duration_shortest">Süre (en kısa)</string>
+    <string name="sort_filename">Dosya adı</string>
+    <string name="sort_sample_rate">Örnekleme hızı (en yüksek)</string>
+    <string name="sort_title">Başlık</string>
+    <string name="sort_year">Yıl</string>
+    <string name="sort_duration">Süre</string>
+    <string name="sort_sample_rate_label">Örnekleme hızı</string>
+    <string name="sort_track_count">Parça sayısı</string>
+    <string name="local_disc_header">Disk %1$d</string>
+    <string name="local_open_folder">Klasörü aç</string>
+    <string name="export_playlist">Çalma listesini dışa aktar (.m3u8)</string>
+    <string name="export_playlist_success">“%1$s” dışa aktarıldı</string>
+    <string name="export_playlist_failed">Çalma listesi dışa aktarılamadı</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">Yerel dosyaları gömülü ReplayGain etiketleriyle normalleştirir. Bit-Perfect oynatmada otomatik olarak devre dışı bırakılır.</string>
+    <string name="replaygain_mode_off">Kapalı</string>
+    <string name="replaygain_mode_track">Parça</string>
+    <string name="replaygain_mode_album">Albüm</string>
+    <string name="replaygain_mode_smart">Akıllı</string>
+    <string name="replaygain_preamp">ReplayGain ön yükseltici</string>
+    <string name="replaygain_preamp_subtitle">ReplayGain etiketleriyle birlikte uygulanan ek kazanç</string>
+    <string name="replaygain_prevent_clipping">Kırpılmayı önle</string>
+    <string name="replaygain_prevent_clipping_subtitle">Dosyanın tepe değeri sınırı aşarsa kazancı otomatik düşür</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>
@@ -1752,4 +1816,35 @@
     <string name="keep_screen_on_off">Kapalı</string>
     <string name="keep_screen_on_now_playing">Şimdi Çalınıyor</string>
     <string name="keep_screen_on_always">Her zaman</string>
+    <string name="library_scroll_style_title">Kitaplık hızlı kaydırma</string>
+    <string name="library_scroll_style_subtitle">A–Z harf dizini veya kesintisiz kaydırma çubuğu arasında seçim yapın</string>
+    <string name="library_scroll_style_alphabet">Alfabe (A–Z)</string>
+    <string name="library_scroll_style_bar">Kaydırma çubuğu</string>
+    <string name="import_playlist">Çalma listesi içe aktar</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">%1$s içe aktarıldı (%3$d parçadan %2$d)</string>
+    <string name="import_playlist_empty">%1$s içinde eşleşen yerel parça bulunamadı</string>
+    <string name="import_playlist_failed">Çalma listesi dosyası okunamadı</string>
+    <string name="local_music_layout">Yerel Müzik düzeni</string>
+    <string name="local_music_layout_subtitle">Kategori menü ızgarası veya klasik yatay sekmeler arasında seçim yapın</string>
+    <string name="local_music_layout_hub">Menü</string>
+    <string name="local_music_layout_tabs">Sekmeler</string>
+    <string name="local_customize_categories">Kategorileri özelleştir</string>
+    <string name="local_customize_categories_subtitle">Yerel Müzik\'te hangi kategorilerin görüneceğini seçin</string>
+    <string name="local_recently_played_empty">Henüz son çalınan şarkı yok</string>
+    <string name="local_most_played_empty">Henüz çalma geçmişi yok</string>
+    <string name="local_scan_up_to_date">Kitaplık güncel (%1$d şarkı)</string>
+    <string name="local_scan_added">%1$d şarkı eklendi (toplam %2$d)</string>
+    <string name="local_scan_removed">%1$d şarkı kaldırıldı (toplam %2$d)</string>
+    <string name="local_scan_updated">%1$d eklendi, %2$d kaldırıldı (toplam %3$d)</string>
+    <string name="local_exclude_folder">Kitaplıktan hariç tut</string>
+    <string name="local_folder_excluded">%1$s kitaplıktan hariç tutuldu</string>
+    <string name="local_respect_nomedia_title">.nomedia klasörlerini atla</string>
+    <string name="local_respect_nomedia_subtitle">Tarama sırasında .nomedia dosyası içeren klasörleri yoksay</string>
+    <string name="app_mode_title">Uygulama modu</string>
+    <string name="app_mode_subtitle">Yerel müzikle çevrimiçi akış veya yalnızca yerel dosyalar arasında seçim yapın</string>
+    <string name="app_mode_online_local">Çevrimiçi ve Yerel</string>
+    <string name="app_mode_local_only">Yalnızca yerel</string>
+    <string name="playback_fade">Oynat, duraklat ve atla geçişi</string>
+    <string name="playback_fade_subtitle">Parça başlatırken, duraklatırken veya değiştirirken sesi yumuşakça açıp kısar</string>
 </resources>

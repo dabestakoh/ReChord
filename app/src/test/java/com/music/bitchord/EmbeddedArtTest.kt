@@ -159,6 +159,39 @@ class EmbeddedArtTest {
     }
 
     @Test
+    fun `mp4 moov after large mdat over 16MB extracts`() {
+        val data = u32be(14) + u32be(0) + png
+        val moov = box("moov", box("udta", box("meta", byteArrayOf(0, 0, 0, 0) + box("ilst", box("covr", box("data", data))))))
+        val ftyp = box("ftyp", "isom".toByteArray())
+        val mdatSize = 32_000_000L
+        val mdatHeader = u32be(mdatSize.toInt()) + "mdat".toByteArray()
+        val moovOffset = ftyp.size.toLong() + mdatSize
+        val totalSize = moovOffset + moov.size
+        val virtualReader = object : EmbeddedArt.Reader {
+            override val size: Long = totalSize
+            override fun read(offset: Long, length: Int): ByteArray {
+                if (offset < 0 || offset >= totalSize || length <= 0) return ByteArray(0)
+                val outLen = minOf(length.toLong(), totalSize - offset).toInt()
+                val out = ByteArray(outLen)
+                fun copySegment(segStart: Long, seg: ByteArray) {
+                    val start = maxOf(offset, segStart)
+                    val end = minOf(offset + outLen, segStart + seg.size)
+                    if (end > start) {
+                        System.arraycopy(seg, (start - segStart).toInt(), out, (start - offset).toInt(), (end - start).toInt())
+                    }
+                }
+                copySegment(0L, ftyp)
+                copySegment(ftyp.size.toLong(), mdatHeader)
+                copySegment(moovOffset, moov)
+                return out
+            }
+        }
+        val pic = EmbeddedArt.extract(virtualReader)
+        assertEquals("image/png", pic?.mime)
+        assertTrue(pic?.bytes?.contentEquals(png) == true)
+    }
+
+    @Test
     fun `mp4 without covr returns null`() {
         val file = box("ftyp", "isom".toByteArray()) + box("moov", box("mvhd", ByteArray(16)))
         assertNull(EmbeddedArt.extract(MemReader(file)))

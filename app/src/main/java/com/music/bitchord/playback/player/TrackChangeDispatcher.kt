@@ -36,11 +36,13 @@ import com.music.bitchord.playback.recovery.PlaybackErrorRecovery
 import com.music.bitchord.playback.rotateExpiredHistory
 import com.music.bitchord.playback.toSong
 import com.music.bitchord.playback.upgrade.QualityUpgradeController
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 
 /** What [TrackChangeDispatcher] needs from the player's owner, on the main thread. */
 internal interface TrackChangeDispatcherHost {
         val context: Context
+        val scope: CoroutineScope
         val player: ExoPlayer?
         val sessionPlayer: Player?
         val crossfade: CrossfadeController?
@@ -67,6 +69,8 @@ internal interface TrackChangeDispatcherHost {
  * there: the queue moving on, the listener, or a handoff between the players.
  */
 internal class TrackChangeDispatcher(host: TrackChangeDispatcherHost) : TrackChangeDispatcherHost by host {
+
+    private val remoteArtwork = RemoteArtworkResolver(host)
 
     fun registerCurrentPlay() {
         player?.currentMediaItem?.mediaId?.let(PlaybackTracker::onPlaying)
@@ -235,7 +239,6 @@ internal class TrackChangeDispatcher(host: TrackChangeDispatcherHost) : TrackCha
         ListeningRecorder.onStopped()
         val newSong = mediaItem?.toSong()
         val durationMs = exoPlayer.duration.takeIf { it > 0 }
-        presence.onTrackStarting(newSong, durationMs, exoPlayer.isPlaying)
 
         // ListenBrainz: submit finished for old song, playing_now for new song.
         // The finished listen only counts when the track actually ended —
@@ -307,6 +310,7 @@ internal class TrackChangeDispatcher(host: TrackChangeDispatcherHost) : TrackCha
         // Covers crossfades too: a blended advance never reaches
         // onMediaItemTransition, and [adoptPlayer] calls this handler by hand.
         publishWidgetState()
+        remoteArtwork.resolveIfNeeded(mediaItem)
         lyrics.load()
         if (exoPlayer.isPlaying) lyrics.start()
     }

@@ -82,6 +82,22 @@
         <item quantity="one">%1$d album</item>
         <item quantity="other">%1$d album</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="one">%1$d cartella</item>
+        <item quantity="other">%1$d cartelle</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="one">%1$d playlist</item>
+        <item quantity="other">%1$d playlist</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="one">%1$d genere</item>
+        <item quantity="other">%1$d generi</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="one">%1$d anno</item>
+        <item quantity="other">%1$d anni</item>
+    </plurals>
     <string name="songs">Brani</string>
     <string name="artists">Artisti</string>
     <string name="albums">Album</string>
@@ -185,6 +201,13 @@
     <string name="export_data_subtitle">Impostazioni e cronologia di ascolto, in un unico file JSON</string>
     <string name="import_data">Importa dati</string>
     <string name="import_data_subtitle">Sostituisce impostazioni e cronologia su questo dispositivo</string>
+    <string name="reset_listening_stats">Reimposta statistiche di ascolto</string>
+    <string name="reset_listening_stats_subtitle">Cancella tutte le statistiche Replay salvate su questo dispositivo</string>
+    <string name="reset_listening_stats_title">Reimpostare le statistiche di ascolto?</string>
+    <string name="reset_listening_stats_warning">Questa azione cancella definitivamente tutte le statistiche Replay di ReChord salvate su questo dispositivo. Brani, playlist e impostazioni restano invariati.</string>
+    <string name="reset_listening_stats_include_local">Reimposta anche la cronologia della musica locale</string>
+    <string name="reset_listening_stats_confirm">Reimposta</string>
+    <string name="reset_listening_stats_done">Statistiche di ascolto reimpostate</string>
     <string name="import_backup_title">Importare un backup?</string>
     <string name="choose_file">Scegli file</string>
     <string name="top_artists">Artisti più ascoltati</string>
@@ -438,9 +461,6 @@
         <item quantity="other">Log copiato · %1$d righe</item>
     </plurals>
     <string name="integrate_spotify_canvas">Configura Spotify Canvas</string>
-    <string name="lastfm_login">Accesso Last.fm</string>
-    <string name="lastfm_login_description">Accedi con il tuo account Last.fm per attivare lo scrobbling.</string>
-    <string name="lastfm_now_playing_subtitle">Aggiorna Last.fm con quello che stai ascoltando</string>
     <string name="scrobble_primary_artist_only">Registra solo l\'artista principale</string>
     <string name="scrobble_primary_artist_only_subtitle">Usa il primo artista quando un brano accredita più artisti</string>
     <string name="lead_with_song">Inizia con il brano</string>
@@ -450,10 +470,6 @@
     <string name="listenbrainz_token_description">Incolla il tuo token utente ListenBrainz per attivare lo scrobbling.</string>
     <string name="listening_history">Cronologia di ascolto</string>
     <string name="lyrics_sources_order">Trascina le sorgenti per riordinarle. L\'ordine decide fra testi ugualmente adatti.</string>
-    <string name="max_delay">Ritardo massimo</string>
-    <string name="max_delay_subtitle">Ritardo massimo dello scrobble in secondi</string>
-    <string name="min_song_duration">Durata minima del brano</string>
-    <string name="min_song_duration_subtitle">I brani più brevi non verranno registrati</string>
     <string name="monthly_listeners">%1$s ascoltatori mensili</string>
     <string name="name">Nome</string>
     <string name="no_playlists_yet">Ancora nessuna playlist. Usa la riga sopra per crearne una.</string>
@@ -490,11 +506,6 @@
     <string name="save_name">Salva nome</string>
     <string name="saved_to_downloads">Salvato in Download</string>
     <string name="saved_to_youtube_music_account">Salvato nel tuo account YouTube Music</string>
-    <string name="scrobble_delay">Ritardo scrobble</string>
-    <string name="scrobble_delay_subtitle">A che punto del brano registrarlo</string>
-    <string name="scrobble_timing">Tempistica scrobble</string>
-    <string name="scrobble_tracks">Registra i brani (scrobble)</string>
-    <string name="scrobble_tracks_subtitle">Registra gli ascolti nella tua timeline Last.fm</string>
     <string name="scrobbling_footer">Registra i tuoi ascolti su Last.fm e ListenBrainz.</string>
     <string name="scrobbling_paused_footer">Last.fm e ListenBrainz sono in pausa per questa versione e torneranno più avanti. Le connessioni esistenti restano salvate.</string>
     <string name="search_this_folder">Cerca in questa cartella</string>
@@ -873,6 +884,8 @@
     <string name="dolby_atmos_subtitle">Riproduce la versione audio surround più immersiva quando disponibile.</string>
 
     <string name="dolby_atmos_unavailable">Questo dispositivo non supporta Atmos, i brani saranno riprodotti nella versione standard</string>
+    <string name="force_dolby_atmos">Forza Dolby Atmos</string>
+    <string name="force_dolby_atmos_subtitle">Salta i controlli del dispositivo, sostituisci USB Bit-Perfect e richiedi Atmos dai componenti aggiuntivi</string>
 
     <string name="export_compatible_downloads">Esporta download compatibili</string>
     <string name="sync_downloaded_playlists">Mantieni aggiornate le playlist</string>
@@ -903,6 +916,8 @@
     <string name="loudness_off_on_speaker_subtitle">Disattiva la normalizzazione del volume durante la riproduzione dall’altoparlante del telefono</string>
     <string name="play_resets_shuffle">Riproduci reimposta il casuale</string>
     <string name="play_resets_shuffle_subtitle">Disattivo: Riproduci mantiene il casuale come lo hai lasciato. Attivo: riproduci un album o una playlist disattiva il casuale così viene riprodotto in ordine.</string>
+    <string name="continue_next_album">Continua con l\'album successivo</string>
+    <string name="continue_next_album_subtitle">Al termine di un album, riproduce automaticamente l\'album successivo prima di Autoplay</string>
     <string name="loudness_target">Intensità di destinazione</string>
     <string name="loudness_target_subtitle">Più bassa per le cuffie; più alta per l\'auto o l\'altoparlante del telefono</string>
     <string name="loudness_target_value">%1$s LUFS</string>
@@ -1064,6 +1079,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">Preamp</string>
+    <string name="equalizer_auto_preamp">Preamp automatico</string>
+    <string name="equalizer_auto_preamp_subtitle">Riduce automaticamente il margine per evitare clipping aumentando le bande</string>
+    <string name="equalizer_limiter">Limitatore</string>
+    <string name="equalizer_limiter_subtitle">Evita distorsioni in uscita quando le frequenze amplificate superano il fondo scala</string>
+    <string name="equalizer_save_preset">Salva come preset</string>
+    <string name="equalizer_save_preset_title">Salva preset equalizzatore</string>
+    <string name="equalizer_preset_name_hint">Nome del preset</string>
+    <string name="equalizer_custom_presets">Preset personalizzati</string>
+    <string name="equalizer_builtin_presets">Preset integrati</string>
+    <string name="equalizer_rename_preset">Rinomina preset</string>
 
     <string name="equalizer_balance">Balance</string>
 
@@ -1468,6 +1494,8 @@
     <string name="unlock_feature_lyrics">Stili dei testi</string>
     <string name="unlock_feature_vinyl_motion">Animazione del braccio e della caduta del disco nel player Vinile</string>
     <string name="unlock_feature_colors">Colori della copertina per i controlli di Vinile e Poster</string>
+    <string name="unlock_support_note">ReChord è gratuito e open source. Se ti piace usarlo, puoi supportare lo sviluppo continuo su Buy Me a Coffee.</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">Nasconde la riga del testo nel player</string>
     <string name="show_total_duration">Mostra durata totale</string>
     <string name="show_total_duration_subtitle">Mostra la durata completa del brano invece del tempo rimanente</string>
@@ -1637,7 +1665,43 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">Aggiungi ai Brani che ti piacciono</string>
+    <string name="local_tab_genres">Generi</string>
+    <string name="local_tab_years">Anni</string>
+    <string name="local_recently_played">Riprodotti di recente</string>
+    <string name="local_recently_played_note">Ultimi %1$d brani riprodotti</string>
+    <string name="local_most_played">Più riprodotti</string>
+    <string name="local_most_played_note">I %1$d brani più riprodotti</string>
+    <string name="local_unknown_genre">Genere sconosciuto</string>
+    <string name="local_unknown_year">Anno sconosciuto</string>
+    <string name="sort_artist">Artista</string>
+    <string name="sort_album">Album</string>
+    <string name="sort_year_newest">Anno (più recente)</string>
+    <string name="sort_year_oldest">Anno (meno recente)</string>
+    <string name="sort_duration_longest">Durata (più lunga)</string>
+    <string name="sort_duration_shortest">Durata (più breve)</string>
+    <string name="sort_filename">Nome file</string>
+    <string name="sort_sample_rate">Frequenza (più alta)</string>
+    <string name="sort_title">Titolo</string>
+    <string name="sort_year">Anno</string>
+    <string name="sort_duration">Durata</string>
+    <string name="sort_sample_rate_label">Frequenza</string>
+    <string name="sort_track_count">Numero di brani</string>
+    <string name="local_disc_header">Disco %1$d</string>
+    <string name="local_open_folder">Apri cartella</string>
+    <string name="export_playlist">Esporta playlist (.m3u8)</string>
+    <string name="export_playlist_success">“%1$s” esportata</string>
+    <string name="export_playlist_failed">Impossibile esportare la playlist</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">Normalizza i file locali usando i tag ReplayGain. Bypassato automaticamente durante la riproduzione Bit-Perfect.</string>
+    <string name="replaygain_mode_off">Off</string>
+    <string name="replaygain_mode_track">Brano</string>
+    <string name="replaygain_mode_album">Album</string>
+    <string name="replaygain_mode_smart">Smart</string>
+    <string name="replaygain_preamp">Preamplificazione ReplayGain</string>
+    <string name="replaygain_preamp_subtitle">Guadagno extra applicato insieme ai tag ReplayGain</string>
+    <string name="replaygain_prevent_clipping">Previeni clipping</string>
+    <string name="replaygain_prevent_clipping_subtitle">Riduce automaticamente il guadagno se il picco supera il limite</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>
@@ -1734,4 +1798,35 @@
     <string name="keep_screen_on_off">Disattivato</string>
     <string name="keep_screen_on_now_playing">In riproduzione</string>
     <string name="keep_screen_on_always">Sempre</string>
+    <string name="library_scroll_style_title">Scorrimento rapido libreria</string>
+    <string name="library_scroll_style_subtitle">Scegli tra l\'indice alfabetico A–Z o una barra di scorrimento continua</string>
+    <string name="library_scroll_style_alphabet">Alfabeto (A–Z)</string>
+    <string name="library_scroll_style_bar">Barra di scorrimento</string>
+    <string name="import_playlist">Importa playlist</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">Importata %1$s (%2$d di %3$d brani)</string>
+    <string name="import_playlist_empty">Nessun brano locale corrispondente in %1$s</string>
+    <string name="import_playlist_failed">Impossibile leggere il file della playlist</string>
+    <string name="local_music_layout">Layout Musica locale</string>
+    <string name="local_music_layout_subtitle">Scegli tra la griglia del menu categorie o le classiche schede orizzontali</string>
+    <string name="local_music_layout_hub">Menu</string>
+    <string name="local_music_layout_tabs">Schede</string>
+    <string name="local_customize_categories">Personalizza categorie</string>
+    <string name="local_customize_categories_subtitle">Scegli quali categorie mostrare in Musica locale</string>
+    <string name="local_recently_played_empty">Nessun brano riprodotto di recente</string>
+    <string name="local_most_played_empty">Nessuna cronologia di riproduzione</string>
+    <string name="local_scan_up_to_date">Libreria aggiornata (%1$d brani)</string>
+    <string name="local_scan_added">%1$d brani aggiunti (%2$d totali)</string>
+    <string name="local_scan_removed">%1$d brani rimossi (%2$d totali)</string>
+    <string name="local_scan_updated">%1$d aggiunti, %2$d rimossi (%3$d totali)</string>
+    <string name="local_exclude_folder">Escludi dalla libreria</string>
+    <string name="local_folder_excluded">%1$s esclusa dalla libreria</string>
+    <string name="local_respect_nomedia_title">Salta cartelle .nomedia</string>
+    <string name="local_respect_nomedia_subtitle">Ignora le cartelle con un file .nomedia durante la scansione</string>
+    <string name="app_mode_title">Modalità app</string>
+    <string name="app_mode_subtitle">Scegli tra streaming online con musica locale o solo file locali</string>
+    <string name="app_mode_online_local">Online e locale</string>
+    <string name="app_mode_local_only">Solo locale</string>
+    <string name="playback_fade">Dissolvenza su riproduci, pausa e salta</string>
+    <string name="playback_fade_subtitle">Sfuma dolcemente il volume all\'avvio, in pausa o al cambio brano</string>
 </resources>

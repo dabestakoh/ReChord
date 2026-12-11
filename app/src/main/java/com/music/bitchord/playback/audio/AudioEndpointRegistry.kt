@@ -9,6 +9,8 @@
  */
 package com.music.bitchord.playback.audio
 
+import android.content.res.Configuration
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.os.Build
 import com.music.bitchord.data.settings.BitPerfectMode
@@ -25,6 +27,20 @@ import com.music.bitchord.playback.AudioRouting
  * Pure and stateless by design so every hardware combination is directly unit-testable.
  */
 internal object AudioPathPlanner {
+
+    /**
+     * True when Android Auto projection is active (car mode AND a remote-submix
+     * capture output) and should keep the standard mixer path. Requiring both
+     * avoids false positives during normal-mode screen recording / Live Caption
+     * and preserves USB DAC / wired Hi-Res playback on standalone Android car
+     * head units or car launchers without remote submix.
+     */
+    fun isCarProjectionRoute(
+        uiModeType: Int,
+        outputDeviceTypes: Collection<Int>,
+    ): Boolean =
+        uiModeType == Configuration.UI_MODE_TYPE_CAR &&
+            AudioDeviceInfo.TYPE_REMOTE_SUBMIX in outputDeviceTypes
 
     /**
      * Resolves the effective [BitPerfectMode] for the active hardware and user settings.
@@ -47,8 +63,9 @@ internal object AudioPathPlanner {
         hasBluetoothOutput: Boolean,
         sdkInt: Int = Build.VERSION.SDK_INT,
         newestOutputKind: AudioRouting.Kind? = null,
+        isCarProjection: Boolean = false,
     ): BitPerfectMode {
-        if (configuredMode == BitPerfectMode.OFF) return BitPerfectMode.OFF
+        if (configuredMode == BitPerfectMode.OFF || isCarProjection) return BitPerfectMode.OFF
         val usbDriver = if (configuredMode == BitPerfectMode.USB_ANDROID && sdkInt >= 34) {
             BitPerfectMode.USB_ANDROID
         } else {

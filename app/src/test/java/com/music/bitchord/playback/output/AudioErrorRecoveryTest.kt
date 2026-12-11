@@ -35,4 +35,47 @@ class AudioErrorRecoveryTest {
         assertFalse(AudioErrorRecovery.isOutputError(PlaybackException.ERROR_CODE_DECODING_FAILED))
         assertFalse(AudioErrorRecovery.isOutputError(PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED))
     }
+
+    @Test
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun stuckPlayingTimeoutRoutesToOutputRecoveryButBufferingTimeoutDoesNot() {
+        val stuckPlaying = androidx.media3.common.util.StuckPlayerException(
+            androidx.media3.common.util.StuckPlayerException.STUCK_PLAYING_NO_PROGRESS,
+            10_000,
+        )
+        val stuckNotEnding = androidx.media3.common.util.StuckPlayerException(
+            androidx.media3.common.util.StuckPlayerException.STUCK_PLAYING_NOT_ENDING,
+            10_000,
+        )
+        val stuckBuffering = androidx.media3.common.util.StuckPlayerException(
+            androidx.media3.common.util.StuckPlayerException.STUCK_BUFFERING_NO_PROGRESS,
+            10_000,
+        )
+        assertTrue(AudioErrorRecovery.isStuckPlayingError(PlaybackException.ERROR_CODE_TIMEOUT, stuckPlaying))
+        assertFalse(AudioErrorRecovery.isStuckPlayingError(PlaybackException.ERROR_CODE_TIMEOUT, stuckNotEnding))
+        assertTrue(
+            AudioErrorRecovery.isStuckPlayingError(
+                PlaybackException.ERROR_CODE_TIMEOUT,
+                RuntimeException("wrapped", stuckPlaying),
+            ),
+        )
+        assertTrue(
+            AudioErrorRecovery.isOutputError(
+                PlaybackException("stuck playing", stuckPlaying, PlaybackException.ERROR_CODE_TIMEOUT),
+            ),
+        )
+        assertFalse(
+            AudioErrorRecovery.isOutputError(
+                PlaybackException("stuck buffering", stuckBuffering, PlaybackException.ERROR_CODE_TIMEOUT),
+            ),
+        )
+        assertFalse(AudioErrorRecovery.isStuckPlayingError(PlaybackException.ERROR_CODE_TIMEOUT, stuckBuffering))
+        assertFalse(
+            AudioErrorRecovery.isStuckPlayingError(
+                PlaybackException.ERROR_CODE_TIMEOUT,
+                java.net.SocketTimeoutException("read timed out"),
+            ),
+        )
+        assertFalse(AudioErrorRecovery.isStuckPlayingError(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, stuckPlaying))
+    }
 }

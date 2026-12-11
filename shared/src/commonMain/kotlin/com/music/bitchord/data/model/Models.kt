@@ -160,12 +160,22 @@ data class Song(
     val localAlbumArtist: String? = null,
     val localDiscNumber: Int? = null,
     val localAlbumArtwork: String? = null,
+    val localGenre: String? = null,
+    val localYear: Int? = null,
     /** Audio stream specs captured at index time for local files (info sheet & Hi-Res badge). */
     val localSampleRateHz: Int? = null,
     val localBitsPerSample: Int? = null,
     val localChannels: Int? = null,
     val localFormat: String? = null,
     val localFileSizeBytes: Long? = null,
+    /** Optional ReplayGain tags (dB gain and linear peak) captured at index time for local files. */
+    val localReplayGainTrackDb: Float? = null,
+    val localReplayGainAlbumDb: Float? = null,
+    val localReplayGainTrackPeak: Float? = null,
+    val localReplayGainAlbumPeak: Float? = null,
+    /** Optional track clip bounds (ms) for single-file `.cue` album tracks. */
+    val clipStartMs: Long? = null,
+    val clipEndMs: Long? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY

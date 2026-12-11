@@ -33,6 +33,86 @@ class BluetoothAudioTrackerTest {
     }
 
     @Test
+    fun parsesVendorCodecNamesFromToStringAndRejectsPlaceholders() {
+        assertEquals(
+            "LHDC V5",
+            BluetoothAudioTracker.parseCodecNameFromToString("{codecName:LHDC V5,mCodecType:9,mSampleRate:0x8(96000)}"),
+        )
+        assertEquals(
+            "SSC",
+            BluetoothAudioTracker.parseCodecNameFromToString("{codecName:SSC,mCodecType:7,mSampleRate:0x2(48000)}"),
+        )
+        assertNull(
+            BluetoothAudioTracker.parseCodecNameFromToString("{codecName:UNKNOWN,mCodecType:9}"),
+        )
+        assertNull(
+            BluetoothAudioTracker.parseCodecNameFromToString("{codecName:INVALID CODEC,mCodecType:9}"),
+        )
+        assertNull(BluetoothAudioTracker.sanitizeCodecName("Vendor Codec (9)"))
+    }
+
+    @Test
+    fun decodesStandardizedExtendedVendorCodecIds() {
+        fun vendorId(companyId: Int, codecId: Int): Long =
+            0xFFL or ((companyId.toLong() and 0xFFFFL) shl 8) or ((codecId.toLong() and 0xFFFFL) shl 24)
+
+        assertEquals("LHDC V5", BluetoothAudioTracker.mapExtendedCodecId(vendorId(0x053A, 0x4C35)))
+        assertEquals("LHDC V3", BluetoothAudioTracker.mapExtendedCodecId(vendorId(0x053A, 0x4C33)))
+        assertEquals("SSC", BluetoothAudioTracker.mapExtendedCodecId(vendorId(0x0075, 0x0103)))
+        assertEquals("aptX Adaptive", BluetoothAudioTracker.mapExtendedCodecId(vendorId(0x00D7, 0x00AD)))
+        assertEquals("aptX HD", BluetoothAudioTracker.mapExtendedCodecId(vendorId(0x00D7, 0x0024)))
+        assertEquals("LDAC", BluetoothAudioTracker.mapExtendedCodecId(vendorId(0x012D, 0x00AA)))
+    }
+
+    @Test
+    fun normalizesOemCodecFieldNamesAndUpgradesSamsungSscUhqAt96k() {
+        assertEquals("LHDC V5", BluetoothAudioTracker.normalizeCodecFieldName("SOURCE_CODEC_TYPE_LHDCV5"))
+        assertEquals("LHDC V3", BluetoothAudioTracker.normalizeCodecFieldName("SOURCE_CODEC_TYPE_LHDCV3"))
+        assertEquals("SSC", BluetoothAudioTracker.normalizeCodecFieldName("SOURCE_CODEC_TYPE_SCALABLE"))
+        assertEquals("SSC", BluetoothAudioTracker.normalizeCodecFieldName("SOURCE_CODEC_TYPE_SSC"))
+        assertEquals("aptX Adaptive", BluetoothAudioTracker.normalizeCodecFieldName("SOURCE_CODEC_TYPE_APTX_ADAPTIVE"))
+        assertEquals("aptX Lossless", BluetoothAudioTracker.normalizeCodecFieldName("SOURCE_CODEC_TYPE_APTX_LOSSLESS"))
+        assertNull(BluetoothAudioTracker.normalizeCodecFieldName("SOURCE_CODEC_TYPE_INVALID"))
+
+        assertEquals("SSC", BluetoothAudioTracker.formatDisplayCodecName("SSC", 48_000))
+        assertEquals("SSC UHQ", BluetoothAudioTracker.formatDisplayCodecName("SSC", 96_000))
+        assertEquals("LHDC V5", BluetoothAudioTracker.formatDisplayCodecName("LHDCV5", 96_000))
+
+        // Verify resolveCodecName falls back to OEM field map and toString() when getCodecName() returns UNKNOWN.
+        val fakeOnePlusConfig = object {
+            @Suppress("unused")
+            fun getCodecName(): String = "UNKNOWN"
+            override fun toString(): String = "{codecName:LHDCV5,mCodecType:9}"
+        }
+        assertEquals(
+            "LHDC V5",
+            BluetoothAudioTracker.resolveCodecName(
+                codecConfig = fakeOnePlusConfig,
+                codecType = 9,
+                extendedName = null,
+                extendedCodecId = null,
+                sampleRateHz = 96_000,
+                oemTypeNames = emptyMap(),
+            ),
+        )
+
+        val fakeSamsungConfig = object {
+            override fun toString(): String = "{mCodecType:7}"
+        }
+        assertEquals(
+            "SSC UHQ",
+            BluetoothAudioTracker.resolveCodecName(
+                codecConfig = fakeSamsungConfig,
+                codecType = 7,
+                extendedName = null,
+                extendedCodecId = null,
+                sampleRateHz = 96_000,
+                oemTypeNames = mapOf(7 to "SSC"),
+            ),
+        )
+    }
+
+    @Test
     fun mapSampleRateParsesBitmasksAndDirectRates() {
         assertEquals(44100, BluetoothAudioTracker.mapSampleRate(1 shl 0))
         assertEquals(48000, BluetoothAudioTracker.mapSampleRate(1 shl 1))

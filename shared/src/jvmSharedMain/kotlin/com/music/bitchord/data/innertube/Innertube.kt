@@ -24,7 +24,9 @@ import com.music.bitchord.data.model.PlaylistMove
 import com.music.bitchord.data.model.PlaylistPrivacy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonArrayBuilder
@@ -1242,6 +1244,16 @@ object Innertube {
     private const val CPN_ALPHABET =
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
+    private const val DEFAULT_PARSE_PERMITS = 4
+
+    /** Limits simultaneous multi-MB JsonObject DOM deserializations on constrained devices. */
+    @Volatile
+    private var parseSemaphore = Semaphore(DEFAULT_PARSE_PERMITS)
+
+    fun configureParseConcurrency(permits: Int) {
+        parseSemaphore = Semaphore(permits.coerceIn(1, 16))
+    }
+
     // ---- Request plumbing ---------------------------------------------------
 
     private suspend fun postMusic(
@@ -1262,7 +1274,7 @@ object Innertube {
         val session = scope
         val clientVersion = webRemixVersion
         val response = withRetry {
-            client.post("$MUSIC_BASE/$endpoint") {
+            val httpResponse = client.post("$MUSIC_BASE/$endpoint") {
                 contentType(ContentType.Application.Json)
                 parameter("prettyPrint", "false")
                 parameter("hl", hl)
@@ -1310,7 +1322,8 @@ object Innertube {
                         bodyExtras()
                     },
                 )
-            }.body<JsonObject>()
+            }
+            parseSemaphore.withPermit { httpResponse.body<JsonObject>() }
         }
 
         if (visitorData == null) {
@@ -1338,7 +1351,7 @@ object Innertube {
         bodyExtras: JsonObjectBuilder.() -> Unit,
     ): JsonObject {
         return withRetry {
-            client.post("$MUSIC_BASE/$endpoint") {
+            val httpResponse = client.post("$MUSIC_BASE/$endpoint") {
                 contentType(ContentType.Application.Json)
                 parameter("prettyPrint", "false")
                 header("X-Origin", MUSIC_ORIGIN)
@@ -1369,7 +1382,8 @@ object Innertube {
                         bodyExtras()
                     },
                 )
-            }.body<JsonObject>()
+            }
+            parseSemaphore.withPermit { httpResponse.body<JsonObject>() }
         }
     }
 

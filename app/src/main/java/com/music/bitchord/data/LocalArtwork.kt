@@ -4,12 +4,17 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
+import android.util.Size
 import coil3.ImageLoader
 import coil3.disk.DiskCache
 import coil3.size.Dimension
 import android.graphics.Bitmap
 import okio.Path.Companion.toOkioPath
 import java.io.ByteArrayOutputStream
+import java.io.FileInputStream
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import coil3.decode.DataSource
 import coil3.decode.ImageSource
 import coil3.fetch.Fetcher
@@ -17,6 +22,7 @@ import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.remote.EmbeddedArt
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -40,10 +46,10 @@ internal fun localArtworkRevisionToken(
     modifiedMs: Long,
     sizeBytes: Long,
     sidecarSignatures: List<String>,
-): String = "r2:$modifiedMs:$sizeBytes:${sidecarSignatures.joinToString()}"
+): String = "r3:$modifiedMs:$sizeBytes:${sidecarSignatures.joinToString()}"
 
 internal object LocalArtwork {
-    internal const val REVISION_VERSION = 2
+    internal const val REVISION_VERSION = 3
     private const val PREFIX = "localcover:"
     private const val MAX_BYTES = 16 * 1024 * 1024
     internal val coverBaseNames = listOf("cover", "folder", "front", "albumart", "album", "artwork")
@@ -53,11 +59,30 @@ internal object LocalArtwork {
     )
     private val artworkDispatcher = Dispatchers.IO.limitedParallelism(2)
     private const val THUMB_PX = 256
+    private const val FULL_MEDIASTORE_PX = 1200
     /** Rows and cards use the cached thumbnail; headers and the player read the full cover. */
     private const val THUMB_FETCH_MAX_PX = CARD_ART_PX
 
     internal fun usesThumbnail(widthPx: Int?, heightPx: Int?): Boolean =
         widthPx != null && heightPx != null && widthPx <= THUMB_FETCH_MAX_PX && heightPx <= THUMB_FETCH_MAX_PX
+
+    internal fun cacheKey(url: String, widthPx: Int?, heightPx: Int?): String? {
+        if (!url.startsWith(PREFIX)) return null
+        return if (usesThumbnail(widthPx, heightPx)) "$url#thumb" else "$url#full"
+    }
+
+    /**
+     * Separates cached 256 px list thumbnails (`#thumb`) from full-resolution embedded/folder
+     * covers (`#full`) in Coil's memory cache so opening an Album/Artist page never reuses a
+     * blurry thumbnail previously decoded for a grid card.
+     */
+    class Keyer : coil3.key.Keyer<coil3.Uri> {
+        override fun key(data: coil3.Uri, options: Options): String? {
+            val width = (options.size.width as? Dimension.Pixels)?.px
+            val height = (options.size.height as? Dimension.Pixels)?.px
+            return cacheKey(data.toString(), width, height)
+        }
+    }
     private const val THUMB_CACHE_BYTES = 256L * 1024 * 1024
     private const val THUMB_CACHE_DIR = "local-thumbnails"
     private const val TRASH_SUFFIX = ".trash-"
@@ -165,7 +190,14 @@ internal object LocalArtwork {
     ): List<Song> {
         val directories = songs.groupBy { it.localPath?.let { path -> File(path).parentFile?.path } }
         val covers: Map<String?, List<SidecarCover>> = directories.mapValues { (dirPath, tracks) ->
-            if (dirPath == null || tracks.map { it.albumName to it.localAlbumArtist }.distinct().size > 1) {
+            // Suppress a shared folder cover when a directory mixes multiple distinct albums
+            // or holds multiple untagged loose files, while allowing compilation albums whose
+            // tracks share one album name across differing guest artists to keep cover.jpg.
+            val distinctAlbums = tracks.mapNotNull {
+                it.albumName?.trim()?.lowercase(Locale.ROOT)?.takeIf(String::isNotEmpty)
+            }.distinct()
+            val mixedLooseUntagged = tracks.size > 1 && tracks.any { it.albumName.isNullOrBlank() }
+            if (dirPath == null || distinctAlbums.size > 1 || mixedLooseUntagged) {
                 emptyList()
             } else {
                 prediscoveredCovers[dirPath] ?: scanDirectoryCovers(File(dirPath))
@@ -197,6 +229,7 @@ internal object LocalArtwork {
         val otherSidecars = sidecars - preferredSidecars.toSet()
         val preferredSources = preferredSidecars.map { it.source }
         val otherSources = otherSidecars.map { it.source }
+        val mediaStoreThumb = if (media.startsWith("content://media/")) "mediastore:$media" else null
         val fallback = song.thumbnailUrl?.takeUnless { it.startsWith(PREFIX) }
         val localFile = song.localPath?.let(::File)
         val revision = mediaRevision?.let {
@@ -214,17 +247,19 @@ internal object LocalArtwork {
             // A row and Now Playing belong to one exact file, so its embedded
             // sleeve wins. Album/folder tiles prefer an explicitly named shared
             // cover, then the representative track's embedded sleeve. Arbitrary
-            // directory images are a last usable fallback on both surfaces.
+            // directory images, MediaStore thumbnails, and legacy fallbacks finish the chain.
             thumbnailUrl = url(
                 embedded,
                 *preferredSources.toTypedArray(),
                 *otherSources.toTypedArray(),
+                mediaStoreThumb,
                 fallback,
             ),
             localAlbumArtwork = url(
                 *preferredSources.toTypedArray(),
                 embedded,
                 *otherSources.toTypedArray(),
+                mediaStoreThumb,
                 fallback,
             ),
         )
@@ -281,10 +316,14 @@ internal object LocalArtwork {
     }
 
     private const val PREWARM_BATCH = 12
-    private const val PREWARM_CONCURRENCY = 3
-    private val prewarmDispatcher = Dispatchers.IO.limitedParallelism(PREWARM_CONCURRENCY)
+    private const val PREWARM_CONCURRENCY_IDLE = 2
+    private const val PREWARM_CONCURRENCY_PLAYING = 1
+    private const val PREWARM_PLAYING_PACE_MS = 20L
+    private val prewarmDispatcher = Dispatchers.IO.limitedParallelism(PREWARM_CONCURRENCY_IDLE)
     private val thumbnailLocks = Array(32) { Mutex() }
     @Volatile private var userScrollingUntilMs: Long = 0L
+    /** Set by PlaybackService so background thumbnail pre-warming throttles while audio plays. */
+    @Volatile var playbackActive: Boolean = false
 
     private fun thumbnailLock(url: String): Mutex =
         thumbnailLocks[(url.hashCode() and Int.MAX_VALUE) % thumbnailLocks.size]
@@ -317,7 +356,7 @@ internal object LocalArtwork {
         if (runtime.totalMemory() - runtime.freeMemory() >= limit - limit / 4) return false
         val power = context.getSystemService(android.os.PowerManager::class.java)
         return android.os.Build.VERSION.SDK_INT < 29 ||
-            power == null || power.currentThermalStatus < android.os.PowerManager.THERMAL_STATUS_MODERATE
+            power == null || power.currentThermalStatus < android.os.PowerManager.THERMAL_STATUS_LIGHT
     }
 
     /** Warm every missing local thumbnail in bounded, scroll-friendly batches (continues screen-off). */
@@ -346,25 +385,50 @@ internal object LocalArtwork {
         val complete = AtomicBoolean(true)
         val aborted = AtomicBoolean(false)
         val doneCount = AtomicInteger(0)
-        val permits = Semaphore(PREWARM_CONCURRENCY)
+        val nextIndex = AtomicInteger(0)
+        val maxConcurrency = if (playbackActive) PREWARM_CONCURRENCY_PLAYING else PREWARM_CONCURRENCY_IDLE
+        val workerCount = maxConcurrency.coerceAtMost(missing.size)
         try {
             coroutineScope {
-                missing.mapIndexed { index, url ->
+                (0 until workerCount).map {
                     async {
-                        permits.withPermit {
-                            if (aborted.get()) return@withPermit
+                        while (true) {
+                            if (aborted.get()) break
+                            val index = nextIndex.getAndIncrement()
+                            if (index >= missing.size) break
+                            val url = missing[index]
                             yield()
                             awaitScrollIdle()
-                            if (index % PREWARM_BATCH == 0 && !canWarmArtwork(context)) {
+                            val checkStride = if (playbackActive) 4 else PREWARM_BATCH
+                            if (index % checkStride == 0 && !canWarmArtwork(context)) {
                                 aborted.set(true)
-                                return@withPermit
+                                break
                             }
+                            var decodedNow = false
                             thumbnailLock(url).withLock {
                                 if (!knownMissing(context, url) && thumbnailIsMissing(cache, url)) {
-                                    val bytes = decodeArtwork(context, url, cache)
+                                    // Lower priority only around the synchronous decode so it never
+                                    // leaks onto shared Dispatchers.IO threads across suspension points.
+                                    val prevPriority = runCatching {
+                                        android.os.Process.getThreadPriority(android.os.Process.myTid())
+                                    }.getOrNull()
+                                    runCatching {
+                                        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                                    }
+                                    val bytes = try {
+                                        decodeArtwork(context, url, cache)
+                                    } finally {
+                                        if (prevPriority != null) {
+                                            runCatching { android.os.Process.setThreadPriority(prevPriority) }
+                                        }
+                                    }
+                                    decodedNow = true
                                     val handled = if (bytes != null) saveThumbnail(cache, url, bytes) else knownMissing(context, url)
                                     if (!handled) complete.set(false)
                                 }
+                            }
+                            if (decodedNow && playbackActive) {
+                                delay(PREWARM_PLAYING_PACE_MS)
                             }
                             val done = doneCount.incrementAndGet()
                             if (done == missing.size || done % PREWARM_BATCH == 0) {
@@ -444,9 +508,10 @@ internal object LocalArtwork {
         if (thumbnails != null && knownMissing(context, url)) return null
         var confirmedAbsent = true
         val sources = url.removePrefix(PREFIX).split('|').drop(1)
+        val fullRes = thumbnails == null
         for (encoded in sources) {
             val source = Uri.decode(encoded)
-            val result = runCatching { read(context, source) }
+            val result = runCatching { read(context, source, fullRes = fullRes) }
             val bytes = result.getOrNull()
             if (result.isFailure || bytes != null) confirmedAbsent = false
             if (bytes != null) decodeCover(bytes, thumbnails != null)?.let { return it }
@@ -467,58 +532,57 @@ internal object LocalArtwork {
         )
     }
 
-    private fun decodeCover(bytes: ByteArray, thumbnail: Boolean): ByteArray? {
+    private fun decodeCover(bytes: ByteArray, thumbnail: Boolean): ByteArray? = try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val longest = maxOf(bounds.outWidth, bounds.outHeight)
-        val sample = Integer.highestOneBit((longest / THUMB_PX).coerceAtLeast(1))
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
-            inSampleSize = sample
-        }) ?: return null
-        if (!thumbnail) {
-            bitmap.recycle()
-            return bytes
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            null
+        } else if (!thumbnail) {
+            // Bounds verified; let Coil decode the full-resolution image once directly.
+            bytes
+        } else {
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+            val sample = Integer.highestOneBit((longest / THUMB_PX).coerceAtLeast(1))
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+                inSampleSize = sample
+                // Opaque JPEG thumbnails need half the decode memory with RGB_565.
+                if (bounds.outMimeType == "image/jpeg") {
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+            })
+            if (bitmap == null) {
+                null
+            } else {
+                var resized: Bitmap? = null
+                try {
+                    val ratio = (THUMB_PX.toFloat() / maxOf(bitmap.width, bitmap.height)).coerceAtMost(1f)
+                    val target = if (ratio == 1f) bitmap else Bitmap.createScaledBitmap(
+                        bitmap, (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                        (bitmap.height * ratio).toInt().coerceAtLeast(1), true,
+                    ).also { resized = it }
+                    val output = ByteArrayOutputStream()
+                    val format = if (target.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                    if (target.compress(format, 80, output)) output.toByteArray() else null
+                } finally {
+                    resized?.takeIf { it !== bitmap }?.recycle()
+                    bitmap.recycle()
+                }
+            }
         }
-        val ratio = (THUMB_PX.toFloat() / maxOf(bitmap.width, bitmap.height)).coerceAtMost(1f)
-        val resized = if (ratio == 1f) bitmap else Bitmap.createScaledBitmap(
-            bitmap, (bitmap.width * ratio).toInt().coerceAtLeast(1),
-            (bitmap.height * ratio).toInt().coerceAtLeast(1), true,
-        )
-        return try {
-            val output = ByteArrayOutputStream()
-            val format = if (resized.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-            if (resized.compress(format, 80, output)) output.toByteArray() else null
-        } finally {
-            if (resized !== bitmap) resized.recycle()
-            bitmap.recycle()
-        }
+    } catch (_: OutOfMemoryError) {
+        null
     }
 
-    private fun read(context: Context, source: String): ByteArray? = when {
+    private fun read(context: Context, source: String, fullRes: Boolean = false): ByteArray? = when {
         source.startsWith("embedded:") -> {
             val raw = source.removePrefix("embedded:")
             val mediaUri = raw.substringBefore("|path:")
             val filePath = raw.substringAfter("|path:", "").takeIf { it.isNotBlank() }
-            // Fast pure-Kotlin binary extraction for FLAC/MP3 avoids MediaMetadataRetriever IPC.
-            val fastPicture = when {
-                filePath != null -> FastAudioTagReader.readEmbeddedPictureFile(File(filePath), MAX_BYTES)
-                mediaUri.startsWith("file://") -> Uri.parse(mediaUri).path?.let {
-                    FastAudioTagReader.readEmbeddedPictureFile(File(it), MAX_BYTES)
-                }
-                else -> null
-            }
-            if (fastPicture != null && fastPicture.isNotEmpty()) {
-                fastPicture
-            } else {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(context, Uri.parse(mediaUri))
-                    retriever.embeddedPicture?.takeIf { it.size <= MAX_BYTES }
-                } finally {
-                    retriever.release()
-                }
-            }
+            readEmbeddedPicture(context, mediaUri, filePath)
+        }
+        source.startsWith("mediastore:") -> {
+            val mediaUri = source.removePrefix("mediastore:")
+            readMediaStoreThumbnail(context, mediaUri, targetPx = if (fullRes) FULL_MEDIASTORE_PX else THUMB_PX)
         }
         source.startsWith("file:") -> {
             val file = File(source.removePrefix("file:"))
@@ -529,6 +593,146 @@ internal object LocalArtwork {
             stream.source().buffer().use { input ->
                 if (input.request(MAX_BYTES.toLong() + 1)) null else input.readByteArray()
             }
+        }
+    }
+
+    /**
+     * 3-tier embedded picture extraction:
+     * 1. [FastAudioTagReader] (pure-Kotlin FLAC/MP3 fast path, zero IPC)
+     * 2. [EmbeddedArt.extract] over local [File] or [ContentResolver] `ParcelFileDescriptor`
+     *    (covers M4A/ALAC/OGG/Opus/SAF/MediaStore content URIs without IPC)
+     * 3. [MediaMetadataRetriever] (system fallback for WMA/WAV/APE/AIFF/exotic containers)
+     *
+     * Throws only if the underlying file/URI could not be opened by any tier so unmounted
+     * media is never cached in `absent-covers.txt`.
+     */
+    private fun readEmbeddedPicture(context: Context, mediaUri: String, filePath: String?): ByteArray? {
+        val resolvedFile = filePath?.let(::File)
+            ?: mediaUri.takeIf { it.startsWith("file://") }?.let { Uri.parse(it).path?.let(::File) }
+        var openedAny = false
+        var lastError: Throwable? = null
+
+        // Tier 1: FastAudioTagReader (FLAC/MP3)
+        if (resolvedFile != null && resolvedFile.isFile && resolvedFile.canRead()) {
+            val fastResult = runCatching {
+                FastAudioTagReader.readEmbeddedPictureFile(resolvedFile, MAX_BYTES)
+            }
+            if (fastResult.isSuccess) {
+                openedAny = true
+                val fastPicture = fastResult.getOrNull()
+                if (fastPicture != null && fastPicture.isNotEmpty()) return fastPicture
+            } else {
+                lastError = fastResult.exceptionOrNull()
+            }
+        }
+
+        // Tier 2: EmbeddedArt.extract over File or ParcelFileDescriptor (M4A/ALAC/OGG/Opus/SAF)
+        val embeddedResult = extractEmbeddedViaReader(context, mediaUri, resolvedFile)
+        if (embeddedResult.isSuccess) {
+            val (didRead, bytes) = embeddedResult.getOrThrow()
+            if (didRead) openedAny = true
+            if (bytes != null && bytes.isNotEmpty()) return bytes
+        } else {
+            lastError = embeddedResult.exceptionOrNull()
+        }
+
+        // Tier 3: MediaMetadataRetriever (URI first, then file path fallback)
+        val retrieverResult = runCatching {
+            val retriever = MediaMetadataRetriever()
+            try {
+                try {
+                    retriever.setDataSource(context, Uri.parse(mediaUri))
+                } catch (uriError: Throwable) {
+                    if (resolvedFile != null && resolvedFile.isFile && resolvedFile.canRead()) {
+                        retriever.setDataSource(resolvedFile.path)
+                    } else {
+                        throw uriError
+                    }
+                }
+                retriever.embeddedPicture?.takeIf { it.size <= MAX_BYTES }
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+        if (retrieverResult.isSuccess) {
+            openedAny = true
+            val retrieverPicture = retrieverResult.getOrNull()
+            if (retrieverPicture != null && retrieverPicture.isNotEmpty()) return retrieverPicture
+        } else {
+            lastError = retrieverResult.exceptionOrNull()
+        }
+
+        if (!openedAny && lastError != null) throw lastError!!
+        return null
+    }
+
+    private fun extractEmbeddedViaReader(
+        context: Context,
+        mediaUri: String,
+        resolvedFile: File?,
+    ): Result<Pair<Boolean, ByteArray?>> = runCatching {
+        if (resolvedFile != null && resolvedFile.isFile && resolvedFile.canRead()) {
+            RandomAccessFile(resolvedFile, "r").use { raf ->
+                val fileSize = raf.length()
+                val reader = object : EmbeddedArt.Reader {
+                    override val size: Long = fileSize
+                    override fun read(offset: Long, length: Int): ByteArray {
+                        if (length <= 0 || offset < 0 || offset >= fileSize) return ByteArray(0)
+                        val count = minOf(length.toLong(), fileSize - offset).toInt()
+                        val buf = ByteArray(count)
+                        raf.seek(offset)
+                        var at = 0
+                        while (at < count) {
+                            val n = raf.read(buf, at, count - at)
+                            if (n <= 0) break
+                            at += n
+                        }
+                        return if (at == count) buf else buf.copyOf(at)
+                    }
+                }
+                return@runCatching true to EmbeddedArt.extract(reader)?.bytes?.takeIf { it.size <= MAX_BYTES }
+            }
+        }
+        val pfd = context.contentResolver.openFileDescriptor(Uri.parse(mediaUri), "r") ?: return@runCatching (false to null)
+        pfd.use { descriptor ->
+            FileInputStream(descriptor.fileDescriptor).use { fis ->
+                val channel = fis.channel
+                val fileSize = runCatching { channel.size() }.getOrDefault(-1L)
+                if (fileSize <= 0L) return@runCatching (false to null)
+                val reader = object : EmbeddedArt.Reader {
+                    override val size: Long = fileSize
+                    override fun read(offset: Long, length: Int): ByteArray {
+                        if (length <= 0 || offset < 0 || offset >= fileSize) return ByteArray(0)
+                        val count = minOf(length.toLong(), fileSize - offset).toInt()
+                        val buf = ByteBuffer.allocate(count)
+                        var pos = offset
+                        while (buf.hasRemaining()) {
+                            val n = channel.read(buf, pos)
+                            if (n <= 0) break
+                            pos += n
+                        }
+                        val readBytes = buf.position()
+                        return if (readBytes == count) buf.array() else buf.array().copyOf(readBytes)
+                    }
+                }
+                true to EmbeddedArt.extract(reader)?.bytes?.takeIf { it.size <= MAX_BYTES }
+            }
+        }
+    }
+
+    private fun readMediaStoreThumbnail(context: Context, mediaUri: String, targetPx: Int = THUMB_PX): ByteArray? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val bitmap = try {
+            context.contentResolver.loadThumbnail(Uri.parse(mediaUri), Size(targetPx, targetPx), null)
+        } catch (_: Throwable) {
+            return null
+        }
+        return try {
+            val out = ByteArrayOutputStream()
+            val format = if (bitmap.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+            if (bitmap.compress(format, 85, out)) out.toByteArray() else null
+        } finally {
+            bitmap.recycle()
         }
     }
 }

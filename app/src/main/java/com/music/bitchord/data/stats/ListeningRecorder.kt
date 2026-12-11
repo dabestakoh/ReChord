@@ -66,6 +66,7 @@ object ListeningRecorder {
             lastSampleAt = now
             playedThisTrack = 0L
             playCounted = false
+            com.music.bitchord.data.LocalPlayHistory.recordStart(song)
             return
         }
         val step = (now - lastSampleAt).coerceIn(0L, MAX_STEP_MS)
@@ -83,6 +84,7 @@ object ListeningRecorder {
         if (counts) {
             playCounted = true
             TimeOfDayTasteStore.record(song)
+            com.music.bitchord.data.LocalPlayHistory.recordCountedPlay(song)
         }
 
         ListeningStats.record(enriched(song), step, counts)
@@ -109,6 +111,19 @@ object ListeningRecorder {
         ListeningStats.flush()
     }
 
+    /**
+     * Drops the in-flight accumulator without flushing, used when the listener
+     * explicitly resets stats so pre-reset minutes aren't immediately re-saved.
+     */
+    @Synchronized
+    fun resetSession() {
+        currentId = null
+        lastSampleAt = 0L
+        playedThisTrack = 0L
+        playCounted = false
+        samplesSinceFlush = 0
+    }
+
     // ── Filling in what the queue didn't carry ──────────────────────────────
 
     /**
@@ -130,6 +145,7 @@ object ListeningRecorder {
      * One request per track, kept for the life of the process, and the answer is
      * cached a second time by the repository itself.
      */
+    private const val MAX_ENRICH_CACHE = 1_024
     private val extras = ConcurrentHashMap<String, Song>()
 
     /** Ids already sent for, so a track on repeat is asked about once. */
@@ -158,9 +174,11 @@ object ListeningRecorder {
         // source-module track both carry ids this endpoint has never heard of,
         // and asking would be a failed request per play, forever.
         if (song.localUri != null || song.videoId.length != YOUTUBE_ID_LENGTH) return song
+        if (asked.size >= MAX_ENRICH_CACHE) asked.clear()
         if (asked.add(song.videoId)) {
             scope.launch {
                 YtMusicRepository.trackLinks(song.videoId).getOrNull()?.let {
+                    if (extras.size >= MAX_ENRICH_CACHE) extras.clear()
                     extras[song.videoId] = it
                 }
             }

@@ -265,6 +265,10 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
                     .firstOrNull { ATMOS_OFF.matches(it) }
                     ?: ATMOS_NEVER
             }
+        } else if (AppSettings.forceDolbyAtmos.value) {
+            // Always use `auto` (try Atmos, fall back to stereo when a track has no Atmos mix)
+            // rather than strict `1`/`true`, which turns every non-Atmos track into an error.
+            params[ATMOS_KEY] = ATMOS_AUTO
         } else {
             atmosHint()?.let { params.putIfAbsent(ATMOS_KEY, it) }
         }

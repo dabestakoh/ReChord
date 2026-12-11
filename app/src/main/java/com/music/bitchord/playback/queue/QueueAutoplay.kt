@@ -98,6 +98,13 @@ internal fun SessionQueue.loadAutoplayForCurrentTrack() {
     val party = ListenTogether.state.value
     // The party queue is manual: no suggestions are added while in one.
     if (party.inParty) return
+    val currentTrack = exoPlayer.currentMediaItem?.toSong()
+    if (currentTrack != null && AppSettings.dontRepeatSuggestions.value) {
+        sessionSongHistory += currentTrack
+    }
+    // Run Continue to Next Album BEFORE checking autoplayEnabled so it works cleanly
+    // even when Autoplay is OFF, and holds Autoplay off while another album is available.
+    if (tryContinueNextAlbum(exoPlayer)) return
     if (!autoplayEnabled(party) ||
         exoPlayer.repeatMode == Player.REPEAT_MODE_ALL ||
         (party.inParty && autoplaySupplierId(party) != party.you?.memberId)

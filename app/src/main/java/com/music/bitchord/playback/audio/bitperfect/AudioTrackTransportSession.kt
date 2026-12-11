@@ -42,7 +42,30 @@ internal class AudioTrackTransportSession(
     private val requireReportedRoute: Boolean = true,
     private val acceptsRoute: (AudioDeviceInfo) -> Boolean = { it.id == device.id },
     private val progressTimeoutMs: Long = 1_500L,
+    /** Runs once the track is released, even when [close] has stopped waiting for it. */
+    private val onReleased: () -> Unit = {},
+    /** Names the output in diagnostics. */
+    private val driverName: String = "AUDIO_TRACK",
+    private val bits: Int = 0,
 ) {
+    private val openedAtMs = SystemClock.elapsedRealtime()
+    private var reportedUnderruns = 0
+
+    /**
+     * Android counts the times the track ran dry. Written only when there was one, with its time after the
+     * open, so a glitch at the start of a track can be told from one mid-song.
+     */
+    private fun reportUnderruns() {
+        val count = runCatching { track.underrunCount }.getOrDefault(0)
+        if (!com.music.bitchord.playback.audio.bitperfect.OutputDiagnostics.shouldReportUnderruns(count, reportedUnderruns)) return
+        reportedUnderruns = count
+        com.music.bitchord.data.AppDiagnostics.recordUsb(
+            com.music.bitchord.playback.audio.bitperfect.OutputDiagnostics.audioTrackUnderrunLine(
+                driverName, sampleRate, bits, count, SystemClock.elapsedRealtime() - openedAtMs,
+            ),
+        )
+    }
+
     private var routeReported = false
     val generation: Long = nextTransportGeneration()
     private val frameBytes = channels * (outputBits / 8)
@@ -168,6 +191,7 @@ internal class AudioTrackTransportSession(
 
     fun healthCheck(): HealthSnapshot {
         if (state == TransportState.RUNNING || state == TransportState.DRAINING) {
+            if (state == TransportState.RUNNING) reportUnderruns()
             try {
                 pollPlaying(SystemClock.elapsedRealtime())
             } catch (error: IllegalStateException) {
@@ -269,8 +293,10 @@ internal class AudioTrackTransportSession(
 
     fun close() {
         if (state == TransportState.CLOSED) return
+        val wasStreaming = state == TransportState.RUNNING
         state = TransportState.CLOSED
         mixerCheck?.cancel(false)
+        if (wasStreaming) reportUnderruns()
         val canReconcile = routeVerified && failure?.kind != FailureKind.ROUTE_CHANGED
         routeVerified = false
         val fence = cleanup.submit<Long> {
@@ -290,9 +316,13 @@ internal class AudioTrackTransportSession(
                 track.flush()
             } finally {
                 try {
-                    restoreMixer()
-                } finally {
                     track.release()
+                } finally {
+                    try {
+                        restoreMixer()
+                    } finally {
+                        onReleased()
+                    }
                 }
             }
             finalConfirmed

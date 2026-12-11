@@ -9,7 +9,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,20 +24,30 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -51,7 +64,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,6 +74,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.EqualizerMode
 import com.music.bitchord.playback.AudioOutputStatus
+import com.music.bitchord.playback.CustomEqualizerPreset
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.ui.haptics.Haptic
@@ -100,8 +116,18 @@ fun EqualizerScreen(
     val focused by AppSettings.equalizerFocused.collectAsStateWithLifecycle()
     val balance by AppSettings.equalizerBalance.collectAsStateWithLifecycle()
     val bands by AppSettings.equalizerBands.collectAsStateWithLifecycle()
+    val preampDb by AppSettings.equalizerPreampDb.collectAsStateWithLifecycle()
+    val autoPreamp by AppSettings.equalizerAutoPreamp.collectAsStateWithLifecycle()
+    val limiterEnabled by AppSettings.equalizerLimiter.collectAsStateWithLifecycle()
+    val customPresets by AppSettings.equalizerCustomPresets.collectAsStateWithLifecycle()
     val preset by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
     val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+
+    val matchingCustomPreset = remember(customPresets, bands, preampDb) {
+        customPresets.firstOrNull { it.matches(bands, preampDb) }
+    }
+    val activePresetLabel = matchingCustomPreset?.name ?: preset.localizedLabel()
 
     val haptics = rememberHaptics()
 
@@ -194,7 +220,7 @@ fun EqualizerScreen(
                         SettingsRow(
                             icon = SfIcons.GraphicEq,
                             title = stringResource(R.string.equalizer_preset),
-                            value = preset.localizedLabel(),
+                            value = activePresetLabel,
                             onClick = onOpenPresets,
                             enabled = enabled,
                         )
@@ -204,8 +230,17 @@ fun EqualizerScreen(
                         footer = stringResource(R.string.equalizer_bands_footer),
                     ) {
                         BandSliders(
+                            preampDb = preampDb,
+                            onPreampChange = { AppSettings.setEqualizerPreampDb(it) },
                             bands = bands,
                             onChange = { AppSettings.setEqualizerBands(it) },
+                            enabled = enabled,
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = Icons.Rounded.BookmarkAdd,
+                            title = stringResource(R.string.equalizer_save_preset),
+                            onClick = { showSavePresetDialog = true },
                             enabled = enabled,
                         )
                         RowDivider()
@@ -216,6 +251,37 @@ fun EqualizerScreen(
                             haptics.play(Haptic.Select)
                             AppSettings.setEqualizerPreset(EqualizerPreset.FLAT)
                         }
+                    }
+                    SettingsGroup {
+                        SettingsRow(
+                            icon = SfIcons.Tune,
+                            title = stringResource(R.string.equalizer_auto_preamp),
+                            subtitle = stringResource(R.string.equalizer_auto_preamp_subtitle),
+                            enabled = enabled,
+                            trailing = {
+                                IosSwitch(
+                                    checked = autoPreamp,
+                                    onCheckedChange = AppSettings::setEqualizerAutoPreamp,
+                                    enabled = enabled,
+                                )
+                            },
+                            onClick = { AppSettings.setEqualizerAutoPreamp(!autoPreamp) },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = SfIcons.Waves,
+                            title = stringResource(R.string.equalizer_limiter),
+                            subtitle = stringResource(R.string.equalizer_limiter_subtitle),
+                            enabled = enabled,
+                            trailing = {
+                                IosSwitch(
+                                    checked = limiterEnabled,
+                                    onCheckedChange = AppSettings::setEqualizerLimiter,
+                                    enabled = enabled,
+                                )
+                            },
+                            onClick = { AppSettings.setEqualizerLimiter(!limiterEnabled) },
+                        )
                     }
                 }
             }
@@ -268,6 +334,18 @@ fun EqualizerScreen(
         }
 
         Spacer(Modifier.height(32.dp))
+    }
+
+    if (showSavePresetDialog) {
+        SaveEqualizerPresetDialog(
+            title = stringResource(R.string.equalizer_save_preset_title),
+            initialName = matchingCustomPreset?.name.orEmpty(),
+            onDismiss = { showSavePresetDialog = false },
+            onConfirm = { name ->
+                AppSettings.saveCustomEqualizerPreset(name, bands, preampDb)
+                showSavePresetDialog = false
+            },
+        )
     }
 }
 
@@ -509,48 +587,105 @@ private fun ChoiceRow(
  */
 @Composable
 private fun BandSliders(
+    preampDb: Float,
+    onPreampChange: (Float) -> Unit,
     bands: List<Float>,
     enabled: Boolean,
     onChange: (List<Float>) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = ROW_INSET - 4.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        EqLayout.MANUAL_BANDS_HZ.forEachIndexed { index, hz ->
-            val value = bands.getOrElse(index) { 0f }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val wideLayout = maxWidth >= 640.dp
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (wideLayout) Modifier else Modifier.horizontalScroll(rememberScrollState()))
+                .padding(horizontal = ROW_INSET - 4.dp, vertical = 14.dp),
+            horizontalArrangement = if (wideLayout) Arrangement.SpaceBetween else Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Dedicated Poweramp-style Preamp fader on the left.
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = if (wideLayout) Modifier.weight(1.25f) else Modifier.width(PREAMP_COLUMN_WIDTH),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = formatGain(value),
+                    text = formatGain(preampDb),
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (abs(value) < 0.05f) {
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (abs(preampDb) < 0.05f) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
-                        MaterialTheme.colorScheme.primary
+                        MaterialTheme.colorScheme.tertiary
                     },
                     maxLines = 1,
+                    softWrap = false,
                 )
                 Spacer(Modifier.height(8.dp))
                 BandFader(
                     enabled = enabled,
-                    value = value,
-                    onChange = { updated ->
-                        onChange(bands.toMutableList().also { it[index] = updated })
-                    },
+                    value = preampDb,
+                    range = EqLayout.PREAMP_RANGE_DB,
+                    accentColor = MaterialTheme.colorScheme.tertiary,
+                    onChange = onPreampChange,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = formatFrequency(hz),
+                    text = stringResource(R.string.equalizer_preamp),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
+            }
+            VerticalDivider(
+                modifier = Modifier
+                    .height(FADER_HEIGHT)
+                    .padding(horizontal = 4.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            EqLayout.MANUAL_BANDS_HZ.forEachIndexed { index, hz ->
+                val value = bands.getOrElse(index) { 0f }
+                Column(
+                    modifier = if (wideLayout) Modifier.weight(1f) else Modifier.width(FADER_COLUMN_WIDTH),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = formatGain(value),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (abs(value) < 0.05f) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    BandFader(
+                        enabled = enabled,
+                        value = value,
+                        range = EqLayout.MANUAL_RANGE_DB,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        onChange = { updated ->
+                            val next = List(EqLayout.MANUAL_COUNT) { i ->
+                                if (i == index) updated else bands.getOrElse(i) { 0f }
+                            }
+                            onChange(next)
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = formatFrequency(hz),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }
@@ -560,30 +695,30 @@ private fun BandSliders(
 private fun BandFader(
     value: Float,
     enabled: Boolean,
+    range: Float = EqLayout.MANUAL_RANGE_DB,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
     onChange: (Float) -> Unit,
 ) {
     val haptics = rememberHaptics()
     val trackColor = MaterialTheme.colorScheme.outline
-    val fillColor = MaterialTheme.colorScheme.primary
+    val fillColor = accentColor
     val knobColor = MaterialTheme.colorScheme.background
-    val range = EqLayout.MANUAL_RANGE_DB
-    // See [TonePad]: the gesture block outlives the composition that made it.
-    // [onChange] too, and that one matters most: the caller's lambda closes
-    // over the whole band list, so a stale copy writes every *other* band
-    // back to whatever it was when this fader first composed.
     val latest by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onChange)
+    var lastTapMs by remember { mutableLongStateOf(0L) }
 
     Canvas(
         modifier = Modifier
             .width(FADER_WIDTH)
             .height(FADER_HEIGHT)
-            .pointerInput(enabled) {
+            .pointerInput(enabled, range) {
                 if (!enabled) return@pointerInput
+                val touchSlop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
                     var last = latest
+                    var lockedVertical = false
+                    var moved = false
                     fun report(offset: Offset) {
                         val inset = KNOB_RADIUS.toPx()
                         val usable = (size.height - inset * 2).coerceAtLeast(1f)
@@ -591,22 +726,47 @@ private fun BandFader(
                         val raw = (1f - fraction * 2f) * range
                         val snapped = snapGain(raw, range)
                         if (abs(snapped - last) > 0.001f) {
-                            // A tick per step, and the step at zero is the one
-                            // people are aiming for when they undo a band.
                             haptics.play(Haptic.Tick)
                             last = snapped
                             currentOnChange(snapped)
                         }
                     }
-                    report(down.position)
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
-                            change.consume()
+                            if (!moved) {
+                                val now = System.currentTimeMillis()
+                                if (now - lastTapMs <= 300L) {
+                                    lastTapMs = 0L
+                                    if (abs(latest) > 0.001f) {
+                                        haptics.play(Haptic.Select)
+                                        currentOnChange(0f)
+                                    }
+                                } else {
+                                    lastTapMs = now
+                                    report(change.position)
+                                }
+                                change.consume()
+                            } else if (lockedVertical) {
+                                change.consume()
+                            }
                             break
                         }
-                        if (change.positionChanged()) {
+                        val dx = abs(change.position.x - down.position.x)
+                        val dy = abs(change.position.y - down.position.y)
+                        if (!lockedVertical && !moved) {
+                            if (dx > touchSlop && dx > dy) {
+                                // Horizontal gesture belongs to the scrollable fader rack.
+                                break
+                            }
+                            if (dy > touchSlop && dy >= dx) {
+                                lockedVertical = true
+                                moved = true
+                                change.consume()
+                                report(change.position)
+                            }
+                        } else if (lockedVertical && change.positionChanged()) {
                             change.consume()
                             report(change.position)
                         }
@@ -808,6 +968,12 @@ fun EqualizerPresetPage(
     modifier: Modifier = Modifier,
 ) {
     val selected by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
+    val bands by AppSettings.equalizerBands.collectAsStateWithLifecycle()
+    val preampDb by AppSettings.equalizerPreampDb.collectAsStateWithLifecycle()
+    val customPresets by AppSettings.equalizerCustomPresets.collectAsStateWithLifecycle()
+    var renaming by remember { mutableStateOf<CustomEqualizerPreset?>(null) }
+    var deleting by remember { mutableStateOf<CustomEqualizerPreset?>(null) }
+
     Column(
         modifier
             .fillMaxWidth()
@@ -815,20 +981,159 @@ fun EqualizerPresetPage(
             .padding(contentPadding),
     ) {
         SettingsPageTitle(stringResource(R.string.equalizer_preset))
-        ChoiceGroup(
-            // Custom is a state the bands can be in, not a curve anyone can
-            // choose, so it is only ever listed when it is the one in force.
-            options = EqualizerPreset.entries.filter { it != EqualizerPreset.CUSTOM || selected == EqualizerPreset.CUSTOM },
-            selected = selected,
-            label = { it.localizedLabel() },
-            footer = null,
-            enabled = { it != EqualizerPreset.CUSTOM },
-        ) { preset ->
-            AppSettings.setEqualizerPreset(preset)
-            onChosen()
+        if (customPresets.isNotEmpty()) {
+            SettingsGroup(header = stringResource(R.string.equalizer_custom_presets)) {
+                customPresets.forEachIndexed { idx, custom ->
+                    if (idx > 0) RowDivider()
+                    val isSelected = custom.matches(bands, preampDb)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                AppSettings.applyCustomEqualizerPreset(custom)
+                                onChosen()
+                            }
+                            .padding(start = ROW_INSET, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = custom.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (abs(custom.preampDb) >= 0.05f) {
+                                Text(
+                                    text = "${stringResource(R.string.equalizer_preamp)} ${formatGain(custom.preampDb)} dB",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(onClick = { renaming = custom }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = stringResource(R.string.equalizer_rename_preset),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(onClick = { deleting = custom }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = stringResource(R.string.delete),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val activeCustom = customPresets.any { it.matches(bands, preampDb) }
+        SettingsGroup(header = if (customPresets.isNotEmpty()) stringResource(R.string.equalizer_builtin_presets) else null) {
+            val builtIns = EqualizerPreset.entries.filter {
+                it != EqualizerPreset.CUSTOM || (selected == EqualizerPreset.CUSTOM && !activeCustom)
+            }
+            builtIns.forEachIndexed { idx, preset ->
+                if (idx > 0) RowDivider()
+                ChoiceRow(
+                    label = preset.localizedLabel(),
+                    selected = !activeCustom && preset == selected,
+                    enabled = preset != EqualizerPreset.CUSTOM,
+                    onClick = {
+                        AppSettings.setEqualizerPreset(preset)
+                        onChosen()
+                    },
+                )
+            }
         }
         Spacer(Modifier.height(32.dp))
     }
+
+    renaming?.let { target ->
+        SaveEqualizerPresetDialog(
+            title = stringResource(R.string.equalizer_rename_preset),
+            initialName = target.name,
+            onDismiss = { renaming = null },
+            onConfirm = { newName ->
+                AppSettings.renameCustomEqualizerPreset(target.id, newName)
+                renaming = null
+            },
+        )
+    }
+
+    deleting?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.delete), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = { Text(target.name) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        AppSettings.deleteCustomEqualizerPreset(target.id)
+                        deleting = null
+                    },
+                ) {
+                    Text(stringResource(R.string.delete), maxLines = 1, softWrap = false)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleting = null }) {
+                    Text(stringResource(R.string.cancel), maxLines = 1, softWrap = false)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SaveEqualizerPresetDialog(
+    title: String,
+    initialName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var text by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text(stringResource(R.string.equalizer_preset_name_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = text.isNotBlank(),
+                onClick = { onConfirm(text.trim()) },
+            ) {
+                Text(stringResource(R.string.save), maxLines = 1, softWrap = false)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel), maxLines = 1, softWrap = false)
+            }
+        },
+    )
 }
 
 @Composable
@@ -866,7 +1171,9 @@ private val PAD_HEIGHT = 230.dp
 private val PUCK_RADIUS = 19.dp
 private val DOT_RADIUS = 2.5.dp
 private val FADER_HEIGHT = 150.dp
-private val FADER_WIDTH = 34.dp
+private val FADER_WIDTH = 36.dp
+private val FADER_COLUMN_WIDTH = 44.dp
+private val PREAMP_COLUMN_WIDTH = 64.dp
 private val TRACK_WIDTH = 5.dp
 private val KNOB_RADIUS = 10.dp
 

@@ -67,8 +67,16 @@ object LocalMediaRepository {
         "/call_rec/",
         "/call recordings/",
         "/whatsapp voice notes/",
+        "/whatsapp/media/whatsapp audio/",
+        "/telegram/telegram audio/",
+        "/tencent/",
         "/miui/sound_recorder/",
         "/samsung/voice recorder/",
+    )
+
+    private val primaryRootNonAudioDirs = setOf(
+        "pictures",
+        "screenshots",
     )
 
     internal val skippedSystemDirs = setOf(
@@ -264,11 +272,21 @@ object LocalMediaRepository {
         val sidecarCovers: List<LocalArtwork.SidecarCover> = emptyList(),
     )
 
+    internal data class DiscoveredPlaylistFile(
+        val uri: String,
+        val path: String?,
+        val displayName: String,
+        val lastModifiedMs: Long,
+    )
+
     internal data class DiscoveryResult(
         val files: List<DiscoveredAudioFile>,
         val mediaStoreSignature: String?,
         val revokedSafFolders: List<String>,
         val unavailableVolumes: Boolean,
+        val playlistFiles: List<DiscoveredPlaylistFile> = emptyList(),
+        val cueFiles: List<DiscoveredPlaylistFile> = emptyList(),
+        val directoryCovers: Map<String, List<LocalArtwork.SidecarCover>> = emptyMap(),
     )
 
     /** Lightweight `< 5ms` MediaStore fingerprint to skip unchanged full cursor reads. */
@@ -325,12 +343,44 @@ object LocalMediaRepository {
             val videoIdByUri = Downloads.videoIdByUri()
 
             val discovered = ArrayList<DiscoveredAudioFile>(512)
+            val discoveredPlaylists = ArrayList<DiscoveredPlaylistFile>(32)
+            val discoveredCues = ArrayList<DiscoveredPlaylistFile>(16)
             val seenCanonicalPaths = HashSet<String>(1024)
+            val canonicalDirCache = HashMap<String, String>(256)
+            val directoryCovers = HashMap<String, List<LocalArtwork.SidecarCover>>(256)
+            val seenPlaylistKeys = HashSet<String>(32)
+            val seenCueKeys = HashSet<String>(16)
             val seenUris = HashSet<String>(1024)
             val revokedSaf = mutableListOf<String>()
             var unavailableVolumes = false
             var lastReported = 0
             var lastReportMs = 0L
+
+            fun cachedCanonicalKey(path: String): String {
+                val sep = maxOf(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+                if (sep <= 0) return canonicalKey(path)
+                val parent = path.substring(0, sep)
+                val name = path.substring(sep + 1)
+                val canonicalParent = canonicalDirCache.getOrPut(parent) {
+                    runCatching { File(parent).canonicalPath }.getOrDefault(parent).normalizedPath()
+                }
+                return "$canonicalParent/$name"
+            }
+
+            fun recordDirectoryCovers(dirPath: String, canonicalPath: String, covers: List<LocalArtwork.SidecarCover>) {
+                directoryCovers[dirPath] = covers
+                if (canonicalPath != dirPath) directoryCovers[canonicalPath] = covers
+            }
+
+            fun addPlaylistFile(item: DiscoveredPlaylistFile) {
+                val key = item.path?.let(::cachedCanonicalKey) ?: item.uri
+                if (seenPlaylistKeys.add(key)) discoveredPlaylists.add(item)
+            }
+
+            fun addCueFile(item: DiscoveredPlaylistFile) {
+                val key = item.path?.let(::cachedCanonicalKey) ?: item.uri
+                if (seenCueKeys.add(key)) discoveredCues.add(item)
+            }
 
             fun reportIfNeeded() {
                 checkActive()
@@ -347,7 +397,7 @@ object LocalMediaRepository {
 
             fun addDiscovered(item: DiscoveredAudioFile) {
                 checkActive()
-                val canonicalKey = item.path?.let(::canonicalKey)
+                val canonicalKey = item.path?.let(::cachedCanonicalKey)
                 if (canonicalKey != null && !seenCanonicalPaths.add(canonicalKey)) return
                 if (!seenUris.add(item.uri)) return
                 discovered.add(item)
@@ -377,7 +427,7 @@ object LocalMediaRepository {
                             path = song.localPath,
                             displayName = song.localPath?.substringAfterLast('/') ?: song.title,
                             lastModifiedMs = (song.localDateModifiedSeconds ?: 0L) * 1_000L,
-                            sizeBytes = -1L, // Deferred to parallel indexing workers.
+                            sizeBytes = song.localFileSizeBytes ?: -1L,
                             isMediaStore = true,
                             mediaStoreSong = song,
                         ),
@@ -388,6 +438,7 @@ object LocalMediaRepository {
             // 2. Direct traversal for SPECIFIC_FOLDERS (both SAF trees & direct File paths)
             //    so external SSDs, SD cards, nested FLAC/MQA/DSD folders, and .nomedia folders
             //    skipped by MediaStore are always found.
+            val respectNomedia = AppSettings.localMusicRespectNomedia.value
             if (mode == LocalMusicScanMode.SPECIFIC_FOLDERS) {
                 for (folder in selectedFolders) {
                     checkActive()
@@ -406,8 +457,12 @@ object LocalMediaRepository {
                                 includeSubfolders = folder.includeSubfolders,
                                 excludedFolders = excludedFolders,
                                 filterNonMusic = filterNonMusic,
+                                respectNomedia = respectNomedia,
                                 isCancelled = isCancelled,
                                 onFile = ::addDiscovered,
+                                onPlaylistFile = ::addPlaylistFile,
+                                onCueFile = ::addCueFile,
+                                onDirectoryCovers = ::recordDirectoryCovers,
                             )
                         } else {
                             if (!LocalStorageVolumes.hasPersistedSafPermission(context, folder.id)) {
@@ -419,9 +474,12 @@ object LocalMediaRepository {
                                 folder = folder,
                                 excludedFolders = excludedFolders,
                                 filterNonMusic = filterNonMusic,
+                                respectNomedia = respectNomedia,
                                 cancelSignal = cancelSignal,
                                 isCancelled = isCancelled,
                                 onFile = ::addDiscovered,
+                                onPlaylistFile = ::addPlaylistFile,
+                                onCueFile = ::addCueFile,
                             )
                         }
                     } else {
@@ -435,8 +493,12 @@ object LocalMediaRepository {
                             includeSubfolders = folder.includeSubfolders,
                             excludedFolders = excludedFolders,
                             filterNonMusic = filterNonMusic,
+                            respectNomedia = respectNomedia,
                             isCancelled = isCancelled,
                             onFile = ::addDiscovered,
+                            onPlaylistFile = ::addPlaylistFile,
+                            onCueFile = ::addCueFile,
+                            onDirectoryCovers = ::recordDirectoryCovers,
                         )
                     }
                 }
@@ -453,10 +515,30 @@ object LocalMediaRepository {
                         includeSubfolders = true,
                         excludedFolders = excludedFolders,
                         filterNonMusic = filterNonMusic,
+                        respectNomedia = respectNomedia,
+                        skipPrimaryRootDirs = vol.isPrimary,
                         isCancelled = isCancelled,
                         onFile = ::addDiscovered,
+                        onPlaylistFile = ::addPlaylistFile,
+                        onCueFile = ::addCueFile,
+                        onDirectoryCovers = ::recordDirectoryCovers,
                     )
                 }
+            }
+
+            // Lightweight sibling .cue probe for MediaStore-discovered folders that were not
+            // already walked directly (1 listFiles per unique folder, zero audio-file I/O).
+            val mediaDirsToProbe = ArrayList<String>(64)
+            val seenMediaDirs = HashSet<String>(64)
+            for (item in discovered) {
+                if (!item.isMediaStore) continue
+                val parentKey = item.path?.let { File(it).parent } ?: continue
+                if (parentKey !in directoryCovers && seenMediaDirs.add(parentKey)) {
+                    mediaDirsToProbe.add(parentKey)
+                }
+            }
+            for (cue in probeSiblingCueFilesInDirs(mediaDirsToProbe, filterNonMusic, isCancelled)) {
+                addCueFile(cue)
             }
 
             checkActive()
@@ -467,12 +549,55 @@ object LocalMediaRepository {
                 mediaStoreSignature = sig,
                 revokedSafFolders = revokedSaf,
                 unavailableVolumes = unavailableVolumes,
+                playlistFiles = discoveredPlaylists,
+                cueFiles = discoveredCues,
+                directoryCovers = directoryCovers,
             )
         } catch (oce: android.os.OperationCanceledException) {
             throw kotlinx.coroutines.CancellationException(oce.message)
         } finally {
             unregisterSignal?.dispose()
         }
+    }
+
+    internal fun probeSiblingCueFilesForPaths(
+        paths: Iterable<String?>,
+        filterNonMusic: Boolean,
+        isCancelled: () -> Boolean = { false },
+    ): List<DiscoveredPlaylistFile> {
+        val dirs = LinkedHashSet<String>()
+        for (p in paths) {
+            if (p.isNullOrBlank()) continue
+            File(p).parent?.let(dirs::add)
+        }
+        return probeSiblingCueFilesInDirs(dirs, filterNonMusic, isCancelled)
+    }
+
+    private fun probeSiblingCueFilesInDirs(
+        dirPaths: Iterable<String>,
+        filterNonMusic: Boolean,
+        isCancelled: () -> Boolean,
+    ): List<DiscoveredPlaylistFile> {
+        val out = ArrayList<DiscoveredPlaylistFile>()
+        val seenKeys = HashSet<String>()
+        for (dirPath in dirPaths) {
+            if (isCancelled()) throw kotlinx.coroutines.CancellationException("Local music scan cancelled")
+            val dir = File(dirPath)
+            val cueEntries = runCatching {
+                dir.listFiles { f -> f.isFile && f.extension.equals("cue", ignoreCase = true) }
+            }.getOrNull().orEmpty()
+            for (cue in cueEntries) {
+                if (isPathAllowed(cue.path, filterNonMusic) && seenKeys.add(cue.path)) {
+                    out += DiscoveredPlaylistFile(
+                        uri = Uri.fromFile(cue).toString(),
+                        path = cue.path,
+                        displayName = cue.name,
+                        lastModifiedMs = cue.lastModified(),
+                    )
+                }
+            }
+        }
+        return out
     }
 
     /**
@@ -513,6 +638,8 @@ object LocalMediaRepository {
         var durationMs = fastTags?.durationMs ?: 0L
         var trackNumber = fastTags?.trackNumber
         var discNumber = fastTags?.discNumber
+        var genre = fastTags?.genre
+        var year = fastTags?.year
         var hasVideo = false
 
         // Fall back to MediaMetadataRetriever for containers FastAudioTagReader
@@ -550,6 +677,13 @@ object LocalMediaRepository {
                         )
                         discNumber = discNumber ?: trackNumberFromTag(
                             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER),
+                        )
+                        genre = genre ?: FastAudioTagReader.cleanId3Genre(
+                            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE).cleanTag(),
+                        )
+                        year = year ?: FastAudioTagReader.parseYear(
+                            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
+                                ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE),
                         )
                     }
                 } finally {
@@ -606,6 +740,12 @@ object LocalMediaRepository {
             localChannels = channels,
             localFormat = formatLabel,
             localFileSizeBytes = item.sizeBytes.takeIf { it > 0L },
+            localGenre = genre,
+            localYear = year,
+            localReplayGainTrackDb = fastTags?.replayGainTrackDb,
+            localReplayGainAlbumDb = fastTags?.replayGainAlbumDb,
+            localReplayGainTrackPeak = fastTags?.replayGainTrackPeak,
+            localReplayGainAlbumPeak = fastTags?.replayGainAlbumPeak,
         )
         return LocalArtwork.decorateOne(
             song = baseSong,
@@ -622,12 +762,15 @@ object LocalMediaRepository {
     internal fun enrichMediaStoreSpecs(song: Song, sizeBytes: Long): Song {
         val ext = song.localPath?.substringAfterLast('.', "")?.lowercase(Locale.ROOT).orEmpty()
         val formatLabel = ext.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT)
-        val file = song.localPath?.let(::File)?.takeIf { it.canRead() }
-        val fast = if (file != null && ext in setOf("flac", "wav", "aiff", "aif", "dsf")) {
-            FastAudioTagReader.readFile(file)
-        } else {
-            null
-        }
+        // Read fast binary headers (~0.1 ms, seek-backed for FLAC/MP4) so lossless specs,
+        // ReplayGain tags, and missing genre/year fields are always indexed even when
+        // ReplayGain starts OFF and is toggled ON later.
+        val readHeader = ext in setOf(
+            "flac", "wav", "aiff", "aif", "dsf", "alac", "m4a",
+            "mp3", "ogg", "oga", "opus", "mp4", "aac",
+        )
+        val file = if (readHeader) song.localPath?.let(::File)?.takeIf { it.canRead() } else null
+        val fast = if (file != null) FastAudioTagReader.readFile(file) else null
         val sr = fast?.sampleRateHz ?: song.localSampleRateHz
         val bps = fast?.bitsPerSample ?: song.localBitsPerSample
         val ch = fast?.channels ?: song.localChannels
@@ -639,6 +782,12 @@ object LocalMediaRepository {
             localChannels = ch,
             localFormat = formatLabel ?: song.localFormat,
             localFileSizeBytes = sizeBytes.takeIf { it > 0L } ?: song.localFileSizeBytes,
+            localGenre = song.localGenre ?: fast?.genre,
+            localYear = song.localYear ?: fast?.year,
+            localReplayGainTrackDb = song.localReplayGainTrackDb ?: fast?.replayGainTrackDb,
+            localReplayGainAlbumDb = song.localReplayGainAlbumDb ?: fast?.replayGainAlbumDb,
+            localReplayGainTrackPeak = song.localReplayGainTrackPeak ?: fast?.replayGainTrackPeak,
+            localReplayGainAlbumPeak = song.localReplayGainAlbumPeak ?: fast?.replayGainAlbumPeak,
         )
     }
 
@@ -661,11 +810,14 @@ object LocalMediaRepository {
         // duration gates filter non-music accurately without dropping real songs.
         val selection = if (filterNonMusic) {
             buildString {
-                append("${MediaStore.Audio.Media.IS_ALARM} = 0")
-                append(" AND ${MediaStore.Audio.Media.IS_NOTIFICATION} = 0")
-                append(" AND ${MediaStore.Audio.Media.IS_RINGTONE} = 0")
+                // Guard every MediaStore boolean flag with `OR <col> IS NULL`: SQLite evaluates
+                // `NULL = 0` as UNKNOWN (false), which silently drops FLAC/lossless rows on OEMs
+                // whose MediaScanner leaves IS_ALARM/IS_NOTIFICATION/IS_RINGTONE/IS_PODCAST NULL.
+                append("(${MediaStore.Audio.Media.IS_ALARM} = 0 OR ${MediaStore.Audio.Media.IS_ALARM} IS NULL)")
+                append(" AND (${MediaStore.Audio.Media.IS_NOTIFICATION} = 0 OR ${MediaStore.Audio.Media.IS_NOTIFICATION} IS NULL)")
+                append(" AND (${MediaStore.Audio.Media.IS_RINGTONE} = 0 OR ${MediaStore.Audio.Media.IS_RINGTONE} IS NULL)")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    append(" AND ${MediaStore.Audio.Media.IS_PODCAST} = 0")
+                    append(" AND (${MediaStore.Audio.Media.IS_PODCAST} = 0 OR ${MediaStore.Audio.Media.IS_PODCAST} IS NULL)")
                 }
                 if (minDurationMs > 0L) {
                     append(
@@ -687,7 +839,7 @@ object LocalMediaRepository {
 
         context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            if (Build.VERSION.SDK_INT >= 30) AUDIO_PROJECTION else AUDIO_PROJECTION.dropLast(1).toTypedArray(),
+            if (Build.VERSION.SDK_INT >= 30) AUDIO_PROJECTION_API30 else AUDIO_PROJECTION_BASE,
             selection,
             selectionArgs,
             sortOrder,
@@ -724,8 +876,13 @@ object LocalMediaRepository {
         includeSubfolders: Boolean,
         excludedFolders: List<LocalScanFolder>,
         filterNonMusic: Boolean,
+        respectNomedia: Boolean = false,
+        skipPrimaryRootDirs: Boolean = false,
         isCancelled: () -> Boolean = { false },
         onFile: (DiscoveredAudioFile) -> Unit,
+        onPlaylistFile: (DiscoveredPlaylistFile) -> Unit = {},
+        onCueFile: (DiscoveredPlaylistFile) -> Unit = {},
+        onDirectoryCovers: (dirPath: String, canonicalPath: String, covers: List<LocalArtwork.SidecarCover>) -> Unit = { _, _, _ -> },
     ) {
         val stack = ArrayDeque<Pair<File, Int>>()
         val visitedDirs = HashSet<String>()
@@ -739,6 +896,7 @@ object LocalMediaRepository {
             if (!visitedDirs.add(canonical)) continue
             if (isPathExcluded(canonical, excludedFolders)) continue
             val entries = runCatching { dir.listFiles() }.getOrNull() ?: continue
+            if (respectNomedia && entries.any { it.isFile && it.name.equals(".nomedia", ignoreCase = true) }) continue
 
             val sidecars = entries.asSequence()
                 .filter { it.isFile && LocalArtwork.isCoverFileName(it.name) }
@@ -754,6 +912,7 @@ object LocalMediaRepository {
                     )
                 }
                 .toList()
+            onDirectoryCovers(dir.path, canonical, sidecars)
 
             for (entry in entries) {
                 if (isCancelled()) throw kotlinx.coroutines.CancellationException()
@@ -764,12 +923,41 @@ object LocalMediaRepository {
                     if (!includeSubfolders || depth >= 16) continue
                     val lower = name.lowercase(Locale.ROOT)
                     if (lower in skippedSystemDirs) continue
+                    if (filterNonMusic && skipPrimaryRootDirs && depth == 0 && lower in primaryRootNonAudioDirs) continue
                     val childPath = "${entry.path.replace('\\', '/').lowercase(Locale.ROOT)}/"
                     if (videoPathSegments.any(childPath::contains)) continue
                     if (filterNonMusic && nonMusicPathSegments.any(childPath::contains)) continue
                     stack.addLast(entry to depth + 1)
                 } else if (entry.isFile) {
                     val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                    if (ext == "cue") {
+                        val filePath = entry.path
+                        if (isPathAllowed(filePath, filterNonMusic)) {
+                            onCueFile(
+                                DiscoveredPlaylistFile(
+                                    uri = Uri.fromFile(entry).toString(),
+                                    path = filePath,
+                                    displayName = name,
+                                    lastModifiedMs = entry.lastModified(),
+                                ),
+                            )
+                        }
+                        continue
+                    }
+                    if (ext in PlaylistFileParser.AUTO_IMPORT_PLAYLIST_EXTENSIONS) {
+                        val filePath = entry.path
+                        if (isPathAllowed(filePath, filterNonMusic)) {
+                            onPlaylistFile(
+                                DiscoveredPlaylistFile(
+                                    uri = Uri.fromFile(entry).toString(),
+                                    path = filePath,
+                                    displayName = name,
+                                    lastModifiedMs = entry.lastModified(),
+                                ),
+                            )
+                        }
+                        continue
+                    }
                     if (ext !in localMusicExtensions) continue
                     val filePath = entry.path
                     if (!isPathAllowed(filePath, filterNonMusic)) continue
@@ -794,9 +982,12 @@ object LocalMediaRepository {
         folder: LocalScanFolder,
         excludedFolders: List<LocalScanFolder>,
         filterNonMusic: Boolean,
+        respectNomedia: Boolean = false,
         cancelSignal: android.os.CancellationSignal? = null,
         isCancelled: () -> Boolean = { false },
         onFile: (DiscoveredAudioFile) -> Unit,
+        onPlaylistFile: (DiscoveredPlaylistFile) -> Unit = {},
+        onCueFile: (DiscoveredPlaylistFile) -> Unit = {},
     ) {
         val treeUri = runCatching { Uri.parse(folder.id) }.getOrNull() ?: return
         val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return
@@ -822,6 +1013,7 @@ object LocalMediaRepository {
             val subdirs = mutableListOf<Triple<String, String, Int>>()
             val audioDocs = mutableListOf<DiscoveredAudioFile>()
             val coverDocs = mutableListOf<Pair<String, LocalArtwork.SidecarCover>>()
+            var hasNomedia = false
 
             try {
                 context.contentResolver.query(childrenUri, projection, null, null, null, cancelSignal)?.use { c ->
@@ -837,6 +1029,12 @@ object LocalMediaRepository {
                         val mime = if (mimeCol >= 0) c.getString(mimeCol) else null
                         val mod = if (modCol >= 0) c.getLong(modCol) else 0L
                         val size = if (sizeCol >= 0) c.getLong(sizeCol) else 0L
+                        if (respectNomedia && name != null && name.equals(".nomedia", ignoreCase = true) &&
+                            mime != DocumentsContract.Document.MIME_TYPE_DIR
+                        ) {
+                            hasNomedia = true
+                            break
+                        }
                         if (childId.isNullOrBlank() || name.isNullOrBlank() || name.startsWith(".")) continue
                         val childPath = "$dirPath/$name"
                         if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
@@ -857,6 +1055,34 @@ object LocalMediaRepository {
                         } else {
                             if (mime?.startsWith("video/", ignoreCase = true) == true) continue
                             val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                            if (ext == "cue") {
+                                if (isPathAllowed(childPath, filterNonMusic)) {
+                                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId).toString()
+                                    onCueFile(
+                                        DiscoveredPlaylistFile(
+                                            uri = docUri,
+                                            path = childPath,
+                                            displayName = name,
+                                            lastModifiedMs = mod,
+                                        ),
+                                    )
+                                }
+                                continue
+                            }
+                            if (ext in PlaylistFileParser.AUTO_IMPORT_PLAYLIST_EXTENSIONS) {
+                                if (isPathAllowed(childPath, filterNonMusic)) {
+                                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId).toString()
+                                    onPlaylistFile(
+                                        DiscoveredPlaylistFile(
+                                            uri = docUri,
+                                            path = null,
+                                            displayName = name,
+                                            lastModifiedMs = mod,
+                                        ),
+                                    )
+                                }
+                                continue
+                            }
                             if (ext !in localMusicExtensions) continue
                             if (!isPathAllowed(childPath, filterNonMusic)) continue
                             val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId).toString()
@@ -880,6 +1106,7 @@ object LocalMediaRepository {
             } catch (_: Exception) {
             }
 
+            if (hasNomedia) continue
             val sortedCovers = coverDocs
                 .sortedWith(
                     compareBy<Pair<String, LocalArtwork.SidecarCover>> { LocalArtwork.coverSortOrder(it.first) }
@@ -924,7 +1151,7 @@ object LocalMediaRepository {
     private fun canonicalKey(path: String): String =
         runCatching { File(path).canonicalPath }.getOrDefault(path).normalizedPath()
 
-    private val AUDIO_PROJECTION = arrayOf(
+    private val AUDIO_PROJECTION_BASE = arrayOf(
         MediaStore.Audio.Media._ID,
         MediaStore.Audio.Media.DISPLAY_NAME,
         MediaStore.Audio.Media.TITLE,
@@ -935,12 +1162,18 @@ object LocalMediaRepository {
         MediaStore.Audio.Media.DATA,
         MediaStore.Audio.Media.DATE_ADDED,
         MediaStore.Audio.Media.DATE_MODIFIED,
+        MediaStore.Audio.Media.SIZE,
         MediaStore.Audio.Media.TRACK,
+        MediaStore.Audio.Media.YEAR,
+    )
+
+    private val AUDIO_PROJECTION_API30 = AUDIO_PROJECTION_BASE + arrayOf(
         "album_artist",
+        "genre",
     )
 
     /**
-     * Where [AUDIO_PROJECTION]'s columns landed in one cursor, looked up once
+     * Where [AUDIO_PROJECTION_BASE]/[AUDIO_PROJECTION_API30]'s columns landed in one cursor, looked up once
      * rather than per row — and the one reading of a row into a [Song], so a
      * file opened from a file manager comes out exactly as the same file does
      * in Local Music. That sameness is what lets a like or a playlist entry
@@ -957,8 +1190,11 @@ object LocalMediaRepository {
         val data = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
         val dateAdded = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
         val dateModified = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+        val size = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
         val track = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
+        val year = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
         val albumArtist = cursor.getColumnIndex("album_artist")
+        val genre = cursor.getColumnIndex("genre")
 
         fun song(cursor: Cursor, videoIdByUri: Map<String, String>): Song {
             val rowId = cursor.getLong(id)
@@ -985,9 +1221,12 @@ object LocalMediaRepository {
                 localPath = cursor.getString(data),
                 localDateAddedSeconds = cursor.getLong(dateAdded),
                 localDateModifiedSeconds = cursor.getLong(dateModified),
+                localFileSizeBytes = size.takeIf { it >= 0 && !cursor.isNull(it) }?.let { cursor.getLong(it).takeIf { b -> b > 0L } },
                 trackNumber = trackNumber,
                 localAlbumArtist = albumArtist.takeIf { it >= 0 }?.let { cursor.getString(it).cleanTag() },
                 localDiscNumber = track.takeIf { it >= 0 }?.let { cursor.getInt(it) / 1000 }?.takeIf { it > 0 },
+                localGenre = genre.takeIf { it >= 0 }?.let { FastAudioTagReader.cleanId3Genre(cursor.getString(it).cleanTag()) },
+                localYear = year.takeIf { it >= 0 && !cursor.isNull(it) }?.let { cursor.getInt(it).takeIf { y -> y in 1000..2999 } },
             )
         }
     }
@@ -1097,7 +1336,7 @@ object LocalMediaRepository {
                 Triple(MediaStore.getMediaUri(context, uri) ?: return@runCatching null, null, null)
             else -> return@runCatching null
         }
-        resolver.query(target, if (Build.VERSION.SDK_INT >= 30) AUDIO_PROJECTION else AUDIO_PROJECTION.dropLast(1).toTypedArray(), selection, args, null)?.use { cursor ->
+        resolver.query(target, if (Build.VERSION.SDK_INT >= 30) AUDIO_PROJECTION_API30 else AUDIO_PROJECTION_BASE, selection, args, null)?.use { cursor ->
             if (!cursor.moveToFirst()) return@use null
             val videoIdByUri = Downloads.videoIdByUri()
             AudioColumns(cursor).song(cursor, videoIdByUri)
@@ -1293,6 +1532,8 @@ object LocalMediaRepository {
         var trackNumber: Int? = null
         var albumArtist: String? = null
         var discNumber: Int? = null
+        var genre: String? = null
+        var year: Int? = null
         var embeddedArt: String? = null
 
         runCatching {
@@ -1312,6 +1553,13 @@ object LocalMediaRepository {
                 trackNumber = trackNumberFromTag(metaTrack)
                 albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST).cleanTag()
                 discNumber = trackNumberFromTag(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER))
+                genre = FastAudioTagReader.cleanId3Genre(
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE).cleanTag(),
+                )
+                year = FastAudioTagReader.parseYear(
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
+                        ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE),
+                )
                 if (scanned?.artworkUrl == null) {
                     embeddedArt = cachedEmbeddedArt(
                         java.io.File(context.cacheDir, EMBEDDED_ART_DIR),
@@ -1324,7 +1572,16 @@ object LocalMediaRepository {
             }
         }
 
-        return Song(
+        val ext = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        val fastTags = if (ext.isNotEmpty()) {
+            runCatching {
+                context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
+                    FastAudioTagReader.readStream(stream, ext)
+                }
+            }.getOrNull()
+        } else null
+
+        val result = Song(
             videoId = uriStr,
             title = title,
             artist = artist,
@@ -1337,7 +1594,15 @@ object LocalMediaRepository {
             trackNumber = trackNumber,
             localAlbumArtist = albumArtist,
             localDiscNumber = discNumber,
+            localGenre = genre ?: fastTags?.genre,
+            localYear = year ?: fastTags?.year,
+            localReplayGainTrackDb = fastTags?.replayGainTrackDb,
+            localReplayGainAlbumDb = fastTags?.replayGainAlbumDb,
+            localReplayGainTrackPeak = fastTags?.replayGainTrackPeak,
+            localReplayGainAlbumPeak = fastTags?.replayGainAlbumPeak,
         )
+        com.music.bitchord.playback.audio.ReplayGainStore.register(result)
+        return result
     }
 
     internal fun cachedEmbeddedArt(dir: java.io.File, key: String, picture: ByteArray?): String? {

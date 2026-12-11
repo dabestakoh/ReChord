@@ -221,8 +221,11 @@ class PlaybackService : MediaLibraryService() {
         val standby = bufferControls[spare]?.allocatedBytes ?: 0
         val quality = bufferControls[qualityCheckPlayer]?.allocatedBytes ?: 0
         val output = AudioOutputStatus.current.value
+        // Where the rest of the process memory sits: the artwork cache and the native heap.
+        val artwork = runCatching { coil3.SingletonImageLoader.get(this).memoryCache?.size }.getOrNull() ?: 0
         AppDiagnostics.record(
             "Playback memory ($reason): heap ${usedHeapBytes()}/${runtime.maxMemory()} B, " +
+                "artwork cache $artwork B, native ${android.os.Debug.getNativeHeapAllocatedSize()} B, " +
                 "active $active B, standby $standby B, quality $quality B, " +
                 "route ${output.routeKind.name}, " +
                 "transport ${output.transportType.name}, mode ${configuredBitPerfectMode.name}",
@@ -369,7 +372,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun stoppedByOutput(target: Player): Boolean {
         val error = target.playerError ?: return false
-        return target.playbackState == Player.STATE_IDLE && AudioErrorRecovery.isOutputError(error.errorCode)
+        return target.playbackState == Player.STATE_IDLE && AudioErrorRecovery.isOutputError(error)
     }
 
     /** The output failed, not the track: no cache, retry budget or skip is spent on it. */
@@ -380,6 +383,11 @@ class PlaybackService : MediaLibraryService() {
         val failedOn = outputRevision
         scope.launch {
             delay(RECOVERY_DELAY_MS)
+            // Never start normal AudioTrack before Android's USB driver finishes re-attaching
+            // a recently released DAC, or playback will route out the phone speaker.
+            withTimeoutOrNull(HANDBACK_WAIT_MS) {
+                while (BitPerfectOutput.normalOutputPending(this@PlaybackService)) delay(50)
+            }
             // A newer output change reroutes and prepares the player itself.
             if (failedOn != outputRevision || failed !== player || !stoppedByOutput(failed)) return@launch
             // A new round of failures begins with the wanted output again.
@@ -825,6 +833,9 @@ class PlaybackService : MediaLibraryService() {
         override val context: Context
             get() = this@PlaybackService
 
+        override val scope: CoroutineScope
+            get() = this@PlaybackService.scope
+
         override val player: ExoPlayer?
             get() = this@PlaybackService.player
         override val sessionPlayer: Player?
@@ -1033,6 +1044,7 @@ class PlaybackService : MediaLibraryService() {
             if (!isPlaying) ListeningRecorder.onStopped()
 
             presence.onPlayingChanged(isPlaying, exoPlayer)
+            com.music.bitchord.data.LocalArtwork.playbackActive = isPlaying
             if (isPlaying) lyrics.start() else lyrics.stop()
         }
 
@@ -1278,6 +1290,10 @@ class PlaybackService : MediaLibraryService() {
                 // make the current track eligible for a fresh load.
                 queue.refreshAutoplayIfQueueEmpty()
             }
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            dsp.setupLoudness(player?.currentMediaItem?.mediaId)
         }
     }
 
@@ -2312,42 +2328,7 @@ class PlaybackService : MediaLibraryService() {
                 lyrics.load()
             }
         }
-        scope.launch {
-            AppSettings.spatialAudio.collect { dsp.applySpatialAudioEnabled() }
-        }
-        scope.launch {
-            AppSettings.loudnessNormalization.collect {
-                dsp.setupLoudness(player?.currentMediaItem?.mediaId)
-            }
-        }
-        scope.launch {
-            // Same route the player's output caption reads, so "on speaker"
-            // means the same thing here as there.
-            combine(
-                AppSettings.loudnessOffOnSpeaker,
-                AudioOutputStatus.current.map { it.routeKind == AudioRouting.Kind.PHONE }.distinctUntilChanged(),
-            ) { off, onSpeaker -> off && onSpeaker }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect { dsp.setupLoudness(player?.currentMediaItem?.mediaId) }
-        }
-        scope.launch {
-            // Explicit <Any, _>: these flows have mixed element types, and
-            // letting the reified vararg combine() infer T lands on an
-            // intersection type. Nothing is read out of the array — the
-            // equaliser reads the settings it wants directly — because seven
-            // sources of one curve is seven chances to destructure them in the
-            // wrong order.
-            combine<Any, Unit>(
-                AppSettings.equalizerEnabled,
-                AppSettings.equalizerMode,
-                AppSettings.equalizerToneX,
-                AppSettings.equalizerToneY,
-                AppSettings.equalizerFocused,
-                AppSettings.equalizerBalance,
-                AppSettings.equalizerBands,
-            ) { }.collect { dsp.applyEqualizer() }
-        }
+        dsp.observeSettings()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
@@ -2377,6 +2358,13 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (com.music.bitchord.shouldTrimUiMemory(level)) {
+            trackAnalyzer.trimMemory()
+        }
+    }
 
     override fun onDestroy() {
         DirectSourceGate.reset()
@@ -2434,6 +2422,7 @@ class PlaybackService : MediaLibraryService() {
         // is not a reason to leave either behind.
         spare?.let(::releaseBufferedPlayer)
         spare = null
+        rebuildHost.releaseOld()
         qualityCheckPlayer?.let(::releaseBufferedPlayer)
         AudioOutputStatus.reset()
         NerdStats.forgetLastSession()
@@ -2460,6 +2449,7 @@ class PlaybackService : MediaLibraryService() {
         val AUDIO_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_NEVER)
             .build()
 
 

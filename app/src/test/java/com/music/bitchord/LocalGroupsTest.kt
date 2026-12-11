@@ -1,10 +1,16 @@
 package com.music.bitchord
 
 import com.music.bitchord.data.LocalGroups
+import com.music.bitchord.data.LocalPlayHistory
+import com.music.bitchord.data.sortedForLibrary
+import com.music.bitchord.data.sortedLocalGroups
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.download.DownloadedCollection
 import com.music.bitchord.download.Downloads
+import com.music.bitchord.ui.components.shareDisplayName
+import com.music.bitchord.ui.components.uniqueStagedShareName
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -109,10 +115,320 @@ class LocalGroupsTest {
         assertEquals(listOf("My Card", "Rock"), named.map { it.title })
         assertEquals(listOf("", "My Card / Music"), named.map { it.subtitle })
         assertEquals(LocalGroups.directoryPageId("local:all", root), named.first().browseId)
-        assertEquals(listOf("root"), LocalGroups.songsOf(named.first().browseId, tracks).map { it.videoId })
+        assertEquals(listOf("nested", "root"), LocalGroups.songsOf(named.first().browseId, tracks).map { it.videoId })
 
         val unnamed = LocalGroups.foldersOf("local:all", tracks, mapOf(root to "1A2B-3C4D"))
         assertEquals(listOf("External Storage", "Rock"), unnamed.map { it.title })
         assertEquals(listOf("", "External Storage / Music"), unnamed.map { it.subtitle })
+    }
+
+    @Test
+    fun genresAndYears_groupAndRoundTripSongsOf() {
+        val tracks = listOf(
+            Song(videoId = "1", title = "A", artist = "X", thumbnailUrl = null, localGenre = "Jazz", localYear = 1999),
+            Song(videoId = "2", title = "B", artist = "Y", thumbnailUrl = null, localGenre = "jazz", localYear = 2024),
+            Song(videoId = "3", title = "C", artist = "Z", thumbnailUrl = null, localGenre = null, localYear = null),
+        )
+        val genres = LocalGroups.genresOf("local:all", tracks, unknownLabel = "Unknown Genre")
+        assertEquals(listOf("Jazz", "Unknown Genre"), genres.map { it.title })
+        assertEquals(listOf("1", "2"), LocalGroups.songsOf(genres.first().browseId, tracks).map { it.videoId })
+
+        val years = LocalGroups.yearsOf("local:all", tracks, unknownLabel = "Unknown Year")
+        assertEquals(listOf("2024", "1999", "Unknown Year"), years.map { it.title })
+        assertEquals(listOf("2"), LocalGroups.songsOf(years.first().browseId, tracks).map { it.videoId })
+        assertEquals(listOf("3"), LocalGroups.songsOf(years.last().browseId, tracks).map { it.videoId })
+    }
+
+    @Test
+    fun localPlayHistory_dedupesCapsAndRanksMostPlayed() {
+        val localA = Song(videoId = "a", title = "Alpha", artist = "Art", thumbnailUrl = null, localUri = "content://a")
+        val localB = Song(videoId = "b", title = "Beta", artist = "Art", thumbnailUrl = null, localUri = "content://b")
+        val localC = Song(videoId = "c", title = "Gamma", artist = "Art", thumbnailUrl = null, localUri = "content://c")
+        val online = Song(videoId = "yt1", title = "Online", artist = "Art", thumbnailUrl = null)
+        val cueClip = Song(
+            videoId = "cue_1",
+            title = "Cue Track",
+            artist = "Art",
+            thumbnailUrl = null,
+            localUri = "content://sheet",
+            clipStartMs = 0L,
+            clipEndMs = 60_000L,
+        )
+
+        assertNull(LocalPlayHistory.keyOf(online))
+        assertEquals("cue_1", LocalPlayHistory.keyOf(cueClip))
+        assertEquals("content://a", LocalPlayHistory.keyOf(localA))
+
+        var recent = emptyList<String>()
+        recent = LocalPlayHistory.addRecent(recent, "content://a", limit = 2)
+        recent = LocalPlayHistory.addRecent(recent, "content://b", limit = 2)
+        recent = LocalPlayHistory.addRecent(recent, "content://a", limit = 2)
+        assertEquals(listOf("content://a", "content://b"), recent)
+        recent = LocalPlayHistory.addRecent(recent, "content://c", limit = 2)
+        assertEquals(listOf("content://c", "content://a"), recent)
+
+        // Deleted files are pruned automatically when resolving against live songs.
+        val resolvedRecent = LocalPlayHistory.resolveRecentlyPlayed(listOf(localA, localB), recent, limit = 10)
+        assertEquals(listOf("a"), resolvedRecent.map { it.videoId })
+
+        var counts = emptyMap<String, Int>()
+        counts = LocalPlayHistory.incrementCount(counts, "content://b")
+        counts = LocalPlayHistory.incrementCount(counts, "content://b")
+        counts = LocalPlayHistory.incrementCount(counts, "content://a")
+        counts = LocalPlayHistory.incrementCount(counts, "content://c")
+        counts = LocalPlayHistory.incrementCount(counts, "content://c")
+        // b and c both have 2 plays; c is more recent so c ranks before b, then a (1 play).
+        val most = LocalPlayHistory.resolveMostPlayed(
+            songs = listOf(localA, localB, localC),
+            counts = counts,
+            recentOrder = listOf("content://c", "content://b", "content://a"),
+            limit = 10,
+        )
+        assertEquals(listOf("c", "b", "a"), most.map { it.videoId })
+    }
+
+    @Test
+    fun shareDisplayName_usesRealFilenameAndDeduplicatesStagedCopies() {
+        val withPath = Song(
+            videoId = "1",
+            title = "Track One",
+            artist = "Artist",
+            thumbnailUrl = null,
+            localPath = "/storage/emulated/0/Music/01 - Track One.flac",
+            localFormat = "FLAC",
+        )
+        val noPath = Song(
+            videoId = "2",
+            title = "Live: Track/2",
+            artist = "Artist",
+            thumbnailUrl = null,
+            localFormat = "mp3",
+        )
+        assertEquals("01 - Track One.flac", shareDisplayName(withPath))
+        assertEquals("Live_ Track_2.mp3", shareDisplayName(noPath))
+
+        val used = mutableSetOf<String>()
+        assertEquals("01.flac", uniqueStagedShareName("01.flac", used))
+        assertEquals("01 (2).flac", uniqueStagedShareName("01.flac", used))
+        assertEquals("01 (3).FLAC", uniqueStagedShareName("01.FLAC", used))
+    }
+
+    @Test
+    fun localPlayHistory_capPreservesNewlyIncrementedSong() {
+        var counts = mapOf("k1" to 10, "k2" to 5)
+        counts = LocalPlayHistory.incrementCount(counts, "k3", maxEntries = 2)
+        assertEquals(2, counts.size)
+        assertEquals(1, counts["k3"])
+        assertEquals(10, counts["k1"])
+    }
+
+    @Test
+    fun localGroups_groupOfUsesReadableTitleForGenreAndYear() {
+        val tracks = listOf(
+            Song(videoId = "1", title = "A", artist = "X", thumbnailUrl = null, localGenre = "Synthwave", localYear = 2021),
+            Song(videoId = "2", title = "B", artist = "Y", thumbnailUrl = null, localGenre = null, localYear = null),
+        )
+        val genreId = LocalGroups.genrePageId("local:all", "synthwave")
+        assertEquals("Synthwave", LocalGroups.groupOf(genreId, listOf(tracks[0]))?.title)
+        val unknownGenreId = LocalGroups.genrePageId("local:all", "__unknown_genre__")
+        assertEquals("Unknown Genre", LocalGroups.groupOf(unknownGenreId, listOf(tracks[1]))?.title)
+        val unknownYearId = LocalGroups.yearPageId("local:all", "__unknown_year__")
+        assertEquals("Unknown Year", LocalGroups.groupOf(unknownYearId, listOf(tracks[1]))?.title)
+    }
+
+    @Test
+    fun nestedFolderTree_separatesChildSubfoldersAndDirectSongsAndBreadcrumbs() {
+        val tracks = listOf(
+            file("top", "Top", "/storage/emulated/0/Music/top.flac"),
+            file("rock1", "Rock1", "/storage/emulated/0/Music/Rock/a.flac"),
+            file("rock2", "Rock2", "/storage/emulated/0/Music/Rock/Live/b.flac"),
+            file("jazz1", "Jazz1", "/storage/emulated/0/Music/Jazz/c.flac"),
+        )
+        val roots = LocalGroups.folderRootsOf("local:all", tracks)
+        assertEquals(listOf("Music"), roots.map { it.title })
+        assertEquals(4, roots.first().songs.size)
+
+        val musicNode = LocalGroups.folderTreeOf("local:all", "/storage/emulated/0/Music", tracks)
+        assertEquals(listOf("Internal Storage", "Music"), musicNode.breadcrumbs.map { it.second })
+        assertEquals(listOf("Jazz", "Rock"), musicNode.childFolders.map { it.title })
+        assertEquals(listOf("top"), musicNode.directSongs.map { it.videoId })
+        assertEquals(4, musicNode.allRecursiveSongs.size)
+
+        val rockNode = LocalGroups.folderTreeOf("local:all", "/storage/emulated/0/Music/Rock", tracks)
+        assertEquals(listOf("Internal Storage", "Music", "Rock"), rockNode.breadcrumbs.map { it.second })
+        assertEquals(listOf("Live"), rockNode.childFolders.map { it.title })
+        assertEquals(listOf("rock1"), rockNode.directSongs.map { it.videoId })
+        assertEquals(2, rockNode.allRecursiveSongs.size)
+    }
+
+    @Test
+    fun sortedForLibrary_supportsReverseDirectionsForArtistAlbumFilenameSampleRate() {
+        val s1 = Song(
+            videoId = "1",
+            title = "Track A",
+            artist = "Alpha",
+            albumName = "First",
+            thumbnailUrl = null,
+            localPath = "/music/a_file.flac",
+            localSampleRateHz = 44_100,
+            localBitsPerSample = 16,
+        )
+        val s2 = Song(
+            videoId = "2",
+            title = "Track B",
+            artist = "Zeta",
+            albumName = "Last",
+            thumbnailUrl = null,
+            localPath = "/music/z_file.flac",
+            localSampleRateHz = 192_000,
+            localBitsPerSample = 24,
+        )
+        val s3 = Song(
+            videoId = "3",
+            title = "Track C",
+            artist = "Mid",
+            albumName = null,
+            thumbnailUrl = null,
+            localPath = "/music/m_file.flac",
+            localSampleRateHz = null,
+        )
+        val all = listOf(s1, s2, s3)
+        assertEquals(listOf("2", "3", "1"), all.sortedForLibrary(LocalMusicSort.ARTIST_DESC).map { it.videoId })
+        // Blank albums stay last even in descending album order.
+        assertEquals(listOf("2", "1", "3"), all.sortedForLibrary(LocalMusicSort.ALBUM_DESC).map { it.videoId })
+        assertEquals(listOf("2", "3", "1"), all.sortedForLibrary(LocalMusicSort.FILENAME_DESC).map { it.videoId })
+        // Missing sample rates stay last even in ascending sample rate order.
+        assertEquals(listOf("1", "2", "3"), all.sortedForLibrary(LocalMusicSort.SAMPLE_RATE_ASC).map { it.videoId })
+    }
+
+    @Test
+    fun extendedLocalMusicSort_sortsByArtistYearDurationFilenameAndSampleRate() {
+        val s1 = Song(
+            videoId = "1", title = "Zeta", artist = "Beta", albumName = "B-Alb", thumbnailUrl = null,
+            durationText = "2:00", localYear = 2010, localSampleRateHz = 44_100, localPath = "/m/b.flac",
+        )
+        val s2 = Song(
+            videoId = "2", title = "Alpha", artist = "Alpha", albumName = "A-Alb", thumbnailUrl = null,
+            durationText = "5:30", localYear = 2024, localSampleRateHz = 192_000, localPath = "/m/a.flac",
+        )
+        val list = listOf(s1, s2)
+        assertEquals(listOf("2", "1"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.ARTIST_ASC).map { it.videoId })
+        assertEquals(listOf("2", "1"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.YEAR_DESC).map { it.videoId })
+        assertEquals(listOf("1", "2"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.YEAR_ASC).map { it.videoId })
+        assertEquals(listOf("2", "1"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.DURATION_DESC).map { it.videoId })
+        assertEquals(listOf("1", "2"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.DURATION_ASC).map { it.videoId })
+        assertEquals(listOf("2", "1"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.FILENAME_ASC).map { it.videoId })
+        assertEquals(listOf("2", "1"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.SAMPLE_RATE_DESC).map { it.videoId })
+    }
+
+    @Test
+    fun latestUniqueCovers_picksLatestFourAndDedupesSameAlbumWithDifferentUris() {
+        val tracks = listOf(
+            Song(videoId = "1", title = "Oldest", artist = "A", thumbnailUrl = "art://old", albumName = "Alb0"),
+            Song(videoId = "2", title = "T1", artist = "A", thumbnailUrl = "art://a1", albumName = "Alb1"),
+            Song(videoId = "3", title = "T2", artist = "A", thumbnailUrl = "art://a2", albumName = "Alb2"),
+            Song(videoId = "4", title = "T3a", artist = "A", thumbnailUrl = "localart://track4", albumName = "Alb3"),
+            Song(videoId = "5", title = "T3b", artist = "A", thumbnailUrl = "localart://track5", albumName = "alb3"),
+            Song(videoId = "6", title = "NoArt", artist = "A", thumbnailUrl = null, albumName = "AlbNoArt"),
+            Song(videoId = "7", title = "Newest", artist = "A", thumbnailUrl = null, localAlbumArtwork = "localcover://a4", albumName = "Alb4"),
+        )
+        // Reverse order (newest last in regular playlist): Alb4, Alb3 (deduping track4 vs track5), Alb2, Alb1.
+        assertEquals(
+            listOf("localcover://a4", "localart://track5", "art://a2", "art://a1"),
+            LocalGroups.latestUniqueCovers(tracks, newestFirst = false, limit = 4),
+        )
+        // Forward order (newest first in Liked Songs): Alb0, Alb1, Alb2, Alb3.
+        assertEquals(
+            listOf("art://old", "art://a1", "art://a2", "localart://track4"),
+            LocalGroups.latestUniqueCovers(tracks, newestFirst = true, limit = 4),
+        )
+    }
+
+    @Test
+    fun foldersOf_resolvesEmbeddedLocalAlbumArtworkWhenThumbnailMissing() {
+        val tracks = listOf(
+            Song(
+                videoId = "1", title = "NoArt", artist = "A", thumbnailUrl = null,
+                localUri = "content://1", localPath = "/storage/emulated/0/Music/Rock/a.flac",
+            ),
+            Song(
+                videoId = "2", title = "HasArt", artist = "A", thumbnailUrl = null,
+                localAlbumArtwork = "localcover://rock", localUri = "content://2",
+                localPath = "/storage/emulated/0/Music/Rock/b.flac",
+            ),
+        )
+        val folders = LocalGroups.foldersOf("local:all", tracks)
+        assertEquals("localcover://rock", folders.single().thumbnailUrl)
+    }
+
+    @Test
+    fun latestUniqueCovers_byDateAdded_matchesSinglePassTopFourOrder() {
+        val tracks = listOf(
+            Song(videoId = "1", title = "A", artist = "X", thumbnailUrl = "art://1", albumName = "Alb1", localDateAddedSeconds = 100L),
+            Song(videoId = "2", title = "B", artist = "X", thumbnailUrl = "art://2", albumName = "Alb2", localDateAddedSeconds = 500L),
+            Song(videoId = "3", title = "C", artist = "X", thumbnailUrl = "art://3", albumName = "Alb3", localDateAddedSeconds = 300L),
+            Song(videoId = "4", title = "D", artist = "X", thumbnailUrl = "art://4a", albumName = "Alb4", localDateAddedSeconds = 400L),
+            Song(videoId = "5", title = "E", artist = "X", thumbnailUrl = "art://4b", albumName = "alb4", localDateAddedSeconds = 600L),
+            Song(videoId = "6", title = "F", artist = "X", thumbnailUrl = "art://5", albumName = "Alb5", localDateAddedSeconds = 500L),
+            Song(videoId = "7", title = "G", artist = "X", thumbnailUrl = "art://6", albumName = "Alb6", localDateAddedSeconds = 200L),
+        )
+        // Expected newest-first unique albums: Alb4 (600, art://4b), Alb2 (500, idx 1), Alb5 (500, idx 5), Alb3 (300).
+        assertEquals(
+            listOf("art://4b", "art://2", "art://5", "art://3"),
+            LocalGroups.latestUniqueCovers(tracks, byDateAdded = true, limit = 4),
+        )
+    }
+
+    @Test
+    fun sortedLocalGroups_supportsTrackCountDescendingAndAscending() {
+        val tracks = listOf(
+            song("1", "T1", artist = "Small", album = "One"),
+            song("2", "T2", artist = "Big", album = "Three"),
+            song("3", "T3", artist = "Big", album = "Three"),
+            song("4", "T4", artist = "Big", album = "Three"),
+            song("5", "T5", artist = "Mid", album = "Two"),
+            song("6", "T6", artist = "Mid", album = "Two"),
+        )
+        val groups = LocalGroups.albumsOf("local:all", tracks, emptyList())
+        val alphabet = com.music.bitchord.data.LocalAlphabet(java.util.Locale.US, ignoreThe = false)
+        assertEquals(
+            listOf("Three", "Two", "One"),
+            groups.sortedLocalGroups(LocalMusicSort.TRACK_COUNT_DESC, alphabet).map { it.title },
+        )
+        assertEquals(
+            listOf("One", "Two", "Three"),
+            groups.sortedLocalGroups(LocalMusicSort.TRACK_COUNT_ASC, alphabet).map { it.title },
+        )
+    }
+
+    @Test
+    fun isAlbumAndIsArtistIdentifyImmersiveLocalGroupBrowseIds() {
+        val tracks = listOf(
+            song("1", "Track 1", artist = "Artist A", album = "Album X"),
+        )
+        val albumId = LocalGroups.albumsOf("local:all", tracks, emptyList()).single().browseId
+        val artistId = LocalGroups.artistsOf("local:all", tracks).single().browseId
+        val albumArtistId = LocalGroups.artistsOf("local:all", tracks, albumArtists = true).single().browseId
+
+        assertTrue(LocalGroups.isAlbum(albumId))
+        assertFalse(LocalGroups.isArtist(albumId))
+        assertTrue(LocalGroups.isArtist(artistId))
+        assertTrue(LocalGroups.isArtist(albumArtistId))
+        assertFalse(LocalGroups.isAlbum(artistId))
+        assertFalse(LocalGroups.isAlbum(albumArtistId))
+        assertFalse(LocalGroups.isAlbum("local:all"))
+        assertFalse(LocalGroups.isAlbum("local:all:albums"))
+    }
+
+    @Test
+    fun localArtistAppleCatalogueDeduplicatesAlbumsAndSongs() {
+        val tracks = listOf(
+            song("1", "Song One", artist = "Artist", album = "Album One"),
+            song("2", "song one", artist = "Artist", album = "album one"),
+            song("3", "Song Two", artist = "Artist", album = null),
+        )
+        val albums = LocalGroups.albumsOf("local:all", tracks, emptyList())
+        val catalogue = com.music.bitchord.ui.screens.localArtistAppleCatalogue(tracks, albums)
+        assertEquals(listOf("Album One", "Song One", "Song Two"), catalogue)
     }
 }

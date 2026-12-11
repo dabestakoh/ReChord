@@ -413,7 +413,7 @@ private fun Seed.toPalette(dark: Boolean): ArtworkPalette = if (dark) {
         accent = vibrant.withHsl(
             saturation = { adaptedArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
             lightness = { it.coerceIn(0.62f, 0.78f) },
-        ),
+        ).liftLuminance(DARK_ACCENT_MIN_LUMINANCE),
         onBackground = Color.White,
         // A pale tint of the page's own hue rather than a translucent white —
         // Apple Music's secondary lines are the sleeve's colour, lifted, so a
@@ -481,6 +481,28 @@ private fun Color.withHsl(
     val hsl = FloatArray(3).also { ColorUtils.colorToHSL(toArgb(), it) }
     hsl[1] = saturation(hsl[1]).coerceIn(0f, 1f)
     hsl[2] = lightness(hsl[2]).coerceIn(0f, 1f)
+    return Color(ColorUtils.HSLToColor(hsl))
+}
+
+/** Minimum WCAG relative luminance for dark-theme [ArtworkPalette.accent] over matching gradients. */
+internal const val DARK_ACCENT_MIN_LUMINANCE = 0.56f
+
+/**
+ * Raises HSL lightness (preserving hue & saturation) until the color clears [minLuminance].
+ * Keeps saturated purple, indigo, blue, and red accents crisp over matching gradients.
+ */
+internal fun Color.liftLuminance(minLuminance: Float): Color {
+    if (luminance() >= minLuminance) return this
+    val hsl = FloatArray(3).also { ColorUtils.colorToHSL(toArgb(), it) }
+    var lo = hsl[2]
+    var hi = 0.96f
+    repeat(10) {
+        val mid = (lo + hi) * 0.5f
+        hsl[2] = mid
+        val candidate = Color(ColorUtils.HSLToColor(hsl))
+        if (candidate.luminance() < minLuminance) lo = mid else hi = mid
+    }
+    hsl[2] = hi
     return Color(ColorUtils.HSLToColor(hsl))
 }
 

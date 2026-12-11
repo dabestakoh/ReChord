@@ -56,6 +56,18 @@
     <plurals name="album_count">
         <item quantity="other">%1$d枚のアルバム</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="other">%1$d個のフォルダ</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="other">%1$d個のプレイリスト</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="other">%1$d個のジャンル</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="other">%1$d年</item>
+    </plurals>
     <string name="songs">曲</string>
     <string name="artists">アーティスト</string>
     <string name="albums">アルバム</string>
@@ -149,6 +161,13 @@
     <string name="export_data_subtitle">設定と再生履歴を1つのJSONファイルとして保存</string>
     <string name="import_data">データをインポート</string>
     <string name="import_data_subtitle">このデバイスの設定と履歴を置き換えます</string>
+    <string name="reset_listening_stats">再生統計をリセット</string>
+    <string name="reset_listening_stats_subtitle">このデバイスに保存されたReplay統計をすべて削除します</string>
+    <string name="reset_listening_stats_title">再生統計をリセットしますか？</string>
+    <string name="reset_listening_stats_warning">このデバイスに保存されたReChord Replayの再生統計と傾向履歴を完全に削除します。楽曲、プレイリスト、設定はそのまま残ります。</string>
+    <string name="reset_listening_stats_include_local">ローカル音楽の再生履歴もリセットする</string>
+    <string name="reset_listening_stats_confirm">リセット</string>
+    <string name="reset_listening_stats_done">再生統計をリセットしました</string>
     <string name="import_backup_title">バックアップをインポートしますか？</string>
     <string name="choose_file">ファイルを選択</string>
     <string name="top_artists">よく聴いたアーティスト</string>
@@ -379,9 +398,6 @@
         <item quantity="other">ログをコピーしました · %1$d行</item>
     </plurals>
     <string name="integrate_spotify_canvas">Spotify Canvasを設定</string>
-    <string name="lastfm_login">Last.fmログイン</string>
-    <string name="lastfm_login_description">Last.fmアカウントでログインするとスクロブリングが有効になります。</string>
-    <string name="lastfm_now_playing_subtitle">今聴いているものをLast.fmに反映します</string>
     <string name="lead_with_song">曲名を先頭に</string>
     <string name="lead_with_song_subtitle">太字の行にアーティストではなく曲名を表示します</string>
     <string name="like">高評価</string>
@@ -389,10 +405,6 @@
     <string name="listenbrainz_token_description">スクロブリングを有効にするには、ListenBrainzのユーザートークンを貼り付けてください。</string>
     <string name="listening_history">再生履歴</string>
     <string name="lyrics_sources_order">ソースをドラッグして並べ替えます。同程度に適した歌詞がある場合は、この順序で選びます。</string>
-    <string name="max_delay">最大遅延</string>
-    <string name="max_delay_subtitle">スクロブルまでの最大遅延（秒）</string>
-    <string name="min_song_duration">最小の曲の長さ</string>
-    <string name="min_song_duration_subtitle">これより短い曲はスクロブルされません</string>
     <string name="monthly_listeners">月間リスナー数 %1$s人</string>
     <string name="name">名前</string>
     <string name="no_playlists_yet">プレイリストはまだありません。上の行から作成してください。</string>
@@ -429,11 +441,6 @@
     <string name="save_name">名前を保存</string>
     <string name="saved_to_downloads">ダウンロードに保存済み</string>
     <string name="saved_to_youtube_music_account">YouTube Musicアカウントに保存済み</string>
-    <string name="scrobble_delay">スクロブル遅延</string>
-    <string name="scrobble_delay_subtitle">曲のどの時点でスクロブルするか</string>
-    <string name="scrobble_timing">スクロブルのタイミング</string>
-    <string name="scrobble_tracks">トラックをスクロブル</string>
-    <string name="scrobble_tracks_subtitle">再生をLast.fmのタイムラインに記録します</string>
     <string name="scrobbling_footer">再生した曲をLast.fmとListenBrainzにスクロブルします。</string>
     <string name="scrobbling_paused_footer">Last.fmとListenBrainzは今回のリリースでは一時停止しており、後日再開されます。既存の連携は保存されたままです。</string>
     <string name="search_this_folder">このフォルダ内を検索</string>
@@ -816,6 +823,8 @@
     <string name="loudness_off_on_speaker_subtitle">スマートフォンのスピーカーで再生中は音量の正規化をオフにします</string>
     <string name="play_resets_shuffle">再生するとシャッフルがリセットされます</string>
     <string name="play_resets_shuffle_subtitle">オフ：再生時はシャッフルの設定をそのまま保持します。オン：アルバムやプレイリストを再生するとシャッフルをオフにして、順番に再生します。</string>
+    <string name="continue_next_album">次のアルバムを続けて再生</string>
+    <string name="continue_next_album_subtitle">アルバム終了時、自動再生より先に次のアルバムを自動で再生します</string>
     <string name="loudness_target">目標ラウドネス</string>
     <string name="loudness_target_subtitle">小さめはヘッドホン向け、大きめは車やスマホのスピーカー向けです</string>
     <string name="loudness_target_value">%1$s LUFS</string>
@@ -964,6 +973,8 @@
     <string name="dolby_atmos_subtitle">利用可能な場合は、より臨場感のあるサラウンド バージョンの曲を再生します。</string>
 
     <string name="dolby_atmos_unavailable">このデバイスは Atmos を再生できないため、通常バージョンで再生されます</string>
+    <string name="force_dolby_atmos">Dolby Atmos を強制有効化</string>
+    <string name="force_dolby_atmos_subtitle">デバイスチェックをスキップし、Bit-Perfect USB を上書きしてアドオンに Atmos をリクエスト</string>
 
     <string name="player_theme">プレーヤーのテーマ</string>
     <string name="player_theme_default">デフォルト</string>
@@ -1105,6 +1116,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">プリアンプ</string>
+    <string name="equalizer_auto_preamp">自動プリアンプ</string>
+    <string name="equalizer_auto_preamp_subtitle">バンドを上げた際の音割れを防ぐため自動でヘッドルームを下げます</string>
+    <string name="equalizer_limiter">リミッター</string>
+    <string name="equalizer_limiter_subtitle">ブーストした周波数が最大出力を超えた際の歪みを防ぎます</string>
+    <string name="equalizer_save_preset">プリセットとして保存</string>
+    <string name="equalizer_save_preset_title">イコライザープリセットを保存</string>
+    <string name="equalizer_preset_name_hint">プリセット名</string>
+    <string name="equalizer_custom_presets">カスタムプリセット</string>
+    <string name="equalizer_builtin_presets">内蔵プリセット</string>
+    <string name="equalizer_rename_preset">プリセット名を変更</string>
 
     <string name="equalizer_balance">Balance</string>
 
@@ -1507,6 +1529,8 @@
     <string name="unlock_feature_lyrics">歌詞のスタイル</string>
     <string name="unlock_feature_vinyl_motion">ビニールプレーヤーのトーンアームとレコード落下アニメーション</string>
     <string name="unlock_feature_colors">ビニールとポスターのコントロールのアルバムアート配色</string>
+    <string name="unlock_support_note">ReChord は無料のオープンソースアプリです。気に入っていただけましたら、Buy Me a Coffee で継続的な開発をご支援いただけます。</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">プレーヤーの歌詞の行を非表示にします</string>
     <string name="show_total_duration">合計時間を表示</string>
     <string name="show_total_duration_subtitle">残り時間の代わりに曲の長さを表示します</string>
@@ -1670,7 +1694,43 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">高く評価した曲に追加</string>
+    <string name="local_tab_genres">ジャンル</string>
+    <string name="local_tab_years">年</string>
+    <string name="local_recently_played">最近再生した曲</string>
+    <string name="local_recently_played_note">最近再生した曲 %1$d 件</string>
+    <string name="local_most_played">よく再生する曲</string>
+    <string name="local_most_played_note">再生回数の多い曲 上位 %1$d 件</string>
+    <string name="local_unknown_genre">不明なジャンル</string>
+    <string name="local_unknown_year">不明な年</string>
+    <string name="sort_artist">アーティスト</string>
+    <string name="sort_album">アルバム</string>
+    <string name="sort_year_newest">年（新しい順）</string>
+    <string name="sort_year_oldest">年（古い順）</string>
+    <string name="sort_duration_longest">再生時間（長い順）</string>
+    <string name="sort_duration_shortest">再生時間（短い順）</string>
+    <string name="sort_filename">ファイル名</string>
+    <string name="sort_sample_rate">サンプルレート（高い順）</string>
+    <string name="sort_title">タイトル</string>
+    <string name="sort_year">年</string>
+    <string name="sort_duration">再生時間</string>
+    <string name="sort_sample_rate_label">サンプルレート</string>
+    <string name="sort_track_count">曲数</string>
+    <string name="local_disc_header">ディスク %1$d</string>
+    <string name="local_open_folder">フォルダを開く</string>
+    <string name="export_playlist">プレイリストを書き出す (.m3u8)</string>
+    <string name="export_playlist_success">「%1$s」を書き出しました</string>
+    <string name="export_playlist_failed">プレイリストを書き出せませんでした</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">埋め込みReplayGainタグを使ってローカル曲の音量を揃えます。ビットパーフェクト再生時は自動的にバイパスされます。</string>
+    <string name="replaygain_mode_off">オフ</string>
+    <string name="replaygain_mode_track">トラック</string>
+    <string name="replaygain_mode_album">アルバム</string>
+    <string name="replaygain_mode_smart">スマート</string>
+    <string name="replaygain_preamp">ReplayGainプリアンプ</string>
+    <string name="replaygain_preamp_subtitle">ReplayGainタグと合わせて適用する追加ゲイン</string>
+    <string name="replaygain_prevent_clipping">クリッピングを防止</string>
+    <string name="replaygain_prevent_clipping_subtitle">ピークが最大レベルを超える場合、自動的にゲインを下げます</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>
@@ -1767,4 +1827,35 @@
     <string name="keep_screen_on_off">オフ</string>
     <string name="keep_screen_on_now_playing">再生中</string>
     <string name="keep_screen_on_always">常にオン</string>
+    <string name="library_scroll_style_title">ライブラリの高速スクロール</string>
+    <string name="library_scroll_style_subtitle">A–Zインデックスまたは連続スクロールバーを選択</string>
+    <string name="library_scroll_style_alphabet">文字インデックス (A–Z)</string>
+    <string name="library_scroll_style_bar">スクロールバー</string>
+    <string name="import_playlist">プレイリストをインポート</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">%1$s をインポートしました (%2$d / %3$d 曲)</string>
+    <string name="import_playlist_empty">%1$s に一致するローカル曲が見つかりません</string>
+    <string name="import_playlist_failed">プレイリストファイルを読み込めませんでした</string>
+    <string name="local_music_layout">ローカル音楽のレイアウト</string>
+    <string name="local_music_layout_subtitle">カテゴリーメニューグリッドと従来の横タブから選択</string>
+    <string name="local_music_layout_hub">メニュー</string>
+    <string name="local_music_layout_tabs">タブ</string>
+    <string name="local_customize_categories">カテゴリーをカスタマイズ</string>
+    <string name="local_customize_categories_subtitle">ローカル音楽に表示するカテゴリーを選択します</string>
+    <string name="local_recently_played_empty">最近再生した曲はまだありません</string>
+    <string name="local_most_played_empty">再生履歴はまだありません</string>
+    <string name="local_scan_up_to_date">ライブラリは最新です（%1$d曲）</string>
+    <string name="local_scan_added">%1$d曲を追加しました（合計%2$d曲）</string>
+    <string name="local_scan_removed">%1$d曲を削除しました（合計%2$d曲）</string>
+    <string name="local_scan_updated">%1$d曲追加、%2$d曲削除（合計%3$d曲）</string>
+    <string name="local_exclude_folder">ライブラリから除外</string>
+    <string name="local_folder_excluded">%1$sをライブラリから除外しました</string>
+    <string name="local_respect_nomedia_title">.nomediaフォルダをスキップ</string>
+    <string name="local_respect_nomedia_subtitle">スキャン時に.nomediaファイルを含むフォルダを無視する</string>
+    <string name="app_mode_title">アプリモード</string>
+    <string name="app_mode_subtitle">オンライン再生とローカル音楽の併用、またはローカルのみを選択</string>
+    <string name="app_mode_online_local">オンラインとローカル</string>
+    <string name="app_mode_local_only">ローカルのみ</string>
+    <string name="playback_fade">再生・一時停止・スキップ時のフェード</string>
+    <string name="playback_fade_subtitle">再生の開始・一時停止・曲送り時に音量を滑らかにフェードします</string>
 </resources>

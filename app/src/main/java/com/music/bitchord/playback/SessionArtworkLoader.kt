@@ -9,6 +9,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
 import coil3.SingletonImageLoader
 import com.music.bitchord.data.model.NOTIFICATION_ART_PX
+import com.music.bitchord.data.webdav.WebDavAuth
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
@@ -17,16 +18,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.guava.future
 
-/** Media3's default loader handles ordinary artwork. Only localcover uses ReChord's loader. */
+/**
+ * Routes local, SMB, cached file, and authenticated WebDAV covers through Coil
+ * (which owns our SMB fetcher, LocalArtwork fetcher, and WebDAV auth headers),
+ * delegating ordinary public artwork URLs to Media3's default loader.
+ */
 @UnstableApi
 internal class SessionArtworkLoader(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val delegate: BitmapLoader = DataSourceBitmapLoader(context),
+    private val delegate: BitmapLoader = DataSourceBitmapLoader.Builder(context)
+        .setMaximumOutputDimension(NOTIFICATION_ART_PX)
+        .build(),
 ) : BitmapLoader by delegate {
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
-        if (uri.scheme != "localcover") return delegate.loadBitmap(uri)
+        if (!shouldLoadWithCoil(uri)) return delegate.loadBitmap(uri)
         return scope.future(Dispatchers.IO) {
             val request = ImageRequest.Builder(context)
                 .data(uri.toString())
@@ -34,16 +41,28 @@ internal class SessionArtworkLoader(
                 .build()
             val result = SingletonImageLoader.get(context).execute(request)
             (result as? SuccessResult)?.image?.toBitmap()
-                ?: error("Local media cover could not be loaded")
+                ?: error("Session artwork could not be loaded: ${uri.scheme}")
         }
     }
 
     override fun loadBitmapFromMetadata(metadata: MediaMetadata): ListenableFuture<Bitmap>? {
         val uri = metadata.artworkUri
-        return if (metadata.artworkData == null && uri?.scheme == "localcover") {
+        return if (metadata.artworkData == null && uri != null && shouldLoadWithCoil(uri)) {
             loadBitmap(uri)
         } else {
             delegate.loadBitmapFromMetadata(metadata)
+        }
+    }
+
+    companion object {
+        internal fun shouldLoadWithCoil(uri: Uri): Boolean {
+            val scheme = uri.scheme?.lowercase() ?: return false
+            if (scheme == "localcover" || scheme == "smb" || scheme == "file") return true
+            if (scheme == "http" || scheme == "https") {
+                val host = uri.host ?: return false
+                return WebDavAuth.shouldAuthorize(host)
+            }
+            return false
         }
     }
 }

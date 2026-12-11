@@ -94,6 +94,22 @@
         <item quantity="one">%1$d album</item>
         <item quantity="other">%1$d albums</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="one">%1$d folder</item>
+        <item quantity="other">%1$d folders</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="one">%1$d playlist</item>
+        <item quantity="other">%1$d playlists</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="one">%1$d genre</item>
+        <item quantity="other">%1$d genres</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="one">%1$d year</item>
+        <item quantity="other">%1$d years</item>
+    </plurals>
     <string name="songs">Songs</string>
     <string name="artists">Artists</string>
     <string name="albums">Albums</string>
@@ -205,6 +221,8 @@
     <string name="dolby_atmos">Dolby Atmos</string>
     <string name="dolby_atmos_subtitle">Play the more immersive, surround version of a song when there is one.</string>
     <string name="dolby_atmos_unavailable">This device can\'t play Atmos, so these songs play in their usual version</string>
+    <string name="force_dolby_atmos">Force Dolby Atmos</string>
+    <string name="force_dolby_atmos_subtitle">Skip device checks, override Bit-Perfect USB, and request Atmos from add-ons</string>
     <string name="spatial_audio">Spatial audio</string>
     <string name="spatial_audio_subtitle">Widens stereo tracks for a more immersive feel</string>
     <string name="spatial_audio_on_subtitle">Spatial Audio is ON</string>
@@ -219,6 +237,13 @@
     <string name="export_data_subtitle">Settings and listening history, as one JSON file</string>
     <string name="import_data">Import data</string>
     <string name="import_data_subtitle">Replaces the settings and history on this device</string>
+    <string name="reset_listening_stats">Reset listening stats</string>
+    <string name="reset_listening_stats_subtitle">Clears all Replay stats stored on this device</string>
+    <string name="reset_listening_stats_title">Reset listening stats?</string>
+    <string name="reset_listening_stats_warning">This permanently clears all ReChord Replay listening stats and taste history stored on this device. Your songs, playlists, and settings stay untouched.</string>
+    <string name="reset_listening_stats_include_local">Also reset Local Music play history</string>
+    <string name="reset_listening_stats_confirm">Reset</string>
+    <string name="reset_listening_stats_done">Listening stats reset</string>
     <string name="import_backup_title">Import a backup?</string>
     <string name="choose_file">Choose file</string>
     <string name="top_artists">Top artists</string>
@@ -291,7 +316,7 @@
     <string name="smart_version_alignment">Smart audio alignment</string>
     <string name="smart_version_alignment_subtitle">Analyze audio waveforms to match the exact corresponding playback moment</string>
     <string name="equalizer">Equalizer</string>
-    <string name="equalizer_subtitle">Tone, seven bands and balance</string>
+    <string name="equalizer_subtitle">Tone, 12 bands and balance</string>
     <string name="equalizer_footer">Shapes the sound inside ReChord, before it reaches the system.</string>
     <string name="equalizer_dynamic">Dynamic</string>
     <string name="equalizer_manual">Manual</string>
@@ -306,6 +331,17 @@
     <string name="equalizer_bands">Bands</string>
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">Preamp</string>
+    <string name="equalizer_auto_preamp">Auto preamp</string>
+    <string name="equalizer_auto_preamp_subtitle">Automatically lower headroom to prevent clipping when boosting bands</string>
+    <string name="equalizer_limiter">Limiter</string>
+    <string name="equalizer_limiter_subtitle">Prevent output distortion when boosted frequencies exceed full scale</string>
+    <string name="equalizer_save_preset">Save as preset</string>
+    <string name="equalizer_save_preset_title">Save equalizer preset</string>
+    <string name="equalizer_preset_name_hint">Preset name</string>
+    <string name="equalizer_custom_presets">Custom presets</string>
+    <string name="equalizer_builtin_presets">Built-in presets</string>
+    <string name="equalizer_rename_preset">Rename preset</string>
     <string name="equalizer_balance">Balance</string>
     <string name="equalizer_balance_left">L</string>
     <string name="equalizer_balance_right">R</string>
@@ -638,9 +674,6 @@
         <item quantity="other">Log copied · %1$d lines</item>
     </plurals>
     <string name="integrate_spotify_canvas">Set up Spotify Canvas</string>
-    <string name="lastfm_login">Last.fm login</string>
-    <string name="lastfm_login_description">Sign in with your Last.fm account to enable scrobbling.</string>
-    <string name="lastfm_now_playing_subtitle">Update Last.fm with what you are listening to</string>
     <string name="scrobble_primary_artist_only">Only scrobble primary artist</string>
     <string name="scrobble_primary_artist_only_subtitle">Use the first artist when a track credits multiple artists</string>
     <string name="lead_with_song">Lead with the song</string>
@@ -650,10 +683,6 @@
     <string name="listenbrainz_token_description">Paste your ListenBrainz user token to enable scrobbling.</string>
     <string name="listening_history">Listening history</string>
     <string name="lyrics_sources_order">Drag to reorder sources. Order breaks ties between equally suitable lyrics.</string>
-    <string name="max_delay">Maximum delay</string>
-    <string name="max_delay_subtitle">Maximum scrobble delay in seconds</string>
-    <string name="min_song_duration">Minimum song duration</string>
-    <string name="min_song_duration_subtitle">Shorter songs will not scrobble</string>
     <string name="addon_url_description">Paste the addon’s URL — either its root or its manifest.json. ReChord reads what it can search and stream, then asks it for tracks over plain HTTP.</string>
     <string name="monthly_listeners">%1$s monthly listeners</string>
     <string name="name">Name</string>
@@ -691,11 +720,6 @@
     <string name="tune_radio_to_this">Tune radio to this</string>
     <string name="saved_to_downloads">Saved to Downloads</string>
     <string name="saved_to_youtube_music_account">Saved to your YouTube Music account</string>
-    <string name="scrobble_delay">Scrobble delay</string>
-    <string name="scrobble_delay_subtitle">How far into a song to scrobble it</string>
-    <string name="scrobble_timing">Scrobble timing</string>
-    <string name="scrobble_tracks">Scrobble tracks</string>
-    <string name="scrobble_tracks_subtitle">Log plays to your Last.fm timeline</string>
     <string name="scrobbling_footer">Scrobble your listens to Last.fm and ListenBrainz.</string>
     <string name="scrobbling_paused_footer">Last.fm and ListenBrainz are paused for this release and will return later. Existing connections remain saved.</string>
     <string name="search_this_folder">Search this folder</string>
@@ -1137,6 +1161,8 @@
     <string name="loudness_off_on_speaker_subtitle">Turns loudness normalization off while playing on the phone\'s speaker</string>
     <string name="play_resets_shuffle">Play resets shuffle</string>
     <string name="play_resets_shuffle_subtitle">Off: Play keeps shuffle as you left it. On: Play on an album or playlist turns shuffle off so it plays in order.</string>
+    <string name="continue_next_album">Continue to next album</string>
+    <string name="continue_next_album_subtitle">When an album finishes, automatically play the next album before Autoplay</string>
 
     <string name="loudness_target">Target loudness</string>
 
@@ -1431,6 +1457,8 @@
     <string name="unlock_feature_lyrics">Lyrics styles</string>
     <string name="unlock_feature_vinyl_motion">Tonearm and record-drop animation on the Vinyl player</string>
     <string name="unlock_feature_colors">Album-art colours for Vinyl and Poster controls</string>
+    <string name="unlock_support_note">ReChord is free and open-source. If you enjoy using it, you can support ongoing development on Buy Me a Coffee.</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">Hides the lyrics line on the main player screen</string>
     <string name="show_total_duration">Show total duration</string>
     <string name="show_total_duration_subtitle">Shows the song\'s full length instead of the time remaining</string>
@@ -1593,7 +1621,43 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">Add to Liked songs</string>
+    <string name="local_tab_genres">Genres</string>
+    <string name="local_tab_years">Years</string>
+    <string name="local_recently_played">Recently Played</string>
+    <string name="local_recently_played_note">Latest %1$d songs played</string>
+    <string name="local_most_played">Most Played</string>
+    <string name="local_most_played_note">Top %1$d most played songs</string>
+    <string name="local_unknown_genre">Unknown Genre</string>
+    <string name="local_unknown_year">Unknown Year</string>
+    <string name="sort_artist">Artist</string>
+    <string name="sort_album">Album</string>
+    <string name="sort_year_newest">Year (newest)</string>
+    <string name="sort_year_oldest">Year (oldest)</string>
+    <string name="sort_duration_longest">Duration (longest)</string>
+    <string name="sort_duration_shortest">Duration (shortest)</string>
+    <string name="sort_filename">Filename</string>
+    <string name="sort_sample_rate">Sample rate (highest)</string>
+    <string name="sort_title">Title</string>
+    <string name="sort_year">Year</string>
+    <string name="sort_duration">Duration</string>
+    <string name="sort_sample_rate_label">Sample rate</string>
+    <string name="sort_track_count">Track count</string>
+    <string name="local_disc_header">Disc %1$d</string>
+    <string name="local_open_folder">Open folder</string>
+    <string name="export_playlist">Export playlist (.m3u8)</string>
+    <string name="export_playlist_success">Exported “%1$s”</string>
+    <string name="export_playlist_failed">Could not export playlist</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">Normalize local files using embedded ReplayGain tags. Automatically bypassed during Bit-Perfect playback.</string>
+    <string name="replaygain_mode_off">Off</string>
+    <string name="replaygain_mode_track">Track</string>
+    <string name="replaygain_mode_album">Album</string>
+    <string name="replaygain_mode_smart">Smart</string>
+    <string name="replaygain_preamp">ReplayGain preamp</string>
+    <string name="replaygain_preamp_subtitle">Extra gain applied alongside ReplayGain tags</string>
+    <string name="replaygain_prevent_clipping">Prevent clipping</string>
+    <string name="replaygain_prevent_clipping_subtitle">Lower gain automatically if a file’s peak would exceed full scale</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>
@@ -1670,4 +1734,35 @@
     <string name="download_template_err_missing_unique">The file name part must include {title}.</string>
     <string name="saved_to_custom_folder">Saved to %1$s</string>
     <string name="saved_privately">Saved privately</string>
+    <string name="library_scroll_style_title">Library fast scroll</string>
+    <string name="library_scroll_style_subtitle">Choose between the A–Z letter index or a continuous scroll bar</string>
+    <string name="library_scroll_style_alphabet">Alphabet (A–Z)</string>
+    <string name="library_scroll_style_bar">Scroll bar</string>
+    <string name="import_playlist">Import playlist</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">Imported %1$s (%2$d of %3$d tracks)</string>
+    <string name="import_playlist_empty">No matching local tracks found in %1$s</string>
+    <string name="import_playlist_failed">Could not read playlist file</string>
+    <string name="local_music_layout">Local Music layout</string>
+    <string name="local_music_layout_subtitle">Choose between the category menu grid or classic horizontal tabs</string>
+    <string name="local_music_layout_hub">Menu</string>
+    <string name="local_music_layout_tabs">Tabs</string>
+    <string name="local_customize_categories">Customize categories</string>
+    <string name="local_customize_categories_subtitle">Choose which categories appear in Local Music</string>
+    <string name="local_recently_played_empty">No recently played songs yet</string>
+    <string name="local_most_played_empty">No play history yet</string>
+    <string name="local_scan_up_to_date">Library up to date (%1$d songs)</string>
+    <string name="local_scan_added">Added %1$d songs (%2$d total)</string>
+    <string name="local_scan_removed">Removed %1$d songs (%2$d total)</string>
+    <string name="local_scan_updated">Added %1$d, removed %2$d (%3$d total)</string>
+    <string name="local_exclude_folder">Exclude from library</string>
+    <string name="local_folder_excluded">Excluded %1$s from library</string>
+    <string name="local_respect_nomedia_title">Skip .nomedia folders</string>
+    <string name="local_respect_nomedia_subtitle">Ignore folders containing a .nomedia file during scans</string>
+    <string name="app_mode_title">App mode</string>
+    <string name="app_mode_subtitle">Choose between online streaming with local music, or local files only</string>
+    <string name="app_mode_online_local">Online &amp; Local</string>
+    <string name="app_mode_local_only">Local only</string>
+    <string name="playback_fade">Fade on play, pause &amp; skip</string>
+    <string name="playback_fade_subtitle">Smoothly fades volume when starting, pausing, or skipping tracks</string>
 </resources>

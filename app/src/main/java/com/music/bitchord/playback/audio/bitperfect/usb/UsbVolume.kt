@@ -25,7 +25,13 @@ internal fun interface UsbControl {
  */
 internal object UsbVolume {
 
-    data class Feature(val unit: Int, val interface_: Int, val uac2: Boolean, val channels: List<Int>)
+    data class Feature(
+        val unit: Int,
+        val interface_: Int,
+        val uac2: Boolean,
+        val channels: List<Int>,
+        val muteChannels: List<Int> = emptyList(),
+    )
 
     data class Snapshot(
         val available: Boolean = false,
@@ -69,7 +75,7 @@ internal object UsbVolume {
                         sources[u(3)] = u(7)
                         outputs += u(3)
                     }
-                    4, 5 -> if (len >= 6 && u(4) >= 1) {
+                    4, 5 -> if (len >= 6 && u(4) == 1) {
                         sources[u(3)] = u(5)
                     }
                     6 -> if (len >= 7) {
@@ -82,12 +88,22 @@ internal object UsbVolume {
                             if (pos + size >= len) return false
                             return if (uac2) (u(pos) shr 2) and 3 == 3 else u(pos) and 2 != 0
                         }
+                        fun muteWritable(channel: Int): Boolean {
+                            val pos = start + channel * size
+                            if (pos + size >= len) return false
+                            return if (uac2) (u(pos) and 3) == 3 else (u(pos) and 1) != 0
+                        }
                         val controlled = when {
                             writable(0) -> listOf(0)
                             (1..channels).all(::writable) -> (1..channels).toList()
                             else -> return@forEachDescriptor
                         }
-                        features[u(3)] = Feature(u(3), interface_, uac2, controlled)
+                        val muteControlled = when {
+                            muteWritable(0) -> listOf(0)
+                            (1..channels).all(::muteWritable) -> (1..channels).toList()
+                            else -> emptyList()
+                        }
+                        features[u(3)] = Feature(u(3), interface_, uac2, controlled, muteControlled)
                     }
                 }
             }
@@ -137,6 +153,7 @@ internal object UsbVolume {
         /** Each channel's level as the DAC had it before [open] attenuated it. */
         private val original: List<Int>,
         snapshot: Snapshot,
+        private val settle: () -> Unit = { defaultSettle() },
     ) {
         var snapshot: Snapshot = snapshot
             private set
@@ -159,9 +176,21 @@ internal object UsbVolume {
             return setTargets(control, original.map { if (it == Short.MIN_VALUE.toInt()) it else target })
         }
 
+        /** Clears hardware mute on every writable mute channel (best effort). */
+        fun unmute(control: UsbControl) {
+            if (feature.muteChannels.isEmpty()) return
+            val index = (feature.unit shl 8) or feature.interface_
+            for (channel in feature.muteChannels) {
+                runCatching {
+                    control.transfer(false, SET_CUR, 0x100 or channel, index, byteArrayOf(0))
+                }
+            }
+        }
+
         /**
          * Puts every channel at [level] of the DAC's travel, raising it if need
          * be, or once at [fallback] if that fails; one found silent stays silent.
+         * Unmutes writable hardware mute channels only after the safe level is set.
          * Returns the level in place.
          */
         fun start(control: UsbControl, level: Float, fallback: Float): Float {
@@ -170,10 +199,16 @@ internal object UsbVolume {
                 val target = floor(db * 256.0).toInt()
                 setTargets(control, original.map { if (it == Short.MIN_VALUE.toInt()) it else target })
             }
-            val failure = runCatching { apply(level) }.exceptionOrNull() ?: return level
-            if (level == fallback) throw failure
-            apply(fallback)
-            return fallback
+            val failure = runCatching { apply(level) }.exceptionOrNull()
+            val chosen = if (failure == null) {
+                level
+            } else {
+                if (level == fallback) throw failure
+                apply(fallback)
+                fallback
+            }
+            unmute(control)
+            return chosen
         }
 
         /** Each controlled channel's level as the DAC reports it now. */
@@ -186,28 +221,71 @@ internal object UsbVolume {
             }
         }
 
-        /** Puts back what [levels] read, channel by channel, verified by read-back. */
-        fun restore(control: UsbControl, levels: List<Int>): Snapshot = setTargets(control, levels)
+        /**
+         * Puts back what [levels] read, channel by channel, verified by read-back.
+         * Retries once after [settle] when a DAC briefly stalls right after a clock switch.
+         */
+        fun restore(control: UsbControl, levels: List<Int>): Snapshot {
+            val applied = try {
+                setTargets(control, levels)
+            } catch (_: RuntimeException) {
+                settle()
+                setTargets(control, levels)
+            }
+            unmute(control)
+            return applied
+        }
+
+        private fun matchesReadback(target: Int, value: Int, actual: Int, channelRanges: List<Range>): Boolean {
+            if (target == Short.MIN_VALUE.toInt()) return actual == value
+            val min = channelRanges.minOf { it.min }
+            val max = channelRanges.maxOf { it.max }
+            val lowerTol = maxOf(channelRanges.maxOf { it.step }.coerceAtLeast(1), 256)
+            val upperTol = minOf(lowerTol, 128)
+            return actual in min..max && actual >= value - lowerTol && actual <= value + upperTol
+        }
 
         internal fun setTargets(control: UsbControl, targets: List<Int>): Snapshot {
             val index = (feature.unit shl 8) or feature.interface_
             var loudest = Short.MIN_VALUE.toInt()
             for ((i, channel) in feature.channels.withIndex()) {
                 val target = targets[i]
+                val channelMin = ranges[i].minOf { it.min }
                 // -32768 is USB's negative infinity. A channel already silent is
                 // kept silent; startup must never raise a quieter channel.
                 val value = if (target == Short.MIN_VALUE.toInt()) {
                     target
                 } else {
-                    ranges[i].filter { it.min <= target }.maxOfOrNull { it.floor(target) }
-                        ?: throw IllegalStateException("USB volume below supported range")
+                    val clampedTarget = target.coerceAtLeast(channelMin)
+                    ranges[i].filter { it.min <= clampedTarget }.maxOfOrNull { it.floor(clampedTarget) }
+                        ?: throw IllegalStateException(
+                            "USB volume below supported range (ch=$channel target=$target min=$channelMin max=${ranges[i].maxOf { it.max }})",
+                        )
                 }
                 val selector = 0x200 or channel
                 control.transfer(false, SET_CUR, selector, index, le16(value))
                 val readback = ByteArray(2)
-                control.transfer(true, if (feature.uac2) UAC2_CUR else UAC1_GET_CUR, selector, index, readback)
-                val actual = s16(readback, 0)
-                if (actual != value) throw IllegalStateException("USB volume read-back mismatch")
+                fun readActual(): Int {
+                    control.transfer(true, if (feature.uac2) UAC2_CUR else UAC1_GET_CUR, selector, index, readback)
+                    return s16(readback, 0)
+                }
+                var actual = readActual()
+                if (!matchesReadback(target, value, actual, ranges[i])) {
+                    settle()
+                    actual = readActual()
+                }
+                if (!matchesReadback(target, value, actual, ranges[i])) {
+                    if (target == Short.MIN_VALUE.toInt()) {
+                        throw IllegalStateException("USB volume read-back mismatch (ch=$channel target=$value actual=$actual)")
+                    }
+                    val min = ranges[i].minOf { it.min }
+                    val max = ranges[i].maxOf { it.max }
+                    val lowerTol = maxOf(ranges[i].maxOf { it.step }.coerceAtLeast(1), 256)
+                    val upperTol = minOf(lowerTol, 128)
+                    throw IllegalStateException(
+                        "USB volume read-back mismatch (ch=$channel target=$value actual=$actual min=$min max=$max lowerTol=$lowerTol upperTol=$upperTol)",
+                    )
+                }
                 loudest = maxOf(loudest, actual)
             }
             snapshot = snapshot.copy(currentDb = loudest / 256.0)
@@ -219,12 +297,25 @@ internal object UsbVolume {
             private const val UAC2_CUR = 1
             private const val UAC2_RANGE = 2
             private const val UAC1_GET_CUR = 0x81
+            private const val READBACK_SETTLE_MS = 15L
+
+            private fun defaultSettle() {
+                try {
+                    Thread.sleep(READBACK_SETTLE_MS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
 
             /**
              * Reads every controlled channel's range and current level without
              * changing it; the caller decides where playback starts.
              */
-            fun open(control: UsbControl, feature: Feature): Volume {
+            fun open(
+                control: UsbControl,
+                feature: Feature,
+                settle: () -> Unit = { defaultSettle() },
+            ): Volume {
                 val index = (feature.unit shl 8) or feature.interface_
                 val ranges = mutableListOf<List<Range>>()
                 var current = Short.MIN_VALUE.toInt()
@@ -275,6 +366,7 @@ internal object UsbVolume {
                         restoreLimitDb = restoreLimit / 256.0,
                         stepDb = maxStep / 256.0,
                     ),
+                    settle,
                 )
             }
         }

@@ -107,12 +107,49 @@ class LocalLibraryBrowsingTest {
         assertEquals("#", alphabet.label("1989"))
     }
 
-    @Test fun recentlyAddedSelectsOnlyTheNewestHundredDatedTracks() {
-        val songs = (1..105).map { id ->
+    @Test fun recentlyAddedSelectsOnlyTheNewestTwoHundredDatedTracks() {
+        val songs = (1..205).map { id ->
             Song("$id", "Title $id", "Artist", null, localDateAddedSeconds = id.toLong())
         } + Song("unknown", "Untitled", "Artist", null)
-        assertEquals((105 downTo 6).map(Int::toString), recentlyAddedTracks(songs).map { it.videoId })
-        assertEquals(99, recentlyAddedTracks(songs.take(99)).size)
+        assertEquals((205 downTo 6).map(Int::toString), recentlyAddedTracks(songs).map { it.videoId })
+        assertEquals(199, recentlyAddedTracks(songs.take(199)).size)
+    }
+
+    @Test fun multilingualScriptsStayContiguousWithDedicatedRailLabels() {
+        val alphabet = LocalAlphabet(Locale.ENGLISH, ignoreThe = false)
+        val input = listOf(
+            "アイウエ",
+            "あいことば",
+            "アーネスト",
+            "あーーっす！",
+            "東京",
+            "한국",
+            "Привет",
+            "Αλφα",
+            "Ωμέγα",
+            "〆切",
+            "Alpha",
+            "1989",
+        )
+        val sorted = input.sortedWith(alphabet::compare)
+        val labels = sorted.map(alphabet::label)
+
+        // `#` (1989, 〆切) -> Latin (A) -> Greek (Α) -> Cyrillic (А) -> Hangul (한) -> Hiragana (あ) -> Katakana (ア) -> Han (漢)
+        assertEquals("#", alphabet.label("〆切"))
+        assertEquals("Α", alphabet.label("Ωμέγα"))
+        assertEquals("А", alphabet.label("Привет"))
+        assertEquals("あ", alphabet.label("あいことば"))
+        assertEquals("ア", alphabet.label("アイウエ"))
+        assertEquals("漢", alphabet.label("東京"))
+
+        // Hiragana and Katakana never interleave.
+        val firstHira = labels.indexOf("あ")
+        val lastHira = labels.lastIndexOf("あ")
+        val firstKata = labels.indexOf("ア")
+        val lastKata = labels.lastIndexOf("ア")
+        assert(firstHira in 0..lastHira)
+        assert(lastHira < firstKata)
+        assert(firstKata <= lastKata)
     }
 
     @Test fun multiDiscAlbumsStayTogetherButSeparateDirectoriesDoNotMerge() {

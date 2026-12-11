@@ -62,6 +62,22 @@
         <item quantity="one">%1$d אלבום</item>
         <item quantity="other">%1$d אלבומים</item>
     </plurals>
+    <plurals name="folder_count_plural">
+        <item quantity="one">%1$d תיקייה</item>
+        <item quantity="other">%1$d תיקיות</item>
+    </plurals>
+    <plurals name="playlist_count_plural">
+        <item quantity="one">%1$d פלייליסט</item>
+        <item quantity="other">%1$d פלייליסטים</item>
+    </plurals>
+    <plurals name="genre_count_plural">
+        <item quantity="one">%1$d ז\'אנר</item>
+        <item quantity="other">%1$d ז\'אנרים</item>
+    </plurals>
+    <plurals name="year_count_plural">
+        <item quantity="one">%1$d שנה</item>
+        <item quantity="other">%1$d שנים</item>
+    </plurals>
     <string name="songs">שירים</string>
     <string name="artists">אמנים</string>
     <string name="albums">אלבומים</string>
@@ -156,6 +172,13 @@
     <string name="export_data_subtitle">הגדרות והיסטוריית האזנה, כקובץ JSON אחד</string>
     <string name="import_data">ייבוא נתונים</string>
     <string name="import_data_subtitle">מחליף את ההגדרות וההיסטוריה במכשיר זה</string>
+    <string name="reset_listening_stats">איפוס סטטיסטיקות האזנה</string>
+    <string name="reset_listening_stats_subtitle">מוחק את כל סטטיסטיקות ה-Replay השמורות במכשיר זה</string>
+    <string name="reset_listening_stats_title">לאפס את סטטיסטיקות ההאזנה?</string>
+    <string name="reset_listening_stats_warning">פעולה זו מוחקת לצמיתות את כל סטטיסטיקות ההאזנה של ReChord Replay השמורות במכשיר זה. השירים, הפלייליסטים וההגדרות שלך לא ייפגעו.</string>
+    <string name="reset_listening_stats_include_local">אפס גם את היסטוריית ההשמעה של מוזיקה מקומית</string>
+    <string name="reset_listening_stats_confirm">איפוס</string>
+    <string name="reset_listening_stats_done">סטטיסטיקות ההאזנה אופסו</string>
     <string name="import_backup_title">לייבא גיבוי?</string>
     <string name="choose_file">בחירת קובץ</string>
     <string name="top_artists">האמנים המובילים</string>
@@ -358,9 +381,6 @@
     <string name="song_count_with_duration">%1$s, %2$s</string>
     <string name="song_count_with_hours_minutes">%1$s, %2$s %3$d דקות</string>
     <string name="integrate_spotify_canvas">הגדר Spotify Canvas</string>
-    <string name="lastfm_login">התחברות ל-Last.fm</string>
-    <string name="lastfm_login_description">היכנס עם חשבון Last.fm שלך כדי להפעיל scrobbling.</string>
-    <string name="lastfm_now_playing_subtitle">עדכן את Last.fm במה שאתה מאזין לו</string>
     <string name="lead_with_song">התחל עם השיר</string>
     <string name="lead_with_song_subtitle">שם את הכותרת בשורה המודגשת במקום את שם האמן</string>
     <string name="like">לייק</string>
@@ -368,10 +388,6 @@
     <string name="listenbrainz_token_description">הדבק את אסימון המשתמש של ListenBrainz כדי להפעיל scrobbling.</string>
     <string name="listening_history">היסטוריית האזנה</string>
     <string name="lyrics_sources_order">גררו את המקורות כדי לסדר אותם מחדש. הסדר קובע בין מילים שמתאימות באותה מידה.</string>
-    <string name="max_delay">השהיה מקסימלית</string>
-    <string name="max_delay_subtitle">עיכוב scrobble מקסימלי בשניות</string>
-    <string name="min_song_duration">משך שיר מינימלי</string>
-    <string name="min_song_duration_subtitle">שירים קצרים יותר לא יתועדו</string>
     <string name="monthly_listeners">%1$s מאזינים חודשיים</string>
     <string name="name">שם</string>
     <string name="no_playlists_yet">עדיין אין רשימות השמעה. השתמש בשורה למעלה כדי ליצור אחת.</string>
@@ -408,11 +424,6 @@
     <string name="save_name">שמור שם</string>
     <string name="saved_to_downloads">נשמר בהורדות</string>
     <string name="saved_to_youtube_music_account">נשמר בחשבון ה-YouTube Music שלך</string>
-    <string name="scrobble_delay">השהיית scrobble</string>
-    <string name="scrobble_delay_subtitle">כמה רחוק בתוך השיר כדי לתעד</string>
-    <string name="scrobble_timing">תזמון scrobble</string>
-    <string name="scrobble_tracks">תיעוד רצועות</string>
-    <string name="scrobble_tracks_subtitle">רשום הפעלות לציר הזמן של Last.fm שלך</string>
     <string name="scrobbling_footer">תעד את ההאזנות שלך ל-Last.fm ו-ListenBrainz.</string>
     <string name="scrobbling_paused_footer">Last.fm ו-ListenBrainz מושהים בגרסה זו ויחזרו מאוחר יותר. חיבורים קיימים נשארים שמורים.</string>
     <string name="search_this_folder">חפש בתיקייה זו</string>
@@ -864,6 +875,8 @@
     <string name="dolby_atmos_subtitle">משמיע גרסה מרחבית עשירה יותר כאשר זמינה.</string>
 
     <string name="dolby_atmos_unavailable">מכשיר זה אינו תומך ב-Atmos, שירים ינוגנו בגרסה רגילה</string>
+    <string name="force_dolby_atmos">כפה Dolby Atmos</string>
+    <string name="force_dolby_atmos_subtitle">דלג על בדיקות מכשיר, עקוף USB Bit-Perfect ובקש Atmos מהרחבות</string>
 
     <string name="export_compatible_downloads">ייצא הורדות תואמות</string>
     <string name="sync_downloaded_playlists">שמירה על רשימות השמעה מעודכנות</string>
@@ -909,6 +922,8 @@
     <string name="loudness_off_on_speaker_subtitle">מכבה את נרמול עוצמת הקול בזמן ניגון ברמקול הטלפון</string>
     <string name="play_resets_shuffle">הפעלה מאפסת את הערבוב</string>
     <string name="play_resets_shuffle_subtitle">כבוי: הפעלה משאירה את הערבוב כפי שהשארת אותו. מופעל: הפעלת אלבום או רשימת השמעה מכבה את הערבוב כדי שינוגן לפי הסדר.</string>
+    <string name="continue_next_album">המשך לאלבום הבא</string>
+    <string name="continue_next_album_subtitle">כשאלבום מסתיים, נגן אוטומטית את האלבום הבא לפני ההפעלה האוטומטית</string>
     <string name="loudness_target">עוצמת יעד</string>
     <string name="loudness_target_subtitle">שקט יותר מתאים לאוזניות; חזק יותר לרכב או לרמקול הטלפון</string>
     <string name="loudness_target_value">%1$s LUFS</string>
@@ -1130,6 +1145,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">קדם-מגבר</string>
+    <string name="equalizer_auto_preamp">קדם-מגבר אוטומטי</string>
+    <string name="equalizer_auto_preamp_subtitle">מנמיך אוטומטית את העוצמה למניעת עיוות בעת הגברת תדרים</string>
+    <string name="equalizer_limiter">מגביל עוצמה</string>
+    <string name="equalizer_limiter_subtitle">מונע עיוות כאשר תדרים מוגברים חורגים מהטווח המלא</string>
+    <string name="equalizer_save_preset">שמור כקביעה מוגדרת מראש</string>
+    <string name="equalizer_save_preset_title">שמירת קביעת אקולייזר</string>
+    <string name="equalizer_preset_name_hint">שם הקביעה</string>
+    <string name="equalizer_custom_presets">קביעות מותאמות אישית</string>
+    <string name="equalizer_builtin_presets">קביעות מובנות</string>
+    <string name="equalizer_rename_preset">שנה שם קביעה</string>
 
     <string name="equalizer_balance">Balance</string>
 
@@ -1534,6 +1560,8 @@
     <string name="unlock_feature_lyrics">סגנונות מילים</string>
     <string name="unlock_feature_vinyl_motion">אנימציית זרוע הפטיפון ונפילת התקליט בנגן הוויניל</string>
     <string name="unlock_feature_colors">צבעי עטיפת האלבום לבקרי הוויניל והפוסטר</string>
+    <string name="unlock_support_note">ReChord היא אפליקציה חינמית ובקוד פתוח. אם אתם נהנים ממנה, אפשר לתמוך בהמשך הפיתוח ב-Buy Me a Coffee.</string>
+    <string name="unlock_support_action">Buy Me a Coffee</string>
     <string name="hide_lyrics_preview_subtitle">מסתיר את שורת מילות השיר בנגן</string>
     <string name="show_total_duration">הצגת משך כולל</string>
     <string name="show_total_duration_subtitle">מציג את האורך המלא של השיר במקום הזמן שנותר</string>
@@ -1703,7 +1731,43 @@
     <string name="local_all_files_access_not_granted">Not granted — optional until you edit tags or delete files</string>
     <string name="local_share_files">Share</string>
     <string name="local_shuffle_selected">Shuffle selected</string>
-    <string name="local_favorite_selected">Add to favorites</string>
+    <string name="local_favorite_selected">הוספה לשירים שאהבת</string>
+    <string name="local_tab_genres">ז\'אנרים</string>
+    <string name="local_tab_years">שנים</string>
+    <string name="local_recently_played">הושמעו לאחרונה</string>
+    <string name="local_recently_played_note">%1$d השירים האחרונים שהושמעו</string>
+    <string name="local_most_played">הכי מושמעים</string>
+    <string name="local_most_played_note">%1$d השירים המושמעים ביותר</string>
+    <string name="local_unknown_genre">ז\'אנר לא ידוע</string>
+    <string name="local_unknown_year">שנה לא ידועה</string>
+    <string name="sort_artist">אמן</string>
+    <string name="sort_album">אלבום</string>
+    <string name="sort_year_newest">שנה (חדש ביותר)</string>
+    <string name="sort_year_oldest">שנה (ישן ביותר)</string>
+    <string name="sort_duration_longest">משך (הארוך ביותר)</string>
+    <string name="sort_duration_shortest">משך (הקצר ביותר)</string>
+    <string name="sort_filename">שם קובץ</string>
+    <string name="sort_sample_rate">קצב דגימה (הגבוה ביותר)</string>
+    <string name="sort_title">כותרת</string>
+    <string name="sort_year">שנה</string>
+    <string name="sort_duration">משך</string>
+    <string name="sort_sample_rate_label">קצב דגימה</string>
+    <string name="sort_track_count">מספר רצועות</string>
+    <string name="local_disc_header">דיסק %1$d</string>
+    <string name="local_open_folder">פתח תיקייה</string>
+    <string name="export_playlist">ייצא רשימת השמעה (.m3u8)</string>
+    <string name="export_playlist_success">״%1$s״ יוצאה</string>
+    <string name="export_playlist_failed">לא ניתן לייצא את רשימת ההשמעה</string>
+    <string name="replaygain_title">ReplayGain</string>
+    <string name="replaygain_subtitle">נירמול עוצמה לקבצים מקומיים לפי תגיות ReplayGain. נעקף אוטומטית בהשמעת Bit-Perfect.</string>
+    <string name="replaygain_mode_off">כבוי</string>
+    <string name="replaygain_mode_track">רצועה</string>
+    <string name="replaygain_mode_album">אלבום</string>
+    <string name="replaygain_mode_smart">חכם</string>
+    <string name="replaygain_preamp">קדם-מגבר ReplayGain</string>
+    <string name="replaygain_preamp_subtitle">הגברה נוספת יחד עם תגיות ReplayGain</string>
+    <string name="replaygain_prevent_clipping">מניעת קליפינג</string>
+    <string name="replaygain_prevent_clipping_subtitle">הנמכה אוטומטית אם השיא של הקובץ עלול לעוות</string>
     <string name="local_more_actions">More actions</string>
     <string name="local_edit_tags">Edit tags</string>
     <string name="local_edit_tags_title">Edit tags</string>
@@ -1800,4 +1864,35 @@
     <string name="keep_screen_on_off">כבוי</string>
     <string name="keep_screen_on_now_playing">מתנגן כעת</string>
     <string name="keep_screen_on_always">תמיד</string>
+    <string name="library_scroll_style_title">גלילה מהירה בספרייה</string>
+    <string name="library_scroll_style_subtitle">בחר בין אינדקס אותיות A–Z לבין פס גלילה רציף</string>
+    <string name="library_scroll_style_alphabet">אלפבית (A–Z)</string>
+    <string name="library_scroll_style_bar">פס גלילה</string>
+    <string name="import_playlist">ייבוא פלייליסט</string>
+    <string name="import_playlist_subtitle">M3U, M3U8, PLS, XSPF, WPL, CUE</string>
+    <string name="import_playlist_success">יובא %1$s (%2$d מתוך %3$d רצועות)</string>
+    <string name="import_playlist_empty">לא נמצאו רצועות מקומיות תואמות ב-%1$s</string>
+    <string name="import_playlist_failed">לא ניתן לקרוא את קובץ הפלייליסט</string>
+    <string name="local_music_layout">פריסת מוזיקה מקומית</string>
+    <string name="local_music_layout_subtitle">בחר בין תפריט הקטגוריות לבין הלשוניות האופקיות הקלאסיות</string>
+    <string name="local_music_layout_hub">תפריט</string>
+    <string name="local_music_layout_tabs">לשוניות</string>
+    <string name="local_customize_categories">התאמה אישית של קטגוריות</string>
+    <string name="local_customize_categories_subtitle">בחר אילו קטגוריות יופיעו במוזיקה מקומית</string>
+    <string name="local_recently_played_empty">אין עדיין שירים שנוגנו לאחרונה</string>
+    <string name="local_most_played_empty">אין עדיין היסטוריית השמעה</string>
+    <string name="local_scan_up_to_date">הספרייה מעודכנת (%1$d שירים)</string>
+    <string name="local_scan_added">נוספו %1$d שירים (סה״כ %2$d)</string>
+    <string name="local_scan_removed">הוסרו %1$d שירים (סה״כ %2$d)</string>
+    <string name="local_scan_updated">נוספו %1$d, הוסרו %2$d (סה״כ %3$d)</string>
+    <string name="local_exclude_folder">החרג מהספרייה</string>
+    <string name="local_folder_excluded">%1$s הוחרגה מהספרייה</string>
+    <string name="local_respect_nomedia_title">דלג על תיקיות .nomedia</string>
+    <string name="local_respect_nomedia_subtitle">התעלם מתיקיות המכילות קובץ .nomedia בזמן סריקה</string>
+    <string name="app_mode_title">מצב אפליקציה</string>
+    <string name="app_mode_subtitle">בחר בין הזרמה מקוונת עם מוזיקה מקומית או קבצים מקומיים בלבד</string>
+    <string name="app_mode_online_local">מקוון ומקומי</string>
+    <string name="app_mode_local_only">מקומי בלבד</string>
+    <string name="playback_fade">עמעום בהפעלה, השהיה ודילוג</string>
+    <string name="playback_fade_subtitle">מעמעם את עוצמת הקול בעדינות בהפעלה, השהיה או דילוג בין רצועות</string>
 </resources>

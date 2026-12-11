@@ -158,14 +158,27 @@ class DacMemoryTest {
         val levels = mapOf(
             VolumeKind.DIRECT_HARDWARE to 0.7f,
             VolumeKind.DIRECT_SOFTWARE to 0.3f,
-            VolumeKind.MIXER to 1f,
         )
         levels.forEach { (kind, level) -> memory.saveVolume(dac, kind, level) }
+        memory.saveMediaVolume(dac, 0.8f)
         levels.forEach { (kind, level) -> assertEquals(level, memory.volume(dac, kind)) }
+        assertEquals(0.8f, memory.mediaVolume(dac))
+        memory.forgetVolume(dac, VolumeKind.ANDROID_MEDIA)
         assertNull(memory.mediaVolume(dac))
-        memory.forgetVolume(dac, VolumeKind.MIXER)
-        assertNull(memory.volume(dac, VolumeKind.MIXER))
         assertEquals(0.7f, memory.volume(dac, VolumeKind.DIRECT_HARDWARE))
+        assertEquals(0.3f, memory.volume(dac, VolumeKind.DIRECT_SOFTWARE))
+    }
+
+    @Test
+    fun legacyMixerVolumeMigratesToSharedMediaVolumeCappedAtDefault() {
+        store.values["vol_mixer:" + dac.write[1]] = "0.75"
+        assertEquals(DacMemory.MEDIA_DEFAULT, memory.mediaVolume(dac))
+        store.values["vol_mixer:" + dac.write[1]] = "0.45"
+        assertEquals(0.45f, memory.mediaVolume(dac))
+        memory.saveMediaVolume(dac, 0.65f)
+        assertEquals(0.65f, memory.mediaVolume(dac))
+        memory.forgetVolume(dac, VolumeKind.ANDROID_MEDIA)
+        assertNull(memory.mediaVolume(dac))
     }
 
     @Test
@@ -173,8 +186,8 @@ class DacMemoryTest {
         // As an earlier version saved it: under the DAC's own name and its model's.
         store.values["vol:" + dac.write[0]] = "0.8"
         store.values["vol:" + dac.write[1]] = "0.8"
-        memory.adoptOldVolume(dac, VolumeKind.MIXER)
-        assertNull(memory.volume(dac, VolumeKind.MIXER))
+        memory.adoptOldVolume(dac, VolumeKind.ANDROID_MEDIA)
+        assertNull(memory.mediaVolume(dac))
         // Reading it moves nothing.
         assertEquals(0.8f, memory.oldDirectVolume(dac))
         assertNull(memory.volume(dac, VolumeKind.DIRECT_SOFTWARE))

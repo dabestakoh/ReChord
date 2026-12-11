@@ -92,7 +92,7 @@ internal class PlaybackErrorRecovery(host: PlaybackErrorRecoveryHost) : Playback
      * starting over.
      */
     fun recoverFrom(error: PlaybackException, player: ExoPlayer) {
-        if (AudioErrorRecovery.isOutputError(error.errorCode)) {
+        if (AudioErrorRecovery.isOutputError(error)) {
             recoverFromOutputError(player)
             return
         }

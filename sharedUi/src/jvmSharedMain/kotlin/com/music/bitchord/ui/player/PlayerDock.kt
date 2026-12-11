@@ -40,14 +40,21 @@ class PlayerDock {
     private var miniArt: LayoutCoordinates? = null
     private var miniArtCorner: Dp = 8.dp
     private var miniImage by mutableStateOf<Pair<String, Painter>?>(null)
+    private var fullImage by mutableStateOf<Pair<String, Painter>?>(null)
 
     /** The decoded cover the mini player can hand to the opening sheet. */
     fun reportMiniImage(trackId: String, painter: Painter) {
         miniImage = trackId to painter
     }
 
+    /** Full-resolution cover decoded by Now Playing so re-expanding stays sharp on frame 0. */
+    fun reportFullImage(trackId: String, painter: Painter) {
+        fullImage = trackId to painter
+    }
+
     internal fun miniPainterFor(trackId: String): Painter? =
-        miniImage?.takeIf { it.first == trackId }?.second
+        fullImage?.takeIf { it.first == trackId }?.second
+            ?: miniImage?.takeIf { it.first == trackId }?.second
 
     /**
      * How far the player sheet sits below fully open, in pixels. Set by the

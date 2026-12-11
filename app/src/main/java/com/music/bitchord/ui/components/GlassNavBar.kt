@@ -280,6 +280,7 @@ fun GlassNavBar(
                             style = tabLabelStyle(),
                             color = tint,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                             // The library's Tab stacks the glyph and the label
                             // with nothing between them; the plain bar spaces
