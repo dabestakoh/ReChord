@@ -18,7 +18,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.music.bitchord.playback.toneCurve
 import com.music.bitchord.playback.manualCurve
@@ -115,6 +119,58 @@ internal class SessionDsp(
 
     fun close() {
         loudnessRetryJob?.cancel()
+    }
+
+    /**
+     * Observes DSP-related settings (spatial audio, loudness/ReplayGain, speaker bypass, and
+     * equalizer) on [scope] and pushes updates into both player chains.
+     */
+    fun observeSettings() {
+        scope.launch {
+            AppSettings.spatialAudio.collect { applySpatialAudioEnabled() }
+        }
+        scope.launch {
+            AppSettings.loudnessNormalization.collect {
+                setupLoudness(player()?.currentMediaItem?.mediaId)
+            }
+        }
+        scope.launch {
+            combine(
+                AppSettings.replayGainMode,
+                AppSettings.replayGainPreampDb,
+                AppSettings.replayGainPreventClipping,
+            ) { _, _, _ -> Unit }.drop(1).collect {
+                setupLoudness(player()?.currentMediaItem?.mediaId)
+            }
+        }
+        scope.launch {
+            // Same route the player's output caption reads, so "on speaker"
+            // means the same thing here as there.
+            combine(
+                AppSettings.loudnessOffOnSpeaker,
+                AudioOutputStatus.current.map { it.routeKind == AudioRouting.Kind.PHONE }.distinctUntilChanged(),
+            ) { off, onSpeaker -> off && onSpeaker }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { setupLoudness(player()?.currentMediaItem?.mediaId) }
+        }
+        scope.launch {
+            // Explicit <Any, _>: these flows have mixed element types, and
+            // letting the reified vararg combine() infer T lands on an
+            // intersection type. Nothing is read out of the array — the
+            // equaliser reads the settings it wants directly — because seven
+            // sources of one curve is seven chances to destructure them in the
+            // wrong order.
+            combine<Any, Unit>(
+                AppSettings.equalizerEnabled,
+                AppSettings.equalizerMode,
+                AppSettings.equalizerToneX,
+                AppSettings.equalizerToneY,
+                AppSettings.equalizerFocused,
+                AppSettings.equalizerBalance,
+                AppSettings.equalizerBands,
+            ) { }.collect { applyEqualizer() }
+        }
     }
 
     /**

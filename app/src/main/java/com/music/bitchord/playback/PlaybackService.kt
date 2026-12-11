@@ -1287,6 +1287,10 @@ class PlaybackService : MediaLibraryService() {
                 queue.refreshAutoplayIfQueueEmpty()
             }
         }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            dsp.setupLoudness(player?.currentMediaItem?.mediaId)
+        }
     }
 
     /** Registered alongside [playbackListener], and moved with it. */
@@ -2320,51 +2324,7 @@ class PlaybackService : MediaLibraryService() {
                 lyrics.load()
             }
         }
-        scope.launch {
-            AppSettings.spatialAudio.collect { dsp.applySpatialAudioEnabled() }
-        }
-        scope.launch {
-            AppSettings.loudnessNormalization.collect {
-                dsp.setupLoudness(player?.currentMediaItem?.mediaId)
-            }
-        }
-        scope.launch {
-            combine(
-                AppSettings.replayGainMode,
-                AppSettings.replayGainPreampDb,
-                AppSettings.replayGainPreventClipping,
-            ) { _, _, _ -> Unit }.drop(1).collect {
-                dsp.setupLoudness(player?.currentMediaItem?.mediaId)
-            }
-        }
-        scope.launch {
-            // Same route the player's output caption reads, so "on speaker"
-            // means the same thing here as there.
-            combine(
-                AppSettings.loudnessOffOnSpeaker,
-                AudioOutputStatus.current.map { it.routeKind == AudioRouting.Kind.PHONE }.distinctUntilChanged(),
-            ) { off, onSpeaker -> off && onSpeaker }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect { dsp.setupLoudness(player?.currentMediaItem?.mediaId) }
-        }
-        scope.launch {
-            // Explicit <Any, _>: these flows have mixed element types, and
-            // letting the reified vararg combine() infer T lands on an
-            // intersection type. Nothing is read out of the array — the
-            // equaliser reads the settings it wants directly — because seven
-            // sources of one curve is seven chances to destructure them in the
-            // wrong order.
-            combine<Any, Unit>(
-                AppSettings.equalizerEnabled,
-                AppSettings.equalizerMode,
-                AppSettings.equalizerToneX,
-                AppSettings.equalizerToneY,
-                AppSettings.equalizerFocused,
-                AppSettings.equalizerBalance,
-                AppSettings.equalizerBands,
-            ) { }.collect { dsp.applyEqualizer() }
-        }
+        dsp.observeSettings()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
