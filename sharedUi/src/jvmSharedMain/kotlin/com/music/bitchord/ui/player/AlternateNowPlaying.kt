@@ -663,7 +663,7 @@ internal fun AlternateNowPlaying(
                                                     }
                                                     VinylDisc(
                                                         request, track.swipeIdentity, vinylStyle, color,
-                                                        pane == PlayerPane.Main && spinRecord && tonearmSeated && vinylRecordLanded && !reduceAnimation && current,
+                                                        spinRecord && tonearmSeated && vinylRecordLanded && !reduceAnimation && current,
                                                         if (current) shown else ({ 0f }),
                                                         { current && seekingArm },
                                                         Modifier.fillMaxSize().graphicsLayer {
@@ -674,7 +674,7 @@ internal fun AlternateNowPlaying(
                                                             artworkAngle = angle
                                                             reportArtwork(coordinates)
                                                         }) else null,
-                                                        coastOnPause = pane == PlayerPane.Main && current && !reduceAnimation,
+                                                        coastOnPause = current && !reduceAnimation,
                                                         coverAlpha = { if (pane == PlayerPane.Main && current) liveCoverAlpha() else 1f },
                                                         mountTopInset = 0,
                                                         landscape = true,

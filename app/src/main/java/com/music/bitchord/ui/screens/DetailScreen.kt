@@ -701,21 +701,31 @@ fun DetailScreen(
     }
     val isArtist = page.type == BrowseType.ARTIST
     val isArtistLayout = isArtist || localArtistPage
+    val isLocalAlbum = localRoot != null && LocalGroups.isAlbum(page.browseId)
     // Whether the top release card's album is already saved isn't on the shelf
     // item; it is read off the album once, as soon as the card is known.
     val topReleaseId = if (isArtist) page.sections.topRelease()?.browseId else null
     LaunchedEffect(topReleaseId) { topReleaseId?.let { onLoadReleaseLibrary?.invoke(it) } }
     // Apple Music's hero photo and title logo for this artist, found by name and
     // confirmed by a shared title in both catalogues — so it waits for the
-    // page's songs. Null until (and unless) it arrives; the YouTube header
-    // stands in meanwhile.
+    // page's songs. Works for both online and local artist/album-artist pages
+    // (including in Pure Local Mode) and falls back silently when offline.
+    val isGenericArtistName = remember(page.title) {
+        val norm = page.title.trim().lowercase(java.util.Locale.ROOT)
+        norm.isEmpty() || norm in setOf("unknown", "unknown artist", "various", "various artists", "<unknown>")
+    }
     var appleArt by remember(page.browseId) {
-        mutableStateOf(if (isArtist) AppleArtistArtRepository.cached(page.browseId) else null)
+        mutableStateOf(if (isArtistLayout && !isGenericArtistName) AppleArtistArtRepository.cached(page.browseId) else null)
     }
     val songsLoading = page.songs is UiState.Loading
-    LaunchedEffect(page.browseId, page.title, songsLoading) {
-        if (isArtist && !songsLoading && !localPage) {
-            appleArt = AppleArtistArtRepository.artFor(page.browseId, page.title) { page.appleCatalogue() } ?: appleArt
+    LaunchedEffect(page.browseId, page.title, songsLoading, localArtistPage, rawSongs.size, isGenericArtistName) {
+        if (isArtistLayout && !songsLoading && !isGenericArtistName) {
+            val catalogue: () -> List<String> = if (localArtistPage) {
+                { localArtistAppleCatalogue(rawSongs, localArtistAlbums) }
+            } else {
+                { page.appleCatalogue() }
+            }
+            appleArt = AppleArtistArtRepository.artFor(page.browseId, page.title, catalogue) ?: appleArt
         }
     }
     // Secondary provider: handwritten signature from the user's own
@@ -729,8 +739,8 @@ fun DetailScreen(
     // nobody, so a title that reads as several artists waits for that swap; any
     // other name starts the moment the page opens.
     val nameSettled = !page.title.looksLikeCredit() || page.songs !is UiState.Loading
-    LaunchedEffect(page.browseId, page.title, nameSettled, signatureEnabled, signatureBaseUrl, signatureUpdates) {
-        if (!isArtist || !nameSettled || localPage) return@LaunchedEffect
+    LaunchedEffect(page.browseId, page.title, nameSettled, signatureEnabled, signatureBaseUrl, signatureUpdates, isGenericArtistName) {
+        if (!isArtistLayout || !nameSettled || isGenericArtistName) return@LaunchedEffect
         val base = ArtistSignatureRepository.effectiveBaseUrl(signatureEnabled, signatureBaseUrl)
         if (base == null) {
             signature = null
@@ -930,12 +940,18 @@ fun DetailScreen(
     // The credit line the header shows is the artist as far as the catalogue
     // services are concerned. A browse card's subtitle sometimes omits it, in
     // which case the tracks themselves know who it is.
-    val credit = page.headerLines(songs.size).first.ifBlank { songs.firstOrNull()?.artist.orEmpty() }
+    val credit = if (isLocalAlbum) {
+        rawSongs.firstNotNullOfOrNull { it.localAlbumArtist?.takeIf(String::isNotBlank) }
+            ?: page.headerLines(songs.size).first.ifBlank { songs.firstOrNull()?.artist.orEmpty() }
+    } else {
+        page.headerLines(songs.size).first.ifBlank { songs.firstOrNull()?.artist.orEmpty() }
+    }
     var canvas by remember(page.browseId) { mutableStateOf<CanvasArtwork?>(null) }
     LaunchedEffect(page.browseId, page.title, credit, canvasEnabled, prioritizeSpotifyCanvas, disableSpotifyCanvas) {
         // An artist's clip is set below, by the lookup that finds it.
-        if (isArtist) return@LaunchedEffect
-        if (!canvasEnabled || page.type != BrowseType.ALBUM || localPage) {
+        if (isArtistLayout) return@LaunchedEffect
+        val isAlbumPage = page.type == BrowseType.ALBUM || isLocalAlbum
+        if (!canvasEnabled || !isAlbumPage) {
             canvas = null
             return@LaunchedEffect
         }
@@ -947,8 +963,8 @@ fun DetailScreen(
     }
     // An artist's clip comes with the same Apple lookup as its photograph.
     val artistVideo = appleArt?.videoUrl
-    LaunchedEffect(artistVideo, canvasEnabled) {
-        if (isArtist) canvas = artistVideo?.takeIf { canvasEnabled }?.let { CanvasArtwork(url = it) }
+    LaunchedEffect(artistVideo, canvasEnabled, isArtistLayout) {
+        if (isArtistLayout) canvas = artistVideo?.takeIf { canvasEnabled }?.let { CanvasArtwork(url = it) }
     }
     val visibleCanvas = canvas?.takeIf { !disableSpotifyCanvas || it.source != CanvasSource.SPOTIFY }
 
@@ -1035,9 +1051,11 @@ fun DetailScreen(
                 val indexAlphabet = if (grouped) groupAlphabet else trackAlphabet
                 val libraryScrollStyle by AppSettings.libraryScrollStyle.collectAsStateWithLifecycle()
                 val useScrollBar = libraryScrollStyle == com.music.bitchord.data.settings.LibraryScrollStyle.SCROLL_BAR
+                val isImmersiveArtistOrAlbum = isArtistLayout || page.type == BrowseType.ALBUM || isLocalAlbum
+                val suppressFastScroll = isLocalHub || isImmersiveArtistOrAlbum
                 val totalScrollItems = if (grouped) folderGroups.size else queue.size
-                val letterCacheKey = remember(alphabetic, grouped, folderGroups, queue, indexAlphabet, useScrollBar, isLocalHub) {
-                    if (!alphabetic || useScrollBar || isLocalHub) {
+                val letterCacheKey = remember(alphabetic, grouped, folderGroups, queue, indexAlphabet, useScrollBar, suppressFastScroll) {
+                    if (!alphabetic || useScrollBar || suppressFastScroll) {
                         ""
                     } else if (grouped) {
                         "g:${System.identityHashCode(folderGroups)}:${folderGroups.size}:${folderGroups.firstOrNull()?.browseId.orEmpty()}:${folderGroups.lastOrNull()?.browseId.orEmpty()}:${indexAlphabet.hashCode()}"
@@ -1082,20 +1100,16 @@ fun DetailScreen(
                     derivedStateOf { listState.layoutInfo.totalItemsCount }
                 }
                 var letterPreview by remember(page.browseId, tab) { mutableStateOf<String?>(null) }
-                // Guarantee zero dead-zones: when Alphabet (A–Z) is selected in Settings, show the
-                // A–Z rail only on multi-section alphabetical lists; for EVERY other scrollable
-                // view (non-A–Z sort, single letter bucket, Recently Added/Played/Most Played,
-                // Downloads, Cached songs, Artist pages, online playlists/albums), fall back to
-                // the continuous fast scroll bar so no scrollable view ever lacks a scroll bar.
-                val showAlphabetRail = !useScrollBar && alphabetic && !isArtistLayout && sections > 1
-                val showContinuousBar = !showAlphabetRail && (totalScrollItems >= 12 || listScrollable)
-                val hasFastScroll = !isLocalHub && (showAlphabetRail || showContinuousBar)
+                // Guarantee zero dead-zones on scrollable lists and playlists, while keeping
+                // immersive Artist, Album Artist, and Album screens (both Local and Online)
+                // completely clean with zero vertical scroll bar, A–Z rail, or 32dp gutter overlap.
+                val showAlphabetRail = !suppressFastScroll && !useScrollBar && alphabetic && sections > 1
+                val showContinuousBar = !suppressFastScroll && !showAlphabetRail && (totalScrollItems >= 12 || listScrollable)
+                val hasFastScroll = !suppressFastScroll && (showAlphabetRail || showContinuousBar)
                 // Keep the 32.dp right gutter strictly deterministic before layout so rows and
                 // grid column counts never jump sideways after the first frame.
-                val reserveGutter = !isLocalHub && reorder == null && (
-                    showAlphabetRail ||
-                        totalScrollItems >= 12 ||
-                        (isArtistLayout && (songs.size >= 6 || displayedSections.size >= 2))
+                val reserveGutter = !suppressFastScroll && reorder == null && (
+                    showAlphabetRail || totalScrollItems >= 12
                     )
                 val wantedGutter = if (reserveGutter) 32.dp else 0.dp
                 // Kept as it was while a search is open: the letters come from the
@@ -1236,7 +1250,7 @@ fun DetailScreen(
                         canvas = visibleCanvas,
                         artHeight = artHeight,
                         listState = listState,
-                        heroUrl = if (isArtist) appleArt?.heroUrl else effectiveLocalArtistHero,
+                        heroUrl = appleArt?.heroUrl ?: if (isArtist) null else effectiveLocalArtistHero,
                         modifier = Modifier.matchParentSize(),
                     )
                 }
@@ -1262,8 +1276,8 @@ fun DetailScreen(
                         page = page,
                         palette = palette,
                         artHeight = artHeight,
-                        appleArt = if (isArtist) appleArt else null,
-                        signature = if (isArtist) signature else null,
+                        appleArt = appleArt,
+                        signature = signature,
                     )
                 } else {
                     ReleaseHeader(
@@ -1361,17 +1375,17 @@ fun DetailScreen(
             val hasStats = isArtist &&
                 (page.subscriberCountText != null || page.monthlyListenerCount != null)
             // The header holds Apple's logo here, so the ink goes at the foot of the page instead.
-            val aboutSignature = if (isArtist && appleArt?.logoUrl != null) signature else null
+            val aboutSignature = if (isArtistLayout && appleArt?.logoUrl != null) signature else null
             val showAbout = (!description.isNullOrBlank() &&
                 (page.type == BrowseType.ALBUM || isArtist)) || hasStats || aboutSignature != null
             fun LazyListScope.aboutItem() {
                 if (!showAbout) return
                 item(key = "about") {
                     // Clear of the last shelf above it.
-                    Box(Modifier.padding(top = if (isArtist) 28.dp else 0.dp)) {
+                    Box(Modifier.padding(top = if (isArtistLayout) 28.dp else 0.dp)) {
                     AboutSection(
                         title = stringResource(
-                            if (isArtist) R.string.about_artist else R.string.about_album,
+                            if (isArtistLayout) R.string.about_artist else R.string.about_album,
                         ),
                         text = description?.takeIf { it.isNotBlank() },
                         palette = palette,
@@ -4238,5 +4252,25 @@ private fun List<Song>.playtime(): String? {
         minutes <= 0 -> null
         minutes < 60 -> stringResource(R.string.minutes_short, minutes.toInt())
         else -> stringResource(R.string.hours_minutes_short, (minutes / 60).toInt(), (minutes % 60).toInt())
+    }
+}
+
+/**
+ * Builds a deduplicated catalogue of local album and track titles for a Local Artist or
+ * Local Album Artist page so [AppleArtistArtRepository] can confirm an artist match safely.
+ */
+internal fun localArtistAppleCatalogue(
+    songs: List<Song>,
+    albums: List<com.music.bitchord.data.LocalGroup>,
+): List<String> = buildList {
+    val seen = LinkedHashSet<String>()
+    fun addTitle(raw: String?) {
+        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        if (seen.add(trimmed.lowercase(java.util.Locale.ROOT))) add(trimmed)
+    }
+    albums.forEach { addTitle(it.title) }
+    songs.forEach {
+        addTitle(it.albumName)
+        addTitle(it.title)
     }
 }

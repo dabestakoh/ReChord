@@ -400,4 +400,35 @@ class LocalGroupsTest {
             groups.sortedLocalGroups(LocalMusicSort.TRACK_COUNT_ASC, alphabet).map { it.title },
         )
     }
+
+    @Test
+    fun isAlbumAndIsArtistIdentifyImmersiveLocalGroupBrowseIds() {
+        val tracks = listOf(
+            song("1", "Track 1", artist = "Artist A", album = "Album X"),
+        )
+        val albumId = LocalGroups.albumsOf("local:all", tracks, emptyList()).single().browseId
+        val artistId = LocalGroups.artistsOf("local:all", tracks).single().browseId
+        val albumArtistId = LocalGroups.artistsOf("local:all", tracks, albumArtists = true).single().browseId
+
+        assertTrue(LocalGroups.isAlbum(albumId))
+        assertFalse(LocalGroups.isArtist(albumId))
+        assertTrue(LocalGroups.isArtist(artistId))
+        assertTrue(LocalGroups.isArtist(albumArtistId))
+        assertFalse(LocalGroups.isAlbum(artistId))
+        assertFalse(LocalGroups.isAlbum(albumArtistId))
+        assertFalse(LocalGroups.isAlbum("local:all"))
+        assertFalse(LocalGroups.isAlbum("local:all:albums"))
+    }
+
+    @Test
+    fun localArtistAppleCatalogueDeduplicatesAlbumsAndSongs() {
+        val tracks = listOf(
+            song("1", "Song One", artist = "Artist", album = "Album One"),
+            song("2", "song one", artist = "Artist", album = "album one"),
+            song("3", "Song Two", artist = "Artist", album = null),
+        )
+        val albums = LocalGroups.albumsOf("local:all", tracks, emptyList())
+        val catalogue = com.music.bitchord.ui.screens.localArtistAppleCatalogue(tracks, albums)
+        assertEquals(listOf("Album One", "Song One", "Song Two"), catalogue)
+    }
 }

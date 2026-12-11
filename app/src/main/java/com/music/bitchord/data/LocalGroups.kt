@@ -101,6 +101,8 @@ object LocalGroups {
 
     fun isArtist(browseId: String?): Boolean = parse(browseId)?.kind in setOf(ARTIST, ALBUM_ARTIST)
 
+    fun isAlbum(browseId: String?): Boolean = parse(browseId)?.kind in setOf(ALBUM, RELEASE)
+
     fun isDirectory(browseId: String?): Boolean = parse(browseId)?.kind == FOLDER
 
     /** The rows of [folderSongs] the grouping [browseId] names, in the order its page lists them. */
