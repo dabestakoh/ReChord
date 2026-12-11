@@ -71,6 +71,21 @@ class StartupPersistenceTest {
         assertTrue(encoded.contains("track-199"))
     }
 
+    @Test fun `savePlaybackState updates scalar prefs without touching queue prefs`() {
+        val queuePrefs = FakeSharedPreferences()
+        val posPrefs = FakeSharedPreferences()
+        LastPlayed.initForTesting(queuePrefs, posPrefs)
+        LastPlayed.saveQueue(listOf(song("a"), song("b")), 0)
+        LastPlayed.awaitWritesForTesting()
+        assertTrue(queuePrefs.contains("queue"))
+        // Remove queue key marker check: verify savePlaybackState writes only to posPrefs.
+        LastPlayed.savePlaybackState(1, 55_000L)
+        LastPlayed.awaitWritesForTesting()
+        assertEquals(1, posPrefs.getInt("index", -1))
+        assertEquals(55_000L, posPrefs.getLong("position", -1L))
+        assertFalse(queuePrefs.contains("position"))
+    }
+
     @Test fun `artwork follows display pixels with bounds and a safe geometry fallback`() {
         assertEquals(720, playerArtPx(360f, 2f))
         assertEquals(1080, playerArtPx(360f, 3f))

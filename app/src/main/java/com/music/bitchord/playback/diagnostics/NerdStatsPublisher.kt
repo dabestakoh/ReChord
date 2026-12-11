@@ -219,31 +219,42 @@ internal class NerdStatsPublisher(
         if (localBitrateCache.containsKey(mediaId)) return
 
         val uri = resolveLocalUri(mediaId, mediaItem) ?: return
+        // Prefer the item's own duration over player.duration, which can still reflect the
+        // previous track during crossfade or rapid track transitions.
+        val knownDurationMs = mediaItem?.mediaMetadata?.durationMs?.takeIf { it > 0L }
+            ?: player?.takeIf { it.currentMediaItem?.mediaId == mediaId }
+                ?.duration?.takeIf { it != C.TIME_UNSET && it > 0L }
         scope.launch(Dispatchers.IO) {
             val kbps = runCatching {
-                val retriever = MediaMetadataRetriever()
-                var bps: Long? = null
-                var durMs: Long? = null
-                try {
-                    retriever.setDataSource(context, uri)
-                    bps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()
-                    durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                } finally {
-                    retriever.release()
+                // Fast pure-Kotlin path: compute bitrate from file size + known duration without
+                // spawning a MediaMetadataRetriever binder IPC process on every track change.
+                val fastSizeBytes = when (uri.scheme) {
+                    "file" -> uri.path?.let { java.io.File(it).length().takeIf { n -> n > 0L } }
+                    "content" -> runCatching {
+                        context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize.takeIf { n -> n > 0L } }
+                    }.getOrNull()
+                    else -> null
                 }
-
-                if (bps != null && bps > 0) {
-                    ((bps + 500L) / 1000L).toInt()
-                } else if (durMs != null && durMs > 0) {
-                    val sizeBytes = when (uri.scheme) {
-                        "file" -> uri.path?.let { java.io.File(it).length() }
-                        "content" -> context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
-                        else -> null
+                if (fastSizeBytes != null && knownDurationMs != null && knownDurationMs > 0L) {
+                    ((fastSizeBytes * 8000L) / knownDurationMs / 1000L).toInt().takeIf { it > 0 }
+                } else {
+                    val retriever = MediaMetadataRetriever()
+                    var bps: Long? = null
+                    var durMs: Long? = null
+                    try {
+                        retriever.setDataSource(context, uri)
+                        bps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()
+                        durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                    } finally {
+                        retriever.release()
                     }
-                    if (sizeBytes != null && sizeBytes > 0) {
-                        ((sizeBytes * 8000L) / durMs / 1000L).toInt().takeIf { it > 0 }
+
+                    if (bps != null && bps > 0) {
+                        ((bps + 500L) / 1000L).toInt()
+                    } else if (durMs != null && durMs > 0 && fastSizeBytes != null) {
+                        ((fastSizeBytes * 8000L) / durMs / 1000L).toInt().takeIf { it > 0 }
                     } else null
-                } else null
+                }
             }.getOrNull()
 
             if (kbps != null && kbps > 0) {

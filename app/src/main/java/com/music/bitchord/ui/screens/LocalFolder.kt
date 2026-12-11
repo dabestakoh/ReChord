@@ -424,7 +424,17 @@ fun rememberLocalFolderGroups(
     val externalFallback = stringResource(R.string.local_storage_external)
     val unknownGenreLabel = stringResource(R.string.local_unknown_genre)
     val unknownYearLabel = stringResource(R.string.local_unknown_year)
-    val volumeLabels = remember(songs, locale) { LocalStorageVolumes.externalDisplayLabels(context) }
+    val volumeLabels by produceState(
+        initialValue = LocalStorageVolumes.peekExternalDisplayLabels(),
+        key1 = context,
+        key2 = locale,
+        key3 = songs.size,
+    ) {
+        value = withContext(Dispatchers.IO) { LocalStorageVolumes.externalDisplayLabels(context) }
+        LocalStorageVolumes.volumeChanges(context).collect {
+            value = withContext(Dispatchers.IO) { LocalStorageVolumes.externalDisplayLabels(context) }
+        }
+    }
     val groupRoot = if (LocalFolderTab.fromCategoryBrowseId(browseId) != null) {
         "local:all"
     } else {
@@ -481,14 +491,17 @@ fun rememberLocalFolderGroups(
     ): List<LocalGroup> =
         LocalGroups.getOrComputeSortedTabGroups(source.first, cacheKey(t, source), sort, alphabetFor(t)) { computeRaw(t, source) }
 
-    // Pre-warm every group tab (unsorted and in its current sort) in the background
-    // so the first tap on any pill is already cached.
+    // Pre-warm only the two heaviest primary tabs (Albums & Artists) after navigation settles
+    // so entering Local Music never fights page-transition animations or Coil decoders.
     val sortsKey = folder.state.groupSorts
     LaunchedEffect(browseId, input, singlesTitle, hiResTag, sortsKey, scanActive) {
         if (scanActive || songs.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.delay(400L)
         withContext(Dispatchers.Default) {
             for (t in folder.tabs) {
-                if (!t.isTrackList) sortedFor(t, input, sortsKey[t] ?: LocalMusicSort.TITLE_ASC)
+                if (t == LocalFolderTab.ALBUMS || t == LocalFolderTab.ARTISTS) {
+                    sortedFor(t, input, sortsKey[t] ?: LocalMusicSort.TITLE_ASC)
+                }
             }
         }
     }
@@ -725,11 +738,12 @@ internal fun LazyListScope.localFolderItems(
         LocalFolderTab.SONGS, LocalFolderTab.HI_RES, LocalFolderTab.RECENTLY_ADDED,
         LocalFolderTab.RECENTLY_PLAYED, LocalFolderTab.MOST_PLAYED -> if (grid) {
             val keys = if (songKeys.size == songs.size) songKeys else com.music.bitchord.ui.components.uniqueKeys(songs) { "local-song:${it.videoId}" }
-            gridRows(songs.indices.toList(), columns, indexGutter, key = { keys[it] }) { index ->
+            gridRowsIndexed(songs.size, columns, indexGutter, key = { keys[it] }) { index ->
                 val song = songs[index]
+                val isSelected = state.selecting && song.videoId in state.selectedIds
                 SongGridCard(
                     song = song,
-                    selected = song.videoId in state.selectedIds,
+                    selected = isSelected,
                     selecting = state.selecting,
                     isCurrent = isCurrentRow(song),
                     isPlaying = isCurrentRow(song) && isPlaying,
@@ -743,10 +757,11 @@ internal fun LazyListScope.localFolderItems(
             val keys = if (songKeys.size == songs.size) songKeys else com.music.bitchord.ui.components.uniqueKeys(songs) { "local-song:${it.videoId}" }
             items(songs.size, key = { keys[it] }, contentType = { "local-song" }) { index ->
                 val song = songs[index]
+                val isSelected = state.selecting && song.videoId in state.selectedIds
                 Column(Modifier.fillMaxWidth().padding(end = indexGutter)) {
                     SongRow(
                         song = song,
-                        selected = song.videoId in state.selectedIds,
+                        selected = isSelected,
                         isCurrent = isCurrentRow(song),
                         isPlaying = isCurrentRow(song) && isPlaying,
                         searchPlayingStyle = true,
@@ -772,10 +787,11 @@ internal fun LazyListScope.localFolderItems(
 
         LocalFolderTab.ARTISTS, LocalFolderTab.ALBUM_ARTISTS -> if (grid) {
             gridRows(groups, columns, indexGutter, key = { it.browseId }) { group ->
+                val isSelected = state.selecting && group.browseId in state.selectedGroups
                 ArtistGridCard(
                     group = group,
                     palette = palette,
-                    selected = group.browseId in state.selectedGroups,
+                    selected = isSelected,
                     selecting = state.selecting,
                     onClick = { groupClick(group) },
                     onLongPress = { groupHold(group) },
@@ -784,11 +800,12 @@ internal fun LazyListScope.localFolderItems(
             }
         } else {
             items(groups, key = { it.browseId }, contentType = { "local-artist" }) { group ->
+                val isSelected = state.selecting && group.browseId in state.selectedGroups
                 Column(Modifier.fillMaxWidth().padding(end = indexGutter)) {
                     ArtistRow(
                         group = group,
                         palette = palette,
-                        selected = group.browseId in state.selectedGroups,
+                        selected = isSelected,
                         selecting = state.selecting,
                         onClick = { groupClick(group) },
                         onLongPress = { groupHold(group) },
@@ -802,10 +819,11 @@ internal fun LazyListScope.localFolderItems(
         LocalFolderTab.ALBUMS, LocalFolderTab.PLAYLISTS, LocalFolderTab.FOLDERS,
         LocalFolderTab.GENRES, LocalFolderTab.YEARS -> if (grid) {
             gridRows(groups, columns, indexGutter, key = { it.browseId }) { group ->
+                val isSelected = state.selecting && group.browseId in state.selectedGroups
                 AlbumGridCard(
                     group = group,
                     palette = palette,
-                    selected = group.browseId in state.selectedGroups,
+                    selected = isSelected,
                     selecting = state.selecting,
                     onClick = groupClick,
                     onLongPress = { groupHold(group) },
@@ -814,11 +832,12 @@ internal fun LazyListScope.localFolderItems(
             }
         } else {
             items(groups, key = { it.browseId }, contentType = { "local-album" }) { group ->
+                val isSelected = state.selecting && group.browseId in state.selectedGroups
                 Column(Modifier.fillMaxWidth().padding(end = indexGutter)) {
                     AlbumRow(
                         group = group,
                         palette = palette,
-                        selected = group.browseId in state.selectedGroups,
+                        selected = isSelected,
                         selecting = state.selecting,
                         onClick = groupClick,
                         onLongPress = { groupHold(group) },
@@ -1358,6 +1377,37 @@ internal fun rememberLocalPlaylistExportLauncher(): (String, String, List<Song>)
  * A short last row keeps its cards the width of the rest rather than
  * stretching them across the gap.
  */
+private fun LazyListScope.gridRowsIndexed(
+    count: Int,
+    columns: Int,
+    indexGutter: Dp,
+    key: (Int) -> Any,
+    card: @Composable (Int) -> Unit,
+) {
+    if (count <= 0) return
+    val cols = columns.coerceAtLeast(1)
+    val rowCount = (count + cols - 1) / cols
+    items(rowCount, key = { row -> "grid-${key(row * cols)}" }, contentType = { "local-grid" }) { row ->
+        val start = row * cols
+        val end = minOf(start + cols, count)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = PAGE_GUTTER, end = PAGE_GUTTER + indexGutter, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
+        ) {
+            for (idx in start until end) {
+                androidx.compose.runtime.key(key(idx)) {
+                    Box(Modifier.weight(1f)) { card(idx) }
+                }
+            }
+            repeat(cols - (end - start)) {
+                Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
 private fun <T> LazyListScope.gridRows(
     items: List<T>,
     columns: Int,
@@ -1636,9 +1686,8 @@ private fun AlbumGridCard(
 ) {
     val collage = remember(group.browseId, group.songs) {
         if (group.usesFourTileCollage()) {
-            LocalGroups.latestUniqueCovers(
-                group.songs,
-                newestFirst = false,
+            LocalGroups.getOrComputeCollageCovers(
+                group = group,
                 byDateAdded = LocalGroups.isDirectory(group.browseId),
                 limit = 4,
             )
@@ -1729,9 +1778,8 @@ private fun AlbumRow(
 ) {
     val collage = remember(group.browseId, group.songs) {
         if (group.usesFourTileCollage()) {
-            LocalGroups.latestUniqueCovers(
-                group.songs,
-                newestFirst = false,
+            LocalGroups.getOrComputeCollageCovers(
+                group = group,
                 byDateAdded = LocalGroups.isDirectory(group.browseId),
                 limit = 4,
             )

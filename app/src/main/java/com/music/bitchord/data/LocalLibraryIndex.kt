@@ -106,12 +106,15 @@ internal object LocalLibraryIndex {
     private const val FIRST_EMIT_COUNT = 10
     private const val FIRST_EMIT_MS = 120L
     private const val PROGRESS_BATCH_SIZE = 25
-    private const val FIRST_SCAN_BATCH_SIZE = 150
-    private const val FIRST_SCAN_UPDATE_MS = 750L
+    private const val FIRST_SCAN_INITIAL_COUNT = 60
+    private const val FIRST_SCAN_BATCH_SIZE = 500
+    private const val FIRST_SCAN_UPDATE_MS = 1_500L
     private const val EMIT_INTERVAL_MS = 200L
-    private const val CHECKPOINT_EVERY_NEW = 500
+    private const val CHECKPOINT_EVERY_NEW = 2_000
+    private const val CHECKPOINT_INTERVAL_MS = 10_000L
     private const val AUTO_REFRESH_COOLDOWN_MS = 15_000L
-    private const val MEDIA_CHANGE_DEBOUNCE_MS = 500L
+    private const val MEDIA_CHANGE_DEBOUNCE_MS = 2_000L
+    private const val MAX_DIRECTORY_FILE_OBSERVERS = 128
 
     /** Application-scoped coroutine scope so scans survive navigating out of Local Music. */
     private val indexScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -326,21 +329,36 @@ internal object LocalLibraryIndex {
             automaticRefresh = indexScope.launch {
                 while (true) {
                     delay(MEDIA_CHANGE_DEBOUNCE_MS)
+                    var cooldownWaitMs = 0L
                     val job = synchronized(jobsLock) {
                         val running = activeJob?.takeIf { it.isActive }
                         if (running != null) {
                             running
                         } else {
                             val reasons = pendingReasons.toMap()
-                            pendingReasons.clear()
                             if (mutableClearing.value || reasons.isEmpty()) {
+                                pendingReasons.clear()
                                 automaticRefresh = null
                                 return@launch
                             }
-                            val recentCheck = System.currentTimeMillis() - lastCompletedScanMs < AUTO_REFRESH_COOLDOWN_MS
-                            if (reasons.keys == setOf(RefreshReason.SETTINGS_OR_PERMISSION) && recentCheck) null
-                            else startScan(appContext, silent = true, reasons = reasons)
+                            val elapsed = System.currentTimeMillis() - lastCompletedScanMs
+                            val canThrottle = reasons.keys.all {
+                                it == RefreshReason.SETTINGS_OR_PERMISSION || it == RefreshReason.IMAGE_CHANGED
+                            }
+                            if (canThrottle && elapsed < AUTO_REFRESH_COOLDOWN_MS) {
+                                // Keep pending reasons intact and run once the cooldown expires
+                                // instead of silently dropping newly added cover art.
+                                cooldownWaitMs = (AUTO_REFRESH_COOLDOWN_MS - elapsed).coerceAtLeast(250L)
+                                null
+                            } else {
+                                pendingReasons.clear()
+                                startScan(appContext, silent = true, reasons = reasons)
+                            }
                         }
+                    }
+                    if (cooldownWaitMs > 0L) {
+                        delay(cooldownWaitMs)
+                        continue
                     }
                     job?.join()
                     synchronized(jobsLock) {
@@ -487,10 +505,8 @@ internal object LocalLibraryIndex {
         }
         val audio = observer(RefreshReason.AUDIO_CHANGED)
         val images = observer(RefreshReason.IMAGE_CHANGED)
-        val files = observer(RefreshReason.IMAGE_CHANGED)
         runCatching { resolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, audio) }
         runCatching { resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, images) }
-        runCatching { resolver.registerContentObserver(MediaStore.Files.getContentUri("external"), true, files) }
 
         val dynamicLock = Any()
         val treeObservers = mutableListOf<ContentObserver>()
@@ -532,8 +548,25 @@ internal object LocalLibraryIndex {
                     .sorted()
             }.distinctUntilChanged().collect { directories ->
                 stopDirectoryObservers()
+                // Cap inotify watches at MAX_DIRECTORY_FILE_OBSERVERS: for large libraries,
+                // watch configured non-SAF roots + parent directories instead of dropping
+                // auto-refresh completely.
+                val watchedDirs = if (directories.size <= MAX_DIRECTORY_FILE_OBSERVERS) {
+                    directories
+                } else {
+                    val roots = LinkedHashSet<String>(MAX_DIRECTORY_FILE_OBSERVERS)
+                    AppSettings.localMusicFolders.value
+                        .filter { !it.isTreeUri }
+                        .map { it.id }
+                        .forEach { if (roots.size < MAX_DIRECTORY_FILE_OBSERVERS) roots += it }
+                    directories.mapNotNull { File(it).parentFile?.path }
+                        .distinct()
+                        .sorted()
+                        .forEach { if (roots.size < MAX_DIRECTORY_FILE_OBSERVERS) roots += it }
+                    roots.toList()
+                }
                 synchronized(dynamicLock) {
-                    directories.forEach { directoryPath ->
+                    watchedDirs.forEach { directoryPath ->
                         runCatching {
                             object : FileObserver(
                                 directoryPath,
@@ -545,9 +578,16 @@ internal object LocalLibraryIndex {
                                     val baseEvent = event and FileObserver.ALL_EVENTS
                                     val selfEvent = baseEvent == FileObserver.DELETE_SELF ||
                                         baseEvent == FileObserver.MOVE_SELF
-                                    if (selfEvent || (path != null && LocalArtwork.isCoverFileName(path))) {
+                                    val isCover = path != null && LocalArtwork.isCoverFileName(path)
+                                    val ext = path?.substringAfterLast('.', "")?.lowercase(java.util.Locale.ROOT).orEmpty()
+                                    val isPlaylistOrAudio = ext in setOf(
+                                        "m3u", "m3u8", "pls", "cue", "xspf", "wpl",
+                                        "flac", "mp3", "m4a", "alac", "wav", "aiff", "aif", "ogg", "opus", "dsf", "aac",
+                                    )
+                                    if (selfEvent || isCover || isPlaylistOrAudio) {
                                         val uri = path?.let { Uri.fromFile(File(directoryPath, it)) }
-                                        trySend(MediaChange(RefreshReason.IMAGE_CHANGED, uri))
+                                        val reason = if (isPlaylistOrAudio) RefreshReason.AUDIO_CHANGED else RefreshReason.IMAGE_CHANGED
+                                        trySend(MediaChange(reason, uri))
                                     }
                                 }
                             }.also { it.startWatching() }
@@ -563,7 +603,6 @@ internal object LocalLibraryIndex {
             stopDirectoryObservers()
             runCatching { resolver.unregisterContentObserver(audio) }
             runCatching { resolver.unregisterContentObserver(images) }
-            runCatching { resolver.unregisterContentObserver(files) }
         }
     }
 
@@ -615,7 +654,11 @@ internal object LocalLibraryIndex {
     }
 
     @OptIn(ExperimentalSerializationApi::class)
-    private fun writeDisk(context: Context, saved: SavedV2, canCommit: () -> Boolean = { !mutableClearing.value }): Boolean {
+    private fun writeDisk(
+        context: Context,
+        saved: SavedV2,
+        canCommit: () -> Boolean = { !mutableClearing.value },
+    ): Boolean {
         if (!canCommit()) return false
         val atomic = fileV2(context)
         return try {
@@ -626,7 +669,6 @@ internal object LocalLibraryIndex {
                 val buffered = BufferedOutputStream(stream, 16 * 1024)
                 json.encodeToStream(SavedV2.serializer(), saved, buffered)
                 buffered.flush()
-                stream.fd.sync()
                 synchronized(jobsLock) {
                     if (!canCommit()) {
                         atomic.failWrite(stream)
@@ -654,7 +696,7 @@ internal object LocalLibraryIndex {
         if (!canCommit()) return
         saveRetry?.cancel()
         pendingSave = saved
-        if (writeDisk(context, saved, canCommit)) {
+        if (writeDisk(context, saved, canCommit = canCommit)) {
             pendingSave = null
             return
         }
@@ -663,9 +705,9 @@ internal object LocalLibraryIndex {
                 delay(waitMs)
                 val stop = lock.withLock {
                     if (pendingSave !== saved || mutableClearing.value || sourceKey() != saved.source) return@withLock true
-                    val written = writeDisk(context, saved) {
+                    val written = writeDisk(context, saved, canCommit = {
                         pendingSave === saved && !mutableClearing.value && sourceKey() == saved.source
-                    }
+                    })
                     if (written) pendingSave = null
                     written
                 }
@@ -864,7 +906,7 @@ internal object LocalLibraryIndex {
         else emptySet()
         val checkExistingCovers = !isSilentCheck || RefreshReason.AUDIO_CHANGED !in reasons ||
             RefreshReason.IMAGE_CHANGED in reasons || RefreshReason.SETTINGS_OR_PERMISSION in reasons
-        val dirCovers = ConcurrentHashMap<String, List<LocalArtwork.SidecarCover>>()
+        val dirCovers = ConcurrentHashMap<String, List<LocalArtwork.SidecarCover>>(discovery.directoryCovers)
         fun sidecarsFor(item: LocalMediaRepository.DiscoveredAudioFile): List<LocalArtwork.SidecarCover> {
             if (!item.isMediaStore) return item.sidecarCovers
             val path = item.path?.let { File(it).parentFile?.path } ?: return emptyList()
@@ -961,7 +1003,7 @@ internal object LocalLibraryIndex {
             // A rescan keeps the established view until the complete result is ready.
             // Only the first scan needs progressive results to become browsable early.
             if (firstLibraryScan && (
-                    (!emittedFirstBatch && (first || lastEmitCount > 0)) ||
+                    (!emittedFirstBatch && processed >= FIRST_SCAN_INITIAL_COUNT) ||
                         processed - lastBrowseUpdateCount >= FIRST_SCAN_BATCH_SIZE ||
                         now - lastBrowseUpdateTime >= FIRST_SCAN_UPDATE_MS
                     )
@@ -975,13 +1017,18 @@ internal object LocalLibraryIndex {
             }
         }
 
+        var lastCheckpointTime = android.os.SystemClock.elapsedRealtime()
         fun maybeCheckpointLocked(newlyParsed: Int) {
             if (isCancelledNow()) return
-            if (newlyParsed - lastCheckpointNew < CHECKPOINT_EVERY_NEW) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (newlyParsed - lastCheckpointNew < CHECKPOINT_EVERY_NEW ||
+                now - lastCheckpointTime < CHECKPOINT_INTERVAL_MS
+            ) return
             // Never block the workers on JSON encoding: snapshot under the lock, write on a
             // single-flight background coroutine, and skip if one is already running.
             if (!checkpointWriting.compareAndSet(false, true)) return
             lastCheckpointNew = newlyParsed
+            lastCheckpointTime = now
             val partialEntries = snapshotEntriesLocked()
             if (partialEntries.isEmpty()) {
                 checkpointWriting.set(false)
@@ -989,7 +1036,11 @@ internal object LocalLibraryIndex {
             }
             checkpointJob = scanScope.launch {
                 try {
-                    writeDisk(context, SavedV2(key, null, partialEntries, rejected.toMap())) { !isCancelledNow() }
+                    writeDisk(
+                        context = context,
+                        saved = SavedV2(key, null, partialEntries, rejected.toMap()),
+                        canCommit = { !isCancelledNow() },
+                    )
                 } finally {
                     checkpointWriting.set(false)
                 }

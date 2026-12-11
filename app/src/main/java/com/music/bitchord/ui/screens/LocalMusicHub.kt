@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RecentActors
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -208,6 +209,7 @@ internal fun LazyListScope.localMusicHubItems(
     isPlaying: Boolean,
     hiddenCategories: Set<String> = emptySet(),
     compactHeight: Boolean = false,
+    availableWidth: Dp = 360.dp,
     onOpenCategory: (LocalFolderTab, String) -> Unit,
     onSongClick: (List<Song>, Int) -> Unit,
     onSongLongPress: (Song) -> Unit,
@@ -263,10 +265,10 @@ internal fun LazyListScope.localMusicHubItems(
         }
 
         if (matchedArtists.isNotEmpty()) {
-            item(key = "hub-search-artists-hdr") {
+            item(key = "hub-search-artists-hdr", contentType = "hub-header") {
                 HubSectionHeader(stringResource(R.string.artists), palette)
             }
-            items(matchedArtists, key = { "hub-art:${it.browseId}" }) { group ->
+            items(matchedArtists, key = { "hub-art:${it.browseId}" }, contentType = { "hub-group" }) { group ->
                 LocalGroupSearchRow(
                     group = group,
                     palette = palette,
@@ -276,10 +278,10 @@ internal fun LazyListScope.localMusicHubItems(
             }
         }
         if (matchedAlbums.isNotEmpty()) {
-            item(key = "hub-search-albums-hdr") {
+            item(key = "hub-search-albums-hdr", contentType = "hub-header") {
                 HubSectionHeader(stringResource(R.string.albums), palette)
             }
-            items(matchedAlbums, key = { "hub-alb:${it.browseId}" }) { group ->
+            items(matchedAlbums, key = { "hub-alb:${it.browseId}" }, contentType = { "hub-group" }) { group ->
                 LocalGroupSearchRow(
                     group = group,
                     palette = palette,
@@ -289,10 +291,10 @@ internal fun LazyListScope.localMusicHubItems(
             }
         }
         if (matchedPlaylists.isNotEmpty()) {
-            item(key = "hub-search-playlists-hdr") {
+            item(key = "hub-search-playlists-hdr", contentType = "hub-header") {
                 HubSectionHeader(stringResource(R.string.playlists), palette)
             }
-            items(matchedPlaylists, key = { "hub-pl:${it.browseId}" }) { group ->
+            items(matchedPlaylists, key = { "hub-pl:${it.browseId}" }, contentType = { "hub-group" }) { group ->
                 LocalGroupSearchRow(
                     group = group,
                     palette = palette,
@@ -302,10 +304,10 @@ internal fun LazyListScope.localMusicHubItems(
             }
         }
         if (matchedFolders.isNotEmpty()) {
-            item(key = "hub-search-folders-hdr") {
+            item(key = "hub-search-folders-hdr", contentType = "hub-header") {
                 HubSectionHeader(stringResource(R.string.folders), palette)
             }
-            items(matchedFolders, key = { "hub-fld:${it.browseId}" }) { group ->
+            items(matchedFolders, key = { "hub-fld:${it.browseId}" }, contentType = { "hub-group" }) { group ->
                 LocalGroupSearchRow(
                     group = group,
                     palette = palette,
@@ -315,11 +317,15 @@ internal fun LazyListScope.localMusicHubItems(
             }
         }
         if (matchedSongs.isNotEmpty()) {
-            item(key = "hub-search-songs-hdr") {
+            item(key = "hub-search-songs-hdr", contentType = "hub-header") {
                 HubSectionHeader(stringResource(R.string.songs), palette)
             }
             val isCurrentRow = playingRowMatcher(matchedSongs, currentSong)
-            items(matchedSongs.size, key = { "hub-song:${matchedSongs[it].videoId}:$it" }) { index ->
+            items(
+                count = matchedSongs.size,
+                key = { "hub-song:${matchedSongs[it].videoId}:$it" },
+                contentType = { "hub-song" },
+            ) { index ->
                 val song = matchedSongs[index]
                 SongRow(
                     song = song,
@@ -381,39 +387,39 @@ internal fun LazyListScope.localMusicHubItems(
             },
         )
         val tiles = allTiles.filter { it.tab.name !in hiddenCategories }.ifEmpty { listOf(allTiles.first()) }
-        BoxWithConstraints(
+        val innerWidth = (availableWidth - PAGE_GUTTER * 2).coerceAtLeast(240.dp)
+        val cols = when {
+            innerWidth >= 840.dp -> 4
+            innerWidth >= 560.dp -> 3
+            else -> 2
+        }
+        val tightPadding = compactHeight || innerWidth < 360.dp
+        val rows = tiles.chunked(cols)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = PAGE_GUTTER, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(if (tightPadding) 8.dp else 10.dp),
         ) {
-            val cols = when {
-                maxWidth >= 840.dp -> 4
-                maxWidth >= 560.dp -> 3
-                else -> 2
-            }
-            val tightPadding = compactHeight || maxWidth < 360.dp
-            val rows = tiles.chunked(cols)
-            Column(verticalArrangement = Arrangement.spacedBy(if (tightPadding) 8.dp else 10.dp)) {
-                rows.forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(if (tightPadding) 8.dp else 10.dp),
-                    ) {
-                        row.forEach { tile ->
-                            val title = tile.tab.label()
-                            WalkmanHubTile(
-                                icon = tile.icon,
-                                title = title,
-                                subtitle = tile.subtitle(),
-                                palette = palette,
-                                compact = tightPadding,
-                                onClick = { onOpenCategory(tile.tab, title) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        repeat(cols - row.size) {
-                            Spacer(Modifier.weight(1f))
-                        }
+            rows.forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(if (tightPadding) 8.dp else 10.dp),
+                ) {
+                    row.forEach { tile ->
+                        val title = tile.tab.label()
+                        WalkmanHubTile(
+                            icon = tile.icon,
+                            title = title,
+                            subtitle = tile.subtitle(),
+                            palette = palette,
+                            compact = tightPadding,
+                            onClick = { onOpenCategory(tile.tab, title) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(cols - row.size) {
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }

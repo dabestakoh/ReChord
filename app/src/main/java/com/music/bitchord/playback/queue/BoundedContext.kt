@@ -130,7 +130,7 @@ internal fun SessionQueue.prepareBoundedContext(
         request.handoffToken?.let(BoundedContextRequests::discard)
         return null
     }
-    BoundedContextPersistence.clearImmediately()
+    BoundedContextPersistence.clear()
     boundedEditState = BoundedQueueEdits.invalidateContext(boundedEditState)
 
     val source = request.source

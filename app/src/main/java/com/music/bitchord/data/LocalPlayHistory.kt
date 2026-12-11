@@ -3,9 +3,13 @@ package com.music.bitchord.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.music.bitchord.data.model.Song
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -24,7 +28,12 @@ object LocalPlayHistory {
     private const val MAX_COUNT_ENTRIES = 2_000
 
     private val lock = Any()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var prefs: SharedPreferences? = null
+    private var persistGeneration = 0L
+    private var pendingRecent: List<String>? = null
+    private var pendingCounts: Map<String, Int>? = null
+    private var flushScheduled = false
 
     private val _recentKeys = MutableStateFlow<List<String>>(emptyList())
     val recentKeys: StateFlow<List<String>> = _recentKeys.asStateFlow()
@@ -88,9 +97,15 @@ object LocalPlayHistory {
     /** Clears persisted Recently Played and Most Played history for Local Music. */
     fun clear() {
         synchronized(lock) {
+            persistGeneration++
+            pendingRecent = null
+            pendingCounts = null
             _recentKeys.value = emptyList()
             _playCounts.value = emptyMap()
-            prefs?.edit()?.remove(KEY_RECENT)?.remove(KEY_COUNTS)?.apply()
+            val store = prefs ?: return
+            // apply() updates SharedPreferences in-memory immediately and persists asynchronously,
+            // preserving strict ordering against any record() call that runs right after clear().
+            runCatching { store.edit().remove(KEY_RECENT).remove(KEY_COUNTS).apply() }
         }
     }
 
@@ -196,22 +211,60 @@ object LocalPlayHistory {
     }
 
     private fun persistRecentLocked(keys: List<String>) {
-        val store = prefs ?: return
-        runCatching {
-            val array = JSONArray()
-            keys.forEach { array.put(it) }
-            store.edit().putString(KEY_RECENT, array.toString()).apply()
-        }
+        if (prefs == null) return
+        pendingRecent = keys
+        scheduleFlushLocked()
     }
 
     private fun persistCountsLocked(counts: Map<String, Int>) {
-        val store = prefs ?: return
-        runCatching {
-            val obj = JSONObject()
-            counts.forEach { (k, v) -> if (v > 0) obj.put(k, v) }
-            store.edit().putString(KEY_COUNTS, obj.toString()).apply()
+        if (prefs == null) return
+        pendingCounts = counts
+        scheduleFlushLocked()
+    }
+
+    private fun scheduleFlushLocked() {
+        if (flushScheduled) return
+        flushScheduled = true
+        ioScope.launch {
+            while (true) {
+                val (store, gen, recent, counts) = synchronized(lock) {
+                    val r = pendingRecent
+                    val c = pendingCounts
+                    pendingRecent = null
+                    pendingCounts = null
+                    if (r == null && c == null) {
+                        flushScheduled = false
+                        return@launch
+                    }
+                    Quad(prefs, persistGeneration, r, c)
+                }
+                if (store == null) continue
+                runCatching {
+                    val editor = store.edit()
+                    if (recent != null) {
+                        val array = JSONArray()
+                        recent.forEach { array.put(it) }
+                        editor.putString(KEY_RECENT, array.toString())
+                    }
+                    if (counts != null) {
+                        val obj = JSONObject()
+                        counts.forEach { (k, v) -> if (v > 0) obj.put(k, v) }
+                        editor.putString(KEY_COUNTS, obj.toString())
+                    }
+                    synchronized(lock) {
+                        if (persistGeneration == gen) editor.apply()
+                    }
+                }
+            }
         }
     }
+
+    private data class Quad(
+        val store: SharedPreferences?,
+        val gen: Long,
+        val recent: List<String>?,
+        val counts: Map<String, Int>?,
+    )
 
     private fun parseRecent(raw: String?): List<String> {
         if (raw.isNullOrBlank()) return emptyList()

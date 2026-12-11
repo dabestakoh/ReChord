@@ -326,6 +326,70 @@ class BoundedContextPersistenceTest {
         }
     }
 
+    @Test
+    fun `file-backed split persistence keeps prefs tiny caches context and updates position without rewriting context`() {
+        val dir = java.nio.file.Files.createTempDirectory("bounded-ctx-split").toFile()
+        try {
+            val splitPrefs = FakeSharedPreferences()
+            // Simulate a legacy multi-MiB SharedPreferences entry that must be purged on save.
+            splitPrefs.edit().putString("state", "{\"legacy\":true}").apply()
+            BoundedContextPersistence.initForTesting(splitPrefs, dir)
+
+            val source = QueueSource("Local Music", PlaybackSourceType.BROWSE, "local:all")
+            val canonical = List(12) { index ->
+                song("local-$index").copy(
+                    queueTier = QueueTier.CONTEXT,
+                    playbackSource = source.title,
+                    playbackSourceType = source.type,
+                    playbackSourceId = source.id,
+                )
+            }
+            val w1 = QueueWindow(12).startAt(0).snapshot()
+            val s1 = state(
+                canonical,
+                source,
+                w1,
+                entries = listOf(
+                    BoundedContextPersistence.Entry(canonical[0].copy(queueEntryId = "e0"), 0, 0L),
+                    BoundedContextPersistence.Entry(canonical[1].copy(queueEntryId = "e1"), 1, 0L),
+                ),
+                currentIndex = 0,
+                positionMs = 1_500L,
+                sourceSnapshot = context(canonical, source),
+            )
+            BoundedContextPersistence.saveImmediately(s1)
+
+            // Legacy giant KEY_STATE must be purged from SharedPreferences!
+            assertFalse(splitPrefs.contains("state"))
+            assertTrue(splitPrefs.getBoolean("file_backed", false))
+            val ctxFile = java.io.File(dir, "context.json")
+            val winFile = java.io.File(dir, "window.json")
+            assertTrue(ctxFile.isFile)
+            assertTrue(winFile.isFile)
+
+            // Mark context.json timestamp old so we can prove track advance does NOT rewrite it.
+            val frozenMtime = 1_600_000_000_000L
+            assertTrue(ctxFile.setLastModified(frozenMtime))
+
+            val w2 = QueueWindow(12).startAt(1).snapshot()
+            val s2 = s1.copy(window = w2, currentIndex = 1, positionMs = 0L)
+            BoundedContextPersistence.saveImmediately(s2)
+            assertEquals(frozenMtime, ctxFile.lastModified())
+
+            // 5-second progress update touches only scalar KEY_POSITION in prefs.
+            BoundedContextPersistence.savePlaybackState("e1", 42_000L)
+            assertFalse(splitPrefs.contains("state"))
+
+            val restored = requireNotNull(BoundedContextPersistence.load())
+            assertEquals(1, restored.currentIndex)
+            assertEquals(42_000L, restored.positionMs)
+            assertEquals(12, restored.context.songs.size)
+            assertEquals("e1", restored.entries[restored.currentIndex].song.queueEntryId)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun context(
         songs: List<Song>,
         source: QueueSource,

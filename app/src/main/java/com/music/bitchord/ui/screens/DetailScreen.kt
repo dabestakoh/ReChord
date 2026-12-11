@@ -600,13 +600,46 @@ fun DetailScreen(
             else -> filteredRawSongs
         }
     }
-    val staticHubCounts = remember(rawSongs, folder?.playlists?.size, isLocalHub) {
-        if (isLocalHub) computeStaticHubCounts(rawSongs, folder?.playlists?.size ?: 0)
-        else LocalHubCounts()
+    val playlistCount = folder?.playlists?.size ?: 0
+    val initialStaticHubCounts = remember(rawSongs, playlistCount, isLocalHub) {
+        if (isLocalHub && rawSongs.size <= 400) computeStaticHubCounts(rawSongs, playlistCount) else LocalHubCounts()
     }
-    val hubCounts = remember(staticHubCounts, rawSongs, recentPlayedKeys, localPlayCounts, isLocalHub) {
-        if (isLocalHub) staticHubCounts.withPlayHistory(rawSongs, recentPlayedKeys, localPlayCounts)
-        else LocalHubCounts()
+    val staticHubCounts by produceState(
+        initialValue = initialStaticHubCounts,
+        key1 = rawSongs,
+        key2 = playlistCount,
+        key3 = isLocalHub,
+    ) {
+        value = if (!isLocalHub) {
+            LocalHubCounts()
+        } else if (rawSongs.size <= 400) {
+            initialStaticHubCounts
+        } else {
+            withContext(Dispatchers.Default) { computeStaticHubCounts(rawSongs, playlistCount) }
+        }
+    }
+    val initialHubCounts = remember(staticHubCounts, rawSongs, recentPlayedKeys, localPlayCounts, isLocalHub) {
+        if (isLocalHub && rawSongs.size <= 400) {
+            staticHubCounts.withPlayHistory(rawSongs, recentPlayedKeys, localPlayCounts)
+        } else {
+            staticHubCounts
+        }
+    }
+    val hubCounts by produceState(
+        initialValue = initialHubCounts,
+        key1 = staticHubCounts,
+        key2 = rawSongs,
+        key3 = Triple(recentPlayedKeys, localPlayCounts, isLocalHub),
+    ) {
+        value = if (!isLocalHub) {
+            LocalHubCounts()
+        } else if (rawSongs.size <= 400) {
+            initialHubCounts
+        } else {
+            withContext(Dispatchers.Default) {
+                staticHubCounts.withPlayHistory(rawSongs, recentPlayedKeys, localPlayCounts)
+            }
+        }
     }
     val sortCacheKey = "${page.browseId}|${folderSort?.name}|${songSort.name}|${activeTab?.name}|$hiResActive|${locale.toLanguageTag()}"
     fun computeSorted(source: List<Song>): List<Song> =
@@ -774,14 +807,22 @@ fun DetailScreen(
     // to filter it; held empty, it read as "Nothing matches" for that frame.
     // The first value is worked out once: the parameter would be evaluated on every
     // recomposition and thrown away, a full copy of a big library each time.
+    val needsIndexedMatches = folder == null || effectiveQuery.isNotBlank()
     val firstMatches = remember {
-        if (effectiveQuery.isBlank()) songs.withIndex().toList() else songs.matching(effectiveQuery)
+        if (!needsIndexedMatches) emptyList()
+        else if (effectiveQuery.isBlank()) songs.withIndex().toList()
+        else songs.matching(effectiveQuery)
     }
     val matches by produceState(
         initialValue = firstMatches,
         key1 = songs,
         key2 = effectiveQuery,
+        key3 = needsIndexedMatches,
     ) {
+        if (!needsIndexedMatches) {
+            value = emptyList()
+            return@produceState
+        }
         fun compute() = if (effectiveQuery.isBlank()) songs.withIndex().toList() else songs.matching(effectiveQuery)
         value = if (songs.size > 400) withContext(Dispatchers.Default) { compute() } else compute()
     }
@@ -991,16 +1032,47 @@ fun DetailScreen(
                 val titleSort = if (grouped) groupSort else folderSort
                 val alphabetic = titleSort == LocalMusicSort.TITLE_ASC || titleSort == LocalMusicSort.TITLE_DESC ||
                     (titleSort == null && songSort in setOf(SongSort.TITLE_ASC, SongSort.TITLE_DESC))
-                val names = remember(alphabetic, grouped, folderGroups, queue) {
-                    if (!alphabetic) emptyList()
-                    else if (grouped) folderGroups.map { it.title } else queue.map { it.title }
-                }
                 val indexAlphabet = if (grouped) groupAlphabet else trackAlphabet
                 val libraryScrollStyle by AppSettings.libraryScrollStyle.collectAsStateWithLifecycle()
                 val useScrollBar = libraryScrollStyle == com.music.bitchord.data.settings.LibraryScrollStyle.SCROLL_BAR
                 val totalScrollItems = if (grouped) folderGroups.size else queue.size
-                val baseLetterOffsets = remember(names, indexAlphabet, useScrollBar) {
-                    if (useScrollBar) emptyMap() else localLetterPositions(names, 0, 1, indexAlphabet)
+                val letterCacheKey = remember(alphabetic, grouped, folderGroups, queue, indexAlphabet, useScrollBar, isLocalHub) {
+                    if (!alphabetic || useScrollBar || isLocalHub) {
+                        ""
+                    } else if (grouped) {
+                        "g:${System.identityHashCode(folderGroups)}:${folderGroups.size}:${folderGroups.firstOrNull()?.browseId.orEmpty()}:${folderGroups.lastOrNull()?.browseId.orEmpty()}:${indexAlphabet.hashCode()}"
+                    } else {
+                        "s:${System.identityHashCode(queue)}:${queue.size}:${queue.firstOrNull()?.videoId.orEmpty()}:${queue.lastOrNull()?.videoId.orEmpty()}:${indexAlphabet.hashCode()}"
+                    }
+                }
+                val initialLetterOffsets = remember(letterCacheKey) {
+                    if (letterCacheKey.isEmpty()) emptyMap()
+                    else LocalGroups.peekLetterPositions(letterCacheKey)
+                        ?: if (totalScrollItems <= 400) {
+                            LocalGroups.getOrComputeLetterPositions(letterCacheKey) {
+                                val titles = if (grouped) folderGroups.map { it.title } else queue.map { it.title }
+                                localLetterPositions(titles, 0, 1, indexAlphabet)
+                            }
+                        } else emptyMap()
+                }
+                val baseLetterOffsets by produceState(
+                    initialValue = initialLetterOffsets,
+                    key1 = letterCacheKey,
+                ) {
+                    if (letterCacheKey.isEmpty()) {
+                        value = emptyMap()
+                        return@produceState
+                    }
+                    LocalGroups.peekLetterPositions(letterCacheKey)?.let {
+                        value = it
+                        return@produceState
+                    }
+                    value = withContext(Dispatchers.Default) {
+                        LocalGroups.getOrComputeLetterPositions(letterCacheKey) {
+                            val titles = if (grouped) folderGroups.map { it.title } else queue.map { it.title }
+                            localLetterPositions(titles, 0, 1, indexAlphabet)
+                        }
+                    }
                 }
                 val sections = baseLetterOffsets.size
                 var letterPreview by remember(page.browseId, tab) { mutableStateOf<String?>(null) }
@@ -1329,6 +1401,7 @@ fun DetailScreen(
                         isPlaying = isPlaying,
                         hiddenCategories = localHubHidden,
                         compactHeight = isCompactLandscape,
+                        availableWidth = maxWidth,
                         onOpenCategory = { t, title -> folder.onOpenCategory?.invoke(t, title) },
                         onSongClick = onSongClick,
                         onSongLongPress = onSongLongPress,
@@ -1353,6 +1426,7 @@ fun DetailScreen(
                         isPlaying = isPlaying,
                         hiddenCategories = localHubHidden,
                         compactHeight = isCompactLandscape,
+                        availableWidth = maxWidth,
                         onOpenCategory = { t, title -> folder.onOpenCategory?.invoke(t, title) },
                         onSongClick = onSongClick,
                         onSongLongPress = onSongLongPress,
@@ -1375,6 +1449,7 @@ fun DetailScreen(
                         isPlaying = isPlaying,
                         hiddenCategories = localHubHidden,
                         compactHeight = isCompactLandscape,
+                        availableWidth = maxWidth,
                         onOpenCategory = { t, title -> folder.onOpenCategory?.invoke(t, title) },
                         onSongClick = onSongClick,
                         onSongLongPress = onSongLongPress,

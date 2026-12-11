@@ -297,10 +297,14 @@ internal object LocalArtwork {
     }
 
     private const val PREWARM_BATCH = 12
-    private const val PREWARM_CONCURRENCY = 3
-    private val prewarmDispatcher = Dispatchers.IO.limitedParallelism(PREWARM_CONCURRENCY)
+    private const val PREWARM_CONCURRENCY_IDLE = 2
+    private const val PREWARM_CONCURRENCY_PLAYING = 1
+    private const val PREWARM_PLAYING_PACE_MS = 20L
+    private val prewarmDispatcher = Dispatchers.IO.limitedParallelism(PREWARM_CONCURRENCY_IDLE)
     private val thumbnailLocks = Array(32) { Mutex() }
     @Volatile private var userScrollingUntilMs: Long = 0L
+    /** Set by PlaybackService so background thumbnail pre-warming throttles while audio plays. */
+    @Volatile var playbackActive: Boolean = false
 
     private fun thumbnailLock(url: String): Mutex =
         thumbnailLocks[(url.hashCode() and Int.MAX_VALUE) % thumbnailLocks.size]
@@ -333,7 +337,7 @@ internal object LocalArtwork {
         if (runtime.totalMemory() - runtime.freeMemory() >= limit - limit / 4) return false
         val power = context.getSystemService(android.os.PowerManager::class.java)
         return android.os.Build.VERSION.SDK_INT < 29 ||
-            power == null || power.currentThermalStatus < android.os.PowerManager.THERMAL_STATUS_MODERATE
+            power == null || power.currentThermalStatus < android.os.PowerManager.THERMAL_STATUS_LIGHT
     }
 
     /** Warm every missing local thumbnail in bounded, scroll-friendly batches (continues screen-off). */
@@ -363,7 +367,8 @@ internal object LocalArtwork {
         val aborted = AtomicBoolean(false)
         val doneCount = AtomicInteger(0)
         val nextIndex = AtomicInteger(0)
-        val workerCount = PREWARM_CONCURRENCY.coerceAtMost(missing.size)
+        val maxConcurrency = if (playbackActive) PREWARM_CONCURRENCY_PLAYING else PREWARM_CONCURRENCY_IDLE
+        val workerCount = maxConcurrency.coerceAtMost(missing.size)
         try {
             coroutineScope {
                 (0 until workerCount).map {
@@ -375,16 +380,36 @@ internal object LocalArtwork {
                             val url = missing[index]
                             yield()
                             awaitScrollIdle()
-                            if (index % PREWARM_BATCH == 0 && !canWarmArtwork(context)) {
+                            val checkStride = if (playbackActive) 4 else PREWARM_BATCH
+                            if (index % checkStride == 0 && !canWarmArtwork(context)) {
                                 aborted.set(true)
                                 break
                             }
+                            var decodedNow = false
                             thumbnailLock(url).withLock {
                                 if (!knownMissing(context, url) && thumbnailIsMissing(cache, url)) {
-                                    val bytes = decodeArtwork(context, url, cache)
+                                    // Lower priority only around the synchronous decode so it never
+                                    // leaks onto shared Dispatchers.IO threads across suspension points.
+                                    val prevPriority = runCatching {
+                                        android.os.Process.getThreadPriority(android.os.Process.myTid())
+                                    }.getOrNull()
+                                    runCatching {
+                                        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                                    }
+                                    val bytes = try {
+                                        decodeArtwork(context, url, cache)
+                                    } finally {
+                                        if (prevPriority != null) {
+                                            runCatching { android.os.Process.setThreadPriority(prevPriority) }
+                                        }
+                                    }
+                                    decodedNow = true
                                     val handled = if (bytes != null) saveThumbnail(cache, url, bytes) else knownMissing(context, url)
                                     if (!handled) complete.set(false)
                                 }
+                            }
+                            if (decodedNow && playbackActive) {
+                                delay(PREWARM_PLAYING_PACE_MS)
                             }
                             val done = doneCount.incrementAndGet()
                             if (done == missing.size || done % PREWARM_BATCH == 0) {
@@ -492,21 +517,21 @@ internal object LocalArtwork {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             null
+        } else if (!thumbnail) {
+            // Bounds verified; let Coil decode the full-resolution image once directly.
+            bytes
         } else {
             val longest = maxOf(bounds.outWidth, bounds.outHeight)
             val sample = Integer.highestOneBit((longest / THUMB_PX).coerceAtLeast(1))
             val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
                 inSampleSize = sample
                 // Opaque JPEG thumbnails need half the decode memory with RGB_565.
-                if (thumbnail && bounds.outMimeType == "image/jpeg") {
+                if (bounds.outMimeType == "image/jpeg") {
                     inPreferredConfig = Bitmap.Config.RGB_565
                 }
             })
             if (bitmap == null) {
                 null
-            } else if (!thumbnail) {
-                bitmap.recycle()
-                bytes
             } else {
                 var resized: Bitmap? = null
                 try {

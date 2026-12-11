@@ -318,4 +318,22 @@ class LocalGroupsTest {
         val folders = LocalGroups.foldersOf("local:all", tracks)
         assertEquals("localcover://rock", folders.single().thumbnailUrl)
     }
+
+    @Test
+    fun latestUniqueCovers_byDateAdded_matchesSinglePassTopFourOrder() {
+        val tracks = listOf(
+            Song(videoId = "1", title = "A", artist = "X", thumbnailUrl = "art://1", albumName = "Alb1", localDateAddedSeconds = 100L),
+            Song(videoId = "2", title = "B", artist = "X", thumbnailUrl = "art://2", albumName = "Alb2", localDateAddedSeconds = 500L),
+            Song(videoId = "3", title = "C", artist = "X", thumbnailUrl = "art://3", albumName = "Alb3", localDateAddedSeconds = 300L),
+            Song(videoId = "4", title = "D", artist = "X", thumbnailUrl = "art://4a", albumName = "Alb4", localDateAddedSeconds = 400L),
+            Song(videoId = "5", title = "E", artist = "X", thumbnailUrl = "art://4b", albumName = "alb4", localDateAddedSeconds = 600L),
+            Song(videoId = "6", title = "F", artist = "X", thumbnailUrl = "art://5", albumName = "Alb5", localDateAddedSeconds = 500L),
+            Song(videoId = "7", title = "G", artist = "X", thumbnailUrl = "art://6", albumName = "Alb6", localDateAddedSeconds = 200L),
+        )
+        // Expected newest-first unique albums: Alb4 (600, art://4b), Alb2 (500, idx 1), Alb5 (500, idx 5), Alb3 (300).
+        assertEquals(
+            listOf("art://4b", "art://2", "art://5", "art://3"),
+            LocalGroups.latestUniqueCovers(tracks, byDateAdded = true, limit = 4),
+        )
+    }
 }

@@ -2194,6 +2194,7 @@ fun NowPlayingScreen(
                     accountName = accountName,
                     onOpenOutput = openAudioOutput,
                     onOpenMembers = openListenTogetherMembers,
+                    isPlaying = isPlaying,
                 )
             }
         }

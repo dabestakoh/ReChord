@@ -1044,6 +1044,7 @@ class PlaybackService : MediaLibraryService() {
             if (!isPlaying) ListeningRecorder.onStopped()
 
             presence.onPlayingChanged(isPlaying, exoPlayer)
+            com.music.bitchord.data.LocalArtwork.playbackActive = isPlaying
             if (isPlaying) lyrics.start() else lyrics.stop()
         }
 

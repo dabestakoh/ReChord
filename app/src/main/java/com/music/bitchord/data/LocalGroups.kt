@@ -259,6 +259,9 @@ object LocalGroups {
      * Picks up to [limit] distinct artwork URLs walking from newest to oldest tracks.
      * Deduplicates by both normalized album name (when present) and artwork URI so tracks from
      * the same album with distinct per-track embedded URIs never duplicate squares in a 2x2 collage.
+     *
+     * When [byDateAdded] is true, runs a single-pass O(N) top-[limit] scan without sorting or
+     * copying the full track list.
      */
     fun latestUniqueCovers(
         songs: List<Song>,
@@ -267,11 +270,51 @@ object LocalGroups {
         limit: Int = 4,
     ): List<String> {
         if (songs.isEmpty() || limit <= 0) return emptyList()
-        val ordered = when {
-            byDateAdded -> songs.sortedByDescending { it.localDateAddedSeconds ?: 0L }
-            newestFirst -> songs
-            else -> songs.asReversed()
+        if (byDateAdded) {
+            // Single O(N) pass selecting the newest candidate per distinct album (or per cover
+            // URI for untagged tracks), avoiding sorting all N songs while preserving full
+            // album + cover deduplication.
+            class Candidate(
+                val cover: String,
+                val albumKey: String?,
+                val dateAdded: Long,
+                val order: Int,
+            )
+            fun Candidate.isNewerThan(other: Candidate): Boolean =
+                dateAdded > other.dateAdded || (dateAdded == other.dateAdded && order < other.order)
+
+            val bestBySlot = HashMap<String, Candidate>()
+            for (i in songs.indices) {
+                val song = songs[i]
+                val cover = song.localAlbumArtwork?.takeIf(String::isNotBlank)
+                    ?: song.thumbnailUrl?.takeIf(String::isNotBlank)
+                    ?: continue
+                val dateAdded = song.localDateAddedSeconds ?: 0L
+                val albumKey = song.albumName?.trim()?.takeIf(String::isNotEmpty)?.lowercase(Locale.ROOT)
+                val slotKey = if (albumKey != null) "a:$albumKey" else "c:$cover"
+                val cand = Candidate(cover, albumKey, dateAdded, i)
+                val prev = bestBySlot[slotKey]
+                if (prev == null || cand.isNewerThan(prev)) {
+                    bestBySlot[slotKey] = cand
+                }
+            }
+            if (bestBySlot.isEmpty()) return emptyList()
+            val ranked = bestBySlot.values.sortedWith(
+                compareByDescending<Candidate> { it.dateAdded }.thenBy { it.order },
+            )
+            val seenUris = LinkedHashSet<String>(limit * 2)
+            val seenAlbums = HashSet<String>(limit * 2)
+            val out = ArrayList<String>(limit)
+            for (cand in ranked) {
+                if (cand.albumKey != null && cand.albumKey in seenAlbums) continue
+                if (!seenUris.add(cand.cover)) continue
+                if (cand.albumKey != null) seenAlbums.add(cand.albumKey)
+                out.add(cand.cover)
+                if (out.size >= limit) break
+            }
+            return out
         }
+        val ordered = if (newestFirst) songs else songs.asReversed()
         val seenUris = LinkedHashSet<String>(limit * 2)
         val seenAlbums = HashSet<String>(limit * 2)
         val out = ArrayList<String>(limit)
@@ -397,6 +440,8 @@ object LocalGroups {
     private val sortedGroupTabCache = java.util.concurrent.ConcurrentHashMap<String, List<LocalGroup>>()
     private val groupByIdCache = java.util.concurrent.ConcurrentHashMap<String, LocalGroup>()
     private val sortedSongsCache = java.util.concurrent.ConcurrentHashMap<String, List<Song>>()
+    private val letterPositionsCache = java.util.concurrent.ConcurrentHashMap<String, Map<String, Int>>()
+    private val collageCoversCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
 
     private fun listScopedKey(songs: List<Song>, key: String): String {
         val firstId = songs.firstOrNull()?.videoId.orEmpty()
@@ -409,6 +454,40 @@ object LocalGroups {
         if (sortedGroupTabCache.size > 96) sortedGroupTabCache.clear()
         if (sortedSongsCache.size > 48) sortedSongsCache.clear()
         if (groupByIdCache.size > 8_000) groupByIdCache.clear()
+        if (letterPositionsCache.size > 64) letterPositionsCache.clear()
+        if (collageCoversCache.size > 1_024) collageCoversCache.clear()
+    }
+
+    internal fun peekLetterPositions(cacheKey: String): Map<String, Int>? =
+        letterPositionsCache[cacheKey]
+
+    internal fun getOrComputeLetterPositions(
+        cacheKey: String,
+        compute: () -> Map<String, Int>,
+    ): Map<String, Int> {
+        letterPositionsCache[cacheKey]?.let { return it }
+        val result = compute()
+        trimCachesIfNeeded()
+        letterPositionsCache[cacheKey] = result
+        return result
+    }
+
+    internal fun getOrComputeCollageCovers(
+        group: LocalGroup,
+        byDateAdded: Boolean,
+        limit: Int = 4,
+    ): List<String> {
+        val key = listScopedKey(group.songs, "${group.browseId}:$byDateAdded:$limit")
+        collageCoversCache[key]?.let { return it }
+        val covers = latestUniqueCovers(
+            songs = group.songs,
+            newestFirst = false,
+            byDateAdded = byDateAdded,
+            limit = limit,
+        )
+        trimCachesIfNeeded()
+        collageCoversCache[key] = covers
+        return covers
     }
 
     internal fun peekCachedTabGroups(songs: List<Song>, key: String): List<LocalGroup>? =

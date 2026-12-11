@@ -4,6 +4,7 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
+import java.io.RandomAccessFile
 import java.nio.charset.Charset
 import java.util.Locale
 
@@ -58,9 +59,13 @@ object FastAudioTagReader {
     fun readFile(file: File): FastTags? {
         val ext = file.extension.lowercase(Locale.ROOT)
         return runCatching {
-            FileInputStream(file).use { fis ->
-                BufferedInputStream(fis, 16 * 1024).use { bis ->
-                    readStream(bis, ext, file.length())
+            when (ext) {
+                "flac" -> readFlacFile(file)
+                "m4a", "mp4", "alac", "aac" -> readMp4File(file)
+                else -> FileInputStream(file).use { fis ->
+                    BufferedInputStream(fis, 16 * 1024).use { bis ->
+                        readStream(bis, ext, file.length())
+                    }
                 }
             }
         }.getOrNull()
@@ -291,6 +296,117 @@ object FastAudioTagReader {
 
         if (title == null && artist == null && album == null && durationMs == null) return null
         return FastTags(
+            title = title,
+            artist = artist,
+            album = album,
+            albumArtist = albumArtist,
+            durationMs = durationMs,
+            trackNumber = trackNumber,
+            discNumber = discNumber,
+            sampleRateHz = sampleRateHz,
+            bitsPerSample = bitsPerSample,
+            channels = channels,
+            genre = genre,
+            year = year,
+            replayGainTrackDb = rgTrackDb,
+            replayGainAlbumDb = rgAlbumDb,
+            replayGainTrackPeak = rgTrackPeak,
+            replayGainAlbumPeak = rgAlbumPeak,
+        )
+    }
+
+    /**
+     * Seek-backed FLAC header reader: jumps directly over multi-megabyte `PICTURE`
+     * and `PADDING` blocks via `RandomAccessFile.seek` with zero payload reads.
+     */
+    internal fun readFlacFile(file: File): FastTags? = RandomAccessFile(file, "r").use { raf ->
+        val fileLen = raf.length()
+        if (fileLen < 42L) return null
+        val magic = ByteArray(4)
+        raf.readFully(magic)
+        if (magic[0] != 'f'.code.toByte() || magic[1] != 'L'.code.toByte() ||
+            magic[2] != 'a'.code.toByte() || magic[3] != 'C'.code.toByte()
+        ) return null
+
+        var title: String? = null
+        var artist: String? = null
+        var album: String? = null
+        var albumArtist: String? = null
+        var durationMs: Long? = null
+        var trackNumber: Int? = null
+        var discNumber: Int? = null
+        var sampleRateHz: Int? = null
+        var bitsPerSample: Int? = null
+        var channels: Int? = null
+        var genre: String? = null
+        var year: Int? = null
+        var rgTrackDb: Float? = null
+        var rgAlbumDb: Float? = null
+        var rgTrackPeak: Float? = null
+        var rgAlbumPeak: Float? = null
+        var gotVorbis = false
+
+        val blockHeader = ByteArray(4)
+        var blocksSeen = 0
+        while (blocksSeen < 128 && raf.filePointer + 4L <= fileLen) {
+            blocksSeen++
+            raf.readFully(blockHeader)
+            val isLast = (blockHeader[0].toInt() and 0x80) != 0
+            val blockType = blockHeader[0].toInt() and 0x7F
+            val length = ((blockHeader[1].toInt() and 0xFF) shl 16) or
+                ((blockHeader[2].toInt() and 0xFF) shl 8) or
+                (blockHeader[3].toInt() and 0xFF)
+            val payloadStart = raf.filePointer
+            val nextBlock = payloadStart + length.toLong()
+            if (nextBlock > fileLen) break
+
+            if (blockType == 0 && length >= 34) {
+                val payload = ByteArray(34)
+                raf.readFully(payload)
+                val sampleRate = ((payload[10].toInt() and 0xFF) shl 12) or
+                    ((payload[11].toInt() and 0xFF) shl 4) or
+                    ((payload[12].toInt() and 0xF0) ushr 4)
+                val ch = ((payload[12].toInt() and 0x0E) ushr 1) + 1
+                val bps = (((payload[12].toInt() and 0x01) shl 4) or ((payload[13].toInt() and 0xF0) ushr 4)) + 1
+                val totalSamples = ((payload[13].toLong() and 0x0F) shl 32) or
+                    ((payload[14].toLong() and 0xFF) shl 24) or
+                    ((payload[15].toLong() and 0xFF) shl 16) or
+                    ((payload[16].toLong() and 0xFF) shl 8) or
+                    (payload[17].toLong() and 0xFF)
+                if (sampleRate > 0) sampleRateHz = sampleRate
+                if (bps in 1..64) bitsPerSample = bps
+                if (ch in 1..16) channels = ch
+                if (sampleRate > 0 && totalSamples > 0) {
+                    durationMs = (totalSamples * 1_000L) / sampleRate
+                }
+                if (length > 34) raf.seek(nextBlock)
+            } else if (blockType == 4 && length in 8..MAX_HEADER_BYTES) {
+                val payload = ByteArray(length)
+                raf.readFully(payload)
+                val comments = parseVorbisComment(payload)
+                title = comments["TITLE"] ?: title
+                artist = comments["ARTIST"] ?: artist
+                album = comments["ALBUM"] ?: album
+                albumArtist = comments["ALBUMARTIST"] ?: comments["ALBUM ARTIST"] ?: albumArtist
+                trackNumber = parseNumber(comments["TRACKNUMBER"]) ?: trackNumber
+                discNumber = parseNumber(comments["DISCNUMBER"]) ?: discNumber
+                genre = comments["GENRE"] ?: genre
+                year = parseYear(comments["DATE"] ?: comments["YEAR"] ?: comments["ORIGINALDATE"]) ?: year
+                rgTrackDb = parseReplayGainDb(comments["REPLAYGAIN_TRACK_GAIN"]) ?: rgTrackDb
+                rgAlbumDb = parseReplayGainDb(comments["REPLAYGAIN_ALBUM_GAIN"]) ?: rgAlbumDb
+                rgTrackPeak = parseReplayGainPeak(comments["REPLAYGAIN_TRACK_PEAK"]) ?: rgTrackPeak
+                rgAlbumPeak = parseReplayGainPeak(comments["REPLAYGAIN_ALBUM_PEAK"]) ?: rgAlbumPeak
+                gotVorbis = true
+                if (durationMs != null) break
+            } else {
+                // O(1) seek past PICTURE, PADDING, SEEKTABLE, APPLICATION, etc.
+                raf.seek(nextBlock)
+            }
+            if (isLast || (durationMs != null && gotVorbis)) break
+        }
+
+        if (title == null && artist == null && album == null && durationMs == null) return null
+        FastTags(
             title = title,
             artist = artist,
             album = album,
@@ -691,7 +807,262 @@ object FastAudioTagReader {
         )
     }
 
-    // ── MP4 / M4A (moov -> udta -> meta -> ilst atoms) ────────────────────
+    // ── MP4 / M4A / ALAC (seek-backed moov + mvhd + stsd + ilst) ─────────
+
+    /**
+     * Seek-backed MP4/M4A/ALAC reader: jumps straight past `mdat` in O(1) without
+     * allocating a 512 KB header buffer, supports trailing `moov` boxes, and reads
+     * `mvhd` duration, `stsd` (`alac`/`mp4a`) sample rate/bit depth/channels, and `ilst` tags.
+     */
+    internal fun readMp4File(file: File): FastTags? = RandomAccessFile(file, "r").use { raf ->
+        val fileLen = raf.length()
+        if (fileLen < 16L) return null
+
+        var durationMs: Long? = null
+        var sampleRateHz: Int? = null
+        var bitsPerSample: Int? = null
+        var channels: Int? = null
+        var ilstTags: FastTags? = null
+        val header = ByteArray(16)
+
+        fun readBoxHeader(offset: Long, limit: Long): Triple<String, Long, Long>? {
+            if (offset + 8L > limit) return null
+            raf.seek(offset)
+            raf.readFully(header, 0, 8)
+            val size32 = be32(header, 0).toLong() and 0xFFFFFFFFL
+            val type = String(header, 4, 4, Charsets.ISO_8859_1)
+            return when (size32) {
+                0L -> Triple(type, offset + 8L, limit)
+                1L -> {
+                    if (offset + 16L > limit) return null
+                    raf.readFully(header, 8, 8)
+                    val size64 = be64(header, 8)
+                    if (size64 < 16L || offset + size64 > limit) return null
+                    Triple(type, offset + 16L, offset + size64)
+                }
+                else -> {
+                    if (size32 < 8L || offset + size32 > limit) return null
+                    Triple(type, offset + 8L, offset + size32)
+                }
+            }
+        }
+
+        fun parseMvhd(payloadStart: Long, end: Long) {
+            val len = (end - payloadStart).toInt()
+            if (len < 20) return
+            val buf = ByteArray(minOf(len, 36))
+            raf.seek(payloadStart)
+            raf.readFully(buf)
+            val version = buf[0].toInt() and 0xFF
+            if (version == 0 && buf.size >= 20) {
+                val timescale = be32(buf, 12).toLong() and 0xFFFFFFFFL
+                val duration = be32(buf, 16).toLong() and 0xFFFFFFFFL
+                if (timescale > 0L && duration > 0L) durationMs = (duration * 1_000L) / timescale
+            } else if (version == 1 && buf.size >= 32) {
+                val timescale = be32(buf, 20).toLong() and 0xFFFFFFFFL
+                val duration = be64(buf, 24)
+                if (timescale > 0L && duration > 0L && duration < Long.MAX_VALUE / 1_000L) {
+                    durationMs = (duration * 1_000L) / timescale
+                }
+            }
+        }
+
+        fun parseStsd(payloadStart: Long, end: Long) {
+            val len = (end - payloadStart).toInt()
+            if (len < 16 || len > 64 * 1024) return
+            val buf = ByteArray(len)
+            raf.seek(payloadStart)
+            raf.readFully(buf)
+            val entryCount = be32(buf, 4)
+            if (entryCount <= 0) return
+            var pos = 8
+            var parsed = 0
+            while (parsed < entryCount && pos + 8 <= buf.size) {
+                val entrySize = be32(buf, pos)
+                if (entrySize < 36 || pos + entrySize > buf.size) break
+                val codec = String(buf, pos + 4, 4, Charsets.ISO_8859_1)
+                val entryEnd = pos + entrySize
+                if (codec == "alac" || codec == "mp4a" || codec == "fLaC" || codec == "lpcm" || codec == "Opus") {
+                    // ISO BMFF AudioSampleEntry: 8-byte header + 8-byte reserved/dataRef +
+                    // 8-byte reserved + 2-byte channelCount + 2-byte sampleSize + 4-byte pre/res + 4-byte sampleRate (16.16)
+                    val ch = ((buf[pos + 24].toInt() and 0xFF) shl 8) or (buf[pos + 25].toInt() and 0xFF)
+                    val ss = ((buf[pos + 26].toInt() and 0xFF) shl 8) or (buf[pos + 27].toInt() and 0xFF)
+                    val sr16 = ((buf[pos + 32].toInt() and 0xFF) shl 8) or (buf[pos + 33].toInt() and 0xFF)
+                    if (ch in 1..16) channels = ch
+                    if (ss in 8..64 && codec == "alac") bitsPerSample = ss
+                    if (sr16 in 8_000..768_000) sampleRateHz = sr16
+
+                    // ALAC carries exact bitDepth, channels, and >65535 Hz sampleRate inside its child `alac` cookie atom.
+                    if (codec == "alac") {
+                        var child = pos + 36
+                        while (child + 8 <= entryEnd) {
+                            val cSize = be32(buf, child)
+                            if (cSize < 8 || child + cSize > entryEnd) break
+                            val cType = String(buf, child + 4, 4, Charsets.ISO_8859_1)
+                            if (cType == "alac" && cSize >= 36) {
+                                // 8 header + 4 version/flags + ALACSpecificConfig (24 bytes):
+                                // offset+17 = bitDepth, offset+21 = numChannels, offset+32..35 = sampleRate
+                                val alacBitDepth = buf[child + 17].toInt() and 0xFF
+                                val alacChannels = buf[child + 21].toInt() and 0xFF
+                                val alacSampleRate = be32(buf, child + 32)
+                                if (alacBitDepth in 8..64) bitsPerSample = alacBitDepth
+                                if (alacChannels in 1..16) channels = alacChannels
+                                if (alacSampleRate in 8_000..768_000) sampleRateHz = alacSampleRate
+                                break
+                            }
+                            child += cSize
+                        }
+                    }
+                    break
+                }
+                pos = entryEnd
+                parsed++
+            }
+        }
+
+        fun parseIlstFromFile(start: Long, end: Long): FastTags? {
+            var title: String? = null
+            var artist: String? = null
+            var album: String? = null
+            var albumArtist: String? = null
+            var genre: String? = null
+            var year: Int? = null
+            var trackNumber: Int? = null
+            var discNumber: Int? = null
+            var rgTrackDb: Float? = null
+            var rgAlbumDb: Float? = null
+            var rgTrackPeak: Float? = null
+            var rgAlbumPeak: Float? = null
+
+            var pos = start
+            var atoms = 0
+            while (pos + 8L <= end && atoms < 256) {
+                atoms++
+                val atom = readBoxHeader(pos, end) ?: break
+                val (atomType, atomPayload, atomEnd) = atom
+                val payloadLen = atomEnd - atomPayload
+                // Skip `covr` (embedded artwork, often multi-MB) and oversized binary atoms via O(1) seek
+                // so text tags placed after artwork are still read with minimal heap allocation.
+                if (atomType != "covr" && payloadLen in 1L..32_768L) {
+                    val buf = ByteArray(payloadLen.toInt())
+                    raf.seek(atomPayload)
+                    raf.readFully(buf)
+                    when (atomType) {
+                        "\u00A9nam" -> readMp4DataText(buf, 0, buf.size)?.let { title = it }
+                        "\u00A9ART" -> readMp4DataText(buf, 0, buf.size)?.let { artist = it }
+                        "\u00A9alb" -> readMp4DataText(buf, 0, buf.size)?.let { album = it }
+                        "aART" -> readMp4DataText(buf, 0, buf.size)?.let { albumArtist = it }
+                        "\u00A9gen" -> readMp4DataText(buf, 0, buf.size)?.let { genre = it }
+                        "\u00A9day" -> parseYear(readMp4DataText(buf, 0, buf.size))?.let { year = it }
+                        "trkn" -> readMp4PairFirst(buf, 0, buf.size)?.let { trackNumber = it }
+                        "disk" -> readMp4PairFirst(buf, 0, buf.size)?.let { discNumber = it }
+                        "----" -> readMp4Freeform(buf, 0, buf.size)?.let { (name, value) ->
+                            when (name.uppercase(Locale.ROOT)) {
+                                "REPLAYGAIN_TRACK_GAIN" -> parseReplayGainDb(value)?.let { rgTrackDb = it }
+                                "REPLAYGAIN_ALBUM_GAIN" -> parseReplayGainDb(value)?.let { rgAlbumDb = it }
+                                "REPLAYGAIN_TRACK_PEAK" -> parseReplayGainPeak(value)?.let { rgTrackPeak = it }
+                                "REPLAYGAIN_ALBUM_PEAK" -> parseReplayGainPeak(value)?.let { rgAlbumPeak = it }
+                            }
+                        }
+                    }
+                }
+                pos = atomEnd
+            }
+
+            if (title == null && artist == null && album == null && genre == null &&
+                year == null && trackNumber == null && discNumber == null &&
+                rgTrackDb == null && rgAlbumDb == null
+            ) return null
+            return FastTags(
+                title = title,
+                artist = artist,
+                album = album,
+                albumArtist = albumArtist,
+                trackNumber = trackNumber,
+                discNumber = discNumber,
+                genre = genre,
+                year = year,
+                replayGainTrackDb = rgTrackDb,
+                replayGainAlbumDb = rgAlbumDb,
+                replayGainTrackPeak = rgTrackPeak,
+                replayGainAlbumPeak = rgAlbumPeak,
+            )
+        }
+
+        fun walkContainer(start: Long, end: Long, depth: Int) {
+            if (depth > 8) return
+            var pos = start
+            var steps = 0
+            while (pos + 8L <= end && steps < 256) {
+                steps++
+                val box = readBoxHeader(pos, end) ?: break
+                val (type, payloadStart, boxEnd) = box
+                when (type) {
+                    "mvhd" -> parseMvhd(payloadStart, boxEnd)
+                    "stsd" -> if (sampleRateHz == null) parseStsd(payloadStart, boxEnd)
+                    "ilst" -> if (ilstTags == null) {
+                        ilstTags = parseIlstFromFile(payloadStart, boxEnd)
+                    }
+                    "meta" -> {
+                        // ISO BMFF FullBox `meta` begins with 4 version/flags bytes; QuickTime-style
+                        // `meta` has no version/flags and starts immediately with a child box (`hdlr`).
+                        val childStart = if (payloadStart + 8L <= boxEnd) {
+                            val peek = ByteArray(8)
+                            raf.seek(payloadStart)
+                            raf.readFully(peek)
+                            val quickTimeChild = String(peek, 4, 4, Charsets.ISO_8859_1)
+                            if (quickTimeChild == "hdlr" || quickTimeChild == "ilst") payloadStart else payloadStart + 4L
+                        } else {
+                            payloadStart
+                        }
+                        walkContainer(childStart, boxEnd, depth + 1)
+                    }
+                    "moov", "trak", "mdia", "minf", "stbl", "udta" -> walkContainer(payloadStart, boxEnd, depth + 1)
+                }
+                pos = boxEnd
+            }
+        }
+
+        var topPos = 0L
+        var topBoxes = 0
+        var sawFtypOrMoov = false
+        while (topPos + 8L <= fileLen && topBoxes < 64) {
+            topBoxes++
+            val box = readBoxHeader(topPos, fileLen) ?: break
+            val (type, payloadStart, boxEnd) = box
+            when (type) {
+                "ftyp" -> sawFtypOrMoov = true
+                "moov" -> {
+                    sawFtypOrMoov = true
+                    walkContainer(payloadStart, boxEnd, 1)
+                    break
+                }
+            }
+            topPos = boxEnd
+        }
+        if (!sawFtypOrMoov) return null
+
+        val tags = ilstTags
+        if (tags == null && durationMs == null && sampleRateHz == null) return null
+        FastTags(
+            title = tags?.title,
+            artist = tags?.artist,
+            album = tags?.album,
+            albumArtist = tags?.albumArtist,
+            durationMs = durationMs ?: tags?.durationMs,
+            trackNumber = tags?.trackNumber,
+            discNumber = tags?.discNumber,
+            sampleRateHz = sampleRateHz ?: tags?.sampleRateHz,
+            bitsPerSample = bitsPerSample ?: tags?.bitsPerSample,
+            channels = channels ?: tags?.channels,
+            genre = tags?.genre,
+            year = tags?.year,
+            replayGainTrackDb = tags?.replayGainTrackDb,
+            replayGainAlbumDb = tags?.replayGainAlbumDb,
+            replayGainTrackPeak = tags?.replayGainTrackPeak,
+            replayGainAlbumPeak = tags?.replayGainAlbumPeak,
+        )
+    }
 
     internal fun readMp4(stream: InputStream): FastTags? {
         val buf = readUpTo(stream, MAX_HEADER_BYTES)
@@ -701,7 +1072,10 @@ object FastAudioTagReader {
         val ilstSize = be32(buf, ilstStart - 4)
         if (ilstSize <= 8) return null
         val ilstEnd = (ilstStart - 4 + ilstSize).coerceAtMost(buf.size)
+        return parseMp4Ilst(buf, ilstStart + 4, ilstEnd)
+    }
 
+    private fun parseMp4Ilst(buf: ByteArray, start: Int, ilstEnd: Int): FastTags? {
         var title: String? = null
         var artist: String? = null
         var album: String? = null
@@ -715,7 +1089,7 @@ object FastAudioTagReader {
         var rgTrackPeak: Float? = null
         var rgAlbumPeak: Float? = null
 
-        var pos = ilstStart + 4
+        var pos = start
         while (pos + 8 <= ilstEnd) {
             val atomSize = be32(buf, pos)
             if (atomSize < 8 || pos + atomSize > ilstEnd) break
@@ -947,6 +1321,16 @@ object FastAudioTagReader {
             ((b[o + 1].toInt() and 0xFF) shl 16) or
             ((b[o + 2].toInt() and 0xFF) shl 8) or
             (b[o + 3].toInt() and 0xFF)
+
+    private fun be64(b: ByteArray, o: Int): Long =
+        ((b[o].toLong() and 0xFF) shl 56) or
+            ((b[o + 1].toLong() and 0xFF) shl 48) or
+            ((b[o + 2].toLong() and 0xFF) shl 40) or
+            ((b[o + 3].toLong() and 0xFF) shl 32) or
+            ((b[o + 4].toLong() and 0xFF) shl 24) or
+            ((b[o + 5].toLong() and 0xFF) shl 16) or
+            ((b[o + 6].toLong() and 0xFF) shl 8) or
+            (b[o + 7].toLong() and 0xFF)
 
     private fun syncSafe32(b: ByteArray, o: Int): Int =
         ((b[o].toInt() and 0x7F) shl 21) or

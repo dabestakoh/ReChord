@@ -147,7 +147,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
     private val overheated: Boolean
         get() {
             thermalWatch
-            return thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+            return thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
         }
 
     /**
@@ -457,13 +457,15 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
 
         executor.execute {
             try {
-                // Efficient mode yields to decoding and playback rather than
-                // competing for a core. Thread count remains the speed knob.
+                // Efficient mode (or a warm phone at THERMAL_STATUS_LIGHT) yields to
+                // decoding and playback rather than competing for a core.
                 Process.setThreadPriority(
-                    if (AppSettings.automixPerformanceMode.value == AutomixPerformanceMode.EFFICIENT) {
-                        Process.THREAD_PRIORITY_BACKGROUND
-                    } else {
-                        Process.THREAD_PRIORITY_DEFAULT
+                    when {
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                            thermalStatus >= PowerManager.THERMAL_STATUS_LIGHT -> Process.THREAD_PRIORITY_LOWEST
+                        AppSettings.automixPerformanceMode.value == AutomixPerformanceMode.EFFICIENT ->
+                            Process.THREAD_PRIORITY_BACKGROUND
+                        else -> Process.THREAD_PRIORITY_DEFAULT
                     },
                 )
                 // [restoreOnce] queues onto this same single-threaded executor,
