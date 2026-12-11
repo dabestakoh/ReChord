@@ -162,6 +162,48 @@ class PlaylistFileParserTest {
     }
 
     @Test
+    fun `colliding two-segment disc paths resolve by parent folder or 3-segment suffix and stay safe when ambiguous`() {
+        val lib = listOf(
+            song("a1", "Opening", "Artist A", "/storage/emulated/0/Music/AlbumA/CD1/01.flac"),
+            song("b1", "Opening", "Artist B", "/storage/emulated/0/Music/AlbumB/CD1/01.flac"),
+        )
+        val relativeM3u = "#EXTM3U\nCD1/01.flac\n"
+        val parsedRelative = PlaylistFileParser.parse(relativeM3u, "disc.m3u")
+
+        // Without parent path or distinguishing segments, colliding CD1/01.flac must NOT silently pick wrong album.
+        assertEquals(0, PlaylistFileParser.matchAgainstLibrary(parsedRelative, lib, "disc.m3u").matched.size)
+
+        // With playlistParentPath, relative resolution picks the exact album's track.
+        val resolvedB = PlaylistFileParser.matchAgainstLibrary(
+            parsedRelative,
+            lib,
+            "disc.m3u",
+            playlistParentPath = "/storage/emulated/0/Music/AlbumB",
+        )
+        assertEquals(listOf("b1"), resolvedB.matched.map { it.videoId })
+
+        // With 3-segment suffix in the playlist entry, matches uniquely even without parent path.
+        val parsedSuffix3 = PlaylistFileParser.parse("#EXTM3U\nAlbumB/CD1/01.flac\n", "disc.m3u")
+        assertEquals(
+            listOf("b1"),
+            PlaylistFileParser.matchAgainstLibrary(parsedSuffix3, lib, "disc.m3u").matched.map { it.videoId },
+        )
+
+        // Parent-relative ../ navigation resolves cleanly and duplicate identical entries do not self-collide.
+        val duplicatedLib = lib + lib.last()
+        val parsedParentNav = PlaylistFileParser.parse("#EXTM3U\n../AlbumB/CD1/01.flac\n", "disc.m3u")
+        assertEquals(
+            listOf("b1"),
+            PlaylistFileParser.matchAgainstLibrary(
+                parsedParentNav,
+                duplicatedLib,
+                "disc.m3u",
+                playlistParentPath = "/storage/emulated/0/Music/AlbumA",
+            ).matched.map { it.videoId },
+        )
+    }
+
+    @Test
     fun `wpl apostrophe and file url plus sign match cleanly`() {
         val lib = listOf(
             song("1", "Welcome", "Guns N' Roses", "/Music/Guns N' Roses/C+C.flac"),

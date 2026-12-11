@@ -67,8 +67,16 @@ object LocalMediaRepository {
         "/call_rec/",
         "/call recordings/",
         "/whatsapp voice notes/",
+        "/whatsapp/media/whatsapp audio/",
+        "/telegram/telegram audio/",
+        "/tencent/",
         "/miui/sound_recorder/",
         "/samsung/voice recorder/",
+    )
+
+    private val primaryRootNonAudioDirs = setOf(
+        "pictures",
+        "screenshots",
     )
 
     internal val skippedSystemDirs = setOf(
@@ -497,6 +505,7 @@ object LocalMediaRepository {
                         excludedFolders = excludedFolders,
                         filterNonMusic = filterNonMusic,
                         respectNomedia = respectNomedia,
+                        skipPrimaryRootDirs = vol.isPrimary,
                         isCancelled = isCancelled,
                         onFile = ::addDiscovered,
                         onPlaylistFile = ::addPlaylistFile,
@@ -800,6 +809,7 @@ object LocalMediaRepository {
         excludedFolders: List<LocalScanFolder>,
         filterNonMusic: Boolean,
         respectNomedia: Boolean = false,
+        skipPrimaryRootDirs: Boolean = false,
         isCancelled: () -> Boolean = { false },
         onFile: (DiscoveredAudioFile) -> Unit,
         onPlaylistFile: (DiscoveredPlaylistFile) -> Unit = {},
@@ -844,6 +854,7 @@ object LocalMediaRepository {
                     if (!includeSubfolders || depth >= 16) continue
                     val lower = name.lowercase(Locale.ROOT)
                     if (lower in skippedSystemDirs) continue
+                    if (filterNonMusic && skipPrimaryRootDirs && depth == 0 && lower in primaryRootNonAudioDirs) continue
                     val childPath = "${entry.path.replace('\\', '/').lowercase(Locale.ROOT)}/"
                     if (videoPathSegments.any(childPath::contains)) continue
                     if (filterNonMusic && nonMusicPathSegments.any(childPath::contains)) continue

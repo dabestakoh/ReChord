@@ -105,6 +105,19 @@ class EqualizerProcessorTest {
         assertTrue("Auto preamp should pull below pure +2 dB", autoCurve.preampDb < manualOnly.preampDb)
     }
 
+    @Test
+    fun `short legacy EqCurve arrays normalize safely without crashing`() {
+        val processor = EqualizerProcessor().apply { limiterEnabled = false }
+        val legacyShortCurve = com.music.bitchord.playback.EqCurve(
+            FloatArray(10),
+            FloatArray(10) { 0.707f },
+            6.0f,
+        )
+        processor.setTuning(enabled = true, curve = legacyShortCurve, balance = 0f)
+        val gain = measure(processor, 1_000.0)
+        assertEquals("short curve preamp should still apply cleanly", 6.0, gain, TOLERANCE_DB)
+    }
+
     /** The pad's horizontal axis: left warm, right bright, by equal amounts. */
     @Test
     fun `the tone pad tilts the spectrum without moving its middle`() {

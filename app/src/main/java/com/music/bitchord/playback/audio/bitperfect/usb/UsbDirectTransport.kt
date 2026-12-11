@@ -154,7 +154,7 @@ internal class UsbDirectTransport private constructor(
     private var quiesced = true
     @Volatile private var lastFrames = 0L
     private var acceptedFrames = 0L
-    private var progressNs = 0L
+    private val progressWatchdog = UsbProgressWatchdog()
     private var playing = false
     private var finalFrame: Long? = null
     private var drainDeadlineNs = 0L
@@ -227,7 +227,7 @@ internal class UsbDirectTransport private constructor(
             return WriteResult.Failed(latch(FailureKind.IO, error.message ?: "USB write failed"))
         }
         if (count == 0) return WriteResult.Backpressure
-        if (acceptedFrames == lastFrames) progressNs = System.nanoTime()
+        if (acceptedFrames == lastFrames) progressWatchdog.reset(System.nanoTime())
         val frames = count / frameBytes
         acceptedFrames += frames
         quiesced = false
@@ -238,7 +238,7 @@ internal class UsbDirectTransport private constructor(
         if (runNative { UsbDirectNative.setPlaying(handle, true) }) {
             SilentKeepAlive.start(keepAliveSpeaker)
             UsbHintSession.start(handle, android.os.Process.myTid())
-            if (!playing) progressNs = System.nanoTime()
+            if (!playing) progressWatchdog.reset(System.nanoTime())
             playing = true
             quiesced = false
         }
@@ -270,7 +270,7 @@ internal class UsbDirectTransport private constructor(
         acceptedFrames = 0
         finalFrame = null
         drainDeadlineNs = 0L
-        progressNs = System.nanoTime()
+        progressWatchdog.reset(System.nanoTime())
     }
 
     private val openedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -289,6 +289,7 @@ internal class UsbDirectTransport private constructor(
     private fun checkSpeed(nowNs: Long, confirmed: Long, advanced: Boolean, steady: Boolean) {
         val result = speedWindow.tick(nowNs, confirmed, advanced, steady, sampleRate) ?: return
         if (result.stalled) {
+            SilentKeepAlive.enableOnSchedulerStall(keepAliveSpeaker)
             if (!reportedStall) {
                 reportedStall = true
                 com.music.bitchord.data.AppDiagnostics.recordUsb(
@@ -362,8 +363,16 @@ internal class UsbDirectTransport private constructor(
                 val confirmed = UsbDirectNative.frames(active).coerceIn(lastFrames, acceptedFrames)
                 val now = System.nanoTime()
                 val advanced = confirmed > lastFrames
-                if (advanced) progressNs = now
                 lastFrames = confirmed
+                val watchdogTick = progressWatchdog.onTick(
+                    nowNs = now,
+                    playing = playing,
+                    hasPendingFrames = lastFrames < acceptedFrames,
+                    advanced = advanced,
+                )
+                if (watchdogTick == UsbProgressWatchdog.TickResult.STALL_REANCHORED) {
+                    SilentKeepAlive.enableOnSchedulerStall(keepAliveSpeaker)
+                }
                 if (UsbDirectNative.failed(active).not()) {
                     recordHealth(active)
                     if (playing) {
@@ -387,7 +396,7 @@ internal class UsbDirectTransport private constructor(
                     val kind = classifyWorkerFailure(cause)
                     val label = if (kind == FailureKind.ROUTE_CHANGED) "USB device disconnected" else "USB worker failed"
                     latch(kind, label)
-                } else if (playing && lastFrames < acceptedFrames && now - progressNs >= PROGRESS_TIMEOUT_NS) {
+                } else if (watchdogTick == UsbProgressWatchdog.TickResult.TIMED_OUT) {
                     latch(FailureKind.TIMEOUT, "USB output stopped confirming frames")
                 }
                 checkDrainDeadline(now)
@@ -898,22 +907,86 @@ internal class UsbDirectTransport private constructor(
 }
 
 /**
+ * Tracks Direct USB frame confirmation timeouts while distinguishing an OS scheduler
+ * freeze (where `healthCheck()` itself was delayed by >1 s before waking up) from a
+ * genuinely hung or unplugged DAC. Re-anchoring on wake-up is capped so a truly dead
+ * device still times out cleanly.
+ */
+internal class UsbProgressWatchdog(
+    private val timeoutNs: Long = PROGRESS_TIMEOUT_NS,
+    private val schedulerStallGapNs: Long = SCHEDULER_STALL_GAP_NS,
+    private val maxConsecutiveStalls: Int = MAX_CONSECUTIVE_STALLS,
+) {
+    private var lastCheckNs = 0L
+    private var progressNs = 0L
+    private var consecutiveStalls = 0
+
+    enum class TickResult { OK, STALL_REANCHORED, TIMED_OUT }
+
+    fun reset(nowNs: Long) {
+        progressNs = nowNs
+        lastCheckNs = nowNs
+        consecutiveStalls = 0
+    }
+
+    fun onTick(nowNs: Long, playing: Boolean, hasPendingFrames: Boolean, advanced: Boolean): TickResult {
+        val gapNs = if (lastCheckNs > 0L) nowNs - lastCheckNs else 0L
+        lastCheckNs = nowNs
+        if (!playing || !hasPendingFrames) {
+            progressNs = nowNs
+            consecutiveStalls = 0
+            return TickResult.OK
+        }
+        if (advanced) {
+            progressNs = nowNs
+            consecutiveStalls = 0
+            return TickResult.OK
+        }
+        if (progressNs == 0L) {
+            progressNs = nowNs
+            return TickResult.OK
+        }
+        if (gapNs > schedulerStallGapNs && consecutiveStalls < maxConsecutiveStalls) {
+            consecutiveStalls++
+            progressNs = nowNs
+            return TickResult.STALL_REANCHORED
+        }
+        return if (nowNs - progressNs >= timeoutNs) TickResult.TIMED_OUT else TickResult.OK
+    }
+
+    companion object {
+        const val PROGRESS_TIMEOUT_NS = 2_500_000_000L
+        const val SCHEDULER_STALL_GAP_NS = 1_000_000_000L
+        const val MAX_CONSECUTIVE_STALLS = 2
+    }
+}
+
+/**
  * Shared muted looping static AudioTrack active only while Direct USB is playing.
  * Created once and pinned to the built-in speaker so AudioFlinger is never churned
- * across sample-rate switches, while keeping OEM schedulers (e.g., Vivo OriginOS)
- * aware that media playback is active during app switches or screen-off transitions.
+ * across sample-rate switches, while keeping Android 14+ (API 34+) and OEM schedulers
+ * (e.g., Vivo OriginOS) aware that media playback is active during app switches or
+ * screen-off transitions.
  */
 private object SilentKeepAlive {
     private val executor = java.util.concurrent.Executors.newSingleThreadExecutor {
         Thread(it, "ReChord-keepalive").apply { isDaemon = true }
     }
     @Volatile private var unsupported = false
+    @Volatile private var stallDetected = false
     private var track: AudioTrack? = null
+
+    fun enableOnSchedulerStall(speaker: AudioDeviceInfo?) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        if (stallDetected) return
+        stallDetected = true
+        start(speaker)
+    }
 
     fun start(speaker: AudioDeviceInfo?) {
         val isVivo = android.os.Build.MANUFACTURER.equals("vivo", ignoreCase = true) ||
             android.os.Build.MANUFACTURER.equals("iqoo", ignoreCase = true)
-        if (!isVivo) return
+        if (!isVivo && !stallDetected) return
         if (unsupported) return
         executor.execute {
             runCatching {

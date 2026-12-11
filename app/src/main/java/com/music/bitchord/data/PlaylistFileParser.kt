@@ -295,30 +295,50 @@ internal object PlaylistFileParser {
         .replace("&amp;", "&")
 
     /**
-     * Resolves parsed playlist entries against [library] by normalized path suffix,
-     * unique filename, and title/artist fallback. Single-file `.cue` tracks receive unique
-     * `videoId`s (`"<baseId>#cue:<track>"`) and `clipStartMs`/`clipEndMs` bounds.
+     * Resolves parsed playlist entries against [library] by exact/relative normalized path,
+     * unique path suffix (3-segment, then 2-segment), unique filename, and title/artist fallback.
+     * Single-file `.cue` tracks receive unique `videoId`s (`"<baseId>#cue:<track>"`) and
+     * `clipStartMs`/`clipEndMs` bounds.
      */
     fun matchAgainstLibrary(
         parsed: ParsedPlaylist,
         library: List<Song>,
         fallbackTitle: String,
+        playlistParentPath: String? = null,
     ): MatchResult {
-        val bySuffix2 = HashMap<String, Song>(library.size)
+        val byFullPath = HashMap<String, Song>(library.size)
+        val bySuffix3 = HashMap<String, Song?>(library.size)
+        val bySuffix2 = HashMap<String, Song?>(library.size)
         val byFileName = HashMap<String, Song?>(library.size)
         val byTitleArtist = HashMap<String, Song>(library.size)
         val byTitle = HashMap<String, Song?>(library.size)
 
         fun putUnique(map: HashMap<String, Song?>, key: String, song: Song) {
-            if (!map.containsKey(key)) map[key] = song else map[key] = null
+            if (!map.containsKey(key)) {
+                map[key] = song
+                return
+            }
+            val existing = map[key] ?: return
+            val existingPath = normalizeLocation(existing.localPath ?: existing.localUri.orEmpty())
+            val songPath = normalizeLocation(song.localPath ?: song.localUri.orEmpty())
+            if (existing.videoId != song.videoId && existingPath != songPath) {
+                map[key] = null
+            }
         }
 
         for (song in library) {
             val normalizedPath = normalizeLocation(song.localPath ?: song.localUri.orEmpty())
             if (normalizedPath.isNotEmpty()) {
+                val canonical = canonicalizeSegments(normalizedPath)
+                if (canonical.isNotEmpty()) {
+                    byFullPath.putIfAbsent(canonical, song)
+                }
                 val segs = normalizedPath.split('/').filter { it.isNotEmpty() }
+                if (segs.size >= 3) {
+                    putUnique(bySuffix3, "${segs[segs.size - 3]}/${segs[segs.size - 2]}/${segs.last()}", song)
+                }
                 if (segs.size >= 2) {
-                    bySuffix2.putIfAbsent("${segs[segs.size - 2]}/${segs.last()}", song)
+                    putUnique(bySuffix2, "${segs[segs.size - 2]}/${segs.last()}", song)
                 }
                 if (segs.isNotEmpty()) {
                     putUnique(byFileName, segs.last(), song)
@@ -334,12 +354,22 @@ internal object PlaylistFileParser {
             }
         }
 
+        val normParent = playlistParentPath?.takeIf { it.isNotBlank() }?.let(::normalizeLocation)
         val matched = mutableListOf<Song>()
         val usedCueIds = HashSet<String>()
         parsed.entries.forEachIndexed { idx, entry ->
             val normLoc = normalizeLocation(entry.location)
-            val segs = normLoc.split('/').filter { it.isNotEmpty() }
-            val hit = (if (segs.size >= 2) bySuffix2["${segs[segs.size - 2]}/${segs.last()}"] else null)
+            val directCanonical = canonicalizeSegments(normLoc)
+            val resolvedRelative = if (normParent != null && !isAbsoluteNormalized(normLoc)) {
+                canonicalizeSegments("$normParent/$normLoc")
+            } else {
+                null
+            }
+            val segs = (resolvedRelative ?: directCanonical).split('/').filter { it.isNotEmpty() }
+            val hit = byFullPath[directCanonical]
+                ?: resolvedRelative?.let { byFullPath[it] }
+                ?: (if (segs.size >= 3) bySuffix3["${segs[segs.size - 3]}/${segs[segs.size - 2]}/${segs.last()}"] else null)
+                ?: (if (segs.size >= 2) bySuffix2["${segs[segs.size - 2]}/${segs.last()}"] else null)
                 ?: segs.lastOrNull()?.let { byFileName[it] }
                 ?: run {
                     val t = entry.title?.trim()?.lowercase(Locale.ROOT).orEmpty()
@@ -391,6 +421,26 @@ internal object PlaylistFileParser {
         return path.replace('\\', '/').lowercase(Locale.ROOT)
     }
 
+    private fun isAbsoluteNormalized(path: String): Boolean =
+        path.startsWith("/") || (path.length >= 3 && path[1] == ':' && path[2] == '/')
+
+    private fun canonicalizeSegments(normalized: String): String {
+        val leadingSlash = normalized.startsWith("/")
+        val out = ArrayList<String>()
+        for (seg in normalized.split('/')) {
+            when {
+                seg.isEmpty() || seg == "." -> Unit
+                seg == ".." -> when {
+                    out.isNotEmpty() && out.last() != ".." -> out.removeAt(out.lastIndex)
+                    !leadingSlash -> out.add("..")
+                }
+                else -> out.add(seg)
+            }
+        }
+        val joined = out.joinToString("/")
+        return if (leadingSlash) "/$joined" else joined
+    }
+
     private fun formatDurationMs(ms: Long): String {
         val totalSec = ms / 1000L
         val m = totalSec / 60L
@@ -426,7 +476,8 @@ internal object PlaylistFileParser {
             val bytes = readBoundedPlaylistBytes(context, item.path, item.uri) ?: continue
             val content = decodePlaylistBytes(bytes)
             val parsed = parse(content, item.displayName)
-            val result = matchAgainstLibrary(parsed, library, item.displayName)
+            val parentDir = item.path?.replace('\\', '/')?.substringBeforeLast('/', "")?.takeIf { it.isNotEmpty() }
+            val result = matchAgainstLibrary(parsed, library, item.displayName, playlistParentPath = parentDir)
             if (result.matched.isEmpty()) continue
             if (OfflinePlaylists.upsertAutoImported(
                     sourceKey = sourceKey,

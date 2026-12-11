@@ -930,7 +930,7 @@ object AppSettings {
     val localMusicLayout = MutableStateFlow(LocalMusicLayout.HUB)
     /** Top-level app mode: ONLINE_AND_LOCAL (default) or LOCAL_ONLY. */
     val appMode = MutableStateFlow(AppMode.ONLINE_AND_LOCAL)
-    /** Opt-in: skip folders containing a `.nomedia` marker during direct/SAF scans (off by default). */
+    /** Skip folders containing a `.nomedia` marker during direct/SAF scans (true on fresh installs, preserved for upgrades). */
     val localMusicRespectNomedia = MutableStateFlow(false)
     /** `LocalFolderTab.name` entries hidden by the user in Local Music (never hides all categories). */
     val localHubHiddenCategories = MutableStateFlow<Set<String>>(emptySet())
@@ -1181,6 +1181,7 @@ object AppSettings {
                 .putBoolean(KEY_AUTO_ROMANIZE_LYRICS, true)
                 .putString(KEY_LOCAL_MUSIC_SCAN_MODE, LocalMusicScanMode.NOT_CONFIGURED.name)
                 .putInt(KEY_LOCAL_MUSIC_MIN_DURATION_SEC, DEFAULT_LOCAL_MIN_DURATION_SEC)
+                .putBoolean(KEY_LOCAL_MUSIC_RESPECT_NOMEDIA, true)
             if (isCarMode || isLowRam) {
                 editor.putBoolean(KEY_REDUCE_BLUR, true)
             }

@@ -287,4 +287,39 @@ class OutputDiagnosticsTest {
             OutputDiagnostics.androidSkipDetail("unavailable (api)", null, emptyMap(), "USB"),
         )
     }
+
+    @Test
+    fun usbProgressWatchdogToleratesSchedulerStallWakeupButStillTimesOutDeadDac() {
+        val watchdog = com.music.bitchord.playback.audio.bitperfect.usb.UsbProgressWatchdog()
+        val ok = com.music.bitchord.playback.audio.bitperfect.usb.UsbProgressWatchdog.TickResult.OK
+        val reanchored = com.music.bitchord.playback.audio.bitperfect.usb.UsbProgressWatchdog.TickResult.STALL_REANCHORED
+        val timedOut = com.music.bitchord.playback.audio.bitperfect.usb.UsbProgressWatchdog.TickResult.TIMED_OUT
+        val s = 1_000_000_000L
+        watchdog.reset(s)
+
+        // Normal tick with advance.
+        assertEquals(ok, watchdog.onTick(nowNs = 2 * s, playing = true, hasPendingFrames = true, advanced = true))
+
+        // OS freezes process for 52.5 s; first wake-up tick has no confirmed advance yet -> re-anchor, no timeout.
+        val wakeup = 54_500_000_000L
+        assertEquals(reanchored, watchdog.onTick(nowNs = wakeup, playing = true, hasPendingFrames = true, advanced = false))
+
+        // Next tick 200 ms later advances -> stall counter resets cleanly.
+        assertEquals(ok, watchdog.onTick(nowNs = wakeup + 200_000_000L, playing = true, hasPendingFrames = true, advanced = true))
+
+        // Genuinely hung DAC: regular 500 ms ticks without advance time out at 2.5 s.
+        var t = wakeup + 200_000_000L
+        repeat(4) {
+            t += 500_000_000L
+            assertEquals(ok, watchdog.onTick(nowNs = t, playing = true, hasPendingFrames = true, advanced = false))
+        }
+        t += 500_000_000L
+        assertEquals(timedOut, watchdog.onTick(nowNs = t, playing = true, hasPendingFrames = true, advanced = false))
+
+        // Repeated OS stalls with zero advance cap at 2 grace re-anchors and trip on the 3rd stall.
+        watchdog.reset(s)
+        assertEquals(reanchored, watchdog.onTick(nowNs = 5 * s, playing = true, hasPendingFrames = true, advanced = false))
+        assertEquals(reanchored, watchdog.onTick(nowNs = 10 * s, playing = true, hasPendingFrames = true, advanced = false))
+        assertEquals(timedOut, watchdog.onTick(nowNs = 15 * s, playing = true, hasPendingFrames = true, advanced = false))
+    }
 }

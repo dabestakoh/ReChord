@@ -1680,8 +1680,11 @@ internal object BitPerfectOutput {
                 )
                 prefs.edit().putBoolean("usb_hw_vol_$devKey", direct.volume != null).apply()
                 val kind = directKind(direct)
-                // Always restore the DAC hardware volume to 0 dB on Direct USB close so Android's
-                // mixer / media paths are never double-attenuated; MediaVolumeGuard protects ReChord.
+                // Restore DAC hardware volume to 0 dB on Direct USB close so Android's
+                // mixer / media paths are never double-attenuated — unless Android refused
+                // to control media volume on this DAC, in which case release at a safe
+                // MEDIA_DEFAULT level instead of full-scale 0 dB.
+                direct.releaseLevel = DacMemory.MEDIA_DEFAULT.takeIf { memory.volumeRefused(id) }
                 // An old level moves only to a control that actually took it.
                 if (kind == asked) {
                     memory.adoptOldVolume(id, kind, legacy)

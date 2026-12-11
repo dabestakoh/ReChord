@@ -666,6 +666,7 @@ internal class SessionPlayer(
         onUserIntent()
         crossfade.onSkipRequested()
         if (mediaItemIndex !in 0 until wrappedPlayer.mediaItemCount) return
+        transportFade.cancelPendingSkip(wrappedPlayer)
         // The track already on the receiver: a position in it is the
         // receiver's to seek, not the paused phone's.
         if (cast.active && mediaItemIndex == wrappedPlayer.currentMediaItemIndex) {

@@ -108,4 +108,43 @@ class NextAlbumContinuationTest {
             .single().browseId
         assertTrue(isAlbumBrowseId(dlAlbum))
     }
+
+    @Test
+    fun shouldApplyNextAlbumResultAllowsTrackAdvanceWithinSameAlbumButRejectsDifferentAlbum() {
+        // Advancing from track N-1 to track N of the same album keeps activeAlbumNow == startedAlbumId.
+        assertTrue(
+            shouldApplyNextAlbumResult(
+                enabled = true,
+                repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF,
+                inParty = false,
+                contextMatches = true,
+                radioMatches = true,
+                activeAlbumNow = "MPREb_1",
+                startedAlbumId = "MPREb_1",
+            ),
+        )
+        // Switching to a different album or changing repeat mode discards the stale result.
+        assertFalse(
+            shouldApplyNextAlbumResult(
+                enabled = true,
+                repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF,
+                inParty = false,
+                contextMatches = true,
+                radioMatches = true,
+                activeAlbumNow = "MPREb_2",
+                startedAlbumId = "MPREb_1",
+            ),
+        )
+        assertFalse(
+            shouldApplyNextAlbumResult(
+                enabled = true,
+                repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL,
+                inParty = false,
+                contextMatches = true,
+                radioMatches = true,
+                activeAlbumNow = "MPREb_1",
+                startedAlbumId = "MPREb_1",
+            ),
+        )
+    }
 }

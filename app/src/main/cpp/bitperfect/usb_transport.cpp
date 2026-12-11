@@ -999,6 +999,10 @@ public:
                         rewind();
                         if (feedbackSlot) feedbackSlot->submitted = false;
                         clock = PacketClock(chosen.format.sampleRate, interval);
+                        clockSuspect = false;
+                        clockWrongFamily = false;
+                        rateChecked = false;
+                        rateCheck = {};
                         marker = 0x05;
                     }
                     started = false;
@@ -1036,6 +1040,10 @@ public:
                             state.stats[7].fetch_add(1, std::memory_order_relaxed);
                             rewind();
                             clock = PacketClock(chosen.format.sampleRate, interval);
+                            clockSuspect = false;
+                            clockWrongFamily = false;
+                            rateChecked = false;
+                            rateCheck = {};
                             hadInFlight = false;
                         } else {
                             softRefills = 0;

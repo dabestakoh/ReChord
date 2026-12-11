@@ -263,4 +263,35 @@ class TransportFadeControllerTest {
         clock.advanceBy(500)
         assertEquals(1f, player.volume, 1e-4f)
     }
+
+    @Test
+    fun cancelPendingSkipDropsStaleSkipWithoutDroppingPendingPause() {
+        val clock = FakeClockAndScheduler()
+        val player = FakePlayerState().apply { playWhenReady = true; isPlaying = true }
+        val controller = TransportFadeController(
+            durationMsProvider = { 400 },
+            isOutputBypassed = { false },
+            isExternalVolumeOwner = { false },
+            schedule = clock.scheduler,
+            clockMs = { clock.nowMs },
+        )
+        var skipped = false
+        controller.fadeSkip(player.proxy) { skipped = true }
+        clock.advanceBy(80)
+        controller.cancelPendingSkip(player.proxy)
+        clock.advanceBy(500)
+        assertTrue("Direct seek must cancel pending skip without firing it", !skipped)
+        assertEquals(1f, player.volume, 1e-4f)
+
+        var paused = false
+        controller.fadeOutPause(player.proxy) {
+            paused = true
+            player.playWhenReady = false
+            player.isPlaying = false
+        }
+        clock.advanceBy(80)
+        controller.cancelPendingSkip(player.proxy)
+        assertTrue("Direct seek must not silently drop a pending pause", paused)
+        assertEquals(1f, player.volume, 1e-4f)
+    }
 }

@@ -22,6 +22,7 @@ import com.music.bitchord.playback.shouldResumeAutoplay
 import com.music.bitchord.playback.toMediaItem
 import com.music.bitchord.playback.toSong
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -92,6 +93,22 @@ internal fun pickNextOnlineAlbum(
     }
 }
 
+/** Whether a completed next-album lookup still belongs to the active playback context. */
+internal fun shouldApplyNextAlbumResult(
+    enabled: Boolean,
+    repeatMode: Int,
+    inParty: Boolean,
+    contextMatches: Boolean,
+    radioMatches: Boolean,
+    activeAlbumNow: String?,
+    startedAlbumId: String,
+): Boolean = enabled &&
+    repeatMode == Player.REPEAT_MODE_OFF &&
+    !inParty &&
+    contextMatches &&
+    radioMatches &&
+    activeAlbumNow == startedAlbumId
+
 /** Resets in-flight and visited album continuation state when a new queue replaces the player. */
 internal fun SessionQueue.resetNextAlbumContinuation() {
     nextAlbumJob?.cancel()
@@ -153,7 +170,6 @@ internal fun SessionQueue.tryContinueNextAlbum(exoPlayer: ExoPlayer): Boolean {
     }
 
     val visitedSnapshot = visitedNextAlbums.toSet()
-    val seedVideoId = current.videoId
     val contextAtStart = boundedContextToken
     val radioAtStart = autoplayRadio
     val albumTitle = current.playbackSource ?: current.albumName
@@ -161,95 +177,111 @@ internal fun SessionQueue.tryContinueNextAlbum(exoPlayer: ExoPlayer): Boolean {
         ?: current.artists.firstOrNull { !it.browseId.isNullOrBlank() }?.browseId
 
     nextAlbumJob = scope.launch {
-        val lookupResult: Result<Pair<String, Pair<String, List<Song>>>?> = runCatching {
-            if (LocalGroups.isAlbum(activeAlbumId)) {
-                withContext(Dispatchers.Default) {
-                    val folderId = LocalGroups.folderOf(activeAlbumId) ?: "local:all"
-                    val (allSongs, sort) = when (folderId) {
-                        "local:all" -> LocalLibraryIndex.songs.value to AppSettings.localMusicSort.value
-                        "local:downloads" -> Downloads.getDownloadedSongs(context) to AppSettings.downloadedMusicSort.value
-                        else -> LocalLibraryIndex.songs.value to AppSettings.localMusicSort.value
+        try {
+            val lookupResult: Result<Pair<String, Pair<String, List<Song>>>?> = runCatching {
+                if (LocalGroups.isAlbum(activeAlbumId)) {
+                    withContext(Dispatchers.Default) {
+                        val folderId = LocalGroups.folderOf(activeAlbumId) ?: "local:all"
+                        val (allSongs, sort) = when (folderId) {
+                            "local:all" -> LocalLibraryIndex.songs.value to AppSettings.localMusicSort.value
+                            "local:downloads" -> Downloads.getDownloadedSongs(context) to AppSettings.downloadedMusicSort.value
+                            else -> LocalLibraryIndex.songs.value to AppSettings.localMusicSort.value
+                        }
+                        if (allSongs.isEmpty()) return@withContext null
+                        val alphabet = LocalAlphabet(Locale.getDefault(), ignoreThe = true)
+                        val albums = LocalGroups.albumsOf(folderId, allSongs, emptyList())
+                            .sortedLocalGroups(sort, alphabet)
+                        val next = pickNextLocalAlbum(activeAlbumId, albums, visitedSnapshot)
+                            ?: return@withContext null
+                        next.browseId to (next.title to next.songs)
                     }
-                    if (allSongs.isEmpty()) return@withContext null
-                    val alphabet = LocalAlphabet(Locale.getDefault(), ignoreThe = true)
-                    val albums = LocalGroups.albumsOf(folderId, allSongs, emptyList())
-                        .sortedLocalGroups(sort, alphabet)
-                    val next = pickNextLocalAlbum(activeAlbumId, albums, visitedSnapshot)
-                        ?: return@withContext null
-                    next.browseId to (next.title to next.songs)
+                } else if (AppSettings.appMode.value != com.music.bitchord.data.settings.AppMode.LOCAL_ONLY &&
+                    !artistId.isNullOrBlank()
+                ) {
+                    withContext(Dispatchers.IO) {
+                        val landing = YtMusicRepository.artistLanding(artistId).getOrThrow()
+                        val nextItem = pickNextOnlineAlbum(activeAlbumId, albumTitle, landing.sections, visitedSnapshot)
+                            ?: return@withContext null
+                        val nextId = nextItem.browseId ?: return@withContext null
+                        val nextSongs = YtMusicRepository.allSongs(nextId).getOrThrow()
+                            .takeIf { it.isNotEmpty() }
+                            ?: return@withContext null
+                        nextId to (nextItem.title to nextSongs)
+                    }
+                } else {
+                    null
                 }
-            } else if (AppSettings.appMode.value != com.music.bitchord.data.settings.AppMode.LOCAL_ONLY &&
-                !artistId.isNullOrBlank()
-            ) {
-                withContext(Dispatchers.IO) {
-                    val landing = YtMusicRepository.artistLanding(artistId).getOrThrow()
-                    val nextItem = pickNextOnlineAlbum(activeAlbumId, albumTitle, landing.sections, visitedSnapshot)
-                        ?: return@withContext null
-                    val nextId = nextItem.browseId ?: return@withContext null
-                    val nextSongs = YtMusicRepository.allSongs(nextId).getOrThrow()
-                        .takeIf { it.isNotEmpty() }
-                        ?: return@withContext null
-                    nextId to (nextItem.title to nextSongs)
-                }
-            } else {
-                null
             }
-        }
 
-        val activePlayer = player ?: return@launch
-        if (!AppSettings.continueNextAlbum.value ||
-            activePlayer.repeatMode != Player.REPEAT_MODE_OFF ||
-            ListenTogether.state.value.inParty ||
-            boundedContextToken != contextAtStart ||
-            autoplayRadio !== radioAtStart ||
-            activePlayer.currentMediaItem?.mediaId != seedVideoId
-        ) {
-            return@launch
-        }
-
-        if (lookupResult.isFailure) {
-            TrackLog.w(TAG, "transient next album lookup failure for $activeAlbumId: ${lookupResult.exceptionOrNull()?.message}")
-            return@launch
-        }
-
-        val nextResult = lookupResult.getOrNull()
-        if (nextResult == null) {
-            nextAlbumExhaustedFor = activeAlbumId
-            // Now that no next album remains, let Autoplay take over if enabled.
-            loadAutoplayForCurrentTrack()
-            return@launch
-        }
-
-        val (nextBrowseId, titleAndSongs) = nextResult
-        val (nextTitle, nextSongs) = titleAndSongs
-        val queuedNow = (0 until activePlayer.mediaItemCount).map { activePlayer.getMediaItemAt(it).toSong() }
-        val fresh = nextSongs
-            .filterNot { song -> queuedNow.any { QueueBuilder.isSameRecording(it, song) } }
-            .map { song ->
-                song.copy(
-                    queueTier = com.music.bitchord.data.model.QueueTier.CONTEXT,
-                    playbackSourceType = PlaybackSourceType.BROWSE,
-                    playbackSource = nextTitle,
-                    playbackSourceId = nextBrowseId,
+            val activePlayer = player ?: return@launch
+            val currentNow = activePlayer.currentMediaItem?.toSong()
+            val activeAlbumNow = currentNow?.playbackSourceId?.takeIf(::isAlbumBrowseId)
+                ?: boundedContextSource?.id?.takeIf(::isAlbumBrowseId)
+            if (!shouldApplyNextAlbumResult(
+                    enabled = AppSettings.continueNextAlbum.value,
+                    repeatMode = activePlayer.repeatMode,
+                    inParty = ListenTogether.state.value.inParty,
+                    contextMatches = boundedContextToken == contextAtStart,
+                    radioMatches = autoplayRadio === radioAtStart,
+                    activeAlbumNow = activeAlbumNow,
+                    startedAlbumId = activeAlbumId,
                 )
+            ) {
+                return@launch
             }
 
-        visitedNextAlbums.add(nextBrowseId)
-        if (fresh.isEmpty()) {
-            nextAlbumExhaustedFor = activeAlbumId
-            loadAutoplayForCurrentTrack()
-            return@launch
-        }
+            if (lookupResult.isFailure) {
+                TrackLog.w(TAG, "transient next album lookup failure for $activeAlbumId: ${lookupResult.exceptionOrNull()?.message}")
+                // Mark exhausted for this album before handing off so tryContinueNextAlbum yields
+                // immediately to Autoplay instead of suppressing it or looping on an offline network.
+                nextAlbumExhaustedFor = activeAlbumId
+                loadAutoplayForCurrentTrack()
+                return@launch
+            }
 
-        // Remove any stale Autoplay tail before appending the next album cleanly.
-        dropAutoplayTracksFromQueue()
-        val ended = activePlayer.playbackState == Player.STATE_ENDED
-        activePlayer.addMediaItems(fresh.map { it.toMediaItem() })
-        if (shouldResumeAutoplay(ended, activePlayer.playWhenReady, activePlayer.hasNextMediaItem())) {
-            activePlayer.seekToNextMediaItem()
-            if (activePlayer.playbackState == Player.STATE_IDLE) activePlayer.prepare()
+            val nextResult = lookupResult.getOrNull()
+            if (nextResult == null) {
+                nextAlbumExhaustedFor = activeAlbumId
+                // Now that no next album remains, let Autoplay take over if enabled.
+                loadAutoplayForCurrentTrack()
+                return@launch
+            }
+
+            val (nextBrowseId, titleAndSongs) = nextResult
+            val (nextTitle, nextSongs) = titleAndSongs
+            val queuedNow = (0 until activePlayer.mediaItemCount).map { activePlayer.getMediaItemAt(it).toSong() }
+            val fresh = nextSongs
+                .filterNot { song -> queuedNow.any { QueueBuilder.isSameRecording(it, song) } }
+                .map { song ->
+                    song.copy(
+                        queueTier = com.music.bitchord.data.model.QueueTier.CONTEXT,
+                        playbackSourceType = PlaybackSourceType.BROWSE,
+                        playbackSource = nextTitle,
+                        playbackSourceId = nextBrowseId,
+                    )
+                }
+
+            visitedNextAlbums.add(nextBrowseId)
+            if (fresh.isEmpty()) {
+                nextAlbumExhaustedFor = activeAlbumId
+                loadAutoplayForCurrentTrack()
+                return@launch
+            }
+
+            // Remove any stale Autoplay tail before appending the next album cleanly.
+            dropAutoplayTracksFromQueue()
+            val ended = activePlayer.playbackState == Player.STATE_ENDED
+            activePlayer.addMediaItems(fresh.map { it.toMediaItem() })
+            if (shouldResumeAutoplay(ended, activePlayer.playWhenReady, activePlayer.hasNextMediaItem())) {
+                activePlayer.seekToNextMediaItem()
+                if (activePlayer.playbackState == Player.STATE_IDLE) activePlayer.prepare()
+            }
+            TrackLog.i(TAG, "queued next album '$nextTitle' ($nextBrowseId, ${fresh.size} tracks)")
+        } finally {
+            if (nextAlbumJob === coroutineContext[Job]) {
+                nextAlbumJob = null
+            }
         }
-        TrackLog.i(TAG, "queued next album '$nextTitle' ($nextBrowseId, ${fresh.size} tracks)")
     }
     return true
 }

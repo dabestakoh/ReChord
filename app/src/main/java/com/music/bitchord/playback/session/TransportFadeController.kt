@@ -209,6 +209,16 @@ internal class TransportFadeController(
         return commitPending && wasPendingPause
     }
 
+    /**
+     * Prepares for a direct seek to a specific queue item: cancels any pending skip fade
+     * without firing its stale skip action (so it cannot jump away from the user's explicit
+     * target), while still committing any pending pause so pause intent is never lost.
+     */
+    fun cancelPendingSkip(player: Player? = null) {
+        val dropSkip = activeMode == Mode.FADE_OUT_SKIP
+        cancelAndRestore(player, commitPending = !dropSkip)
+    }
+
     private fun cancelPendingOnly() {
         activeJob?.cancel()
         activeJob = null
