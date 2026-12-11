@@ -3182,23 +3182,60 @@ object AppSettings {
      */
     fun importPrefs(values: Map<String, Any?>) {
         if (!this::prefs.isInitialized) return
-        val kept = prefs.all.filterKeys { it in SECRETS || it in DEVICE_LOCAL }
-        prefs.edit().apply {
-            clear()
-            val incoming = values.filterKeys { it !in SECRETS && it !in DEVICE_LOCAL }
-            (kept + incoming).forEach { (key, value) ->
-                when (value) {
-                    is Boolean -> putBoolean(key, value)
-                    is Int -> putInt(key, value)
-                    is Long -> putLong(key, value)
-                    is Float -> putFloat(key, value)
-                    is String -> putString(key, value)
-                    is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
-                    else -> Unit
+        val existing = prefs.all
+        val kept = existing.filterKeys { it in SECRETS || it in DEVICE_LOCAL }
+        val merged = LinkedHashMap<String, Any?>()
+        merged.putAll(kept)
+        val incoming = LinkedHashMap<String, Any?>()
+        values.forEach { (key, value) ->
+            if (key in SECRETS || key in DEVICE_LOCAL) return@forEach
+            val prior = existing[key]
+            val typeMatches = value != null && (
+                prior == null || prior::class == value::class || (prior is Set<*> && value is Set<*>)
+            )
+            if (typeMatches) {
+                incoming[key] = value
+                merged[key] = value
+            } else if (prior != null) {
+                // Keep the existing value if an incoming fork key is malformed or mismatched.
+                merged[key] = prior
+            }
+        }
+        fun writeMap(entries: Map<String, Any?>) {
+            prefs.edit().apply {
+                clear()
+                entries.forEach { (key, value) ->
+                    when (value) {
+                        is Boolean -> putBoolean(key, value)
+                        is Int -> putInt(key, value)
+                        is Long -> putLong(key, value)
+                        is Float -> putFloat(key, value)
+                        is String -> putString(key, value)
+                        is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
+                        else -> Unit
+                    }
+                }
+            }.apply()
+        }
+        writeMap(merged)
+        try {
+            reload()
+        } catch (_: ClassCastException) {
+            // On a fresh install, another fork may store a known key with a different primitive
+            // type. Re-apply incoming keys individually and drop only the colliding ones.
+            val safe = LinkedHashMap<String, Any?>(kept)
+            writeMap(safe)
+            for ((key, value) in incoming) {
+                safe[key] = value
+                writeMap(safe)
+                if (runCatching { reload() }.isFailure) {
+                    safe.remove(key)
+                    existing[key]?.let { safe[key] = it }
+                    writeMap(safe)
                 }
             }
-        }.apply()
-        reload()
+            runCatching { reload() }
+        }
     }
 
     /**
@@ -3244,6 +3281,7 @@ object AppSettings {
         "telemetry_last_ping_ms",
         "telemetry_fallback_id",
         KEY_FORCE_DOLBY_ATMOS,
+        KEY_LOCAL_ALL_FILES_PROMPT_SHOWN,
     )
 
     const val DEFAULT_LOCAL_MIN_DURATION_SEC = 30

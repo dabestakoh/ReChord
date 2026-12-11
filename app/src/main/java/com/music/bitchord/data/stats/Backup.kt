@@ -9,6 +9,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -63,6 +66,11 @@ object Backup {
     suspend fun exportTo(context: Context, target: Uri): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val buckets = ListeningStats.exportAll()
+            val localView = context.applicationContext
+                .getSharedPreferences(LOCAL_VIEW_PREFS, Context.MODE_PRIVATE)
+                .all
+                .mapNotNull { (key, value) -> PrefValue.of(value)?.let { key to it } }
+                .toMap()
             val file = BackupFile(
                 versionName = BuildConfig.VERSION_NAME,
                 exportedAt = Instant.now().toString(),
@@ -70,13 +78,42 @@ object Backup {
                     PrefValue.of(value)?.let { key to it }
                 }.toMap(),
                 listening = buckets,
+                localViewPrefs = localView,
             )
-            val text = json.encodeToString(BackupFile.serializer(), file)
+            val text = encodeBackup(file)
             context.contentResolver.openOutputStream(target, "wt")
                 ?.use { it.write(text.toByteArray()) }
                 ?: error("Couldn't open that file for writing")
             buckets.size
         }
+    }
+
+    internal fun encodeBackup(file: BackupFile): String =
+        json.encodeToString(BackupFile.serializer(), file)
+
+    internal fun decodeBackup(text: String): BackupFile {
+        val root = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+            ?: error("That doesn't look like a ReChord backup")
+        val rawApp = (root["app"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: error("That doesn't look like a ReChord backup")
+        val file = runCatching { json.decodeFromJsonElement(BackupFile.serializer(), root) }
+            .getOrElse { error("That doesn't look like a ReChord backup") }
+        val knownApp = rawApp.equals(APP_TAG, ignoreCase = true) ||
+            rawApp.equals("bitchord", ignoreCase = true)
+        val hasPayload = file.settings.isNotEmpty() ||
+            file.listening.isNotEmpty() ||
+            file.localViewPrefs.isNotEmpty()
+        require(knownApp || hasPayload) {
+            "That backup is from another app"
+        }
+        require(file.version in 1..SCHEMA_VERSION) {
+            if (file.version > SCHEMA_VERSION) {
+                "That backup was written by a newer version of ReChord"
+            } else {
+                "That doesn't look like a ReChord backup"
+            }
+        }
+        return file
     }
 
     /**
@@ -92,21 +129,34 @@ object Backup {
             val text = context.contentResolver.openInputStream(source)
                 ?.use { it.readBytes().decodeToString() }
                 ?: error("Couldn't open that file")
-            val file = runCatching { json.decodeFromString(BackupFile.serializer(), text) }
-                .getOrElse { error("That doesn't look like a ReChord backup") }
-            require(file.app == APP_TAG || file.app == "bitchord") { "That backup is from another app" }
-            require(file.version <= SCHEMA_VERSION) {
-                "That backup was written by a newer version of ReChord"
-            }
+            val file = decodeBackup(text)
 
             ListeningStats.importAll(file.listening)
             AppSettings.importPrefs(file.settings.mapValues { it.value.decoded() })
+            if (file.localViewPrefs.isNotEmpty()) {
+                val viewPrefs = context.applicationContext
+                    .getSharedPreferences(LOCAL_VIEW_PREFS, Context.MODE_PRIVATE)
+                viewPrefs.edit().apply {
+                    clear()
+                    file.localViewPrefs.forEach { (key, raw) ->
+                        when (val value = raw.decoded()) {
+                            is Boolean -> putBoolean(key, value)
+                            is Int -> putInt(key, value)
+                            is Long -> putLong(key, value)
+                            is Float -> putFloat(key, value)
+                            is String -> putString(key, value)
+                            is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
+                            else -> Unit
+                        }
+                    }
+                }.apply()
+            }
             // Shares AppSettings' preference file, so it has already been
             // overwritten by the line above — it just doesn't know yet.
             SearchHistory.reload()
             Summary(
                 months = file.listening.size,
-                settings = file.settings.size,
+                settings = file.settings.size + file.localViewPrefs.size,
                 from = file.versionName,
                 at = file.exportedAt,
             )
@@ -122,6 +172,7 @@ object Backup {
     )
 
     private const val APP_TAG = "rechord"
+    private const val LOCAL_VIEW_PREFS = "local_music_view"
 
     /**
      * Bump when the shape below stops being readable by an older build. A file
@@ -139,6 +190,8 @@ object Backup {
         val exportedAt: String = "",
         val settings: Map<String, PrefValue> = emptyMap(),
         val listening: List<StoredBucket> = emptyList(),
+        /** Optional Local Music view/scroll preferences; ignored by BitChord and older builds. */
+        val localViewPrefs: Map<String, PrefValue> = emptyMap(),
     )
 
     /** One preference, with the type it has to be restored as. */
