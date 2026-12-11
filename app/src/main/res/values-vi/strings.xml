@@ -875,6 +875,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">Tiền khuếch đại</string>
+    <string name="equalizer_auto_preamp">Tiền khuếch đại tự động</string>
+    <string name="equalizer_auto_preamp_subtitle">Tự động giảm khoảng dự trữ để tránh méo tiếng khi tăng các dải tần</string>
+    <string name="equalizer_limiter">Bộ giới hạn</string>
+    <string name="equalizer_limiter_subtitle">Ngăn biến dạng đầu ra khi tần số tăng vượt quá ngưỡng tối đa</string>
+    <string name="equalizer_save_preset">Lưu làm cấu hình</string>
+    <string name="equalizer_save_preset_title">Lưu cấu hình bộ chỉnh âm</string>
+    <string name="equalizer_preset_name_hint">Tên cấu hình</string>
+    <string name="equalizer_custom_presets">Cấu hình tùy chỉnh</string>
+    <string name="equalizer_builtin_presets">Cấu hình có sẵn</string>
+    <string name="equalizer_rename_preset">Đổi tên cấu hình</string>
 
     <string name="equalizer_balance">Balance</string>
 

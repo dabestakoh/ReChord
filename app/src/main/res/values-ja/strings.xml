@@ -1102,6 +1102,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">プリアンプ</string>
+    <string name="equalizer_auto_preamp">自動プリアンプ</string>
+    <string name="equalizer_auto_preamp_subtitle">バンドを上げた際の音割れを防ぐため自動でヘッドルームを下げます</string>
+    <string name="equalizer_limiter">リミッター</string>
+    <string name="equalizer_limiter_subtitle">ブーストした周波数が最大出力を超えた際の歪みを防ぎます</string>
+    <string name="equalizer_save_preset">プリセットとして保存</string>
+    <string name="equalizer_save_preset_title">イコライザープリセットを保存</string>
+    <string name="equalizer_preset_name_hint">プリセット名</string>
+    <string name="equalizer_custom_presets">カスタムプリセット</string>
+    <string name="equalizer_builtin_presets">内蔵プリセット</string>
+    <string name="equalizer_rename_preset">プリセット名を変更</string>
 
     <string name="equalizer_balance">Balance</string>
 

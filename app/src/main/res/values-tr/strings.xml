@@ -1077,6 +1077,17 @@
     <string name="equalizer_bands_footer">Bir bandı oynattığınızda ön ayar devre dışı kalır ve eğri size özel olur.</string>
 
     <string name="equalizer_reset">Tüm bantları sıfırla</string>
+    <string name="equalizer_preamp">Preamp</string>
+    <string name="equalizer_auto_preamp">Otomatik preamp</string>
+    <string name="equalizer_auto_preamp_subtitle">Bantları yükseltirken kırpılmayı önlemek için kazancı otomatik düşürür</string>
+    <string name="equalizer_limiter">Sınırlayıcı</string>
+    <string name="equalizer_limiter_subtitle">Yükseltilen frekanslar tam ölçeği aştığında bozulmayı önler</string>
+    <string name="equalizer_save_preset">Ön ayar olarak kaydet</string>
+    <string name="equalizer_save_preset_title">Ekolayzır ön ayarını kaydet</string>
+    <string name="equalizer_preset_name_hint">Ön ayar adı</string>
+    <string name="equalizer_custom_presets">Özel ön ayarlar</string>
+    <string name="equalizer_builtin_presets">Yerleşik ön ayarlar</string>
+    <string name="equalizer_rename_preset">Ön ayarı yeniden adlandır</string>
 
     <string name="equalizer_balance">Denge</string>
 

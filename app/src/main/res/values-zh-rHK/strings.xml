@@ -1100,6 +1100,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">前級增益</string>
+    <string name="equalizer_auto_preamp">自動前級增益</string>
+    <string name="equalizer_auto_preamp_subtitle">提升頻段時自動降低餘量以防止削波失真</string>
+    <string name="equalizer_limiter">限幅器</string>
+    <string name="equalizer_limiter_subtitle">當提升後的頻段超過滿刻度時防止輸出失真</string>
+    <string name="equalizer_save_preset">儲存為預設</string>
+    <string name="equalizer_save_preset_title">儲存等化器預設</string>
+    <string name="equalizer_preset_name_hint">預設名稱</string>
+    <string name="equalizer_custom_presets">自訂預設</string>
+    <string name="equalizer_builtin_presets">內建預設</string>
+    <string name="equalizer_rename_preset">重新命名預設</string>
 
     <string name="equalizer_balance">Balance</string>
 

@@ -1,37 +1,39 @@
 package com.music.bitchord.playback
 
+/** A user-saved custom equalizer preset (12 bands + manual preamp). */
+data class CustomEqualizerPreset(
+    val id: String,
+    val name: String,
+    val bandsDb: List<Float>,
+    val preampDb: Float = 0f,
+) {
+    fun matches(bands: List<Float>, preamp: Float): Boolean =
+        bandsDb.size == bands.size &&
+            kotlin.math.abs(preampDb - preamp) < 0.05f &&
+            bandsDb.indices.all { kotlin.math.abs(bandsDb[it] - bands[it]) < 0.05f }
+}
+
 /**
  * The manual tab's starting points, one gain per centre in
- * [EqLayout.MANUAL_BANDS_HZ].
- *
- * Written for this equaliser rather than copied from anyone else's: the seven
- * centres here are not the ten a desktop EQ uses, and the two ends are shelves
- * rather than bells ([FilterKind]), so a borrowed table would not describe the
- * same curve even with the numbers transcribed correctly. They are deliberately
- * modest — nothing reaches the ±12 dB the sliders allow, because a preset is a
- * place to start from and every decibel of boost costs headroom, half of it
- * taken back by [EqCurve.preampDb] and the rest left to [PeakLimiter].
- *
- * [CUSTOM] carries no gains. It is what the tab reports once a slider has been
- * moved, so the row stops naming a preset the bands no longer match.
+ * [EqLayout.MANUAL_BANDS_HZ] (31, 62, 125, 250, 500, 1k, 2k, 4k, 6k, 8k, 12k, 16k Hz).
  */
 enum class EqualizerPreset(vararg val bandsDb: Float) {
-    FLAT(0f, 0f, 0f, 0f, 0f, 0f, 0f),
-    ACOUSTIC(3f, 1.5f, 0f, 1.5f, 2.5f, 2f, 1f),
-    BASS_BOOST(6f, 4f, 1.5f, 0f, 0f, 0f, 0f),
-    BASS_CUT(-6f, -4f, -1.5f, 0f, 0f, 0f, 0f),
-    VOCAL(-3f, -1.5f, 1f, 3.5f, 3f, 1f, -1f),
-    TREBLE_BOOST(0f, 0f, 0f, 0f, 1.5f, 3.5f, 5f),
-    TREBLE_CUT(0f, 0f, 0f, 0f, -1.5f, -3.5f, -5f),
-    LOUDNESS(6f, 3.5f, 0f, -1.5f, -1f, 2f, 5f),
-    SPOKEN_WORD(-5f, -2.5f, 1.5f, 4f, 3.5f, 1.5f, -2f),
-    ELECTRONIC(5f, 3f, -1f, 0f, 1f, 3f, 4f),
-    ROCK(4f, 2.5f, -1f, -1.5f, 1f, 3f, 3.5f),
-    HIP_HOP(6f, 4f, 0.5f, -1f, 0.5f, 2f, 2.5f),
-    JAZZ(3f, 1.5f, 0f, 1f, 1.5f, 2f, 2.5f),
-    CLASSICAL(3f, 2f, 0f, 0f, 1f, 2.5f, 3f),
-    SMALL_SPEAKERS(5f, 4f, 2f, 0.5f, 0f, -1f, -2f),
-    LATE_NIGHT(3f, 1f, 0f, 1.5f, 1f, -1f, -3f),
+    FLAT(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+    ACOUSTIC(3f, 2.5f, 1.5f, 1f, 0f, 1.5f, 2f, 2.5f, 2f, 2f, 1.5f, 1f),
+    BASS_BOOST(6f, 5.5f, 4f, 2.5f, 1f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+    BASS_CUT(-6f, -5.5f, -4f, -2.5f, -1f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+    VOCAL(-3f, -2.5f, -1.5f, 0f, 1.5f, 3.5f, 3.5f, 2.5f, 1.5f, 0.5f, -0.5f, -1f),
+    TREBLE_BOOST(0f, 0f, 0f, 0f, 0f, 0f, 1f, 2f, 3f, 4f, 4.5f, 5f),
+    TREBLE_CUT(0f, 0f, 0f, 0f, 0f, 0f, -1f, -2f, -3f, -4f, -4.5f, -5f),
+    LOUDNESS(6f, 5f, 3.5f, 1.5f, 0f, -1.5f, -1.5f, 0f, 1.5f, 3f, 4f, 5f),
+    SPOKEN_WORD(-5f, -4.5f, -2.5f, 0f, 2f, 4f, 3.5f, 2.5f, 1.5f, 0f, -1.5f, -2.5f),
+    ELECTRONIC(5.5f, 4.5f, 3f, 0.5f, -1f, 0f, 0.5f, 1.5f, 2.5f, 3.5f, 4f, 4f),
+    ROCK(4.5f, 3.5f, 2.5f, 0.5f, -1f, -1.5f, 0f, 1.5f, 2.5f, 3f, 3.5f, 3.5f),
+    HIP_HOP(6f, 5.5f, 4f, 2f, 0f, -1f, 0f, 1f, 2f, 2.5f, 2.5f, 2.5f),
+    JAZZ(3f, 2.5f, 1.5f, 0.5f, 0f, 1f, 1.5f, 1.5f, 2f, 2f, 2.5f, 2.5f),
+    CLASSICAL(3f, 2.5f, 2f, 1f, 0f, 0f, 0.5f, 1.5f, 2f, 2.5f, 3f, 3f),
+    SMALL_SPEAKERS(5f, 4.5f, 4f, 3f, 1.5f, 0.5f, 0f, -0.5f, -1f, -1.5f, -2f, -2f),
+    LATE_NIGHT(3f, 2.5f, 1f, 0.5f, 0f, 1.5f, 1.5f, 0.5f, -0.5f, -1.5f, -2.5f, -3f),
     CUSTOM,
     ;
 

@@ -565,8 +565,20 @@ object AppSettings {
     /** Left/right trim, -1 hard left to +1 hard right. Applies to both tabs. */
     val equalizerBalance = MutableStateFlow(0f)
 
-    /** The manual tab's seven gains, in decibels, low to high. */
+    /** The manual tab's twelve gains, in decibels, low to high. */
     val equalizerBands = MutableStateFlow(EqualizerPreset.FLAT.bands)
+
+    /** Manual preamp trim, -12 dB to +12 dB. */
+    val equalizerPreampDb = MutableStateFlow(0f)
+
+    /** Whether automatic boost headroom compensation is added on top of [equalizerPreampDb]. */
+    val equalizerAutoPreamp = MutableStateFlow(true)
+
+    /** Whether the EQ peak limiter protects against clipping past 0 dBFS. */
+    val equalizerLimiter = MutableStateFlow(true)
+
+    /** User-saved custom equalizer presets (bands + preamp). */
+    val equalizerCustomPresets = MutableStateFlow<List<com.music.bitchord.playback.CustomEqualizerPreset>>(emptyList())
 
     /**
      * Which preset the bands currently are, or [EqualizerPreset.CUSTOM].
@@ -1311,6 +1323,11 @@ object AppSettings {
         equalizerFocused.value = prefs.getBoolean(KEY_EQ_FOCUSED, false)
         equalizerBalance.value = prefs.getFloat(KEY_EQ_BALANCE, 0f).coerceIn(-1f, 1f)
         equalizerBands.value = readEqualizerBands()
+        equalizerPreampDb.value = prefs.getFloat(KEY_EQ_PREAMP_DB, 0f)
+            .coerceIn(-EqLayout.PREAMP_RANGE_DB, EqLayout.PREAMP_RANGE_DB)
+        equalizerAutoPreamp.value = prefs.getBoolean(KEY_EQ_AUTO_PREAMP, true)
+        equalizerLimiter.value = prefs.getBoolean(KEY_EQ_LIMITER, true)
+        equalizerCustomPresets.value = readCustomEqualizerPresets()
         equalizerPreset.value = EqualizerPreset.matching(equalizerBands.value)
         playbackSpeed.value = prefs.getFloat(KEY_SPEED, 1.0f)
         themeMode.value = runCatching {
@@ -1806,42 +1823,136 @@ object AppSettings {
     }
 
     fun setEqualizerBalance(value: Float) {
-        val clamped = value.coerceIn(-1f, 1f)
+        val clamped = if (!value.isFinite()) 0f else value.coerceIn(-1f, 1f)
         equalizerBalance.value = clamped
         prefs.edit().putFloat(KEY_EQ_BALANCE, clamped).apply()
     }
 
-    /**
-     * Writes the manual tab's seven gains, and renames the preset row to suit.
-     *
-     * Stored as text rather than seven keys of their own so that a backup
-     * carries them: [exportPrefs] copies the preference file as it stands, and
-     * one string is one thing to keep in step rather than seven.
-     */
     fun setEqualizerBands(values: List<Float>) {
         val clamped = List(EqLayout.MANUAL_COUNT) {
-            values.getOrElse(it) { 0f }.coerceIn(-EqLayout.MANUAL_RANGE_DB, EqLayout.MANUAL_RANGE_DB)
+            val raw = values.getOrElse(it) { 0f }
+            if (!raw.isFinite()) 0f else raw.coerceIn(-EqLayout.MANUAL_RANGE_DB, EqLayout.MANUAL_RANGE_DB)
         }
         equalizerBands.value = clamped
         equalizerPreset.value = EqualizerPreset.matching(clamped)
         prefs.edit().putString(KEY_EQ_BANDS, clamped.joinToString(",")).apply()
     }
 
-    /** Applies a preset's curve. [EqualizerPreset.CUSTOM] carries none, so it does nothing. */
+    fun setEqualizerPreampDb(value: Float) {
+        val clamped = if (!value.isFinite()) 0f else value.coerceIn(-EqLayout.PREAMP_RANGE_DB, EqLayout.PREAMP_RANGE_DB)
+        equalizerPreampDb.value = clamped
+        prefs.edit().putFloat(KEY_EQ_PREAMP_DB, clamped).apply()
+    }
+
+    fun setEqualizerAutoPreamp(value: Boolean) {
+        equalizerAutoPreamp.value = value
+        prefs.edit().putBoolean(KEY_EQ_AUTO_PREAMP, value).apply()
+    }
+
+    fun setEqualizerLimiter(value: Boolean) {
+        equalizerLimiter.value = value
+        prefs.edit().putBoolean(KEY_EQ_LIMITER, value).apply()
+    }
+
+    /** Applies a built-in preset's curve (and resets manual preamp to 0 dB). */
     fun setEqualizerPreset(preset: EqualizerPreset) {
         if (preset == EqualizerPreset.CUSTOM) return
+        setEqualizerPreampDb(0f)
         setEqualizerBands(preset.bands)
     }
 
+    fun saveCustomEqualizerPreset(name: String, bands: List<Float> = equalizerBands.value, preampDb: Float = equalizerPreampDb.value): com.music.bitchord.playback.CustomEqualizerPreset? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return null
+        val clampedBands = com.music.bitchord.playback.migrateEqualizerBands(bands)
+        val clampedPreamp = preampDb.coerceIn(-EqLayout.PREAMP_RANGE_DB, EqLayout.PREAMP_RANGE_DB)
+        val existing = equalizerCustomPresets.value.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
+        val preset = com.music.bitchord.playback.CustomEqualizerPreset(
+            id = existing?.id ?: "eq_${System.currentTimeMillis()}_${(trimmed.hashCode().toUInt()).toString(36)}",
+            name = trimmed,
+            bandsDb = clampedBands,
+            preampDb = clampedPreamp,
+        )
+        val updated = listOf(preset) + equalizerCustomPresets.value.filterNot { it.id == preset.id }
+        equalizerCustomPresets.value = updated
+        persistCustomEqualizerPresets(updated)
+        return preset
+    }
+
+    fun renameCustomEqualizerPreset(id: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        if (equalizerCustomPresets.value.any { it.id != id && it.name.equals(trimmed, ignoreCase = true) }) return
+        val updated = equalizerCustomPresets.value.map {
+            if (it.id == id) it.copy(name = trimmed) else it
+        }
+        equalizerCustomPresets.value = updated
+        persistCustomEqualizerPresets(updated)
+    }
+
+    fun deleteCustomEqualizerPreset(id: String) {
+        val updated = equalizerCustomPresets.value.filterNot { it.id == id }
+        equalizerCustomPresets.value = updated
+        persistCustomEqualizerPresets(updated)
+    }
+
+    fun applyCustomEqualizerPreset(preset: com.music.bitchord.playback.CustomEqualizerPreset) {
+        setEqualizerPreampDb(preset.preampDb)
+        setEqualizerBands(preset.bandsDb)
+    }
+
     private fun readEqualizerBands(): List<Float> {
-        val stored = prefs.getString(KEY_EQ_BANDS, null)
+        val raw = prefs.getString(KEY_EQ_BANDS, null)
+        val stored = raw
             ?.split(",")
             ?.mapNotNull { it.trim().toFloatOrNull() }
             .orEmpty()
-        // Padded rather than rejected: a backup written by a build with a
-        // different number of bands should restore the ones it does have.
-        return List(EqLayout.MANUAL_COUNT) {
-            stored.getOrElse(it) { 0f }.coerceIn(-EqLayout.MANUAL_RANGE_DB, EqLayout.MANUAL_RANGE_DB)
+        val migrated = com.music.bitchord.playback.migrateEqualizerBands(stored)
+        if (stored.size == EqLayout.LEGACY_7_BANDS_HZ.size && raw != null) {
+            val edit = prefs.edit().putString(KEY_EQ_BANDS, migrated.joinToString(","))
+            if (!prefs.contains(KEY_EQ_BANDS_LEGACY_7)) {
+                edit.putString(KEY_EQ_BANDS_LEGACY_7, raw)
+            }
+            edit.apply()
+        }
+        return migrated
+    }
+
+    private fun readCustomEqualizerPresets(): List<com.music.bitchord.playback.CustomEqualizerPreset> {
+        val raw = prefs.getString(KEY_EQ_CUSTOM_PRESETS, null) ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val id = obj.optString("id", "").takeIf { it.isNotBlank() } ?: continue
+                    val name = obj.optString("name", "").takeIf { it.isNotBlank() } ?: continue
+                    val bandsArr = obj.optJSONArray("bands") ?: continue
+                    val rawBands = List(bandsArr.length()) { idx -> bandsArr.optDouble(idx, 0.0).toFloat() }
+                    val bands = com.music.bitchord.playback.migrateEqualizerBands(rawBands)
+                    val rawPreamp = obj.optDouble("preamp", 0.0).toFloat()
+                    val preamp = if (!rawPreamp.isFinite()) 0f else rawPreamp.coerceIn(-EqLayout.PREAMP_RANGE_DB, EqLayout.PREAMP_RANGE_DB)
+                    add(com.music.bitchord.playback.CustomEqualizerPreset(id, name, bands, preamp))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistCustomEqualizerPresets(list: List<com.music.bitchord.playback.CustomEqualizerPreset>) {
+        if (!this::prefs.isInitialized) return
+        runCatching {
+            val arr = org.json.JSONArray()
+            for (preset in list) {
+                val obj = org.json.JSONObject()
+                obj.put("id", preset.id)
+                obj.put("name", preset.name)
+                obj.put("preamp", preset.preampDb.toDouble())
+                val bandsArr = org.json.JSONArray()
+                preset.bandsDb.forEach { bandsArr.put(it.toDouble()) }
+                obj.put("bands", bandsArr)
+                arr.put(obj)
+            }
+            prefs.edit().putString(KEY_EQ_CUSTOM_PRESETS, arr.toString()).apply()
         }
     }
 
@@ -3176,6 +3287,11 @@ object AppSettings {
     private const val KEY_EQ_FOCUSED = "equalizer_focused"
     private const val KEY_EQ_BALANCE = "equalizer_balance"
     private const val KEY_EQ_BANDS = "equalizer_bands"
+    private const val KEY_EQ_BANDS_LEGACY_7 = "equalizer_bands_legacy_7"
+    private const val KEY_EQ_PREAMP_DB = "equalizer_preamp_db"
+    private const val KEY_EQ_AUTO_PREAMP = "equalizer_auto_preamp"
+    private const val KEY_EQ_LIMITER = "equalizer_limiter"
+    private const val KEY_EQ_CUSTOM_PRESETS = "equalizer_custom_presets"
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_APP_FONT = "app_font"

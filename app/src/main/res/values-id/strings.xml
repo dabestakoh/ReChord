@@ -1101,6 +1101,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">Preamp</string>
+    <string name="equalizer_auto_preamp">Preamp otomatis</string>
+    <string name="equalizer_auto_preamp_subtitle">Turunkan headroom secara otomatis untuk mencegah kliping saat menaikkan pita</string>
+    <string name="equalizer_limiter">Limiter</string>
+    <string name="equalizer_limiter_subtitle">Cegah distorsi keluaran saat frekuensi yang dinaikkan melebihi skala penuh</string>
+    <string name="equalizer_save_preset">Simpan sebagai prasetel</string>
+    <string name="equalizer_save_preset_title">Simpan prasetel ekualiser</string>
+    <string name="equalizer_preset_name_hint">Nama prasetel</string>
+    <string name="equalizer_custom_presets">Prasetel kustom</string>
+    <string name="equalizer_builtin_presets">Prasetel bawaan</string>
+    <string name="equalizer_rename_preset">Ubah nama prasetel</string>
 
     <string name="equalizer_balance">Balance</string>
 

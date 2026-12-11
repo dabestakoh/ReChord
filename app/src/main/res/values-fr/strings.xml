@@ -1123,6 +1123,17 @@
     <string name="equalizer_bands_footer">Déplacer une bande abandonne le préréglage pour faire de la courbe votre propre réglage.</string>
 
     <string name="equalizer_reset">Réinitialiser toutes les bandes</string>
+    <string name="equalizer_preamp">Préampli</string>
+    <string name="equalizer_auto_preamp">Préampli auto</string>
+    <string name="equalizer_auto_preamp_subtitle">Réduit automatiquement la marge pour éviter la saturation lors des gains</string>
+    <string name="equalizer_limiter">Limiteur</string>
+    <string name="equalizer_limiter_subtitle">Empêche la distorsion lorsque les fréquences amplifiées dépassent la pleine échelle</string>
+    <string name="equalizer_save_preset">Enregistrer comme préréglage</string>
+    <string name="equalizer_save_preset_title">Enregistrer le préréglage</string>
+    <string name="equalizer_preset_name_hint">Nom du préréglage</string>
+    <string name="equalizer_custom_presets">Préréglages personnalisés</string>
+    <string name="equalizer_builtin_presets">Préréglages intégrés</string>
+    <string name="equalizer_rename_preset">Renommer le préréglage</string>
 
     <string name="equalizer_balance">Balance</string>
 

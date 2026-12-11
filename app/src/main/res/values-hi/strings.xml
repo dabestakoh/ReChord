@@ -1122,6 +1122,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">प्रीऐम्प</string>
+    <string name="equalizer_auto_preamp">ऑटो प्रीऐम्प</string>
+    <string name="equalizer_auto_preamp_subtitle">बैंड बढ़ाने पर क्लिपिंग रोकने के लिए स्वचालित रूप से स्तर कम करें</string>
+    <string name="equalizer_limiter">लिमिटर</string>
+    <string name="equalizer_limiter_subtitle">बढ़ी हुई फ़्रीक्वेंसी सीमा से अधिक होने पर आउटपुट विरूपण रोकें</string>
+    <string name="equalizer_save_preset">प्रीसेट के रूप में सहेजें</string>
+    <string name="equalizer_save_preset_title">इक्वलाइज़र प्रीसेट सहेजें</string>
+    <string name="equalizer_preset_name_hint">प्रीसेट का नाम</string>
+    <string name="equalizer_custom_presets">कस्टम प्रीसेट</string>
+    <string name="equalizer_builtin_presets">अंतर्निहित प्रीसेट</string>
+    <string name="equalizer_rename_preset">प्रीसेट का नाम बदलें</string>
 
     <string name="equalizer_balance">Balance</string>
 

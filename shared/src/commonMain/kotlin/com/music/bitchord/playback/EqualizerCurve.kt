@@ -32,26 +32,39 @@ class FilterSlot(val kind: FilterKind, val frequencyHz: Float)
  */
 object EqLayout {
 
-    /** The seven centres the manual tab puts a slider under. */
-    val MANUAL_BANDS_HZ = floatArrayOf(60f, 150f, 400f, 1_000f, 2_500f, 6_000f, 14_000f)
+    /** Legacy 7-band centers used before the 12-band upgrade, for acoustic curve migration. */
+    val LEGACY_7_BANDS_HZ = floatArrayOf(60f, 150f, 400f, 1_000f, 2_500f, 6_000f, 14_000f)
 
     /**
-     * Wide enough to overlap its neighbours — the centres are about 1.3 octaves
-     * apart, so a Q near 1 means pushing every slider up lifts the whole band
-     * evenly instead of leaving scallops between them.
+     * Twelve logarithmically spaced centres (~0.82 octaves per step from 31 Hz to 16 kHz)
+     * so adjacent bands sum cleanly without treble pile-up.
      */
-    const val MANUAL_Q = 1.0f
+    val MANUAL_BANDS_HZ = floatArrayOf(
+        31f, 55f, 100f, 175f, 315f, 560f, 1_000f, 1_800f, 3_200f, 5_600f, 10_000f, 16_000f,
+    )
 
-    /** Slots 0..6: the manual tab. */
+    /**
+     * Calibrated bell Q for ~0.82-octave band spacing so setting all 12 sliders equally
+     * yields a flat summed response within ±1.5 dB of the slider value across centers and midpoints.
+     */
+    const val MANUAL_Q = 2.95f
+
+    /** Slightly wider Q on the two bells adjacent to the low/high shelves so shelf corners sum flat. */
+    const val MANUAL_EDGE_BELL_Q = 1.75f
+
+    /** Butterworth Q for the low/high end shelves so they stay flat without resonant overshoot. */
+    const val MANUAL_SHELF_Q = 0.707f
+
+    /** Slots 0..11: the 12-band manual tab. */
     const val MANUAL_FIRST = 0
-    const val MANUAL_COUNT = 7
+    const val MANUAL_COUNT = 12
 
-    /** Slots 7..9: the tone pad's tilt pair and its mid contour. */
-    const val TONE_LOW = 7
-    const val TONE_MID = 8
-    const val TONE_HIGH = 9
+    /** Slots 12..14: the tone pad's tilt pair and its mid contour. */
+    const val TONE_LOW = 12
+    const val TONE_MID = 13
+    const val TONE_HIGH = 14
 
-    const val SLOTS = 10
+    const val SLOTS = 15
 
     val slots: List<FilterSlot> = buildList {
         MANUAL_BANDS_HZ.forEachIndexed { index, hz ->
@@ -67,8 +80,9 @@ object EqLayout {
         add(FilterSlot(FilterKind.HIGH_SHELF, 4_000f))
     }
 
-    /** How far a manual slider travels either way. */
+    /** How far a manual slider or preamp travels either way. */
     const val MANUAL_RANGE_DB = 12f
+    const val PREAMP_RANGE_DB = 12f
 
     /** How far the tone pad travels on each axis, in whole steps. */
     const val TONE_STEPS = 5
@@ -112,16 +126,67 @@ class EqCurve(
     }
 }
 
-/** The seven sliders, as a curve. Slots the tone pad owns stay flat. */
-fun manualCurve(bandsDb: List<Float>): EqCurve {
+private fun sanitizeDb(value: Float, range: Float): Float =
+    if (!value.isFinite()) 0f else value.coerceIn(-range, range)
+
+/**
+ * Log-frequency interpolates a saved curve from legacy 7-band storage (or any shorter/longer
+ * backup) onto [EqLayout.MANUAL_BANDS_HZ] so existing listeners keep their EQ shape intact.
+ */
+fun migrateEqualizerBands(saved: List<Float>): List<Float> {
+    if (saved.isEmpty()) return List(EqLayout.MANUAL_COUNT) { 0f }
+    if (saved.size == EqLayout.MANUAL_COUNT) {
+        return saved.map { sanitizeDb(it, EqLayout.MANUAL_RANGE_DB) }
+    }
+    if (saved.size == EqLayout.LEGACY_7_BANDS_HZ.size) {
+        val cleanSaved = saved.map { sanitizeDb(it, EqLayout.MANUAL_RANGE_DB) }
+        val oldLog = EqLayout.LEGACY_7_BANDS_HZ.map { log10(it.toDouble()) }
+        return EqLayout.MANUAL_BANDS_HZ.map { targetHz ->
+            val x = log10(targetHz.toDouble())
+            val raw = when {
+                x <= oldLog.first() -> cleanSaved.first()
+                x >= oldLog.last() -> cleanSaved.last()
+                else -> {
+                    var i = 0
+                    while (i < oldLog.lastIndex - 1 && x > oldLog[i + 1]) i++
+                    val span = (oldLog[i + 1] - oldLog[i]).coerceAtLeast(1e-6)
+                    val t = ((x - oldLog[i]) / span).toFloat().coerceIn(0f, 1f)
+                    cleanSaved[i] + (cleanSaved[i + 1] - cleanSaved[i]) * t
+                }
+            }
+            val snapped = kotlin.math.round(raw * 2f) / 2f
+            sanitizeDb(snapped, EqLayout.MANUAL_RANGE_DB)
+        }
+    }
+    return List(EqLayout.MANUAL_COUNT) {
+        sanitizeDb(saved.getOrElse(it) { 0f }, EqLayout.MANUAL_RANGE_DB)
+    }
+}
+
+/** The twelve sliders (plus optional manual/auto preamp), as a curve. Tone-pad slots stay flat. */
+fun manualCurve(
+    bandsDb: List<Float>,
+    manualPreampDb: Float = 0f,
+    autoPreamp: Boolean = true,
+): EqCurve {
     val gains = FloatArray(EqLayout.SLOTS)
     val qs = FloatArray(EqLayout.SLOTS) { 0.707f }
     for (band in 0 until EqLayout.MANUAL_COUNT) {
-        gains[EqLayout.MANUAL_FIRST + band] =
-            bandsDb.getOrElse(band) { 0f }.coerceIn(-EqLayout.MANUAL_RANGE_DB, EqLayout.MANUAL_RANGE_DB)
-        qs[EqLayout.MANUAL_FIRST + band] = EqLayout.MANUAL_Q
+        val slot = EqLayout.MANUAL_FIRST + band
+        gains[slot] = sanitizeDb(bandsDb.getOrElse(band) { 0f }, EqLayout.MANUAL_RANGE_DB)
+        qs[slot] = when {
+            EqLayout.slots[slot].kind != FilterKind.BELL -> EqLayout.MANUAL_SHELF_Q
+            band == 1 || band == EqLayout.MANUAL_COUNT - 2 -> EqLayout.MANUAL_EDGE_BELL_Q
+            else -> EqLayout.MANUAL_Q
+        }
     }
-    return EqCurve.of(gains, qs)
+    val userPreamp = sanitizeDb(manualPreampDb, EqLayout.PREAMP_RANGE_DB)
+    val effectivePreamp = if (autoPreamp) {
+        (preampFor(gains, qs) + userPreamp).coerceIn(-EqLayout.PREAMP_RANGE_DB * 2f, EqLayout.PREAMP_RANGE_DB)
+    } else {
+        userPreamp
+    }
+    return EqCurve(gains, qs, effectivePreamp)
 }
 
 /**

@@ -1150,6 +1150,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">Предусилитель</string>
+    <string name="equalizer_auto_preamp">Автопредусилитель</string>
+    <string name="equalizer_auto_preamp_subtitle">Автоматически снижает уровень для защиты от клиппинга при усилении полос</string>
+    <string name="equalizer_limiter">Лимитер</string>
+    <string name="equalizer_limiter_subtitle">Предотвращает искажения при превышении полной шкалы усиленными частотами</string>
+    <string name="equalizer_save_preset">Сохранить как пресет</string>
+    <string name="equalizer_save_preset_title">Сохранить пресет эквалайзера</string>
+    <string name="equalizer_preset_name_hint">Название пресета</string>
+    <string name="equalizer_custom_presets">Пользовательские пресеты</string>
+    <string name="equalizer_builtin_presets">Встроенные пресеты</string>
+    <string name="equalizer_rename_preset">Переименовать пресет</string>
 
     <string name="equalizer_balance">Balance</string>
 

@@ -907,6 +907,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">ปรีแอมป์</string>
+    <string name="equalizer_auto_preamp">ปรีแอมป์อัตโนมัติ</string>
+    <string name="equalizer_auto_preamp_subtitle">ลดระดับเสียงอัตโนมัติเพื่อป้องกันเสียงแตกเมื่อเพิ่มย่านความถี่</string>
+    <string name="equalizer_limiter">ลิมิตเตอร์</string>
+    <string name="equalizer_limiter_subtitle">ป้องกันเสียงเพี้ยนเมื่อความถี่ที่เพิ่มเกินระดับสูงสุด</string>
+    <string name="equalizer_save_preset">บันทึกเป็นพรีเซ็ต</string>
+    <string name="equalizer_save_preset_title">บันทึกพรีเซ็ตอีควอไลเซอร์</string>
+    <string name="equalizer_preset_name_hint">ชื่อพรีเซ็ต</string>
+    <string name="equalizer_custom_presets">พรีเซ็ตที่กำหนดเอง</string>
+    <string name="equalizer_builtin_presets">พรีเซ็ตในตัว</string>
+    <string name="equalizer_rename_preset">เปลี่ยนชื่อพรีเซ็ต</string>
 
     <string name="equalizer_balance">Balance</string>
 

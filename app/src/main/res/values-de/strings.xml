@@ -1122,6 +1122,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">Vorverstärker</string>
+    <string name="equalizer_auto_preamp">Auto-Vorverstärker</string>
+    <string name="equalizer_auto_preamp_subtitle">Senkt automatisch den Pegel, um Übersteuerung beim Anheben zu vermeiden</string>
+    <string name="equalizer_limiter">Limiter</string>
+    <string name="equalizer_limiter_subtitle">Verhindert Verzerrungen, wenn angehobene Frequenzen den Maximalpegel überschreiten</string>
+    <string name="equalizer_save_preset">Als Voreinstellung speichern</string>
+    <string name="equalizer_save_preset_title">Equalizer-Voreinstellung speichern</string>
+    <string name="equalizer_preset_name_hint">Name der Voreinstellung</string>
+    <string name="equalizer_custom_presets">Eigene Voreinstellungen</string>
+    <string name="equalizer_builtin_presets">Integrierte Voreinstellungen</string>
+    <string name="equalizer_rename_preset">Voreinstellung umbenennen</string>
 
     <string name="equalizer_balance">Balance</string>
 

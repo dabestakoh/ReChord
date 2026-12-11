@@ -1061,6 +1061,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">Preamp</string>
+    <string name="equalizer_auto_preamp">Preamp automatico</string>
+    <string name="equalizer_auto_preamp_subtitle">Riduce automaticamente il margine per evitare clipping aumentando le bande</string>
+    <string name="equalizer_limiter">Limitatore</string>
+    <string name="equalizer_limiter_subtitle">Evita distorsioni in uscita quando le frequenze amplificate superano il fondo scala</string>
+    <string name="equalizer_save_preset">Salva come preset</string>
+    <string name="equalizer_save_preset_title">Salva preset equalizzatore</string>
+    <string name="equalizer_preset_name_hint">Nome del preset</string>
+    <string name="equalizer_custom_presets">Preset personalizzati</string>
+    <string name="equalizer_builtin_presets">Preset integrati</string>
+    <string name="equalizer_rename_preset">Rinomina preset</string>
 
     <string name="equalizer_balance">Balance</string>
 

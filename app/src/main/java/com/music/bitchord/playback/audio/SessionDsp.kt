@@ -169,23 +169,13 @@ internal class SessionDsp(
                 AppSettings.equalizerFocused,
                 AppSettings.equalizerBalance,
                 AppSettings.equalizerBands,
+                AppSettings.equalizerPreampDb,
+                AppSettings.equalizerAutoPreamp,
+                AppSettings.equalizerLimiter,
             ) { }.collect { applyEqualizer() }
         }
     }
 
-    /**
-     * Renders the equaliser settings into a curve and hands it to both
-     * processors.
-     *
-     * Both, and not just the audible one, for the reason [applySettings] gives:
-     * the idle player is the one the next transition starts a song on, and a
-     * blend whose two halves were equalised differently would sweep the curve in
-     * over the crossfade.
-     *
-     * The curve is built here rather than in the processor because working out
-     * the make-up attenuation walks the whole response ([EqCurve]), and the
-     * audio thread is the one place that must not do that.
-     */
     fun applyEqualizer() {
         val enabled = AppSettings.equalizerEnabled.value
         val curve = when (AppSettings.equalizerMode.value) {
@@ -194,9 +184,16 @@ internal class SessionDsp(
                 y = AppSettings.equalizerToneY.value,
                 focused = AppSettings.equalizerFocused.value,
             )
-            EqualizerMode.MANUAL -> manualCurve(AppSettings.equalizerBands.value)
+            EqualizerMode.MANUAL -> manualCurve(
+                bandsDb = AppSettings.equalizerBands.value,
+                manualPreampDb = AppSettings.equalizerPreampDb.value,
+                autoPreamp = AppSettings.equalizerAutoPreamp.value,
+            )
         }
         val balance = AppSettings.equalizerBalance.value
+        val limiter = AppSettings.equalizerLimiter.value
+        first.equalizer.limiterEnabled = limiter
+        second.equalizer.limiterEnabled = limiter
         first.equalizer.setTuning(enabled, curve, balance)
         second.equalizer.setTuning(enabled, curve, balance)
     }

@@ -98,6 +98,10 @@ class EqualizerProcessor : BaseAudioProcessor() {
 
     private val limiter = PeakLimiter()
 
+    /** Whether peak limiting is engaged when the equaliser is shaping the signal. */
+    @Volatile
+    var limiterEnabled: Boolean = true
+
     /**
      * Whether the last float block came out altered. Read by [DspChain] on the
      * audio thread to keep the end-of-chain limiter engaged for as long as
@@ -254,7 +258,9 @@ class EqualizerProcessor : BaseAudioProcessor() {
                     frame[channel] = sample
                     if (abs(sample) > peak) peak = abs(sample)
                 }
-                val gain = limiter.gainFor(peak)
+                // Feed 0f when limiter is switched off so PeakLimiter releases smoothly
+                // to unity gain without a single-sample click or stale gain on re-enable.
+                val gain = limiter.gainFor(if (limiterEnabled) peak else 0f)
                 for (channel in 0 until channelCount) {
                     outputBuffer.putShort(PcmBoundary.clamp16FromFloat(frame[channel] * gain))
                 }

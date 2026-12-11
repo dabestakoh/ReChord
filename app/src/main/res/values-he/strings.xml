@@ -1127,6 +1127,17 @@
     <string name="equalizer_bands_footer">Moving a band leaves the preset behind and the curve becomes your own.</string>
 
     <string name="equalizer_reset">Reset all bands</string>
+    <string name="equalizer_preamp">קדם-מגבר</string>
+    <string name="equalizer_auto_preamp">קדם-מגבר אוטומטי</string>
+    <string name="equalizer_auto_preamp_subtitle">מנמיך אוטומטית את העוצמה למניעת עיוות בעת הגברת תדרים</string>
+    <string name="equalizer_limiter">מגביל עוצמה</string>
+    <string name="equalizer_limiter_subtitle">מונע עיוות כאשר תדרים מוגברים חורגים מהטווח המלא</string>
+    <string name="equalizer_save_preset">שמור כקביעה מוגדרת מראש</string>
+    <string name="equalizer_save_preset_title">שמירת קביעת אקולייזר</string>
+    <string name="equalizer_preset_name_hint">שם הקביעה</string>
+    <string name="equalizer_custom_presets">קביעות מותאמות אישית</string>
+    <string name="equalizer_builtin_presets">קביעות מובנות</string>
+    <string name="equalizer_rename_preset">שנה שם קביעה</string>
 
     <string name="equalizer_balance">Balance</string>
 

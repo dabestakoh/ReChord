@@ -302,6 +302,17 @@
     <string name="equalizer_bands">음역대</string>
     <string name="equalizer_bands_footer">음역대를 조정하면 프리셋은 그대로 남겨 두고 맞춤 설정을 시작합니다.</string>
     <string name="equalizer_reset">모든 음역대 초기화</string>
+    <string name="equalizer_preamp">프리앰프</string>
+    <string name="equalizer_auto_preamp">자동 프리앰프</string>
+    <string name="equalizer_auto_preamp_subtitle">밴드를 높일 때 클리핑을 방지하도록 자동으로 헤드룸을 낮춥니다</string>
+    <string name="equalizer_limiter">리미터</string>
+    <string name="equalizer_limiter_subtitle">증폭된 주파수가 최대 출력을 초과할 때 왜곡을 방지합니다</string>
+    <string name="equalizer_save_preset">프리셋으로 저장</string>
+    <string name="equalizer_save_preset_title">이퀄라이저 프리셋 저장</string>
+    <string name="equalizer_preset_name_hint">프리셋 이름</string>
+    <string name="equalizer_custom_presets">사용자 지정 프리셋</string>
+    <string name="equalizer_builtin_presets">기본 프리셋</string>
+    <string name="equalizer_rename_preset">프리셋 이름 변경</string>
     <string name="equalizer_balance">균형</string>
     <string name="equalizer_balance_left">좌</string>
     <string name="equalizer_balance_right">우</string>
