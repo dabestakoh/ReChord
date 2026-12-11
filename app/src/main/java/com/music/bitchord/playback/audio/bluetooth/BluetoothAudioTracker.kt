@@ -342,23 +342,28 @@ class BluetoothAudioTracker(private val context: Context) {
         val bitsMask = codecConfig.bitsPerSample
         val codecSpecific1 = codecConfig.codecSpecific1
 
-        // API 35's extended type is the only public place a vendor codec —
-        // LHDC, aptX Adaptive/Lossless — is named; the classic codecType has
-        // no constant for any of them.
+        // API 35's extended type is the primary public place a vendor codec —
+        // LHDC, Samsung SSC, aptX Adaptive/Lossless — is named; the classic
+        // codecType has no AOSP constant for any of them.
         val extendedName = if (Build.VERSION.SDK_INT >= 35) {
-            runCatching { codecConfig.extendedCodecType?.codecName }.getOrNull()?.takeIf { it.isNotBlank() }
+            runCatching { codecConfig.extendedCodecType?.codecName }.getOrNull()
         } else {
             null
         }
-        val codecName: String = extendedName ?: try {
-            val nameMethod = codecConfig.javaClass.getMethod("getCodecName")
-            (nameMethod.invoke(codecConfig) as? String)?.takeIf { it.isNotBlank() }
-        } catch (_: Throwable) {
+        val extendedCodecId = if (Build.VERSION.SDK_INT >= 35) {
+            runCatching { codecConfig.extendedCodecType?.codecId }.getOrNull()
+        } else {
             null
-        } ?: mapCodecType(codecType)
-
+        }
         val sampleRateHz = mapSampleRate(sampleRateMask)
         val bitDepth = mapBitDepth(bitsMask)
+        val codecName = resolveCodecName(
+            codecConfig = codecConfig,
+            codecType = codecType,
+            extendedName = extendedName,
+            extendedCodecId = extendedCodecId,
+            sampleRateHz = sampleRateHz,
+        )
         val mode = when (codecType) {
             SOURCE_CODEC_TYPE_LDAC -> parseLdacQualityMode(codecSpecific1)
             else -> null
@@ -408,15 +413,15 @@ class BluetoothAudioTracker(private val context: Context) {
             0L
         }
 
-        val codecName = try {
-            val nameMethod = clazz.getMethod("getCodecName")
-            (nameMethod.invoke(codecConfig) as? String)?.takeIf { it.isNotBlank() }
-        } catch (_: Throwable) {
-            null
-        } ?: mapCodecType(codecType)
-
         val sampleRateHz = mapSampleRate(sampleRateMask)
         val bitDepth = mapBitDepth(bitsMask)
+        val codecName = resolveCodecName(
+            codecConfig = codecConfig,
+            codecType = codecType,
+            extendedName = null,
+            extendedCodecId = null,
+            sampleRateHz = sampleRateHz,
+        )
         val mode = when (codecType) {
             SOURCE_CODEC_TYPE_LDAC -> parseLdacQualityMode(codecSpecific1)
             else -> null
@@ -459,6 +464,172 @@ class BluetoothAudioTracker(private val context: Context) {
             SOURCE_CODEC_TYPE_LC3 -> "LC3"
             SOURCE_CODEC_TYPE_OPUS -> "Opus"
             else -> if (type > 6) "Vendor Codec ($type)" else "Unknown"
+        }
+
+        private val CODEC_NAME_IN_TO_STRING = Regex(
+            pattern = """(?:^|[{,(\[\s])(?:m?[Cc]odecName)\s*[:=]\s*([^,})\]]+)""",
+        )
+
+        private val PLACEHOLDER_CODEC_NAMES = setOf(
+            "UNKNOWN",
+            "UNKNOWN CODEC",
+            "INVALID",
+            "INVALID CODEC",
+            "NONE",
+            "OPTIONAL",
+            "VENDOR",
+            "DEFAULT",
+        )
+
+        private val OEM_CODEC_TYPE_NAMES: Map<Int, String> by lazy {
+            runCatching {
+                val clazz = Class.forName("android.bluetooth.BluetoothCodecConfig")
+                val map = HashMap<Int, String>()
+                for (field in clazz.declaredFields.sortedBy { it.name }) {
+                    if (!java.lang.reflect.Modifier.isStatic(field.modifiers)) continue
+                    if (field.type != Int::class.javaPrimitiveType) continue
+                    val fieldName = field.name
+                    if (!fieldName.startsWith("SOURCE_CODEC_TYPE_")) continue
+                    val normalized = normalizeCodecFieldName(fieldName) ?: continue
+                    val value = runCatching {
+                        field.isAccessible = true
+                        field.getInt(null)
+                    }.getOrNull() ?: continue
+                    if (value > SOURCE_CODEC_TYPE_OPUS && value !in map) {
+                        map[value] = normalized
+                    }
+                }
+                map
+            }.getOrDefault(emptyMap())
+        }
+
+        internal fun resolveCodecName(
+            codecConfig: Any,
+            codecType: Int,
+            extendedName: String?,
+            extendedCodecId: Long?,
+            sampleRateHz: Int?,
+            oemTypeNames: Map<Int, String> = OEM_CODEC_TYPE_NAMES,
+        ): String {
+            val clazz = codecConfig.javaClass
+            val raw = sanitizeCodecName(extendedName)
+                ?: extendedCodecId?.let(::mapExtendedCodecId)
+                ?: sanitizeCodecName(
+                    runCatching { clazz.getMethod("getCodecName").invoke(codecConfig) as? String }.getOrNull(),
+                )
+                ?: sanitizeCodecName(
+                    runCatching {
+                        clazz.getMethod("getCodecName", Int::class.javaPrimitiveType).invoke(null, codecType) as? String
+                    }.getOrNull(),
+                )
+                ?: parseCodecNameFromToString(runCatching { codecConfig.toString() }.getOrNull())
+                ?: oemTypeNames[codecType]
+                ?: mapCodecType(codecType)
+            return formatDisplayCodecName(raw, sampleRateHz)
+        }
+
+        internal fun sanitizeCodecName(raw: String?): String? {
+            val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val upper = trimmed.uppercase(java.util.Locale.ROOT)
+            if (upper in PLACEHOLDER_CODEC_NAMES) return null
+            if (upper.startsWith("UNKNOWN") || upper.startsWith("INVALID") || upper.startsWith("VENDOR CODEC")) {
+                return null
+            }
+            if (trimmed.all { it.isDigit() || it == '-' }) return null
+            return trimmed
+        }
+
+        internal fun parseCodecNameFromToString(text: String?): String? {
+            if (text.isNullOrBlank()) return null
+            return CODEC_NAME_IN_TO_STRING.findAll(text)
+                .firstNotNullOfOrNull { sanitizeCodecName(it.groupValues[1]) }
+        }
+
+        /**
+         * Decodes standardized 64-bit Bluetooth A2DP vendor codec IDs exposed by
+         * Android 15+ `BluetoothCodecType.getCodecId()`:
+         * - bits 0..7 = 0xFF (vendor codec)
+         * - bits 8..23 = 16-bit Bluetooth SIG Company ID
+         * - bits 24..39 = 16-bit vendor-defined codec ID
+         */
+        internal fun mapExtendedCodecId(codecId: Long): String? {
+            val baseType = (codecId and 0xFFL).toInt()
+            if (baseType != 0xFF) return null
+            val companyId = ((codecId ushr 8) and 0xFFFFL).toInt()
+            val vendorCodecId = ((codecId ushr 24) and 0xFFFFL).toInt()
+            return when (companyId) {
+                0x053A -> when (vendorCodecId) { // Savitech
+                    0x4C35 -> "LHDC V5"
+                    0x4C34 -> "LHDC V4"
+                    0x4C33 -> "LHDC V3"
+                    0x4C32 -> "LHDC V2"
+                    0x4C31 -> "LHDC V1"
+                    0x4C4C -> "LLAC"
+                    else -> "LHDC"
+                }
+                0x0075 -> "SSC" // Samsung Electronics
+                0x012D -> if (vendorCodecId == 0x00AA) "LDAC" else null // Sony
+                0x00D7 -> when (vendorCodecId) { // Qualcomm Technologies
+                    0x0024 -> "aptX HD"
+                    0x00AD -> "aptX Adaptive"
+                    else -> null
+                }
+                0x000A -> when (vendorCodecId) { // Qualcomm / CSR
+                    0x0002 -> "aptX TWS+"
+                    else -> null
+                }
+                0x004F -> if (vendorCodecId == 0x0001) "aptX" else null // APT Licensing
+                else -> null
+            }
+        }
+
+        internal fun normalizeCodecFieldName(fieldName: String): String? {
+            val suffix = fieldName.removePrefix("SOURCE_CODEC_TYPE_").uppercase(java.util.Locale.ROOT)
+            if (suffix.isEmpty() || suffix in setOf("INVALID", "DEFAULT", "MAX", "COUNT", "UNKNOWN", "OPTIONAL")) {
+                return null
+            }
+            return when (suffix) {
+                "SBC" -> "SBC"
+                "AAC" -> "AAC"
+                "APTX" -> "aptX"
+                "APTX_HD" -> "aptX HD"
+                "APTX_ADAPTIVE" -> "aptX Adaptive"
+                "APTX_LOSSLESS" -> "aptX Lossless"
+                "APTX_TWSP", "APTX_TWS" -> "aptX TWS+"
+                "LDAC" -> "LDAC"
+                "LC3" -> "LC3"
+                "OPUS" -> "Opus"
+                "LHDCV5", "LHDC_V5", "LHDC5" -> "LHDC V5"
+                "LHDCV4", "LHDC_V4", "LHDC4" -> "LHDC V4"
+                "LHDCV3", "LHDC_V3", "LHDC3" -> "LHDC V3"
+                "LHDCV2", "LHDC_V2", "LHDC2" -> "LHDC V2"
+                "LHDCV1", "LHDC_V1", "LHDC1" -> "LHDC V1"
+                "LHDC" -> "LHDC"
+                "LLAC" -> "LLAC"
+                "SSC_UHQ", "SCALABLE_UHQ" -> "SSC UHQ"
+                "SSC", "SCALABLE", "SAMSUNG", "SEAMLESS", "SAMSUNG_SCALABLE", "SAMSUNG_SEAMLESS" -> "SSC"
+                else -> suffix.replace('_', ' ')
+            }
+        }
+
+        internal fun formatDisplayCodecName(name: String, sampleRateHz: Int?): String {
+            val normalized = when (name.trim().uppercase(java.util.Locale.ROOT)) {
+                "LHDCV5", "LHDC_V5", "LHDC5" -> "LHDC V5"
+                "LHDCV4", "LHDC_V4", "LHDC4" -> "LHDC V4"
+                "LHDCV3", "LHDC_V3", "LHDC3" -> "LHDC V3"
+                "LHDCV2", "LHDC_V2", "LHDC2" -> "LHDC V2"
+                "LHDCV1", "LHDC_V1", "LHDC1" -> "LHDC V1"
+                "SCALABLE", "SAMSUNG SCALABLE", "SAMSUNG SEAMLESS" -> "SSC"
+                else -> name.trim()
+            }
+            val upper = normalized.uppercase(java.util.Locale.ROOT)
+            val isSamsungSsc = upper == "SSC" ||
+                ("SAMSUNG" in upper && ("SEAMLESS" in upper || "SCALABLE" in upper || "SSC" in upper))
+            return if (isSamsungSsc && "UHQ" !in upper && sampleRateHz != null && sampleRateHz >= 88_200) {
+                "SSC UHQ"
+            } else {
+                normalized
+            }
         }
 
         fun mapSampleRate(mask: Int): Int? = when {
