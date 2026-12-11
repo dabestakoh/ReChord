@@ -1,9 +1,12 @@
 package com.music.bitchord.playback.library
 
 import android.content.Context
+import androidx.core.app.NotificationManagerCompat
+import com.music.bitchord.playback.ControllerAccess
 import com.music.bitchord.playback.LastPlayed
+import com.music.bitchord.playback.TRANSPORT_ONLY_PLAYER_COMMANDS
+import com.music.bitchord.playback.resolveControllerAccess
 import com.music.bitchord.playback.safeCurrentIndex
-import com.music.bitchord.playback.isControllerAllowed
 import android.os.Bundle
 import android.util.LruCache
 import androidx.media3.common.MediaItem
@@ -154,15 +157,26 @@ internal class LibraryCallback(
         session: MediaSession,
         controller: MediaSession.ControllerInfo,
     ): MediaSession.ConnectionResult {
-        if (!isControllerAllowed(
-                packageName = controller.packageName,
-                ownPackage = context.packageName,
-                trusted = controller.isTrusted,
-                automotive = session.isAutomotiveController(controller),
-                autoCompanion = session.isAutoCompanionController(controller),
-            )
-        ) {
-            return MediaSession.ConnectionResult.reject()
+        val access = resolveControllerAccess(
+            packageName = controller.packageName,
+            ownPackage = context.packageName,
+            trusted = controller.isTrusted,
+            mediaNotification = session.isMediaNotificationController(controller),
+            automotive = session.isAutomotiveController(controller),
+            autoCompanion = session.isAutoCompanionController(controller),
+            notificationListener = runCatching {
+                controller.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
+            }.getOrDefault(false),
+        )
+        when (access) {
+            ControllerAccess.REJECT -> return MediaSession.ConnectionResult.reject()
+            ControllerAccess.TRANSPORT_ONLY -> {
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailablePlayerCommands(TRANSPORT_ONLY_PLAYER_COMMANDS)
+                    .setAvailableSessionCommands(androidx.media3.session.SessionCommands.EMPTY)
+                    .build()
+            }
+            ControllerAccess.FULL -> Unit
         }
         val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
             .buildUpon()

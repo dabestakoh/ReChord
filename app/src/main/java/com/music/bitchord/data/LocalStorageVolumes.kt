@@ -71,7 +71,7 @@ object LocalStorageVolumes {
             if (dir == null || !dir.exists() || !dir.isDirectory) return
             val canonical = runCatching { dir.canonicalPath }.getOrNull() ?: dir.absolutePath
             val normalized = canonical.trimEnd('/').ifEmpty { "/" }
-            val readable = dir.canRead() && (dir.list() != null || isPrimary)
+            val readable = dir.canRead() && dir.list() != null
             val existing = byCanonical[normalized]
             if (existing != null) {
                 if (!existing.isReadable && readable) {
@@ -159,12 +159,14 @@ object LocalStorageVolumes {
     }
 
     /**
-     * Whether direct legacy / external filesystem scanning should run alongside
+     * Whether direct legacy / filesystem scanning should run alongside
      * MediaStore and SAF.
      *
      * In [LocalLegacyScanMode.AUTO]: enables automatically on Android <= 9,
-     * Android 10 when legacy storage is active, whenever any readable external
-     * SD/USB volume is detected, or when the system SAF folder picker is absent.
+     * Android 10 when legacy storage is active, Android 11+ when All-Files access
+     * is granted or any storage volume (internal or SD/USB) is directly listable
+     * so lossless FLAC/ALAC/DSD files missed by MediaStore are still discovered,
+     * or when the system SAF folder picker is absent.
      */
     fun shouldUseLegacyScan(context: Context, mode: LocalLegacyScanMode): Boolean = when (mode) {
         LocalLegacyScanMode.ENABLED -> true
@@ -172,7 +174,9 @@ object LocalStorageVolumes {
         LocalLegacyScanMode.AUTO -> {
             val isLegacyApi = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
                 (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && Environment.isExternalStorageLegacy())
-            isLegacyApi || readableExternalVolumes(context).isNotEmpty() || !isSafFolderPickerAvailable(context)
+            val hasAllFilesAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+            val hasReadableVolume = detectVolumes(context).any { it.isReadable }
+            isLegacyApi || hasAllFilesAccess || hasReadableVolume || !isSafFolderPickerAvailable(context)
         }
     }
 

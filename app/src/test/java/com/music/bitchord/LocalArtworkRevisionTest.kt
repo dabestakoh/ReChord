@@ -32,5 +32,6 @@ class LocalArtworkRevisionTest {
 
         assertNotEquals(original, replaced)
         assertEquals(original, localArtworkRevisionToken(1_000L, 8_000L, listOf("cover.jpg:10:20")))
+        assertEquals("r3:", original.substring(0, 3))
     }
 }

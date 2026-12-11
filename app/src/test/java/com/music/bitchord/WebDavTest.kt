@@ -135,6 +135,11 @@ class WebDavTest {
                 "Basic dXNlcjpwYXNz",
                 WebDavCoilAuth.authHeaderFor("https://cloud.example.com/Music/Album/cover.jpg"),
             )
+            // Coil 3 maps String URLs to coil3.Uri before running interceptors/fetchers.
+            assertEquals(
+                "Basic dXNlcjpwYXNz",
+                WebDavCoilAuth.authHeaderFor(coil3.Uri("https://cloud.example.com/Music/Album/cover.jpg")),
+            )
             // Anything else passes through untouched.
             assertNull(WebDavCoilAuth.authHeaderFor("https://other.example.com/cover.jpg"))
             assertNull(WebDavCoilAuth.authHeaderFor("not a url"))

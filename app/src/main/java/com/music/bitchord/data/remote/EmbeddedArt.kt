@@ -256,7 +256,7 @@ object EmbeddedArt {
 
     private data class Box(val start: Long, val end: Long)
 
-    private fun boxHeader(cursor: Cursor, at: Long): Triple<String, Long, Long>? {
+    private fun boxHeader(cursor: Cursor, at: Long, until: Long): Triple<String, Long, Long>? {
         cursor.seek(at)
         val head = cursor.bytes(8)
         if (head.size < 8) return null
@@ -270,21 +270,26 @@ object EmbeddedArt {
             headerLen = 16L
             if (size < headerLen) return null
         } else if (size == 0L) {
-            // To the end of the file — bounded like any other walk.
-            size = MAX_WALK_BYTES.toLong()
+            // To the end of the parent/file — bounded like any other walk.
+            size = (until - at).coerceAtMost(MAX_WALK_BYTES.toLong())
         }
-        if (size < headerLen || size > MAX_WALK_BYTES * 4) return null
-        return Triple(type, at + headerLen, at + size)
+        // Allow skipping large media payload boxes (`mdat`) when seeking to a trailing
+        // `moov` box (common in lossless ALAC/M4A files) without reading their bytes.
+        if (size < headerLen) return null
+        if (type != "mdat" && size > MAX_WALK_BYTES * 4L) return null
+        val end = at + size
+        if (end < at || end > until) return null
+        return Triple(type, at + headerLen, end)
     }
 
     private fun findBox(cursor: Cursor, from: Long, until: Long, want: Set<String>, depth: Int): Box? {
         if (depth > 8 || from >= until) return null
         var at = from
-        var walked = 0L
-        while (at + 8 <= until && walked < MAX_WALK_BYTES) {
-            val (type, payloadStart, payloadEnd) = boxHeader(cursor, at) ?: return null
+        var boxes = 0
+        while (at + 8 <= until && boxes < 256) {
+            val (type, payloadStart, payloadEnd) = boxHeader(cursor, at, until) ?: return null
             if (type in want) return Box(payloadStart, payloadEnd)
-            walked += payloadEnd - at
+            boxes++
             at = payloadEnd
         }
         return null

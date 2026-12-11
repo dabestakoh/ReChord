@@ -833,6 +833,9 @@ class PlaybackService : MediaLibraryService() {
         override val context: Context
             get() = this@PlaybackService
 
+        override val scope: CoroutineScope
+            get() = this@PlaybackService.scope
+
         override val player: ExoPlayer?
             get() = this@PlaybackService.player
         override val sessionPlayer: Player?

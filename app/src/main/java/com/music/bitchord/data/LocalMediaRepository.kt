@@ -707,11 +707,14 @@ object LocalMediaRepository {
         // duration gates filter non-music accurately without dropping real songs.
         val selection = if (filterNonMusic) {
             buildString {
-                append("${MediaStore.Audio.Media.IS_ALARM} = 0")
-                append(" AND ${MediaStore.Audio.Media.IS_NOTIFICATION} = 0")
-                append(" AND ${MediaStore.Audio.Media.IS_RINGTONE} = 0")
+                // Guard every MediaStore boolean flag with `OR <col> IS NULL`: SQLite evaluates
+                // `NULL = 0` as UNKNOWN (false), which silently drops FLAC/lossless rows on OEMs
+                // whose MediaScanner leaves IS_ALARM/IS_NOTIFICATION/IS_RINGTONE/IS_PODCAST NULL.
+                append("(${MediaStore.Audio.Media.IS_ALARM} = 0 OR ${MediaStore.Audio.Media.IS_ALARM} IS NULL)")
+                append(" AND (${MediaStore.Audio.Media.IS_NOTIFICATION} = 0 OR ${MediaStore.Audio.Media.IS_NOTIFICATION} IS NULL)")
+                append(" AND (${MediaStore.Audio.Media.IS_RINGTONE} = 0 OR ${MediaStore.Audio.Media.IS_RINGTONE} IS NULL)")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    append(" AND ${MediaStore.Audio.Media.IS_PODCAST} = 0")
+                    append(" AND (${MediaStore.Audio.Media.IS_PODCAST} = 0 OR ${MediaStore.Audio.Media.IS_PODCAST} IS NULL)")
                 }
                 if (minDurationMs > 0L) {
                     append(
