@@ -884,6 +884,41 @@ class SourcesTest {
         }
     }
 
+    @Test
+    fun `force Dolby Atmos bypasses device decoder check and enables Atmos preference`() {
+        DeviceCodecs.forced = false
+        AppSettings.dolbyAtmos.value = false
+        AppSettings.forceDolbyAtmos.value = true
+        try {
+            assertTrue(DeviceCodecs.playsDolbyAtmos)
+            assertTrue(DeviceCodecs.atmosWanted)
+            val prevMode = AppSettings.bitPerfectMode.value
+            try {
+                AppSettings.bitPerfectMode.value = com.music.bitchord.data.settings.BitPerfectMode.USB_DIRECT
+                assertEquals(
+                    com.music.bitchord.data.settings.BitPerfectMode.OFF,
+                    AppSettings.effectiveBitPerfectMode(),
+                )
+            } finally {
+                AppSettings.bitPerfectMode.value = prevMode
+            }
+            val target = TrackMatcher.Target("Gehra Hua", "Shashwat Sachdev", durationSec = 362)
+            val stereo = song("Gehra Hua", "Shashwat Sachdev", duration = "6:02")
+                .copy(sourceQuality = ModuleSource.LOSSLESS)
+            val atmos = song("Gehra Hua", "Shashwat Sachdev", duration = "6:02")
+                .copy(sourceQuality = ModuleSource.DOLBY)
+
+            assertEquals(
+                listOf(atmos, stereo),
+                SourceResolver.preferred(listOf(stereo, atmos), target, wantsLossless = true),
+            )
+        } finally {
+            DeviceCodecs.forced = null
+            AppSettings.forceDolbyAtmos.value = false
+            AppSettings.dolbyAtmos.value = true
+        }
+    }
+
     // ---- Deciding whether an upgrade is worth the seam -----------------------
 
     /**

@@ -892,6 +892,8 @@
     <string name="dolby_atmos_subtitle">Odtwarza bardziej wciągający dźwięk przestrzenny, jeśli jest dostępny.</string>
 
     <string name="dolby_atmos_unavailable">To urządzenie nie obsługuje Atmos, utwory będą odtwarzane w wersji standardowej</string>
+    <string name="force_dolby_atmos">Wymuś Dolby Atmos</string>
+    <string name="force_dolby_atmos_subtitle">Pomiń sprawdzanie urządzenia, zastąp Bit-Perfect USB i żądaj Atmos z dodatków</string>
 
     <string name="export_compatible_downloads">Eksportuj zgodne pobrane pliki</string>
     <string name="sync_downloaded_playlists">Aktualizuj playlisty</string>

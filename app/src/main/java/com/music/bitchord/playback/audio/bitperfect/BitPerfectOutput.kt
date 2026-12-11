@@ -399,8 +399,10 @@ internal object BitPerfectOutput {
         isCarProjection = isCarProjection,
     )
 
+    private fun effectiveConfiguredMode(): BitPerfectMode = AppSettings.effectiveBitPerfectMode()
+
     private fun resolveEffectiveMode(context: Context, audio: AudioManager?): BitPerfectMode {
-        val configuredMode = AppSettings.bitPerfectMode.value
+        val configuredMode = effectiveConfiguredMode()
         if (configuredMode == BitPerfectMode.OFF) return BitPerfectMode.OFF
         val hasDirect = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null
         val hasAndroidUsb = Build.VERSION.SDK_INT >= 34 && audio?.let(MixerTransport::usbDevice) != null
@@ -815,7 +817,7 @@ internal object BitPerfectOutput {
     )
 
     private fun settingsSnapshot() = SettingsSnapshot(
-        mode = AppSettings.bitPerfectMode.value,
+        mode = effectiveConfiguredMode(),
         wiredDriver = AppSettings.wiredHiResDriver.value,
         convert = AppSettings.convertForLimitedDac.value,
     )
@@ -1136,7 +1138,7 @@ internal object BitPerfectOutput {
         if (held || (owner != null && owner !== requester) ||
             (openingRequester != null && openingRequester !== requester)
         ) return false
-        if (AppSettings.bitPerfectMode.value == BitPerfectMode.OFF) {
+        if (effectiveConfiguredMode() == BitPerfectMode.OFF) {
             effectiveMode = BitPerfectMode.OFF
             return false
         }
@@ -1197,7 +1199,7 @@ internal object BitPerfectOutput {
             OutputDiagnostics.recordOnce(
                 OutputDiagnostics.normalWithDacLine(
                     reason = reason,
-                    configured = AppSettings.bitPerfectMode.value.name,
+                    configured = effectiveConfiguredMode().name,
                     effective = (plan?.mode ?: effectiveMode).name,
                     picked = AudioRouting.selectedKind?.name ?: "none",
                     newest = AudioRouting.newestKind?.name ?: "none",
@@ -2464,7 +2466,7 @@ internal object BitPerfectOutput {
     @Synchronized
     private fun reportNormalOutput(context: Context, format: StreamFormat) {
         val audio = context.getSystemService(AudioManager::class.java) ?: return
-        if (AppSettings.bitPerfectMode.value == BitPerfectMode.OFF || owner != null || _status.value.active) return
+        if (effectiveConfiguredMode() == BitPerfectMode.OFF || owner != null || _status.value.active) return
         val inputs = routingInputs(context, audio, format)
         val plan = plan(context, inputs)
         if (plan.mode == BitPerfectMode.OFF) return

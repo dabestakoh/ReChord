@@ -137,7 +137,7 @@ internal object UsbDirectDevices {
                     // When Direct USB is active without permission yet, schedule a debounced prompt
                     // fallback in case Android 14-17 does not launch UsbAttachActivity on a hot-swap.
                     onChanged?.invoke()
-                    if (AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT &&
+                    if (AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT &&
                         manager(context)?.hasPermission(device) != true
                     ) {
                         schedulePermissionRequest(context)
@@ -229,14 +229,14 @@ internal object UsbDirectDevices {
      */
     @Synchronized
     fun schedulePermissionRequest(context: Context, delayMs: Long? = null) {
-        if (AppSettings.bitPerfectMode.value != BitPerfectMode.USB_DIRECT) return
+        if (AppSettings.effectiveBitPerfectMode() != BitPerfectMode.USB_DIRECT) return
         if (pendingPrompt != null) return
         val app = context.applicationContext
         val wasForeground = currentForegroundActivity() != null
         val waitMs = delayMs ?: if (attachPromptEnabled) ATTACH_ACTIVITY_FALLBACK_MS else RESUME_PROMPT_GRACE_MS
         val task = Runnable {
             synchronized(this@UsbDirectDevices) { pendingPrompt = null }
-            if (AppSettings.bitPerfectMode.value != BitPerfectMode.USB_DIRECT) return@Runnable
+            if (AppSettings.effectiveBitPerfectMode() != BitPerfectMode.USB_DIRECT) return@Runnable
             val foreground = currentForegroundActivity()
             // If we were in the foreground when the DAC attached and our Activity just paused,
             // Android's own system USB attach dialog is already on top; avoid stacking a second one.
@@ -350,7 +350,7 @@ internal object UsbDirectDevices {
      * background-service dialog restrictions without touching MainActivity.
      */
     fun installForegroundPrompt(app: Application) {
-        val direct = AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT
+        val direct = AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT
         setAttachPromptEnabled(app, direct)
         app.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
@@ -359,7 +359,7 @@ internal object UsbDirectDevices {
                     synchronized(this@UsbDirectDevices) {
                         resumedActivityRef = WeakReference(activity)
                     }
-                    val isDirect = AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT
+                    val isDirect = AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT
                     setAttachPromptEnabled(activity, isDirect)
                     if (isDirect) {
                         init(activity)

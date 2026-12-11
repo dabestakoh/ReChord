@@ -517,6 +517,13 @@ object AppSettings {
      */
     val dolbyAtmos = MutableStateFlow(true)
 
+    /**
+     * Force Dolby Atmos on unconditionally: skips the platform E-AC-3 decoder probe,
+     * overrides Bit-Perfect USB mode so Atmos can play through Android's mixer/spatializer,
+     * and always asks add-ons for Atmos renditions when available.
+     */
+    val forceDolbyAtmos = MutableStateFlow(false)
+
     /** Resolve addons before playback; prepare only the current and next queued tracks. */
     val directSourceStream = MutableStateFlow(false)
 
@@ -1284,6 +1291,10 @@ object AppSettings {
         replayGainPreampDb.value = prefs.getFloat(KEY_REPLAYGAIN_PREAMP_DB, 0f).coerceIn(-6f, 6f)
         replayGainPreventClipping.value = prefs.getBoolean(KEY_REPLAYGAIN_PREVENT_CLIPPING, true)
         dolbyAtmos.value = prefs.getBoolean(KEY_DOLBY_ATMOS, true)
+        forceDolbyAtmos.value = prefs.getBoolean(KEY_FORCE_DOLBY_ATMOS, false)
+        if (forceDolbyAtmos.value && !dolbyAtmos.value) {
+            dolbyAtmos.value = true
+        }
         directSourceStream.value = prefs.getBoolean(KEY_DIRECT_SOURCE_STREAM, false)
         val savedSeamlessUpgrade = prefs.getBoolean(KEY_SEAMLESS_QUALITY_UPGRADE, false)
         seamlessQualityUpgrade.value = savedSeamlessUpgrade && !directSourceStream.value
@@ -1724,7 +1735,25 @@ object AppSettings {
 
     fun setDolbyAtmos(value: Boolean) {
         dolbyAtmos.value = value
-        prefs.edit().putBoolean(KEY_DOLBY_ATMOS, value).apply()
+        val edit = prefs.edit().putBoolean(KEY_DOLBY_ATMOS, value)
+        if (!value && forceDolbyAtmos.value) {
+            forceDolbyAtmos.value = false
+            edit.putBoolean(KEY_FORCE_DOLBY_ATMOS, false)
+        }
+        edit.apply()
+    }
+
+    fun effectiveBitPerfectMode(): BitPerfectMode =
+        if (forceDolbyAtmos.value) BitPerfectMode.OFF else bitPerfectMode.value
+
+    fun setForceDolbyAtmos(value: Boolean) {
+        forceDolbyAtmos.value = value
+        val edit = prefs.edit().putBoolean(KEY_FORCE_DOLBY_ATMOS, value)
+        if (value && !dolbyAtmos.value) {
+            dolbyAtmos.value = true
+            edit.putBoolean(KEY_DOLBY_ATMOS, true)
+        }
+        edit.apply()
     }
 
     fun setDirectSourceStream(value: Boolean) {
@@ -3076,6 +3105,7 @@ object AppSettings {
         "unlock_device_id",
         "telemetry_last_ping_ms",
         "telemetry_fallback_id",
+        KEY_FORCE_DOLBY_ATMOS,
     )
 
     const val DEFAULT_LOCAL_MIN_DURATION_SEC = 30
@@ -3135,6 +3165,7 @@ object AppSettings {
     private const val KEY_REPLAYGAIN_PREVENT_CLIPPING = "replaygain_prevent_clipping"
     private const val KEY_LOUDNESS_OFF_ON_SPEAKER = "loudness_off_on_speaker"
     private const val KEY_DOLBY_ATMOS = "dolby_atmos"
+    private const val KEY_FORCE_DOLBY_ATMOS = "force_dolby_atmos"
     private const val KEY_DIRECT_SOURCE_STREAM = "direct_source_stream"
     private const val KEY_SEAMLESS_QUALITY_UPGRADE = "seamless_quality_upgrade"
     private const val KEY_SPATIAL_AUDIO = "spatial_audio"

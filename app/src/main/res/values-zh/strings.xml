@@ -833,6 +833,8 @@
     <string name="dolby_atmos_subtitle">如果歌曲有更沉浸的环绕声版本，则优先播放。</string>
 
     <string name="dolby_atmos_unavailable">此设备不支持杜比全景声，歌曲将以普通版本播放</string>
+    <string name="force_dolby_atmos">强制开启杜比全景声</string>
+    <string name="force_dolby_atmos_subtitle">跳过设备检测、覆盖独占 USB 模式并向插件请求 Atmos 音频</string>
 
     <string name="export_compatible_downloads">导出兼容的下载</string>
     <string name="sync_downloaded_playlists">保持播放列表更新</string>

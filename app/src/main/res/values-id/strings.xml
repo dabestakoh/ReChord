@@ -833,6 +833,8 @@
     <string name="dolby_atmos_subtitle">Putar versi suara surround yang lebih imersif jika tersedia.</string>
 
     <string name="dolby_atmos_unavailable">Perangkat ini tidak mendukung Atmos, lagu diputar dalam versi standar</string>
+    <string name="force_dolby_atmos">Paksa Dolby Atmos</string>
+    <string name="force_dolby_atmos_subtitle">Lewati pemeriksaan perangkat, kesampingkan USB Bit-Perfect, dan minta Atmos dari add-on</string>
 
     <string name="export_compatible_downloads">Ekspor unduhan yang kompatibel</string>
     <string name="sync_downloaded_playlists">Selalu perbarui playlist</string>

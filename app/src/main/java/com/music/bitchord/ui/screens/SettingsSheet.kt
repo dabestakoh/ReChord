@@ -269,6 +269,7 @@ fun SettingsScreen(
     val skipSilence by AppSettings.skipSilence.collectAsStateWithLifecycle()
     val sleepTimerFadeOut by AppSettings.sleepTimerFadeOut.collectAsStateWithLifecycle()
     val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()
+    val forceDolbyAtmos by AppSettings.forceDolbyAtmos.collectAsStateWithLifecycle()
     val directSourceStream by AppSettings.directSourceStream.collectAsStateWithLifecycle()
     val seamlessQualityUpgrade by AppSettings.seamlessQualityUpgrade.collectAsStateWithLifecycle()
     // A property of the hardware, so it is read once rather than remembered
@@ -661,29 +662,40 @@ fun SettingsScreen(
                 // second is true. The stored preference is left untouched either
                 // way — see [AppSettings.dolbyAtmos].
                 val dolbyAtmosTitle = stringResource(R.string.dolby_atmos)
+                val atmosSelectable = dolbyAtmosSupported || forceDolbyAtmos
                 row(dolbyAtmosTitle, "surround", "e-ac-3") {
-                    BypassedByBitPerfect(bitPerfectReady) {
+                    BypassedByBitPerfect(bitPerfectReady && !forceDolbyAtmos) {
                         SettingsRow(
                             iconPainter = painterResource(R.drawable.ic_dolby_atmos),
                             title = dolbyAtmosTitle,
                             subtitle = stringResource(
-                                if (dolbyAtmosSupported) {
+                                if (atmosSelectable) {
                                     R.string.dolby_atmos_subtitle
                                 } else {
                                     R.string.dolby_atmos_unavailable
                                 },
                             ),
-                            enabled = dolbyAtmosSupported,
+                            enabled = atmosSelectable,
                             trailing = {
                                 IosSwitch(
-                                    checked = dolbyAtmos && dolbyAtmosSupported,
+                                    checked = dolbyAtmos && atmosSelectable,
                                     onCheckedChange = AppSettings::setDolbyAtmos,
-                                    enabled = dolbyAtmosSupported,
+                                    enabled = atmosSelectable,
                                 )
                             },
                             onClick = { AppSettings.setDolbyAtmos(!dolbyAtmos) },
                         )
                     }
+                }
+                val forceDolbyAtmosTitle = stringResource(R.string.force_dolby_atmos)
+                row(forceDolbyAtmosTitle, "dolby", "atmos", "force", "usb", "bitperfect", "addon", divided = false) {
+                    SettingsSubRow(
+                        title = forceDolbyAtmosTitle,
+                        subtitle = stringResource(R.string.force_dolby_atmos_subtitle),
+                        checked = forceDolbyAtmos,
+                        onCheckedChange = AppSettings::setForceDolbyAtmos,
+                        titleMaxLines = 2,
+                    )
                 }
                 }
             }

@@ -196,6 +196,8 @@
     <string name="dolby_atmos">Dolby Atmos</string>
     <string name="dolby_atmos_subtitle">더 몰입감 있고 입체적인 음원이 있다면 우선 재생합니다.</string>
     <string name="dolby_atmos_unavailable">이 기기에서는 Atmos를 재생할 수 없으므로, 해당 곡들은 일반 버전으로 재생됩니다</string>
+    <string name="force_dolby_atmos">Dolby Atmos 강제 사용</string>
+    <string name="force_dolby_atmos_subtitle">기기 검사 건너뛰기, Bit-Perfect USB 무시 및 애드온에 Atmos 요청</string>
     <string name="spatial_audio">공간 음향</string>
     <string name="spatial_audio_subtitle">더 입체적인 느낌을 내기 위해 스테레오 음원의 공간감을 넓힙니다</string>
     <string name="spatial_audio_atmos_subtitle">이 곡에서는 중지됨 — 이미 Dolby Atmos 입체 음향 제공</string>

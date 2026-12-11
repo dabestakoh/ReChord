@@ -854,6 +854,8 @@
     <string name="dolby_atmos_subtitle">Spielt immersiven Surround-Sound, falls verfügbar.</string>
 
     <string name="dolby_atmos_unavailable">Dieses Gerät unterstützt kein Atmos, Wiedergabe in normaler Version</string>
+    <string name="force_dolby_atmos">Dolby Atmos erzwingen</string>
+    <string name="force_dolby_atmos_subtitle">Geräteprüfung überspringen, Bit-Perfect-USB außer Kraft setzen und Atmos von Add-ons anfordern</string>
 
     <string name="export_compatible_downloads">Kompatible Downloads exportieren</string>
     <string name="sync_downloaded_playlists">Playlists aktuell halten</string>

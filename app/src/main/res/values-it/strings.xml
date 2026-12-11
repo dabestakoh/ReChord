@@ -868,6 +868,8 @@
     <string name="dolby_atmos_subtitle">Riproduce la versione audio surround più immersiva quando disponibile.</string>
 
     <string name="dolby_atmos_unavailable">Questo dispositivo non supporta Atmos, i brani saranno riprodotti nella versione standard</string>
+    <string name="force_dolby_atmos">Forza Dolby Atmos</string>
+    <string name="force_dolby_atmos_subtitle">Salta i controlli del dispositivo, sostituisci USB Bit-Perfect e richiedi Atmos dai componenti aggiuntivi</string>
 
     <string name="export_compatible_downloads">Esporta download compatibili</string>
     <string name="sync_downloaded_playlists">Mantieni aggiornate le playlist</string>
