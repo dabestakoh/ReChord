@@ -608,6 +608,12 @@ object AppSettings {
      */
     val playResetsShuffle = MutableStateFlow(false)
 
+    /**
+     * When an album finishes (with Repeat Off), automatically queue the next album
+     * (local library order or online artist discography) before falling back to Autoplay.
+     */
+    val continueNextAlbum = MutableStateFlow(false)
+
     /** Repeat mode for the player — Off, All, or One. */
     val repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF)
 
@@ -1344,6 +1350,7 @@ object AppSettings {
         }.getOrDefault(com.music.bitchord.data.model.AutoplayMode.FAMILIAR)
         shuffleEnabled.value = prefs.getBoolean(KEY_SHUFFLE_ENABLED, false)
         playResetsShuffle.value = prefs.getBoolean(KEY_PLAY_RESETS_SHUFFLE, false)
+        continueNextAlbum.value = prefs.getBoolean(KEY_CONTINUE_NEXT_ALBUM, false)
         repeatMode.value = prefs.getInt(KEY_REPEAT_MODE, Player.REPEAT_MODE_OFF)
         showNerdStats.value = prefs.getBoolean(KEY_NERD_STATS, false)
         showBestPart.value = prefs.getBoolean(KEY_BEST_PART, false)
@@ -1657,6 +1664,11 @@ object AppSettings {
     fun setPlayResetsShuffle(value: Boolean) {
         playResetsShuffle.value = value
         prefs.edit().putBoolean(KEY_PLAY_RESETS_SHUFFLE, value).apply()
+    }
+
+    fun setContinueNextAlbum(value: Boolean) {
+        continueNextAlbum.value = value
+        prefs.edit().putBoolean(KEY_CONTINUE_NEXT_ALBUM, value).apply()
     }
 
     fun setRepeatMode(value: Int) {
@@ -3298,6 +3310,7 @@ object AppSettings {
     private const val KEY_AUTOPLAY = "autoplay"
     private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
     private const val KEY_PLAY_RESETS_SHUFFLE = "play_resets_shuffle"
+    private const val KEY_CONTINUE_NEXT_ALBUM = "continue_next_album"
     private const val KEY_REPEAT_MODE = "repeat_mode"
     private const val KEY_NERD_STATS = "show_nerd_stats"
     private const val KEY_BEST_PART = "show_best_part"

@@ -126,6 +126,15 @@ internal class SessionQueue(
 
     var autoplayLoadJob: Job? = null
 
+    /** In-flight lookup for the next album when Continue to Next Album is enabled. */
+    var nextAlbumJob: Job? = null
+
+    /** Album browseIds already queued in the current album-to-album chain. */
+    val visitedNextAlbums = LinkedHashSet<String>()
+
+    /** Album browseId for which no further album was found (lets Autoplay take over cleanly). */
+    var nextAlbumExhaustedFor: String? = null
+
     var autoplayRadio = AutoplayRadio()
 
     var autoplaySeed: String? = null

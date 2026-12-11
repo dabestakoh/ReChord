@@ -1048,6 +1048,8 @@
     <string name="loudness_off_on_speaker_subtitle">휴대전화 스피커로 재생할 때 음량 평준화를 끕니다</string>
     <string name="play_resets_shuffle">재생하면 셔플이 초기화됩니다</string>
     <string name="play_resets_shuffle_subtitle">끔: 재생할 때 셔플 설정을 그대로 유지합니다. 켬: 앨범이나 재생목록을 재생하면 셔플을 끄고 순서대로 재생합니다.</string>
+    <string name="continue_next_album">다음 앨범 이어서 재생</string>
+    <string name="continue_next_album_subtitle">앨범이 끝나면 자동 재생보다 먼저 다음 앨범을 자동으로 재생합니다</string>
 
     <string name="loudness_target">목표 체감 음량</string>
 

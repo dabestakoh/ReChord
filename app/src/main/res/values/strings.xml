@@ -1145,6 +1145,8 @@
     <string name="loudness_off_on_speaker_subtitle">Turns loudness normalization off while playing on the phone\'s speaker</string>
     <string name="play_resets_shuffle">Play resets shuffle</string>
     <string name="play_resets_shuffle_subtitle">Off: Play keeps shuffle as you left it. On: Play on an album or playlist turns shuffle off so it plays in order.</string>
+    <string name="continue_next_album">Continue to next album</string>
+    <string name="continue_next_album_subtitle">When an album finishes, automatically play the next album before Autoplay</string>
 
     <string name="loudness_target">Target loudness</string>
 

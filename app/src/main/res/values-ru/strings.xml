@@ -929,6 +929,8 @@
     <string name="loudness_off_on_speaker_subtitle">Отключает нормализацию громкости при воспроизведении через динамик телефона</string>
     <string name="play_resets_shuffle">Играть сбрасывает перемешивание</string>
     <string name="play_resets_shuffle_subtitle">Выключено: «Играть» сохраняет перемешивание как есть. Включено: запуск альбома или плейлиста выключает перемешивание, и треки идут по порядку.</string>
+    <string name="continue_next_album">Переходить к следующему альбому</string>
+    <string name="continue_next_album_subtitle">По окончании альбома автоматически включать следующий перед автовоспроизведением</string>
     <string name="loudness_target">Целевая громкость</string>
     <string name="loudness_target_subtitle">Тише — для наушников; громче — для машины или динамика телефона</string>
     <string name="loudness_target_value">%1$s LUFS</string>

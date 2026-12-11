@@ -734,6 +734,8 @@
     <string name="loudness_off_on_speaker_subtitle">Tắt chuẩn hóa âm lượng khi phát qua loa điện thoại</string>
     <string name="play_resets_shuffle">Phát sẽ đặt lại trộn bài</string>
     <string name="play_resets_shuffle_subtitle">Tắt: Phát giữ chế độ trộn bài như bạn đã đặt. Bật: phát album hoặc danh sách phát sẽ tắt trộn bài để phát theo thứ tự.</string>
+    <string name="continue_next_album">Tiếp tục sang album tiếp theo</string>
+    <string name="continue_next_album_subtitle">Khi hết album, tự động phát album tiếp theo trước khi Tự động phát chạy</string>
     <string name="loudness_target">Âm lượng mục tiêu</string>
     <string name="loudness_target_subtitle">Nhỏ hơn hợp với tai nghe; lớn hơn hợp với ô tô hoặc loa điện thoại</string>
     <string name="loudness_target_value">%1$s LUFS</string>

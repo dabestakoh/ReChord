@@ -901,6 +901,8 @@
     <string name="loudness_off_on_speaker_subtitle">Schaltet die Lautstärkenormalisierung bei Wiedergabe über den Telefonlautsprecher aus</string>
     <string name="play_resets_shuffle">Wiedergabe setzt Zufallswiedergabe zurück</string>
     <string name="play_resets_shuffle_subtitle">Aus: Wiedergabe behält die Zufallswiedergabe, wie sie eingestellt ist. An: Wiedergabe eines Albums oder einer Playlist schaltet die Zufallswiedergabe aus, damit sie in Reihenfolge läuft.</string>
+    <string name="continue_next_album">Mit nächstem Album fortfahren</string>
+    <string name="continue_next_album_subtitle">Spielt nach dem Ende eines Albums automatisch das nächste Album vor Autoplay ab</string>
     <string name="loudness_target">Ziel-Lautheit</string>
     <string name="loudness_target_subtitle">Leiser passt zu Kopfhörern, lauter zum Auto oder Handylautsprecher</string>
     <string name="loudness_target_value">%1$s LUFS</string>

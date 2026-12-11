@@ -226,6 +226,7 @@ internal fun SessionQueue.prepareBoundedContext(
 
 /** Clears local bounded state before a non-context queue replaces the player. */
 internal fun SessionQueue.resetAutoplayRadio() {
+    resetNextAlbumContinuation()
     autoplayLoadJob?.cancel()
     autoplayLoadJob = null
     autoplaySeed = null

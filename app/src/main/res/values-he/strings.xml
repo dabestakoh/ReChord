@@ -906,6 +906,8 @@
     <string name="loudness_off_on_speaker_subtitle">מכבה את נרמול עוצמת הקול בזמן ניגון ברמקול הטלפון</string>
     <string name="play_resets_shuffle">הפעלה מאפסת את הערבוב</string>
     <string name="play_resets_shuffle_subtitle">כבוי: הפעלה משאירה את הערבוב כפי שהשארת אותו. מופעל: הפעלת אלבום או רשימת השמעה מכבה את הערבוב כדי שינוגן לפי הסדר.</string>
+    <string name="continue_next_album">המשך לאלבום הבא</string>
+    <string name="continue_next_album_subtitle">כשאלבום מסתיים, נגן אוטומטית את האלבום הבא לפני ההפעלה האוטומטית</string>
     <string name="loudness_target">עוצמת יעד</string>
     <string name="loudness_target_subtitle">שקט יותר מתאים לאוזניות; חזק יותר לרכב או לרמקול הטלפון</string>
     <string name="loudness_target_value">%1$s LUFS</string>

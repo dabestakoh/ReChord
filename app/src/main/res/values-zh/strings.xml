@@ -880,6 +880,8 @@
     <string name="loudness_off_on_speaker_subtitle">通过手机扬声器播放时关闭响度标准化</string>
     <string name="play_resets_shuffle">播放会重置随机播放</string>
     <string name="play_resets_shuffle_subtitle">关：播放时保留你设置的随机播放。开：播放专辑或播放列表时会关闭随机播放，按顺序播放。</string>
+    <string name="continue_next_album">继续播放下一张专辑</string>
+    <string name="continue_next_album_subtitle">专辑播放完毕后，优先自动播放下一张专辑，然后再启用自动播放</string>
     <string name="loudness_target">目标响度</string>
     <string name="loudness_target_subtitle">较低适合耳机；较高适合车载或手机扬声器</string>
     <string name="loudness_target_value">%1$s LUFS</string>

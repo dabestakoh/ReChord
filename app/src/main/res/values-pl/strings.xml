@@ -939,6 +939,8 @@
     <string name="loudness_off_on_speaker_subtitle">Wyłącza normalizację głośności podczas odtwarzania przez głośnik telefonu</string>
     <string name="play_resets_shuffle">Odtwórz resetuje losowanie</string>
     <string name="play_resets_shuffle_subtitle">Wyłączone: Odtwórz zachowuje losowanie tak, jak je zostawiono. Włączone: odtworzenie albumu lub playlisty wyłącza losowanie, aby grać po kolei.</string>
+    <string name="continue_next_album">Przejdź do następnego albumu</string>
+    <string name="continue_next_album_subtitle">Po zakończeniu albumu automatycznie odtwarza następny przed Autoodtwarzaniem</string>
     <string name="loudness_target">Docelowa głośność</string>
     <string name="loudness_target_subtitle">Ciszej pasuje do słuchawek; głośniej do samochodu lub głośnika telefonu</string>
     <string name="loudness_target_value">%1$s LUFS</string>

@@ -317,6 +317,7 @@ fun SettingsScreen(
     val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
     val loudnessOffOnSpeaker by AppSettings.loudnessOffOnSpeaker.collectAsStateWithLifecycle()
     val playResetsShuffle by AppSettings.playResetsShuffle.collectAsStateWithLifecycle()
+    val continueNextAlbum by AppSettings.continueNextAlbum.collectAsStateWithLifecycle()
     val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
     val playingFormat by NerdStats.current.collectAsStateWithLifecycle()
     val playingDolbyAtmos = playingFormat?.isDolbyAtmos == true
@@ -1110,6 +1111,22 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { AppSettings.setPlayResetsShuffle(!playResetsShuffle) },
+                    titleMaxLines = 2,
+                )
+            }
+            val continueNextAlbumTitle = stringResource(R.string.continue_next_album)
+            row(continueNextAlbumTitle, "album", "next", "continue", "autoplay", "queue", "advance") {
+                SettingsRow(
+                    icon = SfIcons.Album,
+                    title = continueNextAlbumTitle,
+                    subtitle = stringResource(R.string.continue_next_album_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = continueNextAlbum,
+                            onCheckedChange = AppSettings::setContinueNextAlbum,
+                        )
+                    },
+                    onClick = { AppSettings.setContinueNextAlbum(!continueNextAlbum) },
                     titleMaxLines = 2,
                 )
             }

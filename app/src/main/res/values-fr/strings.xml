@@ -902,6 +902,8 @@
     <string name="loudness_off_on_speaker_subtitle">Désactive la normalisation du volume pendant la lecture sur le haut-parleur du téléphone</string>
     <string name="play_resets_shuffle">La lecture réinitialise l\'aléatoire</string>
     <string name="play_resets_shuffle_subtitle">Désactivé : la lecture conserve l\'aléatoire tel que vous l\'avez laissé. Activé : lire un album ou une playlist désactive l\'aléatoire pour une lecture dans l\'ordre.</string>
+    <string name="continue_next_album">Continuer sur l\'album suivant</string>
+    <string name="continue_next_album_subtitle">À la fin d\'un album, lance automatiquement l\'album suivant avant la lecture auto</string>
     <string name="loudness_target">Intensité cible</string>
     <string name="loudness_target_subtitle">Plus bas pour un casque ; plus fort pour la voiture ou le haut-parleur du téléphone</string>
     <string name="loudness_target_value">%1$s LUFS</string>

@@ -811,6 +811,8 @@
     <string name="loudness_off_on_speaker_subtitle">スマートフォンのスピーカーで再生中は音量の正規化をオフにします</string>
     <string name="play_resets_shuffle">再生するとシャッフルがリセットされます</string>
     <string name="play_resets_shuffle_subtitle">オフ：再生時はシャッフルの設定をそのまま保持します。オン：アルバムやプレイリストを再生するとシャッフルをオフにして、順番に再生します。</string>
+    <string name="continue_next_album">次のアルバムを続けて再生</string>
+    <string name="continue_next_album_subtitle">アルバム終了時、自動再生より先に次のアルバムを自動で再生します</string>
     <string name="loudness_target">目標ラウドネス</string>
     <string name="loudness_target_subtitle">小さめはヘッドホン向け、大きめは車やスマホのスピーカー向けです</string>
     <string name="loudness_target_value">%1$s LUFS</string>
