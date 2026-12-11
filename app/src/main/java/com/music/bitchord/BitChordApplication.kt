@@ -268,24 +268,36 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (shouldTrimUiMemory(level)) {
-            trimUiCaches()
+            val backgrounded = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+            trimUiCaches(includeVisualSurfaces = backgrounded)
         } else if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             artworkMemoryCache.trimToSize(artworkMemoryCache.maxSize / 2)
+            com.music.bitchord.ui.player.trimSharedUiPlayerCaches()
         }
     }
 
     @Suppress("DEPRECATION")
     override fun onLowMemory() {
         super.onLowMemory()
-        trimUiCaches()
+        trimUiCaches(includeVisualSurfaces = true)
     }
 
-    private fun trimUiCaches() {
+    private fun trimUiCaches(includeVisualSurfaces: Boolean) {
         artworkMemoryCache.clear()
         com.music.bitchord.ui.theme.clearArtworkAnalysisCache()
         com.music.bitchord.widget.MediaWidgetArt.clear()
+        if (includeVisualSurfaces) {
+            // Only drop live animated-cover stills and widget fallback bitmaps once the UI is
+            // backgrounded (or onLowMemory) so foreground gestures and widgets never flash blank.
+            com.music.bitchord.ui.player.trimSharedUiPlayerCaches()
+            com.music.bitchord.widget.MediaWidget.trimMemory()
+            com.music.bitchord.widget.MediaWidgetPill.trimMemory()
+        }
+        com.music.bitchord.data.LocalGroups.clearCaches()
+        com.music.bitchord.data.LocalLibraryIndex.trimMemory()
         com.music.bitchord.data.PlaylistSnapshotCache.trimMemory()
         com.music.bitchord.data.spotify.SpotifySnapshotCache.trimMemory()
+        com.music.bitchord.data.YtMusicRepository.trimMemory()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

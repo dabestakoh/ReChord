@@ -145,6 +145,7 @@ object ListeningRecorder {
      * One request per track, kept for the life of the process, and the answer is
      * cached a second time by the repository itself.
      */
+    private const val MAX_ENRICH_CACHE = 1_024
     private val extras = ConcurrentHashMap<String, Song>()
 
     /** Ids already sent for, so a track on repeat is asked about once. */
@@ -173,9 +174,11 @@ object ListeningRecorder {
         // source-module track both carry ids this endpoint has never heard of,
         // and asking would be a failed request per play, forever.
         if (song.localUri != null || song.videoId.length != YOUTUBE_ID_LENGTH) return song
+        if (asked.size >= MAX_ENRICH_CACHE) asked.clear()
         if (asked.add(song.videoId)) {
             scope.launch {
                 YtMusicRepository.trackLinks(song.videoId).getOrNull()?.let {
+                    if (extras.size >= MAX_ENRICH_CACHE) extras.clear()
                     extras[song.videoId] = it
                 }
             }

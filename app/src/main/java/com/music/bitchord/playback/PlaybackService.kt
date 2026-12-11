@@ -2422,6 +2422,7 @@ class PlaybackService : MediaLibraryService() {
         // is not a reason to leave either behind.
         spare?.let(::releaseBufferedPlayer)
         spare = null
+        rebuildHost.releaseOld()
         qualityCheckPlayer?.let(::releaseBufferedPlayer)
         AudioOutputStatus.reset()
         NerdStats.forgetLastSession()

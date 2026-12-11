@@ -767,6 +767,15 @@ internal object LocalLibraryIndex {
         }
     }
 
+    /** Drops the in-memory disk-index mirror when no write is pending; reloaded lazily on next scan. */
+    internal fun trimMemory() {
+        synchronized(jobsLock) {
+            if (pendingSave == null && activeJob?.isActive != true) {
+                cached = null
+            }
+        }
+    }
+
     private fun warmArtwork(context: Context, songs: List<Song>, gen: Long) {
         val keys = LocalArtwork.warmKeys(songs)
         if (keys.isEmpty()) return
@@ -788,7 +797,7 @@ internal object LocalLibraryIndex {
                     if (finished) {
                         synchronized(artworkLock) {
                             if (prewarmJob === owner) {
-                                completedArtworkKeys = completedArtworkKeys + keys
+                                completedArtworkKeys = keys.toSet()
                             }
                         }
                     }

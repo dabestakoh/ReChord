@@ -452,12 +452,21 @@ object LocalGroups {
     }
 
     private fun trimCachesIfNeeded() {
-        if (groupTabCache.size > 64) groupTabCache.clear()
-        if (sortedGroupTabCache.size > 96) sortedGroupTabCache.clear()
-        if (sortedSongsCache.size > 48) sortedSongsCache.clear()
-        if (groupByIdCache.size > 8_000) groupByIdCache.clear()
-        if (letterPositionsCache.size > 64) letterPositionsCache.clear()
-        if (collageCoversCache.size > 1_024) collageCoversCache.clear()
+        if (groupTabCache.size > 16) groupTabCache.clear()
+        if (sortedGroupTabCache.size > 24) sortedGroupTabCache.clear()
+        if (sortedSongsCache.size > 12) sortedSongsCache.clear()
+        if (groupByIdCache.size > 2_000) groupByIdCache.clear()
+        if (letterPositionsCache.size > 32) letterPositionsCache.clear()
+        if (collageCoversCache.size > 512) collageCoversCache.clear()
+    }
+
+    internal fun clearCaches() {
+        groupTabCache.clear()
+        sortedGroupTabCache.clear()
+        groupByIdCache.clear()
+        sortedSongsCache.clear()
+        letterPositionsCache.clear()
+        collageCoversCache.clear()
     }
 
     internal fun peekLetterPositions(cacheKey: String): Map<String, Int>? =

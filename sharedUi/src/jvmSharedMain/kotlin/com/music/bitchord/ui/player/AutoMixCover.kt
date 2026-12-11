@@ -64,6 +64,18 @@ internal object AutoMixPreparedCover {
 
     fun miniForGeneration(generation: Long): DecodedAutoMixCover? =
         latestMini?.takeIf { it.first == generation }?.second
+
+    fun clear() {
+        latest = null
+        latestMini = null
+    }
+}
+
+/** Releases retained animated-cover stills and AutoMix bitmaps when the OS trims memory. */
+fun trimSharedUiPlayerCaches() {
+    CanvasStills.current = null
+    CanvasStills.fresh = false
+    AutoMixPreparedCover.clear()
 }
 
 internal fun coverOccurrence(song: Song, queue: List<Song>, index: Int): QueueEntryIdentity? {

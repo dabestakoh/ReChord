@@ -51,6 +51,16 @@ object LocalTagWriter {
 
     private val DIRECT_WRITE_EXTS = setOf("flac", "mp3", "m4a", "mp4")
     private const val MAX_MP4_BYTES = 64L * 1024 * 1024
+    private const val MIN_MP4_BYTES = 16L * 1024 * 1024
+    private const val MAX_TAG_REGION_BYTES = 24 * 1024 * 1024
+
+    private fun maxMp4DirectBytes(): Long {
+        val rt = Runtime.getRuntime()
+        val used = (rt.totalMemory() - rt.freeMemory()).coerceAtLeast(0L)
+        val freeHeadroom = (rt.maxMemory() - used).coerceAtLeast(0L)
+        // Mp4Tagger allocates ~3x file bytes transiently; scale limit to available headroom.
+        return (freeHeadroom / 4L).coerceIn(MIN_MP4_BYTES, MAX_MP4_BYTES)
+    }
 
     fun supportsDirectFileWrite(song: Song): Boolean {
         if (song.clipStartMs != null) return false
@@ -81,7 +91,7 @@ object LocalTagWriter {
         val ext = songExtension(song)
         val file = song.localPath?.let(::File)?.takeIf { it.exists() && it.isFile }
         val directSupported = song.clipStartMs == null && ext in DIRECT_WRITE_EXTS &&
-            (ext !in setOf("m4a", "mp4") || (file != null && file.length() <= MAX_MP4_BYTES))
+            (ext !in setOf("m4a", "mp4") || (file != null && file.length() <= maxMp4DirectBytes()))
 
         if (!directSupported) {
             return@withContext saveAppOnly(context, updatedSong, tags)
@@ -202,6 +212,7 @@ object LocalTagWriter {
         val blocks = ArrayList<Pair<Int, ByteArray>>()
         var vendor = "ReChord"
         val existingComments = LinkedHashMap<String, String>()
+        var totalBlockBytes = 0
 
         while (true) {
             val hdr = readExact(input, 4) ?: return false
@@ -210,6 +221,8 @@ object LocalTagWriter {
             val len = ((hdr[1].toInt() and 0xFF) shl 16) or
                 ((hdr[2].toInt() and 0xFF) shl 8) or
                 (hdr[3].toInt() and 0xFF)
+            totalBlockBytes += len
+            if (len < 0 || totalBlockBytes > MAX_TAG_REGION_BYTES) return false
             val payload = readExact(input, len) ?: return false
             if (type == 4) {
                 parseVorbisCommentsPreserving(payload, existingComments)?.let { vendor = it }
@@ -331,6 +344,7 @@ object LocalTagWriter {
                 ((prefix[7].toInt() and 0x7F) shl 14) or
                 ((prefix[8].toInt() and 0x7F) shl 7) or
                 (prefix[9].toInt() and 0x7F)
+            if (tagSize < 0 || tagSize > MAX_TAG_REGION_BYTES) return false
             val tagBody = readExact(input, tagSize) ?: return false
             if (major == 3 || major == 4) {
                 var pos = 0
@@ -428,7 +442,7 @@ object LocalTagWriter {
     }
 
     private fun rewriteMp4Bytes(file: File, tags: EditableTags): ByteArray? {
-        if (file.length() > MAX_MP4_BYTES) return null
+        if (file.length() > maxMp4DirectBytes()) return null
         val existingCover = runCatching {
             val retriever = MediaMetadataRetriever()
             try {

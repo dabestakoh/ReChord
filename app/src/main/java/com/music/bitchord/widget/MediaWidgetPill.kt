@@ -251,6 +251,11 @@ class MediaWidgetPill : AppWidgetProvider() {
         /** The body each instance currently shows. @see render */
         private val lastBody = ConcurrentHashMap<Int, Bitmap>()
 
+        internal fun trimMemory() {
+            lastDisc = null
+            lastBody.clear()
+        }
+
         /** Four cells by the launcher's 70n − 30 arithmetic, for a host that hasn't said. */
         private const val FALLBACK_WIDTH_DP = 250
 

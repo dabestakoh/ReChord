@@ -27,7 +27,9 @@ import kotlinx.coroutines.guava.future
 internal class SessionArtworkLoader(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val delegate: BitmapLoader = DataSourceBitmapLoader(context),
+    private val delegate: BitmapLoader = DataSourceBitmapLoader.Builder(context)
+        .setMaximumOutputDimension(NOTIFICATION_ART_PX)
+        .build(),
 ) : BitmapLoader by delegate {
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {

@@ -450,6 +450,10 @@ abstract class MediaWidget : AppWidgetProvider() {
          */
         private val lastArt = ConcurrentHashMap<Int, Bitmap>()
 
+        internal fun trimMemory() {
+            lastArt.clear()
+        }
+
         private const val MAX_BITMAP_PX = 1_200f
 
         private const val ALPHA_ENABLED = 255

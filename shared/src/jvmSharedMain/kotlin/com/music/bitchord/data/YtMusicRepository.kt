@@ -43,6 +43,10 @@ import java.util.concurrent.ConcurrentHashMap
 object YtMusicRepository {
 
     private const val TAG = "BitChord"
+    private const val MAX_SHELF_CACHE = 64
+    private const val MAX_VERSION_CACHE = 512
+    private const val MAX_TOKEN_CACHE = 256
+
     private val moodGenreShelfCache = ConcurrentHashMap<String, List<HomeShelf>>()
     // Includes unchanged video fallbacks as well as successful matches. The
     // queue prefetcher asks before a track becomes current; remembering its
@@ -56,11 +60,18 @@ object YtMusicRepository {
     // both directions so switching back lines up without asking again.
     private val versionTimeMaps = ConcurrentHashMap<Pair<String, String>, VersionTimeMap>()
 
+    fun trimMemory() {
+        moodGenreShelfCache.clear()
+        audioVersionCache.clear()
+        videoVersionCache.clear()
+    }
+
     fun cachedAudioVersion(videoId: String): Song? = audioVersionCache[videoId]
     fun cachedVideoVersion(videoId: String): Song? = videoVersionCache[videoId]
 
     /** Switching [audioId] back to video returns to [video], the row it was converted from. */
     fun rememberVideoVersion(audioId: String, video: Song) {
+        if (videoVersionCache.size >= MAX_VERSION_CACHE) videoVersionCache.clear()
         videoVersionCache[audioId] = video
     }
 
@@ -324,7 +335,12 @@ object YtMusicRepository {
         moodGenreShelfCache[key]?.let { return Result.success(it) }
         return call("mood-genre:$browseId") {
             InnertubeParser.parseHome(Innertube.browse(browseId, params))
-        }.also { result -> result.getOrNull()?.let { moodGenreShelfCache.putIfAbsent(key, it) } }
+        }.also { result ->
+            result.getOrNull()?.let {
+                if (moodGenreShelfCache.size >= MAX_SHELF_CACHE) moodGenreShelfCache.clear()
+                moodGenreShelfCache.putIfAbsent(key, it)
+            }
+        }
     }
 
     /** A category card borrows the first real cover from the playlists it opens. */
@@ -447,6 +463,7 @@ object YtMusicRepository {
     suspend fun resolveAudio(song: Song): Song {
         if (!song.isVideo) return song
         audioVersionCache[song.videoId]?.let { return it }
+        if (audioVersionCache.size >= MAX_VERSION_CACHE) audioVersionCache.clear()
         officialVersion(song, wantAudio = true)?.let { audio ->
             audioVersionCache[song.videoId] = audio
             return audio
@@ -490,6 +507,7 @@ object YtMusicRepository {
     suspend fun resolveVideo(song: Song): Song? {
         if (song.isVideo) return null
         videoVersionCache[song.videoId]?.let { return it }
+        if (videoVersionCache.size >= MAX_VERSION_CACHE) videoVersionCache.clear()
         song.takeIf { it.localUri == null }?.let { officialVersion(it, wantAudio = false) }?.let { video ->
             videoVersionCache[song.videoId] = video
             return video
@@ -536,6 +554,7 @@ object YtMusicRepository {
             return null
         }
         pair.timeMap?.let { map ->
+            if (versionTimeMaps.size >= MAX_VERSION_CACHE) versionTimeMaps.clear()
             versionTimeMaps[song.videoId to pair.song.videoId] = map
             versionTimeMaps[pair.song.videoId to song.videoId] = map.inverted()
         }
@@ -860,7 +879,10 @@ object YtMusicRepository {
         }
         val podcast = InnertubeParser.podcastShow(response) ?: show
         val continuation = InnertubeParser.continuationToken(response)
-        if (podcast != null && continuation != null) showByToken[continuation] = podcast
+        if (podcast != null && continuation != null) {
+            if (showByToken.size >= MAX_TOKEN_CACHE) showByToken.clear()
+            showByToken[continuation] = podcast
+        }
         return SongPage(
             // One response can name the same track twice — an album page that
             // also carries a "you might also like" shelf, say. Collecting into a

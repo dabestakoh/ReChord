@@ -264,6 +264,7 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
 
     override fun onReset() {
         parkEcho()
+        echoRing = FloatArray(0)
         echoSeenGeneration = echoGeneration - 1
         targetLowPassHz = OPEN_HZ
         targetHighPassHz = OFF_HZ

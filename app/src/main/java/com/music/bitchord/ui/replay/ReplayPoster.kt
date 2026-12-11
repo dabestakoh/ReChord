@@ -76,10 +76,11 @@ suspend fun renderReplayPoster(
     val songs = summary.songRows(POSTER_ROWS)
     val artists = summary.artistRows(POSTER_ROWS)
     val albums = summary.albumRows(POSTER_ALBUMS)
+    val coverDispatcher = Dispatchers.IO.limitedParallelism(3)
     val covers = (songs + artists + albums)
         .mapNotNull { it.artworkUrl }
         .distinct()
-        .associateWith { url -> async(Dispatchers.IO) { loadBitmap(context, url) } }
+        .associateWith { url -> async(coverDispatcher) { loadBitmap(context, url) } }
         .mapValues { it.value.await() }
 
     withContext(Dispatchers.Default) {
@@ -754,6 +755,7 @@ internal class Fonts(context: Context) {
 internal suspend fun loadBitmap(context: Context, url: String): Bitmap? = runCatching {
     val request = ImageRequest.Builder(context)
         .data(url.artworkAt(CARD_ART_PX))
+        .size(CARD_ART_PX)
         // Palette needs pixel access, and a hardware bitmap cannot be drawn
         // into a software canvas at all — which is the whole of this file.
         .allowHardware(false)

@@ -291,11 +291,15 @@ object StreamResolver {
         // The container carries no bitrate field, so this is the only place the
         // real figure is ever known.
         NerdStats.onStreamPicked(videoId, stream.kbps)
-        stream.loudnessDb?.let { loudness[videoId] = it }
+        stream.loudnessDb?.let {
+            if (loudness.size >= MAX_LOUDNESS_ENTRIES) loudness.clear()
+            loudness[videoId] = it
+        }
         return stream.url
     }
 
-    /** Per-track loudness, read once and kept for as long as the process runs. */
+    private const val MAX_LOUDNESS_ENTRIES = 1_024
+    /** Per-track loudness, bounded so long multi-day sessions cannot grow unboundedly. */
     private val loudness = ConcurrentHashMap<String, Double>()
 
     /**

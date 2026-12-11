@@ -33,8 +33,13 @@ class SmbDataSource : BaseDataSource(/* isNetwork = */ true) {
         val uri = dataSpec.uri
         require(uri.scheme == SmbConfig.SCHEME) { "SmbDataSource cannot open ${uri.scheme}" }
         val path = displayPath(uri.toString()) ?: throw IOException("Not an SMB track: $uri")
+        file?.let { prev ->
+            file = null
+            runCatching { prev.close() }
+        }
+        var handle: com.hierynomus.smbj.share.File? = null
         try {
-            val handle = SmbClient.openFile(path)
+            handle = SmbClient.openFile(path)
             val length = handle.length
             position = dataSpec.position.coerceAtLeast(0)
             endPosition = if (dataSpec.length != -1L) {
@@ -45,8 +50,10 @@ class SmbDataSource : BaseDataSource(/* isNetwork = */ true) {
             file = handle
             openedUri = uri
         } catch (e: IOException) {
+            runCatching { handle?.close() }
             throw e
         } catch (e: Exception) {
+            runCatching { handle?.close() }
             throw IOException("Could not open SMB file: ${e.message}", e)
         }
         transferStarted(dataSpec)

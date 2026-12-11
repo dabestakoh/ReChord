@@ -3060,6 +3060,8 @@ private fun ArtistHeader(
                 ImageRequest.Builder(context).data(imageUrl).apply {
                     if (isSignatureSvg) {
                         size(SVG_DECODE_WIDTH, (SVG_DECODE_WIDTH / aspect).roundToInt())
+                    } else if (isSignatureScan) {
+                        size(1024, 512)
                     } else {
                         size(coil3.size.Size.ORIGINAL)
                     }
@@ -3613,7 +3615,7 @@ private fun AboutSignature(
             if (isSvg) {
                 size(SVG_DECODE_WIDTH, (SVG_DECODE_WIDTH / aspect).roundToInt())
             } else {
-                size(coil3.size.Size.ORIGINAL)
+                size(1024, 512)
                 transformations(SignatureInkTransformation)
             }
         }.build()

@@ -179,7 +179,7 @@ object WebDavUploads {
      * because a missing cover must never fail an upload.
      */
     private suspend fun prepareUpload(context: Context, song: Song, ext: String): Sendable {
-        val direct = { source: UploadSource -> Sendable(source) {} }
+        val direct = { source: UploadSource -> Sendable(source) { runCatching { source.stream.close() } } }
         val original = openSource(context, song) ?: throw WebDavException("Could not read this file")
         if (!com.music.bitchord.download.MediaTagger.carriesTags(ext)) return direct(original)
         if (hasEmbeddedPicture(context, song)) return direct(original)
