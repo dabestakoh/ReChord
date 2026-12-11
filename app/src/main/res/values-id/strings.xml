@@ -1802,4 +1802,16 @@
     <string name="local_customize_categories_subtitle">Pilih kategori yang ditampilkan di Musik Lokal</string>
     <string name="local_recently_played_empty">Belum ada lagu yang baru diputar</string>
     <string name="local_most_played_empty">Belum ada riwayat pemutaran</string>
+    <string name="local_scan_up_to_date">Pustaka sudah terbaru (%1$d lagu)</string>
+    <string name="local_scan_added">%1$d lagu ditambahkan (total %2$d)</string>
+    <string name="local_scan_removed">%1$d lagu dihapus (total %2$d)</string>
+    <string name="local_scan_updated">%1$d ditambahkan, %2$d dihapus (total %3$d)</string>
+    <string name="local_exclude_folder">Kecualikan dari pustaka</string>
+    <string name="local_folder_excluded">%1$s dikecualikan dari pustaka</string>
+    <string name="local_respect_nomedia_title">Lewati folder .nomedia</string>
+    <string name="local_respect_nomedia_subtitle">Abaikan folder yang berisi file .nomedia saat memindai</string>
+    <string name="app_mode_title">Mode aplikasi</string>
+    <string name="app_mode_subtitle">Pilih antara streaming online dengan musik lokal, atau file lokal saja</string>
+    <string name="app_mode_online_local">Online &amp; Lokal</string>
+    <string name="app_mode_local_only">Lokal saja</string>
 </resources>

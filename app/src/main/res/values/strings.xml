@@ -1706,4 +1706,16 @@
     <string name="local_customize_categories_subtitle">Choose which categories appear in Local Music</string>
     <string name="local_recently_played_empty">No recently played songs yet</string>
     <string name="local_most_played_empty">No play history yet</string>
+    <string name="local_scan_up_to_date">Library up to date (%1$d songs)</string>
+    <string name="local_scan_added">Added %1$d songs (%2$d total)</string>
+    <string name="local_scan_removed">Removed %1$d songs (%2$d total)</string>
+    <string name="local_scan_updated">Added %1$d, removed %2$d (%3$d total)</string>
+    <string name="local_exclude_folder">Exclude from library</string>
+    <string name="local_folder_excluded">Excluded %1$s from library</string>
+    <string name="local_respect_nomedia_title">Skip .nomedia folders</string>
+    <string name="local_respect_nomedia_subtitle">Ignore folders containing a .nomedia file during scans</string>
+    <string name="app_mode_title">App mode</string>
+    <string name="app_mode_subtitle">Choose between online streaming with local music, or local files only</string>
+    <string name="app_mode_online_local">Online &amp; Local</string>
+    <string name="app_mode_local_only">Local only</string>
 </resources>

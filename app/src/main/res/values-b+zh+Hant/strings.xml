@@ -1797,4 +1797,16 @@
     <string name="local_customize_categories_subtitle">選擇在本機音樂中顯示的分類</string>
     <string name="local_recently_played_empty">尚無最近播放的歌曲</string>
     <string name="local_most_played_empty">尚無播放記錄</string>
+    <string name="local_scan_up_to_date">資料庫已是最新（%1$d 首歌曲）</string>
+    <string name="local_scan_added">已新增 %1$d 首歌曲（共 %2$d 首）</string>
+    <string name="local_scan_removed">已移除 %1$d 首歌曲（共 %2$d 首）</string>
+    <string name="local_scan_updated">已新增 %1$d 首，移除 %2$d 首（共 %3$d 首）</string>
+    <string name="local_exclude_folder">從資料庫排除</string>
+    <string name="local_folder_excluded">已將 %1$s 從資料庫排除</string>
+    <string name="local_respect_nomedia_title">略過 .nomedia 資料夾</string>
+    <string name="local_respect_nomedia_subtitle">掃描時忽略包含 .nomedia 檔案的資料夾</string>
+    <string name="app_mode_title">應用程式模式</string>
+    <string name="app_mode_subtitle">選擇線上串流搭配本機音樂，或僅使用本機檔案</string>
+    <string name="app_mode_online_local">線上與本機</string>
+    <string name="app_mode_local_only">僅本機</string>
 </resources>

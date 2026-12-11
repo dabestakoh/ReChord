@@ -228,6 +228,7 @@ internal class PlayerArtwork(
             lastPainter = state.painter
             failed = false
             shown = state.result.memoryCacheKey
+            url?.let { PreloadedCoverKeys.record(it, artPx, state.result.memoryCacheKey) }
             decodedCover = state.result.decodedAutoMixCover()
             decodedDuringMix = PlayerPlatform.host.autoMixVisualState?.value?.takeIf { it.mixActive }?.generation
         }

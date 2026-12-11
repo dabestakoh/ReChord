@@ -1831,4 +1831,16 @@
     <string name="local_customize_categories_subtitle">चुनें कि स्थानीय संगीत में कौन सी श्रेणियां दिखें</string>
     <string name="local_recently_played_empty">अभी तक कोई हाल ही में चलाया गया गाना नहीं है</string>
     <string name="local_most_played_empty">अभी तक कोई प्ले इतिहास नहीं है</string>
+    <string name="local_scan_up_to_date">लाइब्रेरी अप टू डेट है (%1$d गाने)</string>
+    <string name="local_scan_added">%1$d गाने जोड़े गए (कुल %2$d)</string>
+    <string name="local_scan_removed">%1$d गाने हटाए गए (कुल %2$d)</string>
+    <string name="local_scan_updated">%1$d जोड़े गए, %2$d हटाए गए (कुल %3$d)</string>
+    <string name="local_exclude_folder">लाइब्रेरी से बाहर करें</string>
+    <string name="local_folder_excluded">%1$s को लाइब्रेरी से बाहर किया गया</string>
+    <string name="local_respect_nomedia_title">.nomedia फ़ोल्डर छोड़ें</string>
+    <string name="local_respect_nomedia_subtitle">स्कैन करते समय .nomedia फ़ाइल वाले फ़ोल्डर अनदेखा करें</string>
+    <string name="app_mode_title">ऐप मोड</string>
+    <string name="app_mode_subtitle">लोकल संगीत के साथ ऑनलाइन स्ट्रीमिंग या केवल लोकल फ़ाइलें चुनें</string>
+    <string name="app_mode_online_local">ऑनलाइन और लोकल</string>
+    <string name="app_mode_local_only">केवल लोकल</string>
 </resources>

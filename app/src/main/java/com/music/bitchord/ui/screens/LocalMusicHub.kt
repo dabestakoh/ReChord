@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -51,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -95,11 +97,17 @@ internal data class LocalHubCounts(
 internal data class LocalHubSearchResult(
     val artists: List<LocalGroup> = emptyList(),
     val albums: List<LocalGroup> = emptyList(),
+    val playlists: List<LocalGroup> = emptyList(),
+    val folders: List<LocalGroup> = emptyList(),
     val songs: List<Song> = emptyList(),
 )
 
-internal fun computeLocalHubSearch(allSongs: List<Song>, query: String): LocalHubSearchResult {
-    if (query.isBlank() || allSongs.isEmpty()) return LocalHubSearchResult()
+internal fun computeLocalHubSearch(
+    allSongs: List<Song>,
+    playlists: List<LocalGroup> = emptyList(),
+    query: String,
+): LocalHubSearchResult {
+    if (query.isBlank() || (allSongs.isEmpty() && playlists.isEmpty())) return LocalHubSearchResult()
     val term = com.music.bitchord.data.SearchTerm(query)
     val matchedSongs = allSongs.filter { it.matchesSearch(term) }
     val matchedAlbums = LocalGroups.albumsOf("local:all", allSongs, emptyList())
@@ -108,9 +116,17 @@ internal fun computeLocalHubSearch(allSongs: List<Song>, query: String): LocalHu
     val matchedArtists = LocalGroups.artistsOf("local:all", allSongs)
         .filter { term.matches(it.title) }
         .take(6)
+    val matchedPlaylists = playlists
+        .filter { term.matches(it.title) }
+        .take(6)
+    val matchedFolders = LocalGroups.foldersOf("local:all", allSongs)
+        .filter { term.matches(it.title) || term.matches(it.subtitle) }
+        .take(6)
     return LocalHubSearchResult(
         artists = matchedArtists,
         albums = matchedAlbums,
+        playlists = matchedPlaylists,
+        folders = matchedFolders,
         songs = matchedSongs,
     )
 }
@@ -232,8 +248,12 @@ internal fun LazyListScope.localMusicHubItems(
         val matchedSongs = searchResult.songs
         val matchedAlbums = searchResult.albums
         val matchedArtists = searchResult.artists
+        val matchedPlaylists = searchResult.playlists
+        val matchedFolders = searchResult.folders
 
-        if (matchedArtists.isEmpty() && matchedAlbums.isEmpty() && matchedSongs.isEmpty()) {
+        if (matchedArtists.isEmpty() && matchedAlbums.isEmpty() && matchedPlaylists.isEmpty() &&
+            matchedFolders.isEmpty() && matchedSongs.isEmpty()
+        ) {
             item(key = "hub-search-empty") {
                 com.music.bitchord.ui.components.MessageState(
                     stringResource(R.string.nothing_matches, query.trim()),
@@ -260,6 +280,32 @@ internal fun LazyListScope.localMusicHubItems(
                 HubSectionHeader(stringResource(R.string.albums), palette)
             }
             items(matchedAlbums, key = { "hub-alb:${it.browseId}" }) { group ->
+                LocalGroupSearchRow(
+                    group = group,
+                    palette = palette,
+                    onClick = { folder.onOpenGroup(group) },
+                    onMore = { folder.onGroupLongPress(group) },
+                )
+            }
+        }
+        if (matchedPlaylists.isNotEmpty()) {
+            item(key = "hub-search-playlists-hdr") {
+                HubSectionHeader(stringResource(R.string.playlists), palette)
+            }
+            items(matchedPlaylists, key = { "hub-pl:${it.browseId}" }) { group ->
+                LocalGroupSearchRow(
+                    group = group,
+                    palette = palette,
+                    onClick = { folder.onOpenGroup(group) },
+                    onMore = { folder.onGroupLongPress(group) },
+                )
+            }
+        }
+        if (matchedFolders.isNotEmpty()) {
+            item(key = "hub-search-folders-hdr") {
+                HubSectionHeader(stringResource(R.string.folders), palette)
+            }
+            items(matchedFolders, key = { "hub-fld:${it.browseId}" }) { group ->
                 LocalGroupSearchRow(
                     group = group,
                     palette = palette,
@@ -481,8 +527,20 @@ private fun LocalGroupSearchRow(
     onMore: () -> Unit,
 ) {
     val isArtistGroup = LocalGroups.isArtist(group.browseId)
-    val coverArt = remember(group.browseId, group.thumbnailUrl, group.songs) {
-        group.thumbnailUrl?.takeIf(String::isNotBlank) ?: LocalGroups.bestCover(group.songs)
+    val isDirGroup = LocalGroups.isDirectory(group.browseId)
+    val isLikedOffline = com.music.bitchord.data.OfflinePlaylists.isLikedPage(group.browseId)
+    val collage = remember(group.browseId, group.songs) {
+        if (group.type == com.music.bitchord.data.model.BrowseType.PLAYLIST || isDirGroup) {
+            LocalGroups.latestUniqueCovers(
+                group.songs,
+                newestFirst = false,
+                byDateAdded = isDirGroup,
+                limit = 4,
+            )
+        } else emptyList()
+    }
+    val coverArt = remember(group.browseId, group.thumbnailUrl, group.songs, collage) {
+        collage.firstOrNull() ?: group.thumbnailUrl?.takeIf(String::isNotBlank) ?: LocalGroups.bestCover(group.songs)
     }
     val thumbShape = if (isArtistGroup) CircleShape else RoundedCornerShape(8.dp)
     Row(
@@ -500,17 +558,35 @@ private fun LocalGroupSearchRow(
                 .thumbnailBorder(thumbShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (coverArt != null) {
-                AsyncImage(
+            when {
+                isLikedOffline -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.linearGradient(listOf(Color(0xFFE91E63), Color(0xFF8E24AA)))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Favorite,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                collage.size >= 4 -> ArtworkCollageSleeve(
+                    covers = collage,
+                    decodePx = 96,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                coverArt != null -> AsyncImage(
                     model = coverArt.artworkAt(160),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-            } else {
-                Icon(
+                else -> Icon(
                     imageVector = when {
                         isArtistGroup -> Icons.Rounded.Person
+                        isDirGroup -> Icons.Rounded.Folder
                         group.type == com.music.bitchord.data.model.BrowseType.ALBUM -> Icons.Rounded.Album
                         else -> Icons.Rounded.LibraryMusic
                     },

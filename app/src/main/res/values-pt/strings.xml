@@ -1836,4 +1836,16 @@
     <string name="local_customize_categories_subtitle">Escolha quais categorias aparecem em Música local</string>
     <string name="local_recently_played_empty">Nenhuma música tocada recentemente ainda</string>
     <string name="local_most_played_empty">Nenhum histórico de reprodução ainda</string>
+    <string name="local_scan_up_to_date">Biblioteca atualizada (%1$d músicas)</string>
+    <string name="local_scan_added">%1$d músicas adicionadas (%2$d no total)</string>
+    <string name="local_scan_removed">%1$d músicas removidas (%2$d no total)</string>
+    <string name="local_scan_updated">%1$d adicionadas, %2$d removidas (%3$d no total)</string>
+    <string name="local_exclude_folder">Excluir da biblioteca</string>
+    <string name="local_folder_excluded">%1$s excluída da biblioteca</string>
+    <string name="local_respect_nomedia_title">Ignorar pastas .nomedia</string>
+    <string name="local_respect_nomedia_subtitle">Ignorar pastas com arquivo .nomedia durante a verificação</string>
+    <string name="app_mode_title">Modo do app</string>
+    <string name="app_mode_subtitle">Escolha entre streaming online com música local ou apenas arquivos locais</string>
+    <string name="app_mode_online_local">Online e local</string>
+    <string name="app_mode_local_only">Apenas local</string>
 </resources>

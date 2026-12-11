@@ -1808,4 +1808,16 @@
     <string name="local_customize_categories_subtitle">เลือกหมวดหมู่ที่จะแสดงในเพลงในเครื่อง</string>
     <string name="local_recently_played_empty">ยังไม่มีเพลงที่เล่นล่าสุด</string>
     <string name="local_most_played_empty">ยังไม่มีประวัติการเล่น</string>
+    <string name="local_scan_up_to_date">คลังเพลงเป็นปัจจุบันแล้ว (%1$d เพลง)</string>
+    <string name="local_scan_added">เพิ่มแล้ว %1$d เพลง (ทั้งหมด %2$d)</string>
+    <string name="local_scan_removed">ลบออกแล้ว %1$d เพลง (ทั้งหมด %2$d)</string>
+    <string name="local_scan_updated">เพิ่ม %1$d ลบออก %2$d (ทั้งหมด %3$d)</string>
+    <string name="local_exclude_folder">ไม่รวมในคลังเพลง</string>
+    <string name="local_folder_excluded">นำ %1$s ออกจากคลังเพลงแล้ว</string>
+    <string name="local_respect_nomedia_title">ข้ามโฟลเดอร์ .nomedia</string>
+    <string name="local_respect_nomedia_subtitle">ข้ามโฟลเดอร์ที่มีไฟล์ .nomedia ระหว่างการสแกน</string>
+    <string name="app_mode_title">โหมดแอป</string>
+    <string name="app_mode_subtitle">เลือกระหว่างสตรีมออนไลน์พร้อมเพลงในเครื่อง หรือเฉพาะไฟล์ในเครื่องเท่านั้น</string>
+    <string name="app_mode_online_local">ออนไลน์และในเครื่อง</string>
+    <string name="app_mode_local_only">เฉพาะในเครื่อง</string>
 </resources>

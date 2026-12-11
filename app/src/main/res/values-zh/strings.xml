@@ -1802,4 +1802,16 @@
     <string name="local_customize_categories_subtitle">选择在本地音乐中显示的分类</string>
     <string name="local_recently_played_empty">暂无最近播放的歌曲</string>
     <string name="local_most_played_empty">暂无播放记录</string>
+    <string name="local_scan_up_to_date">曲库已是最新（%1$d 首歌曲）</string>
+    <string name="local_scan_added">已添加 %1$d 首歌曲（共 %2$d 首）</string>
+    <string name="local_scan_removed">已移除 %1$d 首歌曲（共 %2$d 首）</string>
+    <string name="local_scan_updated">已添加 %1$d 首，移除 %2$d 首（共 %3$d 首）</string>
+    <string name="local_exclude_folder">从曲库中排除</string>
+    <string name="local_folder_excluded">已将 %1$s 从曲库中排除</string>
+    <string name="local_respect_nomedia_title">跳过 .nomedia 文件夹</string>
+    <string name="local_respect_nomedia_subtitle">扫描时忽略包含 .nomedia 文件的文件夹</string>
+    <string name="app_mode_title">应用模式</string>
+    <string name="app_mode_subtitle">选择在线流媒体与本地音乐结合，或仅使用本地文件</string>
+    <string name="app_mode_online_local">在线与本地</string>
+    <string name="app_mode_local_only">仅本地</string>
 </resources>

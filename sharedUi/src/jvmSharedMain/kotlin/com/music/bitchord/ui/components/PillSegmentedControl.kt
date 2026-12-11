@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -66,6 +67,7 @@ fun PillSegmentedControl(
     /** Segments shown but not offered: their labels dimmed, taps ignored. */
     disabled: Set<Int> = emptySet(),
     onReselect: ((Int) -> Unit)? = null,
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     if (options.isEmpty()) return
     val haptics = LocalHapticFeedback.current
@@ -108,16 +110,22 @@ fun PillSegmentedControl(
         val pillStart by animateFloatAsState(selected?.let(starts::get) ?: 0f, motion, label = "segmentStart")
         val pillWidth by animateFloatAsState(selected?.let(widths::get) ?: 0f, motion, label = "segmentWidth")
 
-        val scroll = rememberScrollState()
+        val scroll = scrollState
         // The selection centred, as far as the ends allow: there at once the
-        // first time, slid there after.
-        val placed = remember { booleanArrayOf(false) }
+        // first time (unless the shared scroll state is already scrolled), slid
+        // there on subsequent selection changes.
+        val lastCentered = remember { arrayOf<Int?>(null) }
         LaunchedEffect(selected, natural, viewport) {
             if (!scrolls || selected == null) return@LaunchedEffect
+            val firstPass = lastCentered[0] == null
+            if (firstPass && scroll.value > 0) {
+                lastCentered[0] = selected
+                return@LaunchedEffect
+            }
             val max = snapshotFlow { scroll.maxValue }.first { it > 0 }
             val centred = (starts[selected] + widths[selected] / 2f - viewport / 2f).roundToInt().coerceIn(0, max)
-            if (placed[0] && !reduceAnimation) scroll.animateScrollTo(centred) else scroll.scrollTo(centred)
-            placed[0] = true
+            if (!firstPass && !reduceAnimation) scroll.animateScrollTo(centred) else scroll.scrollTo(centred)
+            lastCentered[0] = selected
         }
 
         Box(

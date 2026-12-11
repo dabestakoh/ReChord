@@ -1,6 +1,8 @@
 package com.music.bitchord.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -568,6 +570,7 @@ internal fun LazyListScope.localFolderItems(
     groupsLoading: Boolean = false,
     tabsPinned: Boolean = false,
     compactTabs: Boolean = false,
+    tabsScrollState: ScrollState? = null,
     onTabReselected: (LocalFolderTab) -> Unit = {},
     onTabSelected: (LocalFolderTab) -> Unit = { state.tab = it },
     onSongClick: (List<Song>, Int) -> Unit,
@@ -603,6 +606,7 @@ internal fun LazyListScope.localFolderItems(
                 selectedIndex = tabs.indexOf(state.tab).coerceAtLeast(0),
                 onSelect = { onTabSelected(tabs[it]) },
                 onReselect = { onTabReselected(tabs[it]) },
+                scrollState = tabsScrollState ?: rememberScrollState(),
                 modifier = Modifier
                     .padding(horizontal = PAGE_GUTTER, vertical = if (compactTabs) 4.dp else 8.dp),
             )

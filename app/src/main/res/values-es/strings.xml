@@ -1803,4 +1803,16 @@
     <string name="local_customize_categories_subtitle">Elige qué categorías aparecen en Música local</string>
     <string name="local_recently_played_empty">Aún no hay canciones reproducidas recientemente</string>
     <string name="local_most_played_empty">Aún no hay historial de reproducción</string>
+    <string name="local_scan_up_to_date">Biblioteca actualizada (%1$d canciones)</string>
+    <string name="local_scan_added">%1$d canciones añadidas (%2$d en total)</string>
+    <string name="local_scan_removed">%1$d canciones eliminadas (%2$d en total)</string>
+    <string name="local_scan_updated">%1$d añadidas, %2$d eliminadas (%3$d en total)</string>
+    <string name="local_exclude_folder">Excluir de la biblioteca</string>
+    <string name="local_folder_excluded">%1$s excluida de la biblioteca</string>
+    <string name="local_respect_nomedia_title">Omitir carpetas .nomedia</string>
+    <string name="local_respect_nomedia_subtitle">Ignorar carpetas con un archivo .nomedia al escanear</string>
+    <string name="app_mode_title">Modo de la app</string>
+    <string name="app_mode_subtitle">Elige entre transmisión en línea con música local o solo archivos locales</string>
+    <string name="app_mode_online_local">En línea y local</string>
+    <string name="app_mode_local_only">Solo local</string>
 </resources>

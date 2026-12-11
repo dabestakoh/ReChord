@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +52,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -174,6 +176,9 @@ fun HomeScreen(
     onMoodClick: ((TopPickMood, String) -> Unit)? = null,
     /** Find Your Mood's Show all: every mood and activity. */
     onMoodsShowAll: () -> Unit = {},
+    /** Compact Explore shortcut row below Recents (null hides it). */
+    exploreTitle: String = "",
+    onExploreClick: (() -> Unit)? = null,
     /** Whether the Top Picks and mood artwork may animate — see [LocalArtworkMotion]. */
     artworkMotion: Boolean = true,
     homeSections: Map<String, Boolean> = emptyMap(),
@@ -375,6 +380,8 @@ fun HomeScreen(
                         shelves = visibleFeed,
                         onMoodClick = onMoodClick,
                         onMoodsShowAll = onMoodsShowAll,
+                        exploreTitle = exploreTitle,
+                        onExploreClick = onExploreClick?.takeIf { HomeSections.visible(HomeSections.EXPLORE, homeSections) },
                         onItemClick = onItemClick,
                         onItemLongPress = onItemLongPress,
                         currentSong = currentSong,
@@ -422,11 +429,21 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     viewportWidth: Dp = Dp.Unspecified,
     onMoodClick: ((TopPickMood, String) -> Unit)? = null,
     onMoodsShowAll: () -> Unit = {},
+    exploreTitle: String = "",
+    onExploreClick: (() -> Unit)? = null,
 ) {
+    val explorePosition = shelves.indexOfFirst {
+        HomeSections.key(it) != HomeSections.RECENTS && !it.title.equals(RECENTS_TITLE, ignoreCase = true)
+    }.takeIf { it >= 0 } ?: shelves.size
     val moodPosition = shelves.indexOfFirst {
         HomeSections.key(it) !in listOf(HomeSections.RECENTS, HomeSections.QUICK_PICKS)
     }.takeIf { it >= 0 } ?: shelves.size
     shelves.forEachIndexed { index, shelf ->
+        if (index == explorePosition && onExploreClick != null && exploreTitle.isNotBlank()) {
+            item(key = "home-explore-shortcut") {
+                HomeExploreShortcutRow(title = exploreTitle, onClick = onExploreClick)
+            }
+        }
         if (index == moodPosition && onMoodClick != null) {
             item(key = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
         }
@@ -456,8 +473,60 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
             }
         }
     }
+    if (explorePosition == shelves.size && onExploreClick != null && exploreTitle.isNotBlank()) {
+        item(key = "home-explore-shortcut") {
+            HomeExploreShortcutRow(title = exploreTitle, onClick = onExploreClick)
+        }
+    }
     if (moodPosition == shelves.size && onMoodClick != null) {
         item(key = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
+    }
+}
+
+/** Compact shortcut row matching Library's folder links, placed below Recents on Home. */
+@Composable
+private fun HomeExploreShortcutRow(title: String, onClick: () -> Unit) {
+    Column(Modifier.padding(top = 4.dp, bottom = 18.dp)) {
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = PAGE_GUTTER),
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outline,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 54.dp)
+                .clickable(onClick = onClick)
+                .padding(horizontal = PAGE_GUTTER),
+        ) {
+            Icon(
+                imageVector = BitChordIcons.TabExplore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp),
+            )
+            Spacer(Modifier.width(16.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = BitChordIcons.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = PAGE_GUTTER),
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outline,
+        )
     }
 }
 

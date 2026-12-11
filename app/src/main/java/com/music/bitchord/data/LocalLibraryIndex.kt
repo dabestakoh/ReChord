@@ -31,8 +31,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collect
@@ -135,8 +138,14 @@ internal object LocalLibraryIndex {
     private var completedArtworkKeys: Set<String> = emptySet()
     @Volatile private var lastCompletedScanMs: Long = 0L
 
+    data class ScanCompletion(val total: Int, val added: Int, val removed: Int)
+
     private val mutableProgress = MutableStateFlow(ScanProgress())
     val progress: StateFlow<ScanProgress> = mutableProgress.asStateFlow()
+
+    private val mutableScanCompletions = MutableSharedFlow<ScanCompletion>(extraBufferCapacity = 4)
+    /** Emits once per manual (non-silent) scan completion so the UI can show a brief status notice. */
+    val scanCompletions: SharedFlow<ScanCompletion> = mutableScanCompletions.asSharedFlow()
 
     private val mutableArtworkProgress = MutableStateFlow<Pair<Int, Int>?>(null)
     /** Non-null (`done to total`) while background thumbnail pre-caching is active. */
@@ -163,6 +172,8 @@ internal object LocalLibraryIndex {
         append(AppSettings.localMusicMinDurationSec.value)
         append('|')
         append(AppSettings.localLegacyScanMode.value.name)
+        append('|')
+        append(AppSettings.localMusicRespectNomedia.value)
         append('|')
         AppSettings.localMusicFolders.value.forEach { f ->
             append(f.isTreeUri).append(':').append(f.id).append(':').append(f.includeSubfolders).append(';')
@@ -826,6 +837,10 @@ internal object LocalLibraryIndex {
         }
 
         val total = discovery.files.size
+        // Compare against previous?.entries (not oldEntries, which is empty after a
+        // sourceKey change such as toggling .nomedia or updating the app) so the
+        // completion notice reports real deltas instead of claiming the whole library was added.
+        val previousUris = previous?.entries.orEmpty().mapTo(HashSet()) { it.song.localUri }
         if (total == 0) {
             ensureGeneration()
             val emptySaved = SavedV2(key, discovery.mediaStoreSignature, emptyList())
@@ -833,6 +848,9 @@ internal object LocalLibraryIndex {
             publishSongs(gen, emptyList())
             updateScanProgress(gen, ScanProgress(revokedFolders = discovery.revokedSafFolders))
             lastCompletedScanMs = System.currentTimeMillis()
+            if (!isSilentCheck) {
+                mutableScanCompletions.tryEmit(ScanCompletion(total = 0, added = 0, removed = previousUris.size))
+            }
             return
         }
 
@@ -1139,6 +1157,12 @@ internal object LocalLibraryIndex {
         }
         lastCompletedScanMs = System.currentTimeMillis()
         updateScanProgress(gen, ScanProgress(revokedFolders = discovery.revokedSafFolders))
+        if (!isSilentCheck) {
+            val newUrisSet = finalSongs.mapTo(HashSet(finalSongs.size)) { it.localUri }
+            val added = newUrisSet.count { it !in previousUris }
+            val removed = previousUris.count { it !in newUrisSet }
+            mutableScanCompletions.tryEmit(ScanCompletion(total = finalSongs.size, added = added, removed = removed))
+        }
         // The worker itself checks the disk cache and reports only genuine misses.
         // Passing the full library lets an interrupted/thermally-paused pass resume
         // later and avoids the old 96-cover partial-cache regression.

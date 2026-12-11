@@ -346,6 +346,9 @@ fun SettingsScreen(
     val localLegacyScanMode by AppSettings.localLegacyScanMode.collectAsStateWithLifecycle()
     val libraryScrollStyle by AppSettings.libraryScrollStyle.collectAsStateWithLifecycle()
     val localMusicLayout by AppSettings.localMusicLayout.collectAsStateWithLifecycle()
+    val appMode by AppSettings.appMode.collectAsStateWithLifecycle()
+    val localOnly = appMode == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY
+    val localMusicRespectNomedia by AppSettings.localMusicRespectNomedia.collectAsStateWithLifecycle()
     val localMusicMinDurationSec by AppSettings.localMusicMinDurationSec.collectAsStateWithLifecycle()
     var showLocalFolderPicker by remember { mutableStateOf(false) }
     var confirmClearLocalLibrary by remember { mutableStateOf(false) }
@@ -471,7 +474,13 @@ fun SettingsScreen(
     // rows that answer from all of them, as the single page Settings once was.
     val search = SettingsSearch(if (section == null) searchQuery else "", inPage = section != null)
     val searching = section == null && searchQuery.isNotBlank()
-    fun shows(category: SettingsCategory) = section == category || searching
+    val hiddenLocalOnlyCategories = setOf(
+        SettingsCategory.DOWNLOADS,
+        SettingsCategory.CONTENT_PREFERENCES,
+        SettingsCategory.YOUR_DATA,
+    )
+    fun shows(category: SettingsCategory) =
+        (!localOnly || category !in hiddenLocalOnlyCategories) && (section == category || searching)
     val watchAvailable = remember { WatchInstaller.available(context) }
 
     // What is left after a keystroke is a different list, and the offset the
@@ -507,6 +516,32 @@ fun SettingsScreen(
             )
 
             SearchableSettingsGroup(search) {
+                val appModeTitle = stringResource(R.string.app_mode_title)
+                row(appModeTitle, "offline", "local", "online", "mode", "streaming") {
+                    Column {
+                        SettingsRow(
+                            icon = SfIcons.Tune,
+                            title = appModeTitle,
+                            subtitle = stringResource(R.string.app_mode_subtitle),
+                        )
+                        val modes = listOf(
+                            com.music.bitchord.data.settings.AppMode.ONLINE_AND_LOCAL,
+                            com.music.bitchord.data.settings.AppMode.LOCAL_ONLY,
+                        )
+                        SegmentedControl(
+                            options = listOf(
+                                stringResource(R.string.app_mode_online_local),
+                                stringResource(R.string.app_mode_local_only),
+                            ),
+                            selectedIndex = modes.indexOf(appMode).coerceAtLeast(0),
+                            onSelect = { AppSettings.setAppMode(modes[it]) },
+                            modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+                        )
+                    }
+                }
+            }
+
+            if (!localOnly) SearchableSettingsGroup(search) {
                 val accountTitle = stringResource(R.string.account_integrations)
                 // What the row opens is the scrobbling screen, so the services it
                 // signs into are worth typing at this field even though none of
@@ -567,6 +602,7 @@ fun SettingsScreen(
                 }
                 // One line on purpose: it qualifies the row above rather than
                 // being a setting of its own, so it reads as part of Sources.
+                if (!localOnly) {
                 val directSourceTitle = stringResource(R.string.direct_source_stream)
                 // Drawn like the animated-cover cellular line: no icon, no divider.
                 row(directSourceTitle, "addon", "direct", "prefetch", "read-ahead", divided = false) {
@@ -646,12 +682,13 @@ fun SettingsScreen(
                         )
                     }
                 }
+                }
             }
 
             // The categories, each a page of its own — until there is a query,
             // when their rows answer here instead (below).
             if (!searching) {
-                SettingsCategoryList(onOpen = onOpenSection)
+                SettingsCategoryList(localOnly = localOnly, onOpen = onOpenSection)
                 if (watchAvailable) {
                     SettingsGroup {
                         WearOsSettingsRow(onClick = onWearOs)
@@ -1864,6 +1901,21 @@ fun SettingsScreen(
                         steps = (AppSettings.MAX_LOCAL_MIN_DURATION_SEC / AppSettings.LOCAL_MIN_DURATION_STEP_SEC) - 1,
                     )
                 }
+            }
+            val respectNomediaTitle = stringResource(R.string.local_respect_nomedia_title)
+            row(respectNomediaTitle, "nomedia", "hidden", "scan", "folder", "skip") {
+                SettingsRow(
+                    icon = SfIcons.Folder,
+                    title = respectNomediaTitle,
+                    subtitle = stringResource(R.string.local_respect_nomedia_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = localMusicRespectNomedia,
+                            onCheckedChange = AppSettings::setLocalMusicRespectNomedia,
+                        )
+                    },
+                    onClick = { AppSettings.setLocalMusicRespectNomedia(!localMusicRespectNomedia) },
+                )
             }
             if (localMusicScanMode != com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED) {
                 val fullRescanTitle = stringResource(R.string.local_full_rescan)
@@ -3405,8 +3457,9 @@ internal fun SegmentedControl(
     enabled: Boolean = true,
     disabled: Set<Int> = emptySet(),
     onReselect: ((Int) -> Unit)? = null,
+    scrollState: ScrollState = rememberScrollState(),
 ) {
-    PillSegmentedControl(options, selectedIndex, onSelect, modifier, enabled, disabled, onReselect)
+    PillSegmentedControl(options, selectedIndex, onSelect, modifier, enabled, disabled, onReselect, scrollState)
 }
 
 // ---- Pages ------------------------------------------------------------------
@@ -3479,6 +3532,7 @@ private fun HomeSectionSettings() {
     )
     val shelves = linkedMapOf(
         HomeSections.RECENTS to stringResource(R.string.home_recently_played),
+        HomeSections.EXPLORE to stringResource(R.string.explore),
         HomeSections.QUICK_PICKS to stringResource(R.string.shelf_quick_picks),
         HomeSections.MOODS to stringResource(R.string.find_your_mood),
         HomeSections.TOP_SONGS to stringResource(R.string.top_songs),
@@ -3504,6 +3558,7 @@ private fun HomeSectionSwitches(title: String, sections: Map<String, String>, ov
                 HomeSections.SONG -> SfIcons.MusicNote
                 HomeSections.ARTIST -> SfIcons.Artist
                 HomeSections.RECENTS -> SfIcons.History
+                HomeSections.EXPLORE -> SfIcons.Apps
                 HomeSections.QUICK_PICKS -> SfIcons.PlaylistPlay
                 HomeSections.MOODS -> SfIcons.Label
                 HomeSections.TOP_SONGS -> SfIcons.BarChart
@@ -3523,9 +3578,18 @@ private fun HomeSectionSwitches(title: String, sections: Map<String, String>, ov
 
 /** The main page's list of categories: a glyph and a name each, and a chevron into it. */
 @Composable
-private fun SettingsCategoryList(onOpen: (SettingsCategory) -> Unit) {
+private fun SettingsCategoryList(localOnly: Boolean = false, onOpen: (SettingsCategory) -> Unit) {
+    val visibleCategories = if (localOnly) {
+        SettingsCategory.entries.filterNot {
+            it == SettingsCategory.DOWNLOADS ||
+                it == SettingsCategory.CONTENT_PREFERENCES ||
+                it == SettingsCategory.YOUR_DATA
+        }
+    } else {
+        SettingsCategory.entries
+    }
     SettingsGroup {
-        SettingsCategory.entries.forEachIndexed { index, category ->
+        visibleCategories.forEachIndexed { index, category ->
             if (index > 0) RowDivider()
             SettingsRow(
                 icon = category.icon,

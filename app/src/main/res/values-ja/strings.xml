@@ -1803,4 +1803,16 @@
     <string name="local_customize_categories_subtitle">ローカル音楽に表示するカテゴリーを選択します</string>
     <string name="local_recently_played_empty">最近再生した曲はまだありません</string>
     <string name="local_most_played_empty">再生履歴はまだありません</string>
+    <string name="local_scan_up_to_date">ライブラリは最新です（%1$d曲）</string>
+    <string name="local_scan_added">%1$d曲を追加しました（合計%2$d曲）</string>
+    <string name="local_scan_removed">%1$d曲を削除しました（合計%2$d曲）</string>
+    <string name="local_scan_updated">%1$d曲追加、%2$d曲削除（合計%3$d曲）</string>
+    <string name="local_exclude_folder">ライブラリから除外</string>
+    <string name="local_folder_excluded">%1$sをライブラリから除外しました</string>
+    <string name="local_respect_nomedia_title">.nomediaフォルダをスキップ</string>
+    <string name="local_respect_nomedia_subtitle">スキャン時に.nomediaファイルを含むフォルダを無視する</string>
+    <string name="app_mode_title">アプリモード</string>
+    <string name="app_mode_subtitle">オンライン再生とローカル音楽の併用、またはローカルのみを選択</string>
+    <string name="app_mode_online_local">オンラインとローカル</string>
+    <string name="app_mode_local_only">ローカルのみ</string>
 </resources>

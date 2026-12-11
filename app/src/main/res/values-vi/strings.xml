@@ -1742,4 +1742,16 @@
     <string name="local_customize_categories_subtitle">Chọn các danh mục hiển thị trong Nhạc cục bộ</string>
     <string name="local_recently_played_empty">Chưa có bài hát nào được phát gần đây</string>
     <string name="local_most_played_empty">Chưa có lịch sử phát</string>
+    <string name="local_scan_up_to_date">Thư viện đã cập nhật (%1$d bài hát)</string>
+    <string name="local_scan_added">Đã thêm %1$d bài hát (tổng %2$d)</string>
+    <string name="local_scan_removed">Đã xóa %1$d bài hát (tổng %2$d)</string>
+    <string name="local_scan_updated">Đã thêm %1$d, xóa %2$d (tổng %3$d)</string>
+    <string name="local_exclude_folder">Loại trừ khỏi thư viện</string>
+    <string name="local_folder_excluded">Đã loại trừ %1$s khỏi thư viện</string>
+    <string name="local_respect_nomedia_title">Bỏ qua thư mục .nomedia</string>
+    <string name="local_respect_nomedia_subtitle">Bỏ qua các thư mục chứa tệp .nomedia khi quét</string>
+    <string name="app_mode_title">Chế độ ứng dụng</string>
+    <string name="app_mode_subtitle">Chọn giữa phát trực tuyến cùng nhạc cục bộ hoặc chỉ tệp cục bộ</string>
+    <string name="app_mode_online_local">Trực tuyến &amp; Cục bộ</string>
+    <string name="app_mode_local_only">Chỉ cục bộ</string>
 </resources>

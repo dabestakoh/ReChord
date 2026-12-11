@@ -738,7 +738,7 @@ internal fun AlternateNowPlaying(
                                                         LayoutArtwork(art, Modifier.fillMaxSize().graphicsLayer {
                                                             translationX = (slot + swipe.artworkOffset(song)) * size.width
                                                             if (slot == 0 && pane == PlayerPane.Main) alpha = liveCoverAlpha()
-                                                        })
+                                                        }, trackId = if (slot == 0) song.videoId else null)
                                                     }
                                                 }
                                             }
@@ -1104,7 +1104,7 @@ internal fun AlternateNowPlaying(
                                                                                     LayoutArtwork(art, Modifier.fillMaxSize().graphicsLayer {
                                                                                         translationX = (slot + swipe.artworkOffset(song)) * size.width
                                                                                         if (slot == 0 && active) alpha = liveCoverAlpha()
-                                                                                    })
+                                                                                    }, trackId = if (slot == 0) song.videoId else null)
                                                                                 }
                                                                             }
                                                                         }
@@ -1315,9 +1315,10 @@ internal fun AlternateNowPlaying(
                     .size(32.dp, 3.5.dp)
                     .background(Color.White.copy(alpha = 0.26f), handleShape))
                 if (!landscape && pane == PlayerPane.Lyrics) {
-                    LayoutArtwork(artworkUrl ?: artwork, Modifier.align(Alignment.CenterStart).padding(start = 18.dp)
+                    LayoutArtwork(currentCoverModel, Modifier.align(Alignment.CenterStart).padding(start = 18.dp)
                         .size(36.dp).onGloballyPositioned(reportArtwork).clip(RoundedCornerShape(7.dp))
-                        .clickable(onClick = onDismissPane).graphicsLayer { alpha = liveCoverAlpha() })
+                        .clickable(onClick = onDismissPane).graphicsLayer { alpha = liveCoverAlpha() },
+                        trackId = song.videoId)
                 }
             }
         }
@@ -1326,7 +1327,7 @@ internal fun AlternateNowPlaying(
             val circular = vinyl && pane == PlayerPane.Main
             val curved = !vinyl && pane == PlayerPane.Main
             val roll = remember(pane) { DockCoverRotation() }
-            LayoutArtwork(artworkUrl ?: artwork, Modifier
+            LayoutArtwork(currentCoverModel, Modifier
                 .clearAndSetSemantics {}
                 .layout { measurable, constraints ->
                     val root = dockRoot
@@ -1377,7 +1378,7 @@ internal fun AlternateNowPlaying(
                         }
                     }
                     onDrawWithContent { clipPath(mask) { this@onDrawWithContent.drawContent() } }
-                }), placeholder = dock.miniPainterFor(song.videoId))
+                }), placeholder = dock.miniPainterFor(song.videoId), trackId = song.videoId)
         }
 }
 
@@ -1523,11 +1524,36 @@ private fun PlaybackPillFrame(
 }
 
 @Composable
-internal fun LayoutArtwork(artwork: Any?, modifier: Modifier, placeholder: Painter? = null) {
+internal fun LayoutArtwork(
+    artwork: Any?,
+    modifier: Modifier,
+    placeholder: Painter? = null,
+    trackId: String? = null,
+) {
     val accent = LocalPlayerAccent.current
+    val context = coil3.compose.LocalPlatformContext.current
+    val dock = LocalPlayerDock.current
+    val model = remember(artwork, context) {
+        if (artwork is String) playerCoverRequest(context, artwork, ART_PX).build() else artwork
+    }
     Box(modifier.background(Brush.linearGradient(listOf(lerp(Color(0xFF242332), accent, 0.46f), Color(0xFF292023))))) {
-        if (artwork != null) {
-            AsyncImage(artwork, null, Modifier.fillMaxSize(), placeholder = placeholder, contentScale = ContentScale.Crop)
+        if (model != null) {
+            AsyncImage(
+                model = model,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                placeholder = placeholder,
+                contentScale = ContentScale.Crop,
+                onSuccess = { state ->
+                    if (trackId != null) dock?.reportFullImage(trackId, state.painter)
+                    val req = state.result.request
+                    val dataUrl = req.data as? String
+                    val px = req.memoryCacheKeyExtras[com.music.bitchord.data.model.PLAYER_ART_MEMORY_CACHE_KEY_EXTRA]?.toIntOrNull()
+                    if (dataUrl != null && px != null) {
+                        PreloadedCoverKeys.record(dataUrl, px, state.result.memoryCacheKey)
+                    }
+                },
+            )
         }
     }
 }

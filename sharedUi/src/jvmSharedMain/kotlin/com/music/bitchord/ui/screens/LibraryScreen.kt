@@ -120,10 +120,12 @@ fun LibraryScreen(
     deviceItems: List<ShelfItem>,
     /** The big "Library" heading; the desktop's pages carry none. */
     showTitle: Boolean = true,
+    /** Purely Local mode hides online YouTube Music shelves and sign-in prompts. */
+    localOnly: Boolean = false,
 ) {
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val onDevice = stringResource(Res.string.on_device)
-    com.music.bitchord.ui.components.ProvideShimmerClock(active = signedIn && state is UiState.Loading) {
+    com.music.bitchord.ui.components.ProvideShimmerClock(active = !localOnly && signedIn && state is UiState.Loading) {
     PullToRefresh(
         refreshing = refreshing,
         onRefresh = onRefresh,
@@ -160,6 +162,7 @@ fun LibraryScreen(
                     )
                 }
             }
+            if (localOnly) return@LazyColumn
             if (!signedIn) {
                 item(key = "shelf:$PLAYLISTS") {
                     val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())

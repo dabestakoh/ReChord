@@ -24,6 +24,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import com.music.bitchord.ui.components.liquidGlassRim
 import com.music.bitchord.ui.components.continuous
@@ -783,17 +785,18 @@ fun DetailScreen(
         fun compute() = if (effectiveQuery.isBlank()) songs.withIndex().toList() else songs.matching(effectiveQuery)
         value = if (songs.size > 400) withContext(Dispatchers.Default) { compute() } else compute()
     }
+    val hubPlaylists = folder?.playlists.orEmpty()
     val hubSearchResult by produceState(
         initialValue = LocalHubSearchResult(),
         key1 = rawSongs,
-        key2 = effectiveQuery,
-        key3 = isLocalHub && searching,
+        key2 = hubPlaylists,
+        key3 = if (isLocalHub && searching) effectiveQuery else "",
     ) {
         if (!isLocalHub || !searching || effectiveQuery.isBlank()) {
             value = LocalHubSearchResult()
         } else {
             value = withContext(Dispatchers.Default) {
-                computeLocalHubSearch(rawSongs, effectiveQuery)
+                computeLocalHubSearch(rawSongs, hubPlaylists, effectiveQuery)
             }
         }
     }
@@ -1047,6 +1050,7 @@ fun DetailScreen(
                 fun savableScroll(scrollTab: LocalFolderTab, index: Int, offset: Int): Boolean =
                     keepsScroll && scrollSettled && !searchingNow && !rowsLoading &&
                         !(gaveUpTab == scrollTab && index == 0 && offset == 0)
+                val folderTabsScroll = rememberScrollState()
                 val onSelectFolderTab: (LocalFolderTab) -> Unit = { nextTab ->
                     if (folderState != null && folderState.tab != nextTab) {
                         val prev = folderState.tab
@@ -1394,6 +1398,7 @@ fun DetailScreen(
                         isCurrentSong = currentQueueRow,
                         groupsLoading = folderGroupsLoading || (folderState.tab.isTrackList && localSongsPreparing),
                         compactTabs = isCompactLandscape,
+                        tabsScrollState = folderTabsScroll,
                         onTabReselected = onReselectFolderTab,
                         onTabSelected = onSelectFolderTab,
                         onSongClick = playFromLibrary,
@@ -1669,6 +1674,8 @@ fun DetailScreen(
                 val canPinTabs = !isLocalHub && folder != null && folderState != null && folder.tabs.size > 1 &&
                     !folder.isNotConfigured && !folderState.selecting
                 val stickyTopPx = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
+                val pinnedBarHeight = if (isCompactLandscape) 48.dp else 56.dp
+                val pinnedBarHeightPx = with(LocalDensity.current) { pinnedBarHeight.toPx().coerceAtLeast(1f) }
                 val showStickyTabs by remember(listState, stickyTopPx, searchBarPx, canPinTabs, tabsRowIndex) {
                     derivedStateOf {
                         if (!canPinTabs) {
@@ -1701,6 +1708,36 @@ fun DetailScreen(
                         }
                     }
                 }
+                // Continuous top-bar backdrop fade over the final pinnedBarHeight of scroll
+                // before the pill bar pins. Kept as a State object and read only inside
+                // drawBehind so scrolling never triggers recomposition of DetailScreen.
+                val topShieldAlphaState = remember(
+                    listState,
+                    stickyTopPx,
+                    searchBarPx,
+                    canPinTabs,
+                    tabsRowIndex,
+                    pinnedBarHeightPx,
+                    showPinnedSearch,
+                ) {
+                    derivedStateOf {
+                        if (showPinnedSearch) {
+                            1f
+                        } else if (!canPinTabs) {
+                            0f
+                        } else {
+                            val tabsInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "folder-tabs" }
+                            if (tabsInfo != null) {
+                                val pinY = stickyTopPx + searchBarPx
+                                ((pinY + pinnedBarHeightPx - tabsInfo.offset) / pinnedBarHeightPx).coerceIn(0f, 1f)
+                            } else if (listState.firstVisibleItemIndex >= tabsRowIndex) {
+                                1f
+                            } else {
+                                0f
+                            }
+                        }
+                    }
+                }
                 // Typing in the pinned field narrows the list, which can bring it back to
                 // the top and take the pinned copy away mid-word. The keyboard still being
                 // up says the listener was typing, so the field in the list takes the focus.
@@ -1719,10 +1756,14 @@ fun DetailScreen(
                         focusSearch = true
                     }
                 }
-                val showLetterIndex by remember(listState, showStickyTabs, canPinTabs, isLocalHub) {
+                // Stay clear of Play/Shuffle at scroll=0 (especially on 320-360dp DAPs),
+                // and keep the rail alive while actively dragging (letterPreview != null)
+                // so scrubbing back to the top never drops the gesture mid-drag.
+                val showLetterIndex by remember(listState, showStickyTabs, canPinTabs, isLocalHub, letterPreview) {
                     derivedStateOf {
                         when {
                             isLocalHub -> false
+                            letterPreview != null -> true
                             canPinTabs -> showStickyTabs
                             else -> listState.firstVisibleItemIndex > 0
                         }
@@ -1749,7 +1790,6 @@ fun DetailScreen(
                     val positions = remember(baseLetterOffsets, start, columns) {
                         baseLetterOffsets.mapValues { (_, rawIdx) -> start + rawIdx / columns }
                     }
-                    val pinnedBarHeight = if (isCompactLandscape) 48.dp else 56.dp
                     val pinnedHeaderExtra = when {
                         canPinTabs -> pinnedBarHeight + if (pinSearch) SEARCH_BAR_HEIGHT else 0.dp
                         showPinnedSearch -> SEARCH_BAR_HEIGHT
@@ -1815,20 +1855,31 @@ fun DetailScreen(
                     }
                 }
 
-                // Sticky tab pill bar: header (title + Play/Shuffle) scrolls away while the
-                // Songs/Albums/Artists/Folders pill bar pins right below the top bar so users
-                // can switch tabs mid-scroll without scrolling back to the top.
-                // `.background(pageColor)` comes BEFORE `.padding(top = topBarContentPadding())`
-                // so the entire zone behind the top bar and above the pill bar is solid pageColor
-                // and scrolled rows never peek through behind the top bar buttons.
+                // Continuous top-bar backdrop shield fades in gradually as the pill bar approaches
+                // its sticky resting position so the header + Play/Shuffle scroll away naturally.
+                if (folderState?.selecting != true && (canPinTabs || showPinnedSearch)) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(topBarContentPadding())
+                            .drawBehind {
+                                val a = topShieldAlphaState.value
+                                if (a > 0f) drawRect(pageColor.copy(alpha = a))
+                            },
+                    )
+                }
+
+                // Sticky tab pill bar: header (title + Play/Shuffle) scrolls away naturally while
+                // the pill strip pins right below the top bar sharing the same horizontal ScrollState.
                 val pinTabs = showStickyTabs && folder != null && folderState != null
                 if (pinTabs || showPinnedSearch) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .background(pageColor)
-                            .padding(top = topBarContentPadding()),
+                            .padding(top = topBarContentPadding())
+                            .background(pageColor),
                     ) {
                         // The local search's filter field stays on screen with the tabs: a
                         // long result list should not need a scroll back up to change the
@@ -1852,6 +1903,7 @@ fun DetailScreen(
                                 selectedIndex = folder.tabs.indexOf(folderState.tab).coerceAtLeast(0),
                                 onSelect = { onSelectFolderTab(folder.tabs[it]) },
                                 onReselect = { onReselectFolderTab(folder.tabs[it]) },
+                                scrollState = folderTabsScroll,
                                 modifier = Modifier.padding(
                                     horizontal = PAGE_GUTTER,
                                     vertical = if (isCompactLandscape) 4.dp else 8.dp,
@@ -1953,6 +2005,11 @@ private fun ReleaseHeader(
     // the first one speaks for the whole page, the same source the rows'
     // own long-press "Open artist" already reads from.
     val artist = songs.firstOrNull()
+    val localRoot = LocalGroups.folderOf(page.browseId)
+    val artistTargetId = artist?.artistId ?: if (localRoot != null && page.type == BrowseType.ALBUM && credit.isNotBlank()) {
+        LocalGroups.artistPageId(localRoot, credit)
+    } else null
+    val artistTargetName = artist?.artist?.takeIf { artist.artistId != null } ?: credit
     var artFailed by remember(page.thumbnailUrl, localArtistPhoto) { mutableStateOf(false) }
     // A placeholder is a sleeve or it is nothing, as on the player: blown out
     // to the page's width it would only tint the top of the screen.
@@ -2012,6 +2069,10 @@ private fun ReleaseHeader(
                         color = palette.onBackgroundVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.let { m ->
+                            if (artistTargetId == null || onArtistClick == null) m
+                            else m.clip(RoundedCornerShape(6.dp)).clickable { onArtistClick(artistTargetId, artistTargetName) }
+                        },
                     )
                 }
                 if (meta.isNotBlank() || showUpdating) {
@@ -2280,12 +2341,11 @@ private fun ReleaseHeader(
                 modifier = Modifier
                     .padding(horizontal = HEADER_GUTTER)
                     .let { m ->
-                        val id = artist?.artistId
-                        if (id == null || onArtistClick == null) {
+                        if (artistTargetId == null || onArtistClick == null) {
                             m
                         } else {
                             m.clip(RoundedCornerShape(6.dp))
-                                .clickable { onArtistClick(id, artist.artist) }
+                                .clickable { onArtistClick(artistTargetId, artistTargetName) }
                         }
                     },
             )

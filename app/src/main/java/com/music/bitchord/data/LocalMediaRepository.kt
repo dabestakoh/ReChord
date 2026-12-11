@@ -403,6 +403,7 @@ object LocalMediaRepository {
             // 2. Direct traversal for SPECIFIC_FOLDERS (both SAF trees & direct File paths)
             //    so external SSDs, SD cards, nested FLAC/MQA/DSD folders, and .nomedia folders
             //    skipped by MediaStore are always found.
+            val respectNomedia = AppSettings.localMusicRespectNomedia.value
             if (mode == LocalMusicScanMode.SPECIFIC_FOLDERS) {
                 for (folder in selectedFolders) {
                     checkActive()
@@ -421,6 +422,7 @@ object LocalMediaRepository {
                                 includeSubfolders = folder.includeSubfolders,
                                 excludedFolders = excludedFolders,
                                 filterNonMusic = filterNonMusic,
+                                respectNomedia = respectNomedia,
                                 isCancelled = isCancelled,
                                 onFile = ::addDiscovered,
                                 onPlaylistFile = ::addPlaylistFile,
@@ -435,6 +437,7 @@ object LocalMediaRepository {
                                 folder = folder,
                                 excludedFolders = excludedFolders,
                                 filterNonMusic = filterNonMusic,
+                                respectNomedia = respectNomedia,
                                 cancelSignal = cancelSignal,
                                 isCancelled = isCancelled,
                                 onFile = ::addDiscovered,
@@ -452,6 +455,7 @@ object LocalMediaRepository {
                             includeSubfolders = folder.includeSubfolders,
                             excludedFolders = excludedFolders,
                             filterNonMusic = filterNonMusic,
+                            respectNomedia = respectNomedia,
                             isCancelled = isCancelled,
                             onFile = ::addDiscovered,
                             onPlaylistFile = ::addPlaylistFile,
@@ -471,6 +475,7 @@ object LocalMediaRepository {
                         includeSubfolders = true,
                         excludedFolders = excludedFolders,
                         filterNonMusic = filterNonMusic,
+                        respectNomedia = respectNomedia,
                         isCancelled = isCancelled,
                         onFile = ::addDiscovered,
                         onPlaylistFile = ::addPlaylistFile,
@@ -765,6 +770,7 @@ object LocalMediaRepository {
         includeSubfolders: Boolean,
         excludedFolders: List<LocalScanFolder>,
         filterNonMusic: Boolean,
+        respectNomedia: Boolean = false,
         isCancelled: () -> Boolean = { false },
         onFile: (DiscoveredAudioFile) -> Unit,
         onPlaylistFile: (DiscoveredPlaylistFile) -> Unit = {},
@@ -781,6 +787,7 @@ object LocalMediaRepository {
             if (!visitedDirs.add(canonical)) continue
             if (isPathExcluded(canonical, excludedFolders)) continue
             val entries = runCatching { dir.listFiles() }.getOrNull() ?: continue
+            if (respectNomedia && entries.any { it.isFile && it.name.equals(".nomedia", ignoreCase = true) }) continue
 
             val sidecars = entries.asSequence()
                 .filter { it.isFile && LocalArtwork.isCoverFileName(it.name) }
@@ -850,6 +857,7 @@ object LocalMediaRepository {
         folder: LocalScanFolder,
         excludedFolders: List<LocalScanFolder>,
         filterNonMusic: Boolean,
+        respectNomedia: Boolean = false,
         cancelSignal: android.os.CancellationSignal? = null,
         isCancelled: () -> Boolean = { false },
         onFile: (DiscoveredAudioFile) -> Unit,
@@ -879,6 +887,7 @@ object LocalMediaRepository {
             val subdirs = mutableListOf<Triple<String, String, Int>>()
             val audioDocs = mutableListOf<DiscoveredAudioFile>()
             val coverDocs = mutableListOf<Pair<String, LocalArtwork.SidecarCover>>()
+            var hasNomedia = false
 
             try {
                 context.contentResolver.query(childrenUri, projection, null, null, null, cancelSignal)?.use { c ->
@@ -894,6 +903,12 @@ object LocalMediaRepository {
                         val mime = if (mimeCol >= 0) c.getString(mimeCol) else null
                         val mod = if (modCol >= 0) c.getLong(modCol) else 0L
                         val size = if (sizeCol >= 0) c.getLong(sizeCol) else 0L
+                        if (respectNomedia && name != null && name.equals(".nomedia", ignoreCase = true) &&
+                            mime != DocumentsContract.Document.MIME_TYPE_DIR
+                        ) {
+                            hasNomedia = true
+                            break
+                        }
                         if (childId.isNullOrBlank() || name.isNullOrBlank() || name.startsWith(".")) continue
                         val childPath = "$dirPath/$name"
                         if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
@@ -951,6 +966,7 @@ object LocalMediaRepository {
             } catch (_: Exception) {
             }
 
+            if (hasNomedia) continue
             val sortedCovers = coverDocs
                 .sortedWith(
                     compareBy<Pair<String, LocalArtwork.SidecarCover>> { LocalArtwork.coverSortOrder(it.first) }

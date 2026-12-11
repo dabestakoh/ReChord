@@ -1836,4 +1836,16 @@
     <string name="local_customize_categories_subtitle">בחר אילו קטגוריות יופיעו במוזיקה מקומית</string>
     <string name="local_recently_played_empty">אין עדיין שירים שנוגנו לאחרונה</string>
     <string name="local_most_played_empty">אין עדיין היסטוריית השמעה</string>
+    <string name="local_scan_up_to_date">הספרייה מעודכנת (%1$d שירים)</string>
+    <string name="local_scan_added">נוספו %1$d שירים (סה״כ %2$d)</string>
+    <string name="local_scan_removed">הוסרו %1$d שירים (סה״כ %2$d)</string>
+    <string name="local_scan_updated">נוספו %1$d, הוסרו %2$d (סה״כ %3$d)</string>
+    <string name="local_exclude_folder">החרג מהספרייה</string>
+    <string name="local_folder_excluded">%1$s הוחרגה מהספרייה</string>
+    <string name="local_respect_nomedia_title">דלג על תיקיות .nomedia</string>
+    <string name="local_respect_nomedia_subtitle">התעלם מתיקיות המכילות קובץ .nomedia בזמן סריקה</string>
+    <string name="app_mode_title">מצב אפליקציה</string>
+    <string name="app_mode_subtitle">בחר בין הזרמה מקוונת עם מוזיקה מקומית או קבצים מקומיים בלבד</string>
+    <string name="app_mode_online_local">מקוון ומקומי</string>
+    <string name="app_mode_local_only">מקומי בלבד</string>
 </resources>

@@ -1831,4 +1831,16 @@
     <string name="local_customize_categories_subtitle">Wähle aus, welche Kategorien in „Lokale Musik“ angezeigt werden</string>
     <string name="local_recently_played_empty">Noch keine kürzlich gespielten Titel</string>
     <string name="local_most_played_empty">Noch kein Wiedergabeverlauf</string>
+    <string name="local_scan_up_to_date">Mediathek aktuell (%1$d Titel)</string>
+    <string name="local_scan_added">%1$d Titel hinzugefügt (%2$d gesamt)</string>
+    <string name="local_scan_removed">%1$d Titel entfernt (%2$d gesamt)</string>
+    <string name="local_scan_updated">%1$d hinzugefügt, %2$d entfernt (%3$d gesamt)</string>
+    <string name="local_exclude_folder">Aus Mediathek ausschließen</string>
+    <string name="local_folder_excluded">%1$s aus Mediathek ausgeschlossen</string>
+    <string name="local_respect_nomedia_title">.nomedia-Ordner überspringen</string>
+    <string name="local_respect_nomedia_subtitle">Ordner mit einer .nomedia-Datei beim Scannen ignorieren</string>
+    <string name="app_mode_title">App-Modus</string>
+    <string name="app_mode_subtitle">Zwischen Online-Streaming mit lokaler Musik oder nur lokalen Dateien wählen</string>
+    <string name="app_mode_online_local">Online &amp; Lokal</string>
+    <string name="app_mode_local_only">Nur lokal</string>
 </resources>

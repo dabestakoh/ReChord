@@ -1927,6 +1927,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Call when the library tab becomes visible. */
     fun onLibraryShown() {
+        if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) return
         loadPlaylists()
         if (!libraryStale) return
         libraryStale = false
@@ -2057,6 +2058,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Resume or roll back an account switch that died mid-flight.
         recoverPendingAccountTransition()
         viewModelScope.launch {
+            AppSettings.appMode.drop(1).collect { mode ->
+                if (mode == com.music.bitchord.data.settings.AppMode.ONLINE_AND_LOCAL) {
+                    if (_home.value !is UiState.Success) loadHome()
+                    if (_signedIn.value) {
+                        if (_account.value == null) loadAccount()
+                        if (_library.value !is UiState.Success) loadLibrary()
+                        loadPlaylists()
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
             // drop(1): the current value is just the count so far, not a play.
             PlaybackTracker.registeredPlays.drop(1).collect {
                 homeStale = true
@@ -2175,6 +2188,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Call when the home tab becomes visible. */
     fun onHomeShown() {
+        if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) return
         if (homeStale) {
             homeStale = false
             // A first load already in flight will pick the new play up by itself.
@@ -2291,6 +2305,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Call when the Explore tab becomes visible; loads it the first time. */
     fun onExploreShown() {
+        if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) return
         if (!exploreRequested) loadExplore()
     }
 
@@ -2376,6 +2391,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadHome() {
+        if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) return
         val identity = listenerKey()
         val generation = homeLoadGeneration.incrementAndGet()
         _home.value = UiState.Loading
@@ -2680,6 +2696,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadLibrary() {
+        if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) return
         if (!_signedIn.value) return
         val identity = listenerKey()
         _library.value = UiState.Loading
@@ -2867,6 +2884,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         searchSubmitted = true
         _suggestions.value = emptyList()
         _typeaheadResults.value = emptyList()
+        if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) {
+            _searchSource.value = SearchSource.LIBRARY
+            return
+        }
         // Signed in, like any search the user commits to: an anonymous search
         // ranks by what is popular, not by what this account listens to. A
         // term picked here is a whole query, the same one YouTube Music's own
@@ -2898,6 +2919,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         searchSubmitted = false
         // The Library source answers from the device on every keystroke (see
         // [libraryResults]); YouTube's completions have nothing to add to it.
+        if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) {
+            if (_searchSource.value != SearchSource.LIBRARY) _searchSource.value = SearchSource.LIBRARY
+            return
+        }
         if (_searchSource.value != SearchSource.YOUTUBE) return
         // While typing, surface text completions — the pipeline already feeds
         // them through [suggestRequests] and publishes results via typeahead.

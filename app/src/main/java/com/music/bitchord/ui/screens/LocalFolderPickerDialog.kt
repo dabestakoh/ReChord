@@ -860,6 +860,7 @@ internal fun LocalMusicEffectsAndDialogs(
     onDismissClearConfirm: () -> Unit,
     onRequestStorageForScan: (LocalMusicScanMode, List<LocalScanFolder>, List<LocalScanFolder>) -> Unit,
     onSongsDeleted: (List<com.music.bitchord.data.model.Song>) -> Unit = {},
+    onNotice: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -870,6 +871,7 @@ internal fun LocalMusicEffectsAndDialogs(
     val localLegacyScanMode by AppSettings.localLegacyScanMode.collectAsStateWithLifecycle()
     val localMusicMinDurationSec by AppSettings.localMusicMinDurationSec.collectAsStateWithLifecycle()
     val filterNonMusicAudio by AppSettings.filterNonMusicAudio.collectAsStateWithLifecycle()
+    val localMusicRespectNomedia by AppSettings.localMusicRespectNomedia.collectAsStateWithLifecycle()
     val editTagsTarget by LocalMusicDialogRequests.editTagsTarget.collectAsStateWithLifecycle()
     val deleteDeviceTargets by LocalMusicDialogRequests.deleteDeviceTargets.collectAsStateWithLifecycle()
     val showCustomizeHub by LocalMusicDialogRequests.customizeHubCategories.collectAsStateWithLifecycle()
@@ -881,6 +883,21 @@ internal fun LocalMusicEffectsAndDialogs(
             viewModel.refreshLocalLibraryIfConfigured()
         }
     }
+    LaunchedEffect(Unit) {
+        com.music.bitchord.data.LocalLibraryIndex.scanCompletions.collect { result ->
+            val msg = when {
+                result.added == 0 && result.removed == 0 ->
+                    context.getString(R.string.local_scan_up_to_date, result.total)
+                result.added > 0 && result.removed == 0 ->
+                    context.getString(R.string.local_scan_added, result.added, result.total)
+                result.added == 0 && result.removed > 0 ->
+                    context.getString(R.string.local_scan_removed, result.removed, result.total)
+                else ->
+                    context.getString(R.string.local_scan_updated, result.added, result.removed, result.total)
+            }
+            onNotice(msg)
+        }
+    }
     LaunchedEffect(
         localMusicFolderUri,
         localMusicScanMode,
@@ -889,6 +906,7 @@ internal fun LocalMusicEffectsAndDialogs(
         localLegacyScanMode,
         localMusicMinDurationSec,
         filterNonMusicAudio,
+        localMusicRespectNomedia,
     ) {
         if (localMusicScanMode != LocalMusicScanMode.NOT_CONFIGURED) {
             viewModel.refreshLocalLibraryIfConfigured()

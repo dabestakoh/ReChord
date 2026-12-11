@@ -1788,4 +1788,16 @@
     <string name="local_customize_categories_subtitle">Yerel Müzik\'te hangi kategorilerin görüneceğini seçin</string>
     <string name="local_recently_played_empty">Henüz son çalınan şarkı yok</string>
     <string name="local_most_played_empty">Henüz çalma geçmişi yok</string>
+    <string name="local_scan_up_to_date">Kitaplık güncel (%1$d şarkı)</string>
+    <string name="local_scan_added">%1$d şarkı eklendi (toplam %2$d)</string>
+    <string name="local_scan_removed">%1$d şarkı kaldırıldı (toplam %2$d)</string>
+    <string name="local_scan_updated">%1$d eklendi, %2$d kaldırıldı (toplam %3$d)</string>
+    <string name="local_exclude_folder">Kitaplıktan hariç tut</string>
+    <string name="local_folder_excluded">%1$s kitaplıktan hariç tutuldu</string>
+    <string name="local_respect_nomedia_title">.nomedia klasörlerini atla</string>
+    <string name="local_respect_nomedia_subtitle">Tarama sırasında .nomedia dosyası içeren klasörleri yoksay</string>
+    <string name="app_mode_title">Uygulama modu</string>
+    <string name="app_mode_subtitle">Yerel müzikle çevrimiçi akış veya yalnızca yerel dosyalar arasında seçim yapın</string>
+    <string name="app_mode_online_local">Çevrimiçi ve Yerel</string>
+    <string name="app_mode_local_only">Yalnızca yerel</string>
 </resources>

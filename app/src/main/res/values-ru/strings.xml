@@ -1875,4 +1875,16 @@
     <string name="local_customize_categories_subtitle">Выберите, какие категории показывать в «Локальной музыке»</string>
     <string name="local_recently_played_empty">Нет недавно прослушанных треков</string>
     <string name="local_most_played_empty">История воспроизведения пока пуста</string>
+    <string name="local_scan_up_to_date">Медиатека актуальна (%1$d треков)</string>
+    <string name="local_scan_added">Добавлено %1$d треков (всего %2$d)</string>
+    <string name="local_scan_removed">Удалено %1$d треков (всего %2$d)</string>
+    <string name="local_scan_updated">Добавлено %1$d, удалено %2$d (всего %3$d)</string>
+    <string name="local_exclude_folder">Исключить из медиатеки</string>
+    <string name="local_folder_excluded">Папка %1$s исключена из медиатеки</string>
+    <string name="local_respect_nomedia_title">Пропускать папки .nomedia</string>
+    <string name="local_respect_nomedia_subtitle">Игнорировать папки с файлом .nomedia при сканировании</string>
+    <string name="app_mode_title">Режим приложения</string>
+    <string name="app_mode_subtitle">Выберите онлайн-стриминг с локальной музыкой или только локальные файлы</string>
+    <string name="app_mode_online_local">Онлайн и локально</string>
+    <string name="app_mode_local_only">Только локально</string>
 </resources>

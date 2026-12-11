@@ -233,6 +233,12 @@ enum class LocalLegacyScanMode {
     DISABLED,
 }
 
+/** Top-level app experience mode: combined online + local or strictly local-only. */
+enum class AppMode {
+    ONLINE_AND_LOCAL,
+    LOCAL_ONLY,
+}
+
 /** One user-selected or excluded folder for Local Music scanning. */
 @Serializable
 data class LocalScanFolder(
@@ -877,6 +883,10 @@ object AppSettings {
     val localLegacyScanMode = MutableStateFlow(LocalLegacyScanMode.AUTO)
     val libraryScrollStyle = MutableStateFlow(LibraryScrollStyle.ALPHABET)
     val localMusicLayout = MutableStateFlow(LocalMusicLayout.HUB)
+    /** Top-level app mode: ONLINE_AND_LOCAL (default) or LOCAL_ONLY. */
+    val appMode = MutableStateFlow(AppMode.ONLINE_AND_LOCAL)
+    /** Opt-in: skip folders containing a `.nomedia` marker during direct/SAF scans (off by default). */
+    val localMusicRespectNomedia = MutableStateFlow(false)
     /** `LocalFolderTab.name` entries hidden by the user in Local Music (never hides all categories). */
     val localHubHiddenCategories = MutableStateFlow<Set<String>>(emptySet())
     /** Minimum audio duration in seconds (0..60, step 5) when [filterNonMusicAudio] is enabled. */
@@ -1440,6 +1450,10 @@ object AppSettings {
         localMusicLayout.value = prefs.getString(KEY_LOCAL_MUSIC_LAYOUT, null)
             ?.let { saved -> LocalMusicLayout.entries.firstOrNull { it.name == saved } }
             ?: LocalMusicLayout.HUB
+        appMode.value = prefs.getString(KEY_APP_MODE, null)
+            ?.let { saved -> AppMode.entries.firstOrNull { it.name == saved } }
+            ?: AppMode.ONLINE_AND_LOCAL
+        localMusicRespectNomedia.value = prefs.getBoolean(KEY_LOCAL_MUSIC_RESPECT_NOMEDIA, false)
         localHubHiddenCategories.value = prefs.getStringSet(KEY_LOCAL_HUB_HIDDEN_CATEGORIES, emptySet())
             ?.filter { it.isNotBlank() }?.toSet().orEmpty()
         localMusicMinDurationSec.value = normalizeLocalMinDurationSec(
@@ -2592,6 +2606,20 @@ object AppSettings {
         }
     }
 
+    fun setAppMode(value: AppMode) {
+        appMode.value = value
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(KEY_APP_MODE, value.name).apply()
+        }
+    }
+
+    fun setLocalMusicRespectNomedia(value: Boolean) {
+        localMusicRespectNomedia.value = value
+        if (this::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_LOCAL_MUSIC_RESPECT_NOMEDIA, value).apply()
+        }
+    }
+
     /**
      * Toggles whether [tabName] (`LocalFolderTab.name`) is visible in Local Music's menu and tabs.
      * Refuses to hide the final remaining category when [totalCategories] is known.
@@ -3215,6 +3243,8 @@ object AppSettings {
     private const val KEY_LIBRARY_SCROLL_STYLE = "library_scroll_style"
     private const val KEY_LOCAL_MUSIC_LAYOUT = "local_music_layout"
     private const val KEY_LOCAL_HUB_HIDDEN_CATEGORIES = "local_hub_hidden_categories"
+    private const val KEY_APP_MODE = "app_mode"
+    private const val KEY_LOCAL_MUSIC_RESPECT_NOMEDIA = "local_music_respect_nomedia"
 }
 
 
