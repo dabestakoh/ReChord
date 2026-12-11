@@ -1794,4 +1794,12 @@
     <string name="import_playlist_success">已导入 %1$s（%2$d / %3$d 首）</string>
     <string name="import_playlist_empty">在 %1$s 中未找到匹配的本地歌曲</string>
     <string name="import_playlist_failed">无法读取歌单文件</string>
+    <string name="local_music_layout">本地音乐布局</string>
+    <string name="local_music_layout_subtitle">在分类菜单网格或经典横向标签页之间选择</string>
+    <string name="local_music_layout_hub">菜单</string>
+    <string name="local_music_layout_tabs">标签页</string>
+    <string name="local_customize_categories">自定义分类</string>
+    <string name="local_customize_categories_subtitle">选择在本地音乐中显示的分类</string>
+    <string name="local_recently_played_empty">暂无最近播放的歌曲</string>
+    <string name="local_most_played_empty">暂无播放记录</string>
 </resources>

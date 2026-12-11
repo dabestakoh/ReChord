@@ -213,7 +213,8 @@ fun FloatingBottomBar(
     val currentSelectedIndex by rememberUpdatedState(selectedIndex)
 
     var rowSize by remember { mutableStateOf(IntSize.Zero) }
-    val gapPx = with(density) { 6.dp.toPx() }
+    val tabGap = if (tabs.size >= 5) 4.dp else 6.dp
+    val gapPx = with(density) { tabGap.toPx() }
     val n = tabs.size
 
     // With weight(1f) + spacedBy(gap):
@@ -348,7 +349,7 @@ fun FloatingBottomBar(
                         },
                     )
                 },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(tabGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // A real glass pill samples whatever artwork is behind it, not the
@@ -419,7 +420,7 @@ private fun BottomBarItem(
                 }
                 onClick()
             }
-            .padding(vertical = TAB_VERTICAL_PADDING),
+            .padding(horizontal = 2.dp, vertical = TAB_VERTICAL_PADDING),
     ) {
         Icon(
             imageVector = tab.icon,
@@ -438,6 +439,7 @@ private fun BottomBarItem(
             style = tabLabelStyle(),
             color = tint,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
     }

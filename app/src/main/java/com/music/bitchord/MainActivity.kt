@@ -84,6 +84,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sort
@@ -635,6 +636,7 @@ private fun BitChordApp(
     // Explore loads the first time it's shown, not at launch beside Home.
     LaunchedEffect(selectedTab) {
         if (selectedTab == TAB_EXPLORE) viewModel.onExploreShown()
+        if (selectedTab == TAB_LOCAL) viewModel.refreshLocalLibraryIfConfigured()
     }
     /**
      * Whether the player's sheet is up. The player is always a full-screen
@@ -1078,10 +1080,15 @@ private fun BitChordApp(
     // has a cover and a track list, so it takes the bar every other release page
     // takes — as does an album or artist opened out of a folder. Hence the
     // folder question rather than the prefix.
-    val isLocalDetail = detail?.browseId.isDeviceFolder()
+    val localRootPage by viewModel.localRootPage.collectAsStateWithLifecycle()
+    val activeLocalPage = detail ?: localRootPage.takeIf {
+        route == null && selectedMoodGenre == null && selectedTab == TAB_LOCAL
+    }
+    val isLocalDetail = activeLocalPage?.browseId.isDeviceFolder()
+    val isLocalArtistDetail = detail != null && LocalGroups.isArtist(detail.browseId)
     // An album or playlist page: the one whose top bar carries its search,
     // sort and overflow controls.
-    val isReleaseDetail = detail != null && !isLocalDetail && detail.type != BrowseType.ARTIST
+    val isReleaseDetail = detail != null && !isLocalDetail && detail.type != BrowseType.ARTIST && !isLocalArtistDetail
     // Not keyed on the browse id and not remembered here: each page's choice
     // lives in AppSettings keyed by that page — Spotify-style, one playlist's
     // order never imposes itself on another, and every page keeps its own
@@ -1110,7 +1117,8 @@ private fun BitChordApp(
     // Whether the open release page's filter box is up. Held out here with the
     // sort control because the button that opens it sits in the top bar beside
     // it, and reset with the page so a filter never follows you to the next one.
-    var detailSearching by rememberSaveable(topDetail?.browseId) { mutableStateOf(false) }
+    val searchScopeKey = topDetail?.browseId ?: if (selectedTab == TAB_LOCAL) "local:all" else null
+    var detailSearching by rememberSaveable(searchScopeKey) { mutableStateOf(false) }
     val likeStatuses by viewModel.likeStatuses.collectAsStateWithLifecycle()
     // A device file's heart is the device's Liked playlist, not a YouTube
     // rating: the file has no identity there to rate. One rule for every
@@ -1357,6 +1365,7 @@ private fun BitChordApp(
     val exploreListState = rememberLazyListState()
     val moodGenreListState = rememberLazyListState()
     val libraryListState = rememberLazyListState()
+    val localTabListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
     val libraryShowAllGridState = rememberLazyGridState()
     val moodsGridState = rememberLazyGridState()
@@ -1365,6 +1374,7 @@ private fun BitChordApp(
         TAB_HOME -> homeListState
         TAB_EXPLORE -> if (selectedMoodGenre == null) exploreListState else moodGenreListState
         TAB_LIBRARY -> libraryListState
+        TAB_LOCAL -> localTabListState
         else -> searchListState
     }
 
@@ -1472,17 +1482,19 @@ private fun BitChordApp(
     val playLabel = stringResource(R.string.play)
     val exploreLabel = stringResource(R.string.explore)
     val libraryLabel = stringResource(R.string.library)
+    val localMusicLabel = stringResource(R.string.local_music)
     val searchLabel = stringResource(R.string.search)
     val historyLabel = stringResource(R.string.history)
     val replayLabel = stringResource(R.string.replay)
     val queueLabel = stringResource(R.string.queue)
     val sharedLinkLabel = stringResource(R.string.shared_link)
     val openedFileLabel = stringResource(R.string.opened_file)
-    val tabs = remember(homeLabel, exploreLabel, libraryLabel, searchLabel) {
+    val tabs = remember(homeLabel, exploreLabel, libraryLabel, localMusicLabel, searchLabel) {
         listOf(
             BottomTab(homeLabel, BitChordIcons.Home),
             BottomTab(exploreLabel, BitChordIcons.TabExplore),
             BottomTab(libraryLabel, BitChordIcons.TabLibrary),
+            BottomTab(localMusicLabel, Icons.Rounded.LibraryMusic),
             BottomTab(searchLabel, BitChordIcons.TabSearch),
         )
     }
@@ -2847,7 +2859,12 @@ private fun BitChordApp(
                     PlaybackSourceType.BROWSE -> {
                         val id = sourceId ?: return@openSource
                         viewModel.closeMoodGenre()
-                        viewModel.openDetail(id, sourceTitle)
+                        detailSearching = false
+                        if (id == "local:all") {
+                            selectedTab = TAB_LOCAL
+                        } else {
+                            viewModel.openDetail(id, sourceTitle)
+                        }
                     }
                     PlaybackSourceType.HOME -> {
                         viewModel.closeMoodGenre()
@@ -3003,8 +3020,12 @@ private fun BitChordApp(
                     // out from under the identical copy fading in behind it.
                     val key = destination.key
                     val pageRoute = (destination as? AppDestination.Route)?.entry?.route
-                    val live = (destination as? AppDestination.Release)?.let { release ->
-                        detailStack.lastOrNull()?.takeIf { it.browseId == release.browseId }
+                    val live = when {
+                        destination is AppDestination.Release ->
+                            detailStack.lastOrNull()?.takeIf { it.browseId == destination.browseId }
+                        (destination as? AppDestination.Tab)?.index == TAB_LOCAL ->
+                            localRootPage
+                        else -> null
                     }
                     // Held for the same reason, one step further on: a popped
                     // page is off the stack before it has finished animating
@@ -3017,8 +3038,12 @@ private fun BitChordApp(
                     // This state belongs to this AnimatedContent slot, not to
                     // whichever detail happens to be at the top of the stack
                     // while the slot is fading out.
-                    val pageDetailListState = remember(key) {
-                        detailListStates.getOrPut(key) { LazyListState() }
+                    val pageDetailListState = if ((destination as? AppDestination.Tab)?.index == TAB_LOCAL) {
+                        localTabListState
+                    } else {
+                        remember(key) {
+                            detailListStates.getOrPut(key) { LazyListState() }
+                        }
                     }
                     val pageContent: @Composable () -> Unit = {
                         if (pageRoute == AppRoute.History) {
@@ -3225,8 +3250,7 @@ private fun BitChordApp(
                             // this same release page: the header any playlist has, then
                             // Songs / Artists / Albums under it. An album or artist
                             // picked there opens as a page of its own — see LocalGroups.
-                            val localArtist = LocalGroups.isArtist(page.browseId) && LocalGroups.folderOf(page.browseId) == "local:all"
-                            val folder = if (page.browseId.isDeviceFolder() || localArtist) {
+                            val folder = if (page.browseId.isDeviceFolder()) {
                                 val isDownloads = page.browseId == "local:downloads"
                                 val isCache = page.browseId == CACHE_FOLDER_BROWSE_ID
                                 val localCategory = LocalFolderTab.fromCategoryBrowseId(page.browseId)
@@ -3238,40 +3262,43 @@ private fun BitChordApp(
                                 val downloadCollections = remember(folderSongs, savedCollections, isDownloads) {
                                     if (isDownloads) Downloads.collectionsAmong(folderSongs) else emptyList()
                                 }
+                                val folderTabs = localFolderTabsFor(isDeviceHub, localCategory)
+                                val resolvedState = localFolderStates.getOrPut(page.browseId) {
+                                    LocalFolderState().apply {
+                                        val preferences = context.getSharedPreferences("local_music_view", 0)
+                                        hiResOnly = preferences.getBoolean("hires:${page.browseId}", false)
+                                        groupSorts = LocalFolderTab.entries.mapNotNull { group ->
+                                            val saved = preferences.getString("sort:${page.browseId}:${group.name}", null)
+                                            val migrated = if (saved == "DATE_MODIFIED") LocalMusicSort.DATE_ADDED
+                                                else group.sortOptions.firstOrNull { it.name == saved }
+                                            migrated?.let { group to it }
+                                        }.toMap()
+                                        viewTypes = LocalFolderTab.entries.mapNotNull { group ->
+                                            val saved = preferences.getString("view:${page.browseId}:${group.name}", null)
+                                            LibraryViewType.entries.firstOrNull { it.name == saved }?.let { group to it }
+                                        }.toMap()
+                                        // Where each category of the device library was left, so returning
+                                        // does not drop a long list back to the top.
+                                        if (isDevice) savedScrollByTab = LocalFolderTab.entries.mapNotNull { group ->
+                                            preferences.getString("scroll:${page.browseId}:${group.name}", null)
+                                                ?.split(':')
+                                                ?.takeIf { it.size == 2 }
+                                                ?.let { (index, offset) ->
+                                                    val i = index.toIntOrNull()
+                                                    val o = offset.toIntOrNull()
+                                                    if (i != null && o != null && i >= 0) group to (i to o) else null
+                                                }
+                                        }.toMap()
+                                        tab = localCategory ?: folderTabs.firstOrNull() ?: LocalFolderTab.SONGS
+                                    }
+                                }
+                                LaunchedEffect(resolvedState, folderTabs) {
+                                    if (folderTabs.isNotEmpty() && resolvedState.tab !in folderTabs) {
+                                        resolvedState.tab = folderTabs.first()
+                                    }
+                                }
                                 LocalFolder(
-                                    state = localFolderStates.getOrPut(page.browseId) {
-                                        LocalFolderState().apply {
-                                            val preferences = context.getSharedPreferences("local_music_view", 0)
-                                            hiResOnly = preferences.getBoolean("hires:${page.browseId}", false)
-                                            groupSorts = LocalFolderTab.entries.mapNotNull { group ->
-                                                val saved = preferences.getString("sort:${page.browseId}:${group.name}", null)
-                                                val migrated = if (saved == "DATE_MODIFIED") LocalMusicSort.DATE_ADDED
-                                                    else group.sortOptions.firstOrNull { it.name == saved }
-                                                migrated?.let { group to it }
-                                            }.toMap()
-                                            viewTypes = LocalFolderTab.entries.mapNotNull { group ->
-                                                val saved = preferences.getString("view:${page.browseId}:${group.name}", null)
-                                                LibraryViewType.entries.firstOrNull { it.name == saved }?.let { group to it }
-                                            }.toMap()
-                                            // Where each category of the device library was left, so returning
-                                            // does not drop a long list back to the top.
-                                            if (isDevice) savedScrollByTab = LocalFolderTab.entries.mapNotNull { group ->
-                                                preferences.getString("scroll:${page.browseId}:${group.name}", null)
-                                                    ?.split(':')
-                                                    ?.takeIf { it.size == 2 }
-                                                    ?.let { (index, offset) ->
-                                                        val i = index.toIntOrNull()
-                                                        val o = offset.toIntOrNull()
-                                                        if (i != null && o != null && i >= 0) group to (i to o) else null
-                                                    }
-                                            }.toMap()
-                                            tab = when {
-                                                localCategory != null -> localCategory
-                                                localArtist -> LocalFolderTab.ALBUMS
-                                                else -> LocalFolderTab.SONGS
-                                            }
-                                        }
-                                    },
+                                    state = resolvedState,
                                     sort = folderSortOf(page.browseId),
                                     viewType = folderViewTypeOf(page.browseId),
                                     collections = downloadCollections,
@@ -3309,12 +3336,7 @@ private fun BitChordApp(
                                     },
                                     onDownload = if (isCache) downloadFromCache else null,
                                     onRemoveFromCache = if (isCache) removeFromCache else null,
-                                    tabs = when {
-                                        localCategory != null -> listOf(localCategory)
-                                        isDeviceHub -> LocalFolderTab.DEVICE
-                                        localArtist -> listOf(LocalFolderTab.ALBUMS)
-                                        else -> LocalFolderTab.BASIC
-                                    },
+                                    tabs = folderTabs,
                                     playlists = if (isDevice) offlinePlaylistGroups else emptyList(),
                                     onCreatePlaylist = if (isDevice) ({ creatingOfflinePlaylist = true }) else null,
                                     onImportPlaylist = if (isDevice) importLocalPlaylist else null,
@@ -3493,7 +3515,7 @@ private fun BitChordApp(
                                 onSectionItemLongPress = onShelfLongPress,
                                 // Only the page on its way in answers to the bar's
                                 // search button; one fading out keeps its list whole.
-                                searching = detailSearching && page.browseId == detail?.browseId,
+                                searching = detailSearching && page.browseId == activeLocalPage?.browseId,
                                 onSearchingChange = { detailSearching = it },
                                 onArtistClick = { id, name ->
                                     viewModel.openDetail(id, name, "Artist", null, BrowseType.ARTIST)
@@ -3543,6 +3565,19 @@ private fun BitChordApp(
                                     } else {
                                         viewModel.openLocalGroup(group)
                                     }
+                                },
+                                onLocalGroupLongPress = { group ->
+                                    openBrowseMenu(
+                                        BrowseTarget(
+                                            browseId = group.browseId,
+                                            title = group.title,
+                                            subtitle = group.subtitle,
+                                            thumbnailUrl = group.thumbnailUrl,
+                                            type = group.type,
+                                            songs = group.songs,
+                                            downloadId = group.downloadId,
+                                        ),
+                                    )
                                 },
                                 reorder = if (reordering != null) {
                                     { palette ->
@@ -4227,8 +4262,8 @@ private fun BitChordApp(
                             // "…" pair do on Apple Music's album page: the header
                             // below is left with just the sleeve, the title and
                             // Shuffle / Play / Add.
-                            if ((isReleaseDetail || isLocalDetail) && detail != null) {
-                                val releaseSongs = (detail.songs as? UiState.Success)?.data.orEmpty()
+                            if ((isReleaseDetail || isLocalDetail || isLocalArtistDetail) && activeLocalPage != null) {
+                                val releaseSongs = (activeLocalPage.songs as? UiState.Success)?.data.orEmpty()
                                 if (releaseSongs.isNotEmpty()) {
                                     IconButton(onClick = { detailSearching = !detailSearching }) {
                                         Icon(
@@ -4244,18 +4279,20 @@ private fun BitChordApp(
                                 // with the app's other frosted overlays further
                                 // down — in the main hierarchy, where the haze
                                 // can see the content it blurs.
-                                IconButton(
-                                    onClick = { if (isLocalDetail) folderMenuOpen = true else songSortMenuOpen = true },
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Sort,
-                                        contentDescription = stringResource(
-                                            if (isLocalDetail) R.string.sort_music else R.string.sort_songs,
-                                        ),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
+                                if (!isLocalArtistDetail) {
+                                    IconButton(
+                                        onClick = { if (isLocalDetail) folderMenuOpen = true else songSortMenuOpen = true },
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Sort,
+                                            contentDescription = stringResource(
+                                                if (isLocalDetail) R.string.sort_music else R.string.sort_songs,
+                                            ),
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
                                 }
-                                if (isReleaseDetail && releaseSongs.isNotEmpty()) {
+                                if ((isReleaseDetail || isLocalArtistDetail) && detail != null && releaseSongs.isNotEmpty()) {
                                     // The page's own tracks, in the order the page
                                     // shows them, so the sheet has them already and
                                     // Play, Shuffle and Open are the buttons beside
@@ -4371,6 +4408,7 @@ private fun BitChordApp(
                 val onTabSelected: (Int) -> Unit = { index ->
                     navigator.clear()
                     viewModel.closeMoodGenre()
+                    detailSearching = false
                     selectedTab = index
 
                     // Every search tab tap resets the field, focuses it, and opens
@@ -4460,7 +4498,9 @@ private fun BitChordApp(
                             QueueActionNoticeHost(queueNotice)
                             if (sideBySideChrome) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .windowInsetsPadding(com.music.bitchord.ui.components.horizontalSafeInsets),
                                     verticalAlignment = Alignment.Bottom,
                                 ) {
                                     FloatingBottomBar(
@@ -4469,7 +4509,7 @@ private fun BitChordApp(
                                         hazeState = hazeState,
                                         onTabSelected = onTabSelected,
                                         onActiveTabTap = onActiveTabTap,
-                                        modifier = Modifier.weight(1.08f),
+                                        modifier = Modifier.weight(if (tabs.size >= 5) 1.18f else 1.08f),
                                     )
                                     player.song?.let { song ->
                                         MiniPlayer(
@@ -4491,7 +4531,7 @@ private fun BitChordApp(
                                             dock = activeDock,
                                             pull = playerSheetMotion.takeIf { !reducePlayerMotion },
                                             modifier = Modifier
-                                                .weight(0.92f)
+                                                .weight(if (tabs.size >= 5) 0.82f else 0.92f)
                                                 .windowInsetsPadding(com.music.bitchord.ui.components.floatingBarInsets)
                                                 .padding(bottom = com.music.bitchord.ui.components.NAV_BAR_LIFT),
                                             autoMixArtwork = miniArtwork,
@@ -6022,7 +6062,7 @@ private fun BitChordApp(
             )
         }
 
-        val menuFolder = detail?.browseId?.takeIf { it.isDeviceFolder() }
+        val menuFolder = activeLocalPage?.browseId?.takeIf { it.isDeviceFolder() }
         if (folderMenuOpen && menuFolder != null) {
             FolderMenuOverlay(
                 menuFolder = menuFolder,
@@ -6036,14 +6076,17 @@ private fun BitChordApp(
                 onOpenClearConfirm = { showClearLocalConfirm = true },
                 onCreatePlaylist = { creatingOfflinePlaylist = true },
                 onImportPlaylist = importLocalPlaylist,
-                onSortApplied = { detailListState.requestScrollToItem(0) },
+                onSortApplied = {
+                    val activeList = if (detail == null && selectedTab == TAB_LOCAL) localTabListState else detailListState
+                    activeList.requestScrollToItem(0)
+                },
                 onDismiss = { folderMenuOpen = false },
             )
         }
 
         com.music.bitchord.ui.screens.LocalMusicEffectsAndDialogs(
             viewModel = viewModel,
-            topDetailBrowseId = topDetail?.browseId,
+            topDetailBrowseId = activeLocalPage?.browseId,
             showFolderPicker = showLocalFolderPicker,
             showClearConfirm = showClearLocalConfirm,
             onDismissFolderPicker = { showLocalFolderPicker = false },
@@ -6569,16 +6612,18 @@ private fun FolderMenuOverlay(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val localMusicLayout by AppSettings.localMusicLayout.collectAsStateWithLifecycle()
     BackHandler { onDismiss() }
     val downloadsFolder = menuFolder == "local:downloads"
-    val isHub = menuFolder == "local:all"
+    val isLocalRoot = menuFolder == "local:all"
+    val isHub = isLocalRoot && localMusicLayout == com.music.bitchord.data.settings.LocalMusicLayout.HUB
     val catTab = LocalFolderTab.fromCategoryBrowseId(menuFolder)
     val tab = catTab ?: folderState?.tab ?: LocalFolderTab.SONGS
-    val isConfiguredLocal = isHub &&
+    val isConfiguredLocal = isLocalRoot &&
         localMusicScanMode != com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED
     val canFilterHiRes = !isHub && folderState != null &&
         tab != LocalFolderTab.HI_RES && tab != LocalFolderTab.PLAYLISTS &&
-        (catTab != null || com.music.bitchord.data.LocalGroups.folderOf(menuFolder) == "local:all")
+        (isLocalRoot || catTab != null || com.music.bitchord.data.LocalGroups.folderOf(menuFolder) == "local:all")
     val activeSorts = if (isHub) emptyList() else tab.sortOptions
     FrostedFolderMenu(
         hazeState = hazeState,
@@ -6592,11 +6637,15 @@ private fun FolderMenuOverlay(
                 .putBoolean("hires:$menuFolder", next).apply()
             onDismiss()
         }) else null,
-        onCreatePlaylist = if (catTab == LocalFolderTab.PLAYLISTS) ({
+        onCustomizeCategories = if (isLocalRoot) ({
+            onDismiss()
+            com.music.bitchord.ui.screens.LocalMusicDialogRequests.customizeHubCategories.value = true
+        }) else null,
+        onCreatePlaylist = if (catTab == LocalFolderTab.PLAYLISTS || (isLocalRoot && !isHub && tab == LocalFolderTab.PLAYLISTS)) ({
             onDismiss()
             onCreatePlaylist()
         }) else null,
-        onImportPlaylist = if (catTab == LocalFolderTab.PLAYLISTS) ({
+        onImportPlaylist = if (catTab == LocalFolderTab.PLAYLISTS || (isLocalRoot && !isHub && tab == LocalFolderTab.PLAYLISTS)) ({
             onDismiss()
             onImportPlaylist()
         }) else null,
@@ -6608,7 +6657,7 @@ private fun FolderMenuOverlay(
             onDismiss()
             viewModel.forceFullLocalRescan()
         }) else null,
-        onManageFolders = if (isHub || catTab == LocalFolderTab.FOLDERS) ({
+        onManageFolders = if (isLocalRoot || catTab == LocalFolderTab.FOLDERS) ({
             onDismiss()
             onOpenFolderPicker()
         }) else null,
@@ -6650,6 +6699,7 @@ private fun FrostedFolderMenu(
     sorts: List<LocalMusicSort>,
     hiResOnly: Boolean = false,
     onToggleHiResOnly: (() -> Unit)? = null,
+    onCustomizeCategories: (() -> Unit)? = null,
     onCreatePlaylist: (() -> Unit)? = null,
     onImportPlaylist: (() -> Unit)? = null,
     onRefresh: (() -> Unit)?,
@@ -6664,7 +6714,7 @@ private fun FrostedFolderMenu(
         val grid = viewType == LibraryViewType.GRID
         val hasViewSection = onToggleViewType != null || onToggleHiResOnly != null
         val hasSortSection = sorts.isNotEmpty()
-        val hasActionsSection = onCreatePlaylist != null || onImportPlaylist != null ||
+        val hasActionsSection = onCustomizeCategories != null || onCreatePlaylist != null || onImportPlaylist != null ||
             onRefresh != null || onFullRescan != null || onManageFolders != null || onClearLibrary != null
         onToggleViewType?.let { toggleView ->
             FrostedMenuRow(
@@ -6701,6 +6751,13 @@ private fun FrostedFolderMenu(
                     modifier = Modifier.padding(vertical = 4.dp),
                     thickness = 0.5.dp,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
+            }
+            onCustomizeCategories?.let { customize ->
+                FrostedMenuRow(
+                    label = stringResource(R.string.local_customize_categories),
+                    checked = false,
+                    onClick = customize,
                 )
             }
             onCreatePlaylist?.let { create ->
@@ -6943,7 +7000,23 @@ private object PlayerSheetShape : Shape {
 private const val TAB_HOME = 0
 private const val TAB_EXPLORE = 1
 private const val TAB_LIBRARY = 2
-private const val TAB_SEARCH = 3
+private const val TAB_LOCAL = 3
+private const val TAB_SEARCH = 4
+
+@Composable
+private fun localFolderTabsFor(
+    isDeviceHub: Boolean,
+    localCategory: LocalFolderTab?,
+): List<LocalFolderTab> {
+    if (localCategory != null) return listOf(localCategory)
+    if (!isDeviceHub) return LocalFolderTab.BASIC
+    val layout by AppSettings.localMusicLayout.collectAsStateWithLifecycle()
+    if (layout == com.music.bitchord.data.settings.LocalMusicLayout.HUB) return emptyList()
+    val hidden by AppSettings.localHubHiddenCategories.collectAsStateWithLifecycle()
+    return remember(hidden) {
+        LocalFolderTab.DEVICE.filter { it.name !in hidden }.ifEmpty { listOf(LocalFolderTab.SONGS) }
+    }
+}
 
 /**
  * Smoothly scroll a LazyList back to the top with eased deceleration.

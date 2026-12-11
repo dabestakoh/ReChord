@@ -75,6 +75,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -121,6 +122,7 @@ import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.SongRow
 import com.music.bitchord.ui.components.longPressMenuClickable
+import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.rememberRemoteArtworkUrl
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.icons.BitChordIcons
@@ -684,6 +686,10 @@ internal fun LazyListScope.localFolderItems(
                         )
                     } else if (state.tab == LocalFolderTab.FOLDERS) {
                         stringResource(R.string.no_local_folders)
+                    } else if (state.tab == LocalFolderTab.RECENTLY_PLAYED) {
+                        stringResource(R.string.local_recently_played_empty)
+                    } else if (state.tab == LocalFolderTab.MOST_PLAYED) {
+                        stringResource(R.string.local_most_played_empty)
                     } else {
                         stringResource(
                             if (folder.onRefreshIndex != null) R.string.no_tracks_device else R.string.no_tracks_here,
@@ -1459,10 +1465,10 @@ private fun SongGridCard(
     }
 }
 
-/** An artist's avatar: the first of their tracks that has a picture, in a circle. */
+/** An artist's avatar: real artwork from the artist's tracks, in a circle. */
 @Composable
 private fun ArtistAvatar(group: LocalGroup, modifier: Modifier) {
-    val art = remember(group.songs) { group.songs.firstNotNullOfOrNull { it.thumbnailUrl } }
+    val art = group.coverArt()
     Box(modifier.clip(CircleShape).thumbnailBorder(CircleShape)) {
         CoverPlaceholder(Icons.Rounded.Person, Modifier.fillMaxSize(), iconFraction = 0.5f)
         if (art != null) {
@@ -1578,16 +1584,22 @@ private fun LocalGroup.albumSubtitle(): String {
 }
 
 /**
- * The cover an album row or card shows: the release's own, else — for a
- * file-server track with no thumbnail — the picture embedded in its first file.
+ * The cover an album/playlist/artist/folder row or card shows: the group's own, else
+ * any local track artwork across its songs, else — for a remote track — embedded art.
  */
 @Composable
 private fun LocalGroup.coverArt(): String? {
-    if (thumbnailUrl != null) return thumbnailUrl
+    if (!thumbnailUrl.isNullOrBlank()) return thumbnailUrl
+    val localBest = remember(songs) { LocalGroups.bestCover(songs) }
+    if (localBest != null) return localBest
     val first = songs.firstOrNull() ?: return null
-    if (first.localUri != null) return first.localAlbumArtwork ?: first.thumbnailUrl
+    if (first.localUri != null) return null
     return rememberRemoteArtworkUrl(first)
 }
+
+private fun LocalGroup.usesFourTileCollage(): Boolean =
+    (OfflinePlaylists.isOfflinePlaylist(browseId) && !OfflinePlaylists.isLikedPage(browseId)) ||
+        LocalGroups.isDirectory(browseId)
 
 @Composable
 private fun rememberLocalThumbModel(url: String?, px: Int): Any? {
@@ -1618,7 +1630,18 @@ private fun AlbumGridCard(
     onLongPress: () -> Unit,
     onMore: () -> Unit,
 ) {
-    val art = group.coverArt()
+    val collage = remember(group.browseId, group.songs) {
+        if (group.usesFourTileCollage()) {
+            LocalGroups.latestUniqueCovers(
+                group.songs,
+                newestFirst = false,
+                byDateAdded = LocalGroups.isDirectory(group.browseId),
+                limit = 4,
+            )
+        } else emptyList()
+    }
+    val art = collage.firstOrNull() ?: group.coverArt()
+    val isLikedOffline = OfflinePlaylists.isLikedPage(group.browseId)
     Column(
         modifier = Modifier
             .clip(CARD_SHAPE)
@@ -1633,14 +1656,36 @@ private fun AlbumGridCard(
                 .clip(CARD_SHAPE)
                 .thumbnailBorder(CARD_SHAPE),
         ) {
-            CoverPlaceholder(group.placeholderIcon(), Modifier.fillMaxSize())
-            if (art != null) {
-                AsyncImage(
-                    model = rememberLocalThumbModel(art, 256),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
+            when {
+                isLikedOffline -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.linearGradient(listOf(Color(0xFFE91E63), Color(0xFF8E24AA)))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Favorite,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(44.dp),
+                    )
+                }
+                collage.size >= 4 -> ArtworkCollageSleeve(
+                    covers = collage,
+                    decodePx = 192,
                     modifier = Modifier.fillMaxSize(),
                 )
+                else -> {
+                    CoverPlaceholder(group.placeholderIcon(), Modifier.fillMaxSize())
+                    if (art != null) {
+                        AsyncImage(
+                            model = rememberLocalThumbModel(art, 256),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
             }
             GridCardCornerAction(
                 selected = selected,
@@ -1678,7 +1723,18 @@ private fun AlbumRow(
     onLongPress: () -> Unit,
     onMore: () -> Unit,
 ) {
-    val art = group.coverArt()
+    val collage = remember(group.browseId, group.songs) {
+        if (group.usesFourTileCollage()) {
+            LocalGroups.latestUniqueCovers(
+                group.songs,
+                newestFirst = false,
+                byDateAdded = LocalGroups.isDirectory(group.browseId),
+                limit = 4,
+            )
+        } else emptyList()
+    }
+    val art = collage.firstOrNull() ?: group.coverArt()
+    val isLikedOffline = OfflinePlaylists.isLikedPage(group.browseId)
     val shape = RoundedCornerShape(8.dp)
     Row(
         modifier = Modifier
@@ -1693,14 +1749,36 @@ private fun AlbumRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(52.dp).clip(shape).thumbnailBorder(shape)) {
-            CoverPlaceholder(group.placeholderIcon(), Modifier.fillMaxSize(), iconFraction = 0.46f)
-            if (art != null) {
-                AsyncImage(
-                    model = rememberLocalThumbModel(art, 160),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
+            when {
+                isLikedOffline -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.linearGradient(listOf(Color(0xFFE91E63), Color(0xFF8E24AA)))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Favorite,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                collage.size >= 4 -> ArtworkCollageSleeve(
+                    covers = collage,
+                    decodePx = 128,
                     modifier = Modifier.fillMaxSize(),
                 )
+                else -> {
+                    CoverPlaceholder(group.placeholderIcon(), Modifier.fillMaxSize(), iconFraction = 0.46f)
+                    if (art != null) {
+                        AsyncImage(
+                            model = rememberLocalThumbModel(art, 160),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
             }
         }
         Spacer(Modifier.width(16.dp))
@@ -1729,7 +1807,10 @@ private fun RowTrailingAction(
             modifier = Modifier.size(22.dp),
         )
     } else {
-        IconButton(onClick = onMore) {
+        IconButton(
+            onClick = onMore,
+            modifier = Modifier.menuAnchor(),
+        ) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
                 contentDescription = stringResource(R.string.local_more_actions),
@@ -1770,6 +1851,7 @@ private fun GridCardCornerAction(
                 .size(28.dp)
                 .clip(CircleShape)
                 .background(Color.Black.copy(alpha = 0.45f))
+                .menuAnchor()
                 .clickable(onClick = onMore),
             contentAlignment = Alignment.Center,
         ) {

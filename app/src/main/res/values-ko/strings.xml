@@ -1670,4 +1670,12 @@
     <string name="import_playlist_success">%1$s 가져옴 (%3$d곡 중 %2$d곡)</string>
     <string name="import_playlist_empty">%1$s에서 일치하는 로컬 트랙을 찾지 못했습니다</string>
     <string name="import_playlist_failed">재생목록 파일을 읽을 수 없습니다</string>
+    <string name="local_music_layout">로컬 음악 레이아웃</string>
+    <string name="local_music_layout_subtitle">카테고리 메뉴 그리드 또는 기본 가로 탭 중에서 선택하세요</string>
+    <string name="local_music_layout_hub">메뉴</string>
+    <string name="local_music_layout_tabs">탭</string>
+    <string name="local_customize_categories">카테고리 사용자 지정</string>
+    <string name="local_customize_categories_subtitle">로컬 음악에 표시할 카테고리를 선택하세요</string>
+    <string name="local_recently_played_empty">최근 재생한 노래가 아직 없습니다</string>
+    <string name="local_most_played_empty">재생 기록이 아직 없습니다</string>
 </resources>

@@ -1828,4 +1828,12 @@
     <string name="import_playlist_success">%1$s importada (%2$d de %3$d faixas)</string>
     <string name="import_playlist_empty">Nenhuma faixa local correspondente encontrada em %1$s</string>
     <string name="import_playlist_failed">Não foi possível ler o arquivo da playlist</string>
+    <string name="local_music_layout">Layout de Música local</string>
+    <string name="local_music_layout_subtitle">Escolha entre a grade do menu de categorias ou as abas horizontais clássicas</string>
+    <string name="local_music_layout_hub">Menu</string>
+    <string name="local_music_layout_tabs">Abas</string>
+    <string name="local_customize_categories">Personalizar categorias</string>
+    <string name="local_customize_categories_subtitle">Escolha quais categorias aparecem em Música local</string>
+    <string name="local_recently_played_empty">Nenhuma música tocada recentemente ainda</string>
+    <string name="local_most_played_empty">Nenhum histórico de reprodução ainda</string>
 </resources>

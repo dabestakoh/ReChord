@@ -659,6 +659,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val detailStack: StateFlow<List<DetailPage>> = _detailStack.asStateFlow()
 
     /**
+     * Live root page backing the top-level Local Music bottom tab (`local:all`).
+     * Updated whenever [com.music.bitchord.data.LocalLibraryIndex.songs] changes or is cleared.
+     */
+    private val _localRootPage = MutableStateFlow(
+        DetailPage(
+            browseId = "local:all",
+            title = text(R.string.local_music),
+            subtitle = text(R.string.audio_files_on_device),
+            thumbnailUrl = null,
+            songs = UiState.Success(com.music.bitchord.data.LocalLibraryIndex.songs.value),
+            type = BrowseType.PLAYLIST,
+        ),
+    )
+    val localRootPage: StateFlow<DetailPage> = _localRootPage.asStateFlow()
+
+    /**
      * The app's back stack: the routes pushed over the tabs, interleaved with
      * [detailStack]. Held here so it survives a configuration change along
      * with the release pages it is ordered against.
@@ -2069,7 +2085,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             com.music.bitchord.data.LocalLibraryIndex.songs.collect { songs ->
-                if (AppSettings.localMusicScanMode.value != com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED) {
+                val scanMode = AppSettings.localMusicScanMode.value
+                val rootSongsState = if (
+                    songs.isEmpty() &&
+                    scanMode != com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED &&
+                    !com.music.bitchord.data.LocalLibraryIndex.progress.value.isActive &&
+                    !LocalMediaRepository.hasStoragePermission(getApplication())
+                ) {
+                    UiState.Error(text(R.string.storage_required_read))
+                } else {
+                    UiState.Success(songs)
+                }
+                _localRootPage.value = _localRootPage.value.copy(songs = rootSongsState)
+                if (scanMode != com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED) {
                     if (songs.isNotEmpty() || _librarySongs.value is UiState.Success) {
                         _librarySongs.value = UiState.Success(songs)
                     }
@@ -3920,6 +3948,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             com.music.bitchord.data.LocalLibraryIndex.clearLibrary(getApplication())
             _librarySongs.value = UiState.Error(text(R.string.local_not_scanned_yet))
+            _localRootPage.value = _localRootPage.value.copy(songs = UiState.Success(emptyList()))
             _detailStack.value = _detailStack.value.map { page ->
                 if (page.browseId == "local:all") page.copy(songs = UiState.Success(emptyList())) else page
             }
@@ -3929,6 +3958,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun reloadLocalDetail(browseId: String) {
         viewModelScope.launch {
             val state = localPageState(browseId) ?: return@launch
+            if (browseId == "local:all") {
+                _localRootPage.value = _localRootPage.value.copy(songs = state)
+            }
             _detailStack.value = _detailStack.value.map {
                 if (it.browseId == browseId) {
                     it.copy(songs = state)

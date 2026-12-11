@@ -1780,4 +1780,12 @@
     <string name="import_playlist_success">%1$s içe aktarıldı (%3$d parçadan %2$d)</string>
     <string name="import_playlist_empty">%1$s içinde eşleşen yerel parça bulunamadı</string>
     <string name="import_playlist_failed">Çalma listesi dosyası okunamadı</string>
+    <string name="local_music_layout">Yerel Müzik düzeni</string>
+    <string name="local_music_layout_subtitle">Kategori menü ızgarası veya klasik yatay sekmeler arasında seçim yapın</string>
+    <string name="local_music_layout_hub">Menü</string>
+    <string name="local_music_layout_tabs">Sekmeler</string>
+    <string name="local_customize_categories">Kategorileri özelleştir</string>
+    <string name="local_customize_categories_subtitle">Yerel Müzik\'te hangi kategorilerin görüneceğini seçin</string>
+    <string name="local_recently_played_empty">Henüz son çalınan şarkı yok</string>
+    <string name="local_most_played_empty">Henüz çalma geçmişi yok</string>
 </resources>

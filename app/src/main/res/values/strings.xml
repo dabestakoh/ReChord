@@ -1698,4 +1698,12 @@
     <string name="import_playlist_success">Imported %1$s (%2$d of %3$d tracks)</string>
     <string name="import_playlist_empty">No matching local tracks found in %1$s</string>
     <string name="import_playlist_failed">Could not read playlist file</string>
+    <string name="local_music_layout">Local Music layout</string>
+    <string name="local_music_layout_subtitle">Choose between the category menu grid or classic horizontal tabs</string>
+    <string name="local_music_layout_hub">Menu</string>
+    <string name="local_music_layout_tabs">Tabs</string>
+    <string name="local_customize_categories">Customize categories</string>
+    <string name="local_customize_categories_subtitle">Choose which categories appear in Local Music</string>
+    <string name="local_recently_played_empty">No recently played songs yet</string>
+    <string name="local_most_played_empty">No play history yet</string>
 </resources>

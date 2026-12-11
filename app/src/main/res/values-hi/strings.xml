@@ -1823,4 +1823,12 @@
     <string name="import_playlist_success">%1$s आयात किया गया (%3$d में से %2$d ट्रैक)</string>
     <string name="import_playlist_empty">%1$s में कोई मेल खाने वाला स्थानीय ट्रैक नहीं मिला</string>
     <string name="import_playlist_failed">प्लेलिस्ट फ़ाइल नहीं पढ़ी जा सकी</string>
+    <string name="local_music_layout">स्थानीय संगीत लेआउट</string>
+    <string name="local_music_layout_subtitle">श्रेणी मेनू ग्रिड या क्लासिक क्षैतिज टैब में से चुनें</string>
+    <string name="local_music_layout_hub">मेनू</string>
+    <string name="local_music_layout_tabs">टैब</string>
+    <string name="local_customize_categories">श्रेणियां कस्टमाइज़ करें</string>
+    <string name="local_customize_categories_subtitle">चुनें कि स्थानीय संगीत में कौन सी श्रेणियां दिखें</string>
+    <string name="local_recently_played_empty">अभी तक कोई हाल ही में चलाया गया गाना नहीं है</string>
+    <string name="local_most_played_empty">अभी तक कोई प्ले इतिहास नहीं है</string>
 </resources>

@@ -1794,4 +1794,12 @@
     <string name="import_playlist_success">已匯入 %1$s（%2$d / %3$d 首）</string>
     <string name="import_playlist_empty">在 %1$s 中找不到相符的本機歌曲</string>
     <string name="import_playlist_failed">無法讀取播放清單檔案</string>
+    <string name="local_music_layout">本機音樂版面</string>
+    <string name="local_music_layout_subtitle">在分類選單格線或經典橫向分頁之間選擇</string>
+    <string name="local_music_layout_hub">選單</string>
+    <string name="local_music_layout_tabs">分頁</string>
+    <string name="local_customize_categories">自訂分類</string>
+    <string name="local_customize_categories_subtitle">選擇在本機音樂中顯示的分類</string>
+    <string name="local_recently_played_empty">尚無最近播放的歌曲</string>
+    <string name="local_most_played_empty">尚無播放記錄</string>
 </resources>

@@ -205,6 +205,12 @@ enum class LibraryScrollStyle {
     SCROLL_BAR,
 }
 
+/** Whether Local Music's root view shows the 2-column category menu or classic horizontal tab pills. */
+enum class LocalMusicLayout {
+    HUB,
+    TABS,
+}
+
 /** ReplayGain normalization strategy for local files carrying RG tags (bypassed during Bit-Perfect output). */
 enum class ReplayGainMode {
     OFF,
@@ -870,6 +876,9 @@ object AppSettings {
     val localMusicExcludedFolders = MutableStateFlow<List<LocalScanFolder>>(emptyList())
     val localLegacyScanMode = MutableStateFlow(LocalLegacyScanMode.AUTO)
     val libraryScrollStyle = MutableStateFlow(LibraryScrollStyle.ALPHABET)
+    val localMusicLayout = MutableStateFlow(LocalMusicLayout.HUB)
+    /** `LocalFolderTab.name` entries hidden by the user in Local Music (never hides all categories). */
+    val localHubHiddenCategories = MutableStateFlow<Set<String>>(emptySet())
     /** Minimum audio duration in seconds (0..60, step 5) when [filterNonMusicAudio] is enabled. */
     val localMusicMinDurationSec = MutableStateFlow(DEFAULT_LOCAL_MIN_DURATION_SEC)
     /** Local song URIs hidden via "Remove from library" (survives rescans, never deletes files). */
@@ -1428,6 +1437,11 @@ object AppSettings {
         libraryScrollStyle.value = prefs.getString(KEY_LIBRARY_SCROLL_STYLE, null)
             ?.let { saved -> LibraryScrollStyle.entries.firstOrNull { it.name == saved } }
             ?: LibraryScrollStyle.ALPHABET
+        localMusicLayout.value = prefs.getString(KEY_LOCAL_MUSIC_LAYOUT, null)
+            ?.let { saved -> LocalMusicLayout.entries.firstOrNull { it.name == saved } }
+            ?: LocalMusicLayout.HUB
+        localHubHiddenCategories.value = prefs.getStringSet(KEY_LOCAL_HUB_HIDDEN_CATEGORIES, emptySet())
+            ?.filter { it.isNotBlank() }?.toSet().orEmpty()
         localMusicMinDurationSec.value = normalizeLocalMinDurationSec(
             prefs.getInt(KEY_LOCAL_MUSIC_MIN_DURATION_SEC, DEFAULT_LOCAL_MIN_DURATION_SEC),
         )
@@ -2571,6 +2585,40 @@ object AppSettings {
         }
     }
 
+    fun setLocalMusicLayout(value: LocalMusicLayout) {
+        localMusicLayout.value = value
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(KEY_LOCAL_MUSIC_LAYOUT, value.name).apply()
+        }
+    }
+
+    /**
+     * Toggles whether [tabName] (`LocalFolderTab.name`) is visible in Local Music's menu and tabs.
+     * Refuses to hide the final remaining category when [totalCategories] is known.
+     */
+    fun setLocalHubCategoryVisible(tabName: String, visible: Boolean, totalCategories: Int = 12) {
+        if (tabName.isBlank()) return
+        val current = localHubHiddenCategories.value
+        val next = if (visible) {
+            current - tabName
+        } else {
+            val candidate = current + tabName
+            if (totalCategories > 0 && candidate.size >= totalCategories) current else candidate
+        }
+        if (next == current) return
+        localHubHiddenCategories.value = next
+        if (this::prefs.isInitialized) {
+            prefs.edit().putStringSet(KEY_LOCAL_HUB_HIDDEN_CATEGORIES, next).apply()
+        }
+    }
+
+    fun resetLocalHubCategories() {
+        localHubHiddenCategories.value = emptySet()
+        if (this::prefs.isInitialized) {
+            prefs.edit().remove(KEY_LOCAL_HUB_HIDDEN_CATEGORIES).apply()
+        }
+    }
+
     fun setLocalMusicFolders(folders: List<LocalScanFolder>) {
         val cleaned = folders.distinctBy { "${it.isTreeUri}:${it.id}" }
         localMusicFolders.value = cleaned
@@ -3165,6 +3213,8 @@ object AppSettings {
     private const val KEY_DISCORD_INFO_DISMISSED = "discord_info_dismissed"
     private const val KEY_LAST_VERSION_CODE = "last_version_code"
     private const val KEY_LIBRARY_SCROLL_STYLE = "library_scroll_style"
+    private const val KEY_LOCAL_MUSIC_LAYOUT = "local_music_layout"
+    private const val KEY_LOCAL_HUB_HIDDEN_CATEGORIES = "local_hub_hidden_categories"
 }
 
 

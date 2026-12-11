@@ -1734,4 +1734,12 @@
     <string name="import_playlist_success">Đã nhập %1$s (%2$d/%3$d bài hát)</string>
     <string name="import_playlist_empty">Không tìm thấy bài hát cục bộ phù hợp trong %1$s</string>
     <string name="import_playlist_failed">Không thể đọc tệp danh sách phát</string>
+    <string name="local_music_layout">Bố cục Nhạc cục bộ</string>
+    <string name="local_music_layout_subtitle">Chọn giữa lưới menu danh mục hoặc các tab ngang cổ điển</string>
+    <string name="local_music_layout_hub">Menu</string>
+    <string name="local_music_layout_tabs">Tab</string>
+    <string name="local_customize_categories">Tùy chỉnh danh mục</string>
+    <string name="local_customize_categories_subtitle">Chọn các danh mục hiển thị trong Nhạc cục bộ</string>
+    <string name="local_recently_played_empty">Chưa có bài hát nào được phát gần đây</string>
+    <string name="local_most_played_empty">Chưa có lịch sử phát</string>
 </resources>

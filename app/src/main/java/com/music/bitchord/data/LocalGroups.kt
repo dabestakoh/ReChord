@@ -255,11 +255,53 @@ object LocalGroups {
         }
     }
 
+    /**
+     * Picks up to [limit] distinct artwork URLs walking from newest to oldest tracks.
+     * Deduplicates by both normalized album name (when present) and artwork URI so tracks from
+     * the same album with distinct per-track embedded URIs never duplicate squares in a 2x2 collage.
+     */
+    fun latestUniqueCovers(
+        songs: List<Song>,
+        newestFirst: Boolean = false,
+        byDateAdded: Boolean = false,
+        limit: Int = 4,
+    ): List<String> {
+        if (songs.isEmpty() || limit <= 0) return emptyList()
+        val ordered = when {
+            byDateAdded -> songs.sortedByDescending { it.localDateAddedSeconds ?: 0L }
+            newestFirst -> songs
+            else -> songs.asReversed()
+        }
+        val seenUris = LinkedHashSet<String>(limit * 2)
+        val seenAlbums = HashSet<String>(limit * 2)
+        val out = ArrayList<String>(limit)
+        for (song in ordered) {
+            val cover = song.localAlbumArtwork?.takeIf(String::isNotBlank)
+                ?: song.thumbnailUrl?.takeIf(String::isNotBlank)
+                ?: continue
+            val albumKey = song.albumName?.trim()?.takeIf(String::isNotEmpty)?.lowercase(Locale.ROOT)
+            if (albumKey != null && albumKey in seenAlbums) continue
+            if (!seenUris.add(cover)) continue
+            if (albumKey != null) seenAlbums.add(albumKey)
+            out.add(cover)
+            if (out.size >= limit) break
+        }
+        return out
+    }
+
+    /** Resolves the best real cover artwork available across [songs], or null when none exists. */
+    fun bestCover(songs: List<Song>): String? =
+        LocalArtwork.albumCover(songs)
+            ?: songs.firstNotNullOfOrNull {
+                it.localAlbumArtwork?.takeIf(String::isNotBlank)
+                    ?: it.thumbnailUrl?.takeIf(String::isNotBlank)
+            }
+
     private fun album(folderId: String, name: String, songs: List<Song>) = LocalGroup(
         browseId = albumPageId(folderId, name),
         title = name,
         subtitle = songs.firstOrNull()?.albumCredit().orEmpty(),
-        thumbnailUrl = LocalArtwork.albumCover(songs),
+        thumbnailUrl = bestCover(songs),
         type = BrowseType.ALBUM,
         songs = songs.sortedForAlbum(),
     )
@@ -268,7 +310,7 @@ object LocalGroups {
         browseId = artistPageId(folderId, name),
         title = name,
         subtitle = "",
-        thumbnailUrl = LocalArtwork.albumCover(songs),
+        thumbnailUrl = bestCover(songs),
         type = BrowseType.OTHER,
         songs = songs.sortedByTitle(),
     )
@@ -285,7 +327,7 @@ object LocalGroups {
             ?: path.substringAfterLast('/').ifBlank { path },
         subtitle = if (path.externalRoot(volumeLabels, externalFallback)?.first == path) ""
             else path.substringBeforeLast('/', "").readablePath(volumeLabels, externalFallback),
-        thumbnailUrl = songs.firstNotNullOfOrNull { it.thumbnailUrl },
+        thumbnailUrl = bestCover(songs),
         type = BrowseType.PLAYLIST,
         songs = songs.sortedByTitle(),
     )
@@ -321,7 +363,7 @@ object LocalGroups {
         browseId = genrePageId(folderId, key),
         title = title,
         subtitle = "",
-        thumbnailUrl = LocalArtwork.albumCover(songs),
+        thumbnailUrl = bestCover(songs),
         type = BrowseType.PLAYLIST,
         songs = songs.sortedByTitle(),
     )
@@ -330,7 +372,7 @@ object LocalGroups {
         browseId = yearPageId(folderId, key),
         title = title,
         subtitle = "",
-        thumbnailUrl = LocalArtwork.albumCover(songs),
+        thumbnailUrl = bestCover(songs),
         type = BrowseType.PLAYLIST,
         songs = songs.sortedByTitle(),
     )

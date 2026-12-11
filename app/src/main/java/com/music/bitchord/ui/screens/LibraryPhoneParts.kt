@@ -59,11 +59,6 @@ fun libraryLinks(): List<LibraryLink> {
             stringResource(R.string.downloaded_songs),
             "local:downloads",
         ),
-        link(
-            stringResource(R.string.local_music),
-            stringResource(R.string.audio_files_on_device),
-            "local:all",
-        ),
         // Opt-in from Settings → Storage: what the song cache is holding from
         // YouTube and JioSaavn. See [com.music.bitchord.playback.AudioCache.cachedSongs].
         link(

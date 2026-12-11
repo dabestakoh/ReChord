@@ -847,6 +847,7 @@ private fun FolderBrowserPane(
 internal object LocalMusicDialogRequests {
     val editTagsTarget = kotlinx.coroutines.flow.MutableStateFlow<com.music.bitchord.data.model.Song?>(null)
     val deleteDeviceTargets = kotlinx.coroutines.flow.MutableStateFlow<List<com.music.bitchord.data.model.Song>>(emptyList())
+    val customizeHubCategories = kotlinx.coroutines.flow.MutableStateFlow(false)
 }
 
 @Composable
@@ -871,6 +872,8 @@ internal fun LocalMusicEffectsAndDialogs(
     val filterNonMusicAudio by AppSettings.filterNonMusicAudio.collectAsStateWithLifecycle()
     val editTagsTarget by LocalMusicDialogRequests.editTagsTarget.collectAsStateWithLifecycle()
     val deleteDeviceTargets by LocalMusicDialogRequests.deleteDeviceTargets.collectAsStateWithLifecycle()
+    val showCustomizeHub by LocalMusicDialogRequests.customizeHubCategories.collectAsStateWithLifecycle()
+    val localHubHidden by AppSettings.localHubHiddenCategories.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         LocalStorageVolumes.volumeChanges(context).collect {
@@ -964,6 +967,14 @@ internal fun LocalMusicEffectsAndDialogs(
             songs = deleteDeviceTargets,
             onDeleted = onSongsDeleted,
             onDismiss = { LocalMusicDialogRequests.deleteDeviceTargets.value = emptyList() },
+        )
+    }
+    if (showCustomizeHub) {
+        LocalHubCustomizeDialog(
+            hiddenCategories = localHubHidden,
+            onToggle = { tabName, visible -> AppSettings.setLocalHubCategoryVisible(tabName, visible) },
+            onReset = AppSettings::resetLocalHubCategories,
+            onDismiss = { LocalMusicDialogRequests.customizeHubCategories.value = false },
         )
     }
 }

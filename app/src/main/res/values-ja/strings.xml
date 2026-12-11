@@ -1795,4 +1795,12 @@
     <string name="import_playlist_success">%1$s をインポートしました (%2$d / %3$d 曲)</string>
     <string name="import_playlist_empty">%1$s に一致するローカル曲が見つかりません</string>
     <string name="import_playlist_failed">プレイリストファイルを読み込めませんでした</string>
+    <string name="local_music_layout">ローカル音楽のレイアウト</string>
+    <string name="local_music_layout_subtitle">カテゴリーメニューグリッドと従来の横タブから選択</string>
+    <string name="local_music_layout_hub">メニュー</string>
+    <string name="local_music_layout_tabs">タブ</string>
+    <string name="local_customize_categories">カテゴリーをカスタマイズ</string>
+    <string name="local_customize_categories_subtitle">ローカル音楽に表示するカテゴリーを選択します</string>
+    <string name="local_recently_played_empty">最近再生した曲はまだありません</string>
+    <string name="local_most_played_empty">再生履歴はまだありません</string>
 </resources>

@@ -345,6 +345,7 @@ fun SettingsScreen(
     val localMusicExcludedFolders by AppSettings.localMusicExcludedFolders.collectAsStateWithLifecycle()
     val localLegacyScanMode by AppSettings.localLegacyScanMode.collectAsStateWithLifecycle()
     val libraryScrollStyle by AppSettings.libraryScrollStyle.collectAsStateWithLifecycle()
+    val localMusicLayout by AppSettings.localMusicLayout.collectAsStateWithLifecycle()
     val localMusicMinDurationSec by AppSettings.localMusicMinDurationSec.collectAsStateWithLifecycle()
     var showLocalFolderPicker by remember { mutableStateOf(false) }
     var confirmClearLocalLibrary by remember { mutableStateOf(false) }
@@ -1778,6 +1779,29 @@ fun SettingsScreen(
                         AppSettings.setLocalLegacyScanMode(next)
                     },
                 )
+            }
+            val localLayoutTitle = stringResource(R.string.local_music_layout)
+            row(localLayoutTitle, "local", "menu", "tabs", "pills", "hub", "layout") {
+                Column {
+                    SettingsRow(
+                        icon = SfIcons.Tune,
+                        title = localLayoutTitle,
+                        subtitle = stringResource(R.string.local_music_layout_subtitle),
+                    )
+                    val layouts = listOf(
+                        com.music.bitchord.data.settings.LocalMusicLayout.HUB,
+                        com.music.bitchord.data.settings.LocalMusicLayout.TABS,
+                    )
+                    SegmentedControl(
+                        options = listOf(
+                            stringResource(R.string.local_music_layout_hub),
+                            stringResource(R.string.local_music_layout_tabs),
+                        ),
+                        selectedIndex = layouts.indexOf(localMusicLayout).coerceAtLeast(0),
+                        onSelect = { AppSettings.setLocalMusicLayout(layouts[it]) },
+                        modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+                    )
+                }
             }
             val filterNonMusicAudioTitle = stringResource(R.string.filter_non_music_audio)
             val scrollStyleTitle = stringResource(R.string.library_scroll_style_title)

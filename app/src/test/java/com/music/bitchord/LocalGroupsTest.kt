@@ -278,4 +278,44 @@ class LocalGroupsTest {
         assertEquals(listOf("2", "1"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.FILENAME_ASC).map { it.videoId })
         assertEquals(listOf("2", "1"), list.sortedForLibrary(com.music.bitchord.data.settings.LocalMusicSort.SAMPLE_RATE_DESC).map { it.videoId })
     }
+
+    @Test
+    fun latestUniqueCovers_picksLatestFourAndDedupesSameAlbumWithDifferentUris() {
+        val tracks = listOf(
+            Song(videoId = "1", title = "Oldest", artist = "A", thumbnailUrl = "art://old", albumName = "Alb0"),
+            Song(videoId = "2", title = "T1", artist = "A", thumbnailUrl = "art://a1", albumName = "Alb1"),
+            Song(videoId = "3", title = "T2", artist = "A", thumbnailUrl = "art://a2", albumName = "Alb2"),
+            Song(videoId = "4", title = "T3a", artist = "A", thumbnailUrl = "localart://track4", albumName = "Alb3"),
+            Song(videoId = "5", title = "T3b", artist = "A", thumbnailUrl = "localart://track5", albumName = "alb3"),
+            Song(videoId = "6", title = "NoArt", artist = "A", thumbnailUrl = null, albumName = "AlbNoArt"),
+            Song(videoId = "7", title = "Newest", artist = "A", thumbnailUrl = null, localAlbumArtwork = "localcover://a4", albumName = "Alb4"),
+        )
+        // Reverse order (newest last in regular playlist): Alb4, Alb3 (deduping track4 vs track5), Alb2, Alb1.
+        assertEquals(
+            listOf("localcover://a4", "localart://track5", "art://a2", "art://a1"),
+            LocalGroups.latestUniqueCovers(tracks, newestFirst = false, limit = 4),
+        )
+        // Forward order (newest first in Liked Songs): Alb0, Alb1, Alb2, Alb3.
+        assertEquals(
+            listOf("art://old", "art://a1", "art://a2", "localart://track4"),
+            LocalGroups.latestUniqueCovers(tracks, newestFirst = true, limit = 4),
+        )
+    }
+
+    @Test
+    fun foldersOf_resolvesEmbeddedLocalAlbumArtworkWhenThumbnailMissing() {
+        val tracks = listOf(
+            Song(
+                videoId = "1", title = "NoArt", artist = "A", thumbnailUrl = null,
+                localUri = "content://1", localPath = "/storage/emulated/0/Music/Rock/a.flac",
+            ),
+            Song(
+                videoId = "2", title = "HasArt", artist = "A", thumbnailUrl = null,
+                localAlbumArtwork = "localcover://rock", localUri = "content://2",
+                localPath = "/storage/emulated/0/Music/Rock/b.flac",
+            ),
+        )
+        val folders = LocalGroups.foldersOf("local:all", tracks)
+        assertEquals("localcover://rock", folders.single().thumbnailUrl)
+    }
 }
