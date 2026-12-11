@@ -55,6 +55,7 @@ internal object UsbDirectNative {
     external fun capacity(handle: Long): Int
     external fun write(handle: Long, data: ByteBuffer, offset: Int, count: Int): Int
     external fun setPlaying(handle: Long, playing: Boolean)
+    external fun setSoftwareGain(handle: Long, gain: Float)
     external fun flush(handle: Long)
     external fun frames(handle: Long): Long
     external fun control(handle: Long, input: Boolean, request: Int, value: Int, index: Int, data: ByteArray): ByteArray
@@ -145,10 +146,8 @@ internal class UsbDirectTransport private constructor(
         softwareVolume -> UsbVolumeMode.SOFTWARE
         else -> UsbVolumeMode.FIXED
     }
-    override var appliedGain: Float = 1f
-        private set
-    private data class GainChange(val startFrame: Long, val gain: Float)
-    private val gainChanges = ArrayDeque<GainChange>()
+    override val appliedGain: Float
+        get() = if (softwareVolume && format.encoding == UsbDescriptors.Encoding.PCM) softwareGain.toFloat() else 1f
 
     @Volatile private var failure: TransportFailure? = null
     @Volatile private var detached = false
@@ -188,13 +187,24 @@ internal class UsbDirectTransport private constructor(
 
     @Volatile private var softwareGain: Double = BitPerfectPcm.softwareGain(initialLevel)
 
+    init {
+        if (handle != 0L) {
+            runCatching {
+                UsbDirectNative.setSoftwareGain(handle, if (softwareVolume) softwareGain.toFloat() else 1f)
+            }
+        }
+    }
+
     @Volatile var softwareLevel: Float = initialLevel
         set(value) {
             field = value
-            softwareGain = BitPerfectPcm.softwareGain(value)
+            val gain = BitPerfectPcm.softwareGain(value)
+            softwareGain = gain
+            if (softwareVolume) {
+                val active = handle
+                if (active != 0L) runCatching { UsbDirectNative.setSoftwareGain(active, gain.toFloat()) }
+            }
         }
-
-    private val scaled by lazy { ByteBuffer.allocateDirect(MAX_WRITE) }
 
     override fun write(buffer: ByteBuffer, generation: Long, startFrame: Long): WriteResult {
         if (generation != this.generation || startFrame != acceptedFrames || finalFrame != null) {
@@ -209,29 +219,16 @@ internal class UsbDirectTransport private constructor(
             return WriteResult.Failed(TransportFailure(FailureKind.PROTOCOL, "Unaligned USB write"))
         }
         if (bytes == 0) return WriteResult.Backpressure
-        val gain = if (softwareVolume) softwareGain else 1.0
-        val gainSnapshot = gain.toFloat()
-        val changed = (gainChanges.lastOrNull()?.gain ?: appliedGain) != gainSnapshot
-        if (changed && gainChanges.size == MAX_GAIN_CHANGES) return WriteResult.Backpressure
-        val input = if (gain != 1.0) {
-            scaled.clear()
-            BitPerfectPcm.applyGain(buffer, buffer.position(), scaled, 0, bytes, outputBits, validBits, gain)
-            scaled.limit(bytes)
-            scaled
-        } else buffer
+        // Software volume is applied natively at USB isochronous packet-packing time
+        // so volume changes take effect in ~190 ms instead of waiting behind the ring buffer.
         val count = try {
-            UsbDirectNative.write(handle, input, input.position(), minOf(input.remaining(), bytes))
+            UsbDirectNative.write(handle, buffer, buffer.position(), minOf(buffer.remaining(), bytes))
         } catch (error: IllegalStateException) {
             return WriteResult.Failed(latch(FailureKind.IO, error.message ?: "USB write failed"))
         }
         if (count == 0) return WriteResult.Backpressure
         if (acceptedFrames == lastFrames) progressNs = System.nanoTime()
         val frames = count / frameBytes
-        if (acceptedFrames == 0L) {
-            appliedGain = gainSnapshot
-        } else if (changed) {
-            gainChanges.addLast(GainChange(acceptedFrames, gainSnapshot))
-        }
         acceptedFrames += frames
         quiesced = false
         return WriteResult.Accepted(frames)
@@ -273,8 +270,6 @@ internal class UsbDirectTransport private constructor(
         acceptedFrames = 0
         finalFrame = null
         drainDeadlineNs = 0L
-        appliedGain = 1f
-        gainChanges.clear()
         progressNs = System.nanoTime()
     }
 
@@ -285,6 +280,7 @@ internal class UsbDirectTransport private constructor(
     private var reportedFeedback = false
     private val speedWindow = SpeedWindow()
     private var reportedSpeed = false
+    private var reportedStall = false
 
     /**
      * Frames the DAC confirmed against wall time, judged only on a steady stream; see [SpeedWindow].
@@ -292,15 +288,25 @@ internal class UsbDirectTransport private constructor(
      */
     private fun checkSpeed(nowNs: Long, confirmed: Long, advanced: Boolean, steady: Boolean) {
         val result = speedWindow.tick(nowNs, confirmed, advanced, steady, sampleRate) ?: return
+        if (result.stalled) {
+            if (!reportedStall) {
+                reportedStall = true
+                com.music.bitchord.data.AppDiagnostics.recordUsb(
+                    "USB scheduler stall: healthCheck delayed ${result.elapsedNs / 1_000_000} ms " +
+                        "(${result.frames} frames confirmed at ${sampleRate}Hz)",
+                )
+            }
+            return
+        }
         if (!reportedSpeed && kotlin.math.abs(result.ratio - 1.0) > UsbHealth.SPEED_TOLERANCE) {
             reportedSpeed = true
+            val healthSuffix = seenHealth?.let { UsbHealth.of(it) }?.let {
+                UsbHealth.speedDetailSuffix(it, hasFeedback = plan.feedback != null)
+            }.orEmpty()
             com.music.bitchord.data.AppDiagnostics.recordUsb(
                 "USB speed off: played ${"%.3f".format(java.util.Locale.ROOT, result.ratio)} of the rate set " +
                     "(${sampleRate}Hz) over ${result.elapsedNs / 1_000_000} ms, ${result.frames} frames confirmed" +
-                    (seenHealth?.let { UsbHealth.of(it) }?.let {
-                        ", feedback ${if (it.feedbackRatioMilli > 0) "${it.feedbackRatioMilli / 1000}.${(it.feedbackRatioMilli % 1000).toString().padStart(3, '0')}" else "none"}" +
-                            " of nominal, ${it.underruns} underruns"
-                    } ?: ""),
+                    healthSuffix,
             )
         }
     }
@@ -367,9 +373,6 @@ internal class UsbDirectTransport private constructor(
                         now, confirmed, advanced,
                         steady = playing && finalFrame == null && confirmed < acceptedFrames,
                     )
-                }
-                while (gainChanges.firstOrNull()?.let { it.startFrame < confirmed } == true) {
-                    appliedGain = gainChanges.removeFirst().gain
                 }
                 if (UsbDirectNative.failed(active)) {
                     val cause = runCatching { UsbDirectNative.error(active) }.getOrNull() ?: "unknown"
@@ -689,7 +692,6 @@ internal class UsbDirectTransport private constructor(
             } else {
                 BitPerfectTransportException("usb_busy")
             }
-        private const val MAX_GAIN_CHANGES = 512
         private const val PROGRESS_TIMEOUT_NS = 2_500_000_000L
 
         private fun nativeControl(nativeHandle: Long): UsbControl = UsbControl { input, request, value, index, data ->
@@ -926,6 +928,9 @@ private object SilentKeepAlive {
                         runCatching { active.release() }
                         track = null
                         unsupported = true
+                        com.music.bitchord.data.AppDiagnostics.recordUsb(
+                            "USB keep-alive track did not enter PLAYING state; disabling",
+                        )
                     }
                 }
             }.onFailure {
@@ -933,6 +938,9 @@ private object SilentKeepAlive {
                 track = null
                 unsupported = true
                 Log.w("UsbDirectTransport", "SilentKeepAlive start failed; disabling", it)
+                com.music.bitchord.data.AppDiagnostics.recordUsb(
+                    "USB keep-alive start failed: ${OutputDiagnostics.sanitize(it.message ?: it.javaClass.simpleName, 120)}",
+                )
             }
         }
     }
@@ -1101,6 +1109,19 @@ internal data class UsbHealth(
         /** Played frames over wall time must stay within this of the rate set. */
         const val SPEED_TOLERANCE = 0.03
         const val SPEED_WINDOW_NS = 4_000_000_000L
+        /** Elapsed beyond [SPEED_WINDOW_NS] indicates a scheduler/process freeze rather than clock drift. */
+        const val STALL_EXCESS_NS = 1_500_000_000L
+
+        fun speedDetailSuffix(health: UsbHealth, hasFeedback: Boolean = true): String {
+            val feedbackText = when {
+                !hasFeedback -> "none"
+                health.feedbackOff > 0 && health.feedbackRatioMilli > 0 ->
+                    "${health.feedbackRatioMilli / 1000}.${(health.feedbackRatioMilli % 1000).toString().padStart(3, '0')} of nominal (${health.feedbackOff} off)"
+                health.feedbackOff > 0 -> "${health.feedbackOff} off"
+                else -> "ok"
+            }
+            return ", feedback $feedbackText, ${health.underruns} underruns"
+        }
 
         /** Played frames per second over the window, as a fraction of the rate set. */
         fun speedRatio(frames: Long, elapsedNs: Long, rate: Int): Double =
@@ -1138,7 +1159,12 @@ internal data class UsbHealth(
  * one [UsbHealth.SPEED_WINDOW_NS] window. Any pause, flush, drain or counter change resets it.
  */
 internal class SpeedWindow {
-    data class Result(val ratio: Double, val elapsedNs: Long, val frames: Long = 0L)
+    data class Result(
+        val ratio: Double,
+        val elapsedNs: Long,
+        val frames: Long = 0L,
+        val stalled: Boolean = false,
+    )
 
     private var armedNs = 0L
     private var sinceNs = 0L
@@ -1167,10 +1193,11 @@ internal class SpeedWindow {
         val elapsed = nowNs - sinceNs
         if (elapsed < UsbHealth.SPEED_WINDOW_NS) return null
         val frames = confirmed - fromFrames
+        val stalled = elapsed > UsbHealth.SPEED_WINDOW_NS + UsbHealth.STALL_EXCESS_NS
         val ratio = UsbHealth.speedRatio(frames, elapsed, rate)
         sinceNs = nowNs
         fromFrames = confirmed
-        return Result(ratio, elapsed, frames)
+        return Result(ratio, elapsed, frames, stalled = stalled)
     }
 
     private companion object {

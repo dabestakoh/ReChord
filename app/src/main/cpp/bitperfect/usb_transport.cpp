@@ -162,6 +162,8 @@ struct State {
     std::atomic<bool> draining{false};
     std::atomic<bool> faulted{false};
     std::atomic<bool> stopRequested{false};
+    /** Realtime software gain [0.0, 1.0] applied at USB packet packing time; 1.0f = bit-exact bypass. */
+    std::atomic<float> softwareGain{1.0f};
     bool fenced = true;
     uint64_t flush = 0;
     uint64_t flushed = 0;
@@ -756,6 +758,10 @@ public:
         const int packets = packetsPerTransfer();
         PacketClock clock(chosen.format.sampleRate, interval);
         uint8_t marker = 0x05;
+        float currentGain = state.softwareGain.load(std::memory_order_acquire);
+        const float gainRampStep = chosen.format.sampleRate > 0
+            ? 1.0f / std::max(1.0f, static_cast<float>(chosen.format.sampleRate) * 0.012f)
+            : 1.0f;
         auto lastFeedback = std::chrono::steady_clock::now();
         auto lastUnderrunLog = std::chrono::steady_clock::time_point{};
         bool started = false;
@@ -962,6 +968,7 @@ public:
                     rateChecked = false;
                     rateCheck = {};
                     marker = 0x05;
+                    currentGain = state.softwareGain.load(std::memory_order_acquire);
                     started = false;
                     hadInFlight = false;
                     softRefills = 0;
@@ -995,6 +1002,7 @@ public:
                         marker = 0x05;
                     }
                     started = false;
+                    currentGain = state.softwareGain.load(std::memory_order_acquire);
                     hadInFlight = false;
                     softRefills = 0;
                     priming = true;
@@ -1221,6 +1229,11 @@ public:
                                 __android_log_print(ANDROID_LOG_WARN, "ReChordUsb", "underrun: available=%zu total=%zu", available, total);
                             }
                         }
+                        const float targetGain = state.softwareGain.load(std::memory_order_acquire);
+                        float nextGain = currentGain;
+                        if (available > 0) {
+                            applyPcmGain(slot->bytes.data(), available, chosen.format, targetGain, nextGain, gainRampStep);
+                        }
                         auto nextMarker = marker;
                         finishTransfer(slot->bytes.data(), total, available, chosen.format, nextMarker);
                         size_t remaining = available / frame;
@@ -1244,6 +1257,7 @@ public:
                             submitFailed = true;
                             break;
                         }
+                        currentGain = nextGain;
                         marker = nextMarker;
                         clock = nextClock;
                         reserved += available / frame;
@@ -1494,6 +1508,11 @@ public:
         state.changed.notify_all();
     }
 
+    void setSoftwareGain(float gain) {
+        const float clamped = std::isfinite(gain) ? std::clamp(gain, 0.0f, 1.0f) : 1.0f;
+        state.softwareGain.store(clamped, std::memory_order_release);
+    }
+
     void requestDrain() {
         require(!failed(), "USB output failed");
         state.draining.store(true, std::memory_order_release);
@@ -1671,6 +1690,9 @@ JNIEXPORT jint JNICALL JNI_USB(write)(JNIEnv *env, jobject, jlong handle, jobjec
 }
 JNIEXPORT void JNICALL JNI_USB(setPlaying)(JNIEnv *env, jobject, jlong handle, jboolean playing) {
     try { get(handle)->setPlaying(playing); } catch (const std::exception &e) { report(env, e); }
+}
+JNIEXPORT void JNICALL JNI_USB(setSoftwareGain)(JNIEnv *, jobject, jlong handle, jfloat gain) {
+    try { get(handle)->setSoftwareGain(gain); } catch (const std::exception &) {}
 }
 JNIEXPORT void JNICALL JNI_USB(flush)(JNIEnv *env, jobject, jlong handle) {
     try { get(handle)->flush(); } catch (const std::exception &e) { report(env, e); }

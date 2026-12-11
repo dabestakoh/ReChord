@@ -236,6 +236,80 @@ public:
     }
 };
 
+// Applies software volume gain to little-endian signed integer PCM in-place
+// right before USB isochronous submission, bypassing untouched at unity gain
+// or on non-PCM (DSD / DoP) streams so bit-perfect output stays exact.
+inline void applyPcmGain(
+    uint8_t *bytes,
+    size_t realBytes,
+    const Format &format,
+    float targetGain,
+    float &currentGain,
+    float rampStepPerFrame
+) {
+    if (format.encoding != Encoding::Pcm || realBytes == 0) return;
+    if (!std::isfinite(targetGain)) targetGain = 1.0f;
+    targetGain = std::clamp(targetGain, 0.0f, 1.0f);
+    if (!std::isfinite(currentGain)) currentGain = targetGain;
+    currentGain = std::clamp(currentGain, 0.0f, 1.0f);
+    if (targetGain == 1.0f && currentGain == 1.0f) return;
+    if (targetGain == 0.0f && currentGain == 0.0f) {
+        std::memset(bytes, 0, realBytes);
+        return;
+    }
+
+    const int subslot = format.subslot;
+    const int channels = format.channels;
+    if (subslot < 2 || subslot > 4 || channels < 1 || channels > 2) return;
+    const size_t frameBytes = static_cast<size_t>(subslot) * static_cast<size_t>(channels);
+    const int containerBits = subslot * 8;
+    const int validBits = std::clamp(format.bits, 8, containerBits);
+    const int padding = containerBits - validBits;
+    const int64_t maxSample = (int64_t{1} << (validBits - 1)) - 1;
+    const int64_t minSample = -(int64_t{1} << (validBits - 1));
+    const float step = (std::isfinite(rampStepPerFrame) && rampStepPerFrame > 0.0f)
+        ? rampStepPerFrame : 1.0f;
+
+    for (size_t at = 0; at + frameBytes <= realBytes; at += frameBytes) {
+        if (currentGain < targetGain) {
+            currentGain = std::min(targetGain, currentGain + step);
+        } else if (currentGain > targetGain) {
+            currentGain = std::max(targetGain, currentGain - step);
+        }
+        const double g = static_cast<double>(currentGain);
+        for (int ch = 0; ch < channels; ++ch) {
+            uint8_t *p = bytes + at + static_cast<size_t>(ch) * static_cast<size_t>(subslot);
+            int32_t sample = 0;
+            if (subslot == 2) {
+                sample = static_cast<int16_t>(
+                    static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8)
+                );
+            } else if (subslot == 3) {
+                uint32_t u = static_cast<uint32_t>(p[0])
+                    | (static_cast<uint32_t>(p[1]) << 8)
+                    | (static_cast<uint32_t>(p[2]) << 16);
+                if (u & 0x800000u) u |= 0xFF000000u;
+                sample = static_cast<int32_t>(u);
+            } else {
+                uint32_t u = static_cast<uint32_t>(p[0])
+                    | (static_cast<uint32_t>(p[1]) << 8)
+                    | (static_cast<uint32_t>(p[2]) << 16)
+                    | (static_cast<uint32_t>(p[3]) << 24);
+                sample = static_cast<int32_t>(u);
+            }
+            const int64_t shifted = static_cast<int64_t>(sample) >> padding;
+            const double scaledFloat = static_cast<double>(shifted) * g;
+            const int64_t rounded = static_cast<int64_t>(scaledFloat >= 0.0 ? scaledFloat + 0.5 : scaledFloat - 0.5);
+            const int64_t scaled = std::clamp(rounded, minSample, maxSample);
+            const uint32_t out = static_cast<uint32_t>(scaled) << padding;
+            p[0] = static_cast<uint8_t>(out & 0xFFu);
+            p[1] = static_cast<uint8_t>((out >> 8) & 0xFFu);
+            if (subslot >= 3) p[2] = static_cast<uint8_t>((out >> 16) & 0xFFu);
+            if (subslot == 4) p[3] = static_cast<uint8_t>((out >> 24) & 0xFFu);
+        }
+    }
+}
+
 // Completes an underrun without putting PCM zero words into a DSD stream.
 // DoP markers describe wire frames, so they continue through silence too.
 inline void finishTransfer(uint8_t *bytes, size_t total, size_t realBytes, const Format &format, uint8_t &marker) {

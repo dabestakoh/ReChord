@@ -136,6 +136,21 @@ class OutputDiagnosticsTest {
     }
 
     @Test
+    fun speedWindowFlagsSchedulerStallAndFeedbackOkSuffixIsClear() {
+        val window = com.music.bitchord.playback.audio.bitperfect.usb.SpeedWindow()
+        val s = 1_000_000_000L
+        window.tick(s, 0, advanced = true, steady = true, rate = 44_100)
+        window.tick(2 * s, 44_100, advanced = true, steady = true, rate = 44_100)
+        // A 16.7 s gap (far beyond 4 s window + 1.5 s slack) is classified as a scheduler stall, not DAC drift.
+        val stalled = window.tick(18_700_000_000L, 44_100 + 105_840, advanced = true, steady = true, rate = 44_100)!!
+        assertTrue(stalled.stalled)
+        assertEquals(", feedback ok, 0 underruns", UsbHealth.speedDetailSuffix(UsbHealth.of(IntArray(12)), hasFeedback = true))
+        assertEquals(", feedback none, 0 underruns", UsbHealth.speedDetailSuffix(UsbHealth.of(IntArray(12)), hasFeedback = false))
+        val off = UsbHealth.of(intArrayOf(0, 0, 0, 0, 0, 0, 0, 2, 0, 6, 1089, 0))
+        assertEquals(", feedback 1.089 of nominal (6 off), 2 underruns", UsbHealth.speedDetailSuffix(off, hasFeedback = true))
+    }
+
+    @Test
     fun androidUsbDetailNamesMixerStatusRatesAndVolume() {
         val line = OutputDiagnostics.androidUsbDetail(
             usbIds = "20b1:3008",

@@ -299,6 +299,59 @@ static void completionWindowHandlesOver512ScatteredGaps() {
     EXPECT(completions.frames() == 701 * 20);
 }
 
+static void applyPcmGainIsBitExactAtUnityAndScalesAllWidthsCleanly() {
+    // 1. Unity gain bypasses untouched across 16/24/32-bit PCM.
+    Format fmt16{44100, 2, 16, 2, Encoding::Pcm};
+    uint8_t buf16[4] = {0x34, 0x12, 0x00, 0x80}; // 0x1234, -32768
+    uint8_t orig16[4];
+    std::memcpy(orig16, buf16, sizeof(buf16));
+    float current = 1.0f;
+    applyPcmGain(buf16, sizeof(buf16), fmt16, 1.0f, current, 0.01f);
+    EXPECT(std::memcmp(buf16, orig16, sizeof(buf16)) == 0);
+    EXPECT(current == 1.0f);
+
+    // 2. 16-bit half gain with immediate step.
+    current = 0.5f;
+    applyPcmGain(buf16, sizeof(buf16), fmt16, 0.5f, current, 1.0f);
+    const int16_t s0 = static_cast<int16_t>(static_cast<uint16_t>(buf16[0]) | (static_cast<uint16_t>(buf16[1]) << 8));
+    const int16_t s1 = static_cast<int16_t>(static_cast<uint16_t>(buf16[2]) | (static_cast<uint16_t>(buf16[3]) << 8));
+    EXPECT(s0 == 0x091A);
+    EXPECT(s1 == -16384);
+
+    // 3. 24-bit packed LE scaling (positive and negative).
+    Format fmt24{48000, 2, 24, 3, Encoding::Pcm};
+    uint8_t buf24[6] = {0x00, 0x00, 0x40, 0x00, 0x00, 0xC0}; // +4194304, -4194304
+    current = 0.5f;
+    applyPcmGain(buf24, sizeof(buf24), fmt24, 0.5f, current, 1.0f);
+    EXPECT(buf24[0] == 0x00 && buf24[1] == 0x00 && buf24[2] == 0x20);
+    EXPECT(buf24[3] == 0x00 && buf24[4] == 0x00 && buf24[5] == 0xE0);
+
+    // 4. 32-bit container with 24 valid bits preserves zero LSB padding.
+    Format fmt24in32{96000, 1, 24, 4, Encoding::Pcm};
+    uint8_t buf32[4] = {0x00, 0x00, 0x00, 0x40}; // 0x40000000 -> +0x400000 in 24-bit
+    current = 0.25f;
+    applyPcmGain(buf32, sizeof(buf32), fmt24in32, 0.25f, current, 1.0f);
+    EXPECT(buf32[0] == 0x00 && buf32[1] == 0x00 && buf32[2] == 0x00 && buf32[3] == 0x10);
+
+    // 5. Smooth ramp advances per frame without jumping.
+    uint8_t rampBuf[8] = {0x00, 0x40, 0x00, 0x40, 0x00, 0x40, 0x00, 0x40}; // 2 stereo frames of +16384
+    current = 0.0f;
+    applyPcmGain(rampBuf, sizeof(rampBuf), fmt16, 1.0f, current, 0.25f);
+    EXPECT(std::fabs(current - 0.5f) < 1e-5f);
+    const int16_t f0 = static_cast<int16_t>(static_cast<uint16_t>(rampBuf[0]) | (static_cast<uint16_t>(rampBuf[1]) << 8));
+    const int16_t f1 = static_cast<int16_t>(static_cast<uint16_t>(rampBuf[4]) | (static_cast<uint16_t>(rampBuf[5]) << 8));
+    EXPECT(f0 == 4096 && f1 == 8192);
+
+    // 6. Non-PCM (DoP / DSD) is never modified.
+    Format fmtDop{176400, 2, 24, 4, Encoding::Dop};
+    uint8_t dopBuf[8] = {0x00, 0xAA, 0x55, 0x05, 0x00, 0x11, 0x22, 0x05};
+    uint8_t dopOrig[8];
+    std::memcpy(dopOrig, dopBuf, sizeof(dopBuf));
+    current = 0.25f;
+    applyPcmGain(dopBuf, sizeof(dopBuf), fmtDop, 0.25f, current, 1.0f);
+    EXPECT(std::memcmp(dopBuf, dopOrig, sizeof(dopBuf)) == 0);
+}
+
 int main() {
     fractionalRatesDoNotDrift();
     invalidFeedbackCannotOverrunEndpoint();
@@ -310,6 +363,7 @@ int main() {
     uac2RangeHonorsStepResolution();
     unverifiedRescaledFeedbackFallsBackToNominalWithoutHidingWrongFamily();
     completionWindowHandlesOver512ScatteredGaps();
+    applyPcmGainIsBitExactAtUnityAndScalesAllWidthsCleanly();
     dopMarkersAlternateAcrossTransfersAndUnderruns();
     dop32PaddingAndChannelMarkersMatch();
     nativeDsdAndPcmKeepOriginalDataAndUseDifferentSilence();
