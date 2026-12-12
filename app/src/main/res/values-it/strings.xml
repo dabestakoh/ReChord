@@ -1006,6 +1006,8 @@
     <string name="subscriptions">Iscrizioni</string>
 
     <string name="sort_date_added_toggle">Data di aggiunta</string>
+    <string name="sort_date_modified_toggle">Data di modifica</string>
+    <string name="sort_genre">Genere</string>
 
     <string name="sort_library">Ordina</string>
 

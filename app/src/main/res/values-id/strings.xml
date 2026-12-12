@@ -998,6 +998,8 @@
     <string name="sort_date_added_oldest">Tanggal ditambahkan (terlama lebih dulu)</string>
 
     <string name="sort_date_added_toggle">Tanggal ditambahkan</string>
+    <string name="sort_date_modified_toggle">Tanggal diubah</string>
+    <string name="sort_genre">Genre</string>
 
     <string name="sort_default">Urutan default</string>
 

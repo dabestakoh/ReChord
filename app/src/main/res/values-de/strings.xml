@@ -1023,6 +1023,8 @@
     <string name="sort_date_added_oldest">Hinzugefügt am (älteste zuerst)</string>
 
     <string name="sort_date_added_toggle">Hinzugefügt am</string>
+    <string name="sort_date_modified_toggle">Geändert am</string>
+    <string name="sort_genre">Genre</string>
 
     <string name="sort_default">Standardreihenfolge</string>
 

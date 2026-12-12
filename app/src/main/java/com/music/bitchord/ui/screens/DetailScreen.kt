@@ -2911,6 +2911,16 @@ internal fun List<Song>.sortedForDetail(
                 .thenBy { it.trackNumber ?: Int.MAX_VALUE }
                 .then(byTitle).thenBy { it.videoId },
         )
+        SongSort.GENRE_ASC -> sortedWith(
+            compareBy<Song> { it.localGenre.isNullOrBlank() }
+                .thenComparator { a, b -> alphabet.compare(a.localGenre.orEmpty().trim(), b.localGenre.orEmpty().trim()) }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        SongSort.GENRE_DESC -> sortedWith(
+            compareBy<Song> { it.localGenre.isNullOrBlank() }
+                .thenComparator { a, b -> alphabet.compare(b.localGenre.orEmpty().trim(), a.localGenre.orEmpty().trim()) }
+                .then(byTitle).thenBy { it.videoId },
+        )
         SongSort.YEAR_DESC -> sortedWith(
             compareByDescending<Song> { it.localYear ?: Int.MIN_VALUE }
                 .then(byTitle).thenBy { it.videoId },
@@ -2929,6 +2939,14 @@ internal fun List<Song>.sortedForDetail(
                 song.playlistAddedOrdinal ?: song.localDateAddedSeconds ?: (size - position).toLong()
             }.thenBy { it.index })
             .map { it.value }
+        SongSort.DATE_MODIFIED_ASC -> sortedWith(
+            compareBy<Song> { it.localDateModifiedSeconds ?: Long.MAX_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        SongSort.DATE_MODIFIED_DESC -> sortedWith(
+            compareByDescending<Song> { it.localDateModifiedSeconds ?: Long.MIN_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
         SongSort.DURATION_DESC -> sortedWith(
             compareByDescending<Song> { com.music.bitchord.data.parseDurationSeconds(it.durationText) ?: -1 }
                 .then(byTitle).thenBy { it.videoId },

@@ -834,6 +834,8 @@
     <string name="sort_date_added">추가한 날짜 (최신순)</string>
     <string name="sort_date_added_oldest">추가한 날짜 (날짜순)</string>
     <string name="sort_date_added_toggle">추가한 날짜</string>
+    <string name="sort_date_modified_toggle">수정한 날짜</string>
+    <string name="sort_genre">장르</string>
     <string name="sort_date_modified">변경한 날짜 (최신순)</string>
     <string name="sort_default">기본 순서</string>
     <string name="sort_library">정렬</string>

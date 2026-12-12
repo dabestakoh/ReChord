@@ -101,6 +101,8 @@ object LocalGroups {
 
     fun isArtist(browseId: String?): Boolean = parse(browseId)?.kind in setOf(ARTIST, ALBUM_ARTIST)
 
+    fun isAlbumArtist(browseId: String?): Boolean = parse(browseId)?.kind == ALBUM_ARTIST
+
     fun isAlbum(browseId: String?): Boolean = parse(browseId)?.kind in setOf(ALBUM, RELEASE)
 
     fun isDirectory(browseId: String?): Boolean = parse(browseId)?.kind == FOLDER
@@ -849,6 +851,33 @@ internal fun List<LocalGroup>.sortedLocalGroups(
         LocalMusicSort.TRACK_COUNT_ASC -> sortedWith(
             compareBy<LocalGroup> { it.songs.size }.then(byTitle),
         )
+        LocalMusicSort.GENRE_ASC, LocalMusicSort.GENRE_DESC -> {
+            val byGenre = map { group ->
+                val genre = group.songs.firstNotNullOfOrNull { it.localGenre?.trim()?.takeIf(String::isNotEmpty) }
+                group to genre
+            }
+            val cmp = compareBy<Pair<LocalGroup, String?>> { it.second == null }
+                .thenComparator { a, b ->
+                    val ga = a.second.orEmpty()
+                    val gb = b.second.orEmpty()
+                    if (order == LocalMusicSort.GENRE_ASC) alphabet.compare(ga, gb) else alphabet.compare(gb, ga)
+                }
+                .thenComparator { a, b -> byTitle.compare(a.first, b.first) }
+            byGenre.sortedWith(cmp).map { it.first }
+        }
+        LocalMusicSort.DATE_MODIFIED, LocalMusicSort.DATE_MODIFIED_OLDEST -> {
+            val dated = map { group ->
+                val newest = group.songs.mapNotNull { it.localDateModifiedSeconds }.maxOrNull()
+                group to newest
+            }
+            val datedFirst = if (order == LocalMusicSort.DATE_MODIFIED) {
+                compareByDescending<Pair<LocalGroup, Long?>> { it.second ?: Long.MIN_VALUE }
+            } else {
+                compareBy<Pair<LocalGroup, Long?>> { it.second ?: Long.MAX_VALUE }
+            }
+            dated.sortedWith(datedFirst.thenComparator { a, b -> byTitle.compare(a.first, b.first) })
+                .map { it.first }
+        }
         LocalMusicSort.DATE_ADDED, LocalMusicSort.DATE_ADDED_OLDEST -> {
             val dated = map { group ->
                 val newest = group.songs.mapNotNull { song ->
@@ -880,6 +909,24 @@ fun List<Song>.sortedForLibrary(order: LocalMusicSort): List<Song> {
         )
         LocalMusicSort.DATE_ADDED_OLDEST -> sortedWith(
             compareBy<Song> { it.localDateAddedSeconds ?: Long.MAX_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        LocalMusicSort.DATE_MODIFIED -> sortedWith(
+            compareByDescending<Song> { it.localDateModifiedSeconds ?: Long.MIN_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        LocalMusicSort.DATE_MODIFIED_OLDEST -> sortedWith(
+            compareBy<Song> { it.localDateModifiedSeconds ?: Long.MAX_VALUE }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        LocalMusicSort.GENRE_ASC -> sortedWith(
+            compareBy<Song> { it.localGenre.isNullOrBlank() }
+                .thenComparator { a, b -> alphabet.compare(a.localGenre.orEmpty().trim(), b.localGenre.orEmpty().trim()) }
+                .then(byTitle).thenBy { it.videoId },
+        )
+        LocalMusicSort.GENRE_DESC -> sortedWith(
+            compareBy<Song> { it.localGenre.isNullOrBlank() }
+                .thenComparator { a, b -> alphabet.compare(b.localGenre.orEmpty().trim(), a.localGenre.orEmpty().trim()) }
                 .then(byTitle).thenBy { it.videoId },
         )
         LocalMusicSort.ARTIST_ASC -> sortedWith(

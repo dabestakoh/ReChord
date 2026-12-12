@@ -1024,6 +1024,8 @@
     <string name="sort_date_added_oldest">Date d\'ajout (plus anciens)</string>
 
     <string name="sort_date_added_toggle">Date d\'ajout</string>
+    <string name="sort_date_modified_toggle">Date de modification</string>
+    <string name="sort_genre">Genre</string>
 
     <string name="sort_default">Ordre par défaut</string>
 

@@ -995,6 +995,8 @@
     <string name="upgrade_quality">Mejorar calidad</string>
 
     <string name="sort_date_added_toggle">Fecha añadida</string>
+    <string name="sort_date_modified_toggle">Fecha de modificación</string>
+    <string name="sort_genre">Género</string>
 
     <string name="scrobble_primary_artist_only">Solo hacer scrobble del artista principal</string>
 

@@ -629,6 +629,8 @@
     <string name="sort_date_added">Ngày thêm vào (mới nhất trước)</string>
     <string name="sort_date_added_oldest">Ngày thêm vào (cũ nhất trước)</string>
     <string name="sort_date_added_toggle">Ngày thêm vào</string>
+    <string name="sort_date_modified_toggle">Ngày sửa đổi</string>
+    <string name="sort_genre">Thể loại</string>
     <string name="sort_date_modified">Ngày sửa đổi (mới nhất trước)</string>
     <string name="sort_default">Thứ tự mặc định</string>
     <string name="sort_library">Sắp xếp</string>

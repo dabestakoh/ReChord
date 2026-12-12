@@ -4295,18 +4295,16 @@ private fun BitChordApp(
                                 // with the app's other frosted overlays further
                                 // down — in the main hierarchy, where the haze
                                 // can see the content it blurs.
-                                if (!isLocalArtistDetail) {
-                                    IconButton(
-                                        onClick = { if (isLocalDetail) folderMenuOpen = true else songSortMenuOpen = true },
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Sort,
-                                            contentDescription = stringResource(
-                                                if (isLocalDetail) R.string.sort_music else R.string.sort_songs,
-                                            ),
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
+                                IconButton(
+                                    onClick = { if (isLocalDetail) folderMenuOpen = true else songSortMenuOpen = true },
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Sort,
+                                        contentDescription = stringResource(
+                                            if (isLocalDetail) R.string.sort_music else R.string.sort_songs,
+                                        ),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
                                 }
                                 if ((isReleaseDetail || isLocalArtistDetail) && detail != null && releaseSongs.isNotEmpty()) {
                                     // The page's own tracks, in the order the page
@@ -6078,9 +6076,11 @@ private fun BitChordApp(
                 selected = songSort,
                 isLocalRelease = detail?.browseId?.startsWith("local:") == true,
                 isAlbum = detail?.type == BrowseType.ALBUM,
-                // Only a page whose files carry track tags — a local album —
-                // has anything to sort by track number.
-                offerTrackNumber = (detail?.songs as? UiState.Success)?.data
+                isLocalArtist = isLocalArtistDetail,
+                isLocalAlbumArtist = LocalGroups.isAlbumArtist(detail?.browseId),
+                // Only a page whose files carry track tags — not an artist
+                // overview spanning multiple albums — offers track-number sort.
+                offerTrackNumber = !isLocalArtistDetail && (detail?.songs as? UiState.Success)?.data
                     .orEmpty()
                     .any { it.trackNumber != null },
                 onSelect = { option, dismiss ->
@@ -6591,11 +6591,15 @@ private fun FrostedSortMenu(
     selected: SongSort,
     isLocalRelease: Boolean,
     isAlbum: Boolean,
+    isLocalArtist: Boolean = false,
+    isLocalAlbumArtist: Boolean = false,
     offerTrackNumber: Boolean,
     onSelect: (SongSort, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val baseSpecs = when {
+        isLocalAlbumArtist -> LOCAL_ALBUM_ARTIST_SORT_SPECS
+        isLocalArtist -> LOCAL_ARTIST_SORT_SPECS
         isLocalRelease && isAlbum -> LOCAL_ALBUM_SORT_SPECS
         isLocalRelease -> LOCAL_PLAYLIST_SORT_SPECS
         isAlbum -> ONLINE_ALBUM_SORT_SPECS
@@ -6937,8 +6941,10 @@ private data class CompactSongSortSpec(
 private val SONG_SORT_TITLE = CompactSongSortSpec(R.string.sort_title, SongSort.TITLE_ASC, SongSort.TITLE_DESC, SongSort.TITLE_ASC)
 private val SONG_SORT_ARTIST = CompactSongSortSpec(R.string.sort_artist, SongSort.ARTIST_ASC, SongSort.ARTIST_DESC, SongSort.ARTIST_ASC)
 private val SONG_SORT_ALBUM = CompactSongSortSpec(R.string.sort_album, SongSort.ALBUM_ASC, SongSort.ALBUM_DESC, SongSort.ALBUM_ASC)
+private val SONG_SORT_GENRE = CompactSongSortSpec(R.string.sort_genre, SongSort.GENRE_ASC, SongSort.GENRE_DESC, SongSort.GENRE_ASC)
 private val SONG_SORT_YEAR = CompactSongSortSpec(R.string.sort_year, SongSort.YEAR_ASC, SongSort.YEAR_DESC, SongSort.YEAR_DESC)
 private val SONG_SORT_DATE_ADDED = CompactSongSortSpec(R.string.sort_date_added_toggle, SongSort.DATE_ADDED_ASC, SongSort.DATE_ADDED_DESC, SongSort.DATE_ADDED_DESC)
+private val SONG_SORT_DATE_MODIFIED = CompactSongSortSpec(R.string.sort_date_modified_toggle, SongSort.DATE_MODIFIED_ASC, SongSort.DATE_MODIFIED_DESC, SongSort.DATE_MODIFIED_DESC)
 private val SONG_SORT_DURATION = CompactSongSortSpec(R.string.sort_duration, SongSort.DURATION_ASC, SongSort.DURATION_DESC, SongSort.DURATION_DESC)
 private val SONG_SORT_FILENAME = CompactSongSortSpec(R.string.sort_filename, SongSort.FILENAME_ASC, SongSort.FILENAME_DESC, SongSort.FILENAME_ASC)
 private val SONG_SORT_SAMPLE_RATE = CompactSongSortSpec(R.string.sort_sample_rate_label, SongSort.SAMPLE_RATE_ASC, SongSort.SAMPLE_RATE_DESC, SongSort.SAMPLE_RATE_DESC)
@@ -6947,14 +6953,42 @@ private val ALL_SONG_SORT_SPECS = listOf(
     SONG_SORT_TITLE,
     SONG_SORT_ARTIST,
     SONG_SORT_ALBUM,
+    SONG_SORT_GENRE,
     SONG_SORT_YEAR,
     SONG_SORT_DATE_ADDED,
+    SONG_SORT_DATE_MODIFIED,
+    SONG_SORT_DURATION,
+    SONG_SORT_FILENAME,
+    SONG_SORT_SAMPLE_RATE,
+)
+private val LOCAL_ARTIST_SORT_SPECS = listOf(
+    SONG_SORT_TITLE,
+    SONG_SORT_ALBUM,
+    SONG_SORT_GENRE,
+    SONG_SORT_YEAR,
+    SONG_SORT_DATE_ADDED,
+    SONG_SORT_DATE_MODIFIED,
+    SONG_SORT_DURATION,
+    SONG_SORT_FILENAME,
+    SONG_SORT_SAMPLE_RATE,
+)
+private val LOCAL_ALBUM_ARTIST_SORT_SPECS = listOf(
+    SONG_SORT_TITLE,
+    SONG_SORT_ARTIST,
+    SONG_SORT_ALBUM,
+    SONG_SORT_GENRE,
+    SONG_SORT_YEAR,
+    SONG_SORT_DATE_ADDED,
+    SONG_SORT_DATE_MODIFIED,
     SONG_SORT_DURATION,
     SONG_SORT_FILENAME,
     SONG_SORT_SAMPLE_RATE,
 )
 private val LOCAL_ALBUM_SORT_SPECS = listOf(
     SONG_SORT_TITLE,
+    SONG_SORT_GENRE,
+    SONG_SORT_DATE_ADDED,
+    SONG_SORT_DATE_MODIFIED,
     SONG_SORT_DURATION,
     SONG_SORT_FILENAME,
     SONG_SORT_SAMPLE_RATE,
@@ -6963,8 +6997,10 @@ private val LOCAL_PLAYLIST_SORT_SPECS = listOf(
     SONG_SORT_TITLE,
     SONG_SORT_ARTIST,
     SONG_SORT_ALBUM,
+    SONG_SORT_GENRE,
     SONG_SORT_YEAR,
     SONG_SORT_DATE_ADDED,
+    SONG_SORT_DATE_MODIFIED,
     SONG_SORT_DURATION,
     SONG_SORT_FILENAME,
     SONG_SORT_SAMPLE_RATE,
@@ -6985,8 +7021,10 @@ private val LOCAL_SORT_SPECS = listOf(
     CompactLocalSortSpec(R.string.sort_title, LocalMusicSort.TITLE_ASC, LocalMusicSort.TITLE_DESC, LocalMusicSort.TITLE_ASC),
     CompactLocalSortSpec(R.string.sort_artist, LocalMusicSort.ARTIST_ASC, LocalMusicSort.ARTIST_DESC, LocalMusicSort.ARTIST_ASC),
     CompactLocalSortSpec(R.string.sort_album, LocalMusicSort.ALBUM_ASC, LocalMusicSort.ALBUM_DESC, LocalMusicSort.ALBUM_ASC),
+    CompactLocalSortSpec(R.string.sort_genre, LocalMusicSort.GENRE_ASC, LocalMusicSort.GENRE_DESC, LocalMusicSort.GENRE_ASC),
     CompactLocalSortSpec(R.string.sort_year, LocalMusicSort.YEAR_ASC, LocalMusicSort.YEAR_DESC, LocalMusicSort.YEAR_DESC),
     CompactLocalSortSpec(R.string.sort_date_added_toggle, LocalMusicSort.DATE_ADDED_OLDEST, LocalMusicSort.DATE_ADDED, LocalMusicSort.DATE_ADDED),
+    CompactLocalSortSpec(R.string.sort_date_modified_toggle, LocalMusicSort.DATE_MODIFIED_OLDEST, LocalMusicSort.DATE_MODIFIED, LocalMusicSort.DATE_MODIFIED),
     CompactLocalSortSpec(R.string.sort_duration, LocalMusicSort.DURATION_ASC, LocalMusicSort.DURATION_DESC, LocalMusicSort.DURATION_DESC),
     CompactLocalSortSpec(R.string.sort_filename, LocalMusicSort.FILENAME_ASC, LocalMusicSort.FILENAME_DESC, LocalMusicSort.FILENAME_ASC),
     CompactLocalSortSpec(R.string.sort_sample_rate_label, LocalMusicSort.SAMPLE_RATE_ASC, LocalMusicSort.SAMPLE_RATE_DESC, LocalMusicSort.SAMPLE_RATE_DESC),

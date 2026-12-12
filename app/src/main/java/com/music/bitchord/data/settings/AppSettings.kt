@@ -189,10 +189,14 @@ enum class LocalMusicSort {
     TITLE_DESC,
     DATE_ADDED,
     DATE_ADDED_OLDEST,
+    DATE_MODIFIED,
+    DATE_MODIFIED_OLDEST,
     ARTIST_ASC,
     ARTIST_DESC,
     ALBUM_ASC,
     ALBUM_DESC,
+    GENRE_ASC,
+    GENRE_DESC,
     YEAR_DESC,
     YEAR_ASC,
     DURATION_DESC,
@@ -291,10 +295,14 @@ enum class SongSort {
     ARTIST_DESC,
     ALBUM_ASC,
     ALBUM_DESC,
+    GENRE_ASC,
+    GENRE_DESC,
     YEAR_DESC,
     YEAR_ASC,
     DATE_ADDED_ASC,
     DATE_ADDED_DESC,
+    DATE_MODIFIED_ASC,
+    DATE_MODIFIED_DESC,
     DURATION_DESC,
     DURATION_ASC,
     FILENAME_ASC,
@@ -2758,7 +2766,7 @@ object AppSettings {
         detailSongSorts.value = detailSongSorts.value + (browseId to value)
         prefs.edit().putString(
             KEY_DETAIL_SONG_SORTS,
-            detailSongSorts.value.entries.joinToString(",") { (id, sort) -> "$id=${sort.name}" },
+            serializeDetailSongSorts(detailSongSorts.value),
         ).apply()
     }
 
@@ -3133,15 +3141,42 @@ object AppSettings {
     }
 
     private fun readDetailSongSorts(): Map<String, SongSort> =
-        prefs.getString(KEY_DETAIL_SONG_SORTS, null)
-            ?.split(",")
-            ?.mapNotNull { entry ->
-                val id = entry.substringBefore('=', "")
-                val sort = SongSort.entries.firstOrNull { it.name == entry.substringAfter('=', "") }
+        parseDetailSongSorts(prefs.getString(KEY_DETAIL_SONG_SORTS, null))
+
+    internal fun serializeDetailSongSorts(map: Map<String, SongSort>): String =
+        Json.encodeToString(
+            MapSerializer(String.serializer(), String.serializer()),
+            map.mapValues { (_, sort) -> sort.name },
+        )
+
+    internal fun parseDetailSongSorts(raw: String?): Map<String, SongSort> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("{")) {
+            val decoded = runCatching {
+                Json.decodeFromString(
+                    MapSerializer(String.serializer(), String.serializer()),
+                    trimmed,
+                )
+            }.getOrNull()
+            if (decoded != null) {
+                return decoded.mapNotNull { (id, name) ->
+                    val sort = SongSort.entries.firstOrNull { it.name == name }
+                    if (id.isBlank() || sort == null) null else id to sort
+                }.toMap()
+            }
+        }
+        // Legacy comma-separated `id=SORT` fallback.
+        return trimmed.split(",")
+            .mapNotNull { entry ->
+                val eq = entry.lastIndexOf('=')
+                if (eq <= 0) return@mapNotNull null
+                val id = entry.substring(0, eq)
+                val sort = SongSort.entries.firstOrNull { it.name == entry.substring(eq + 1) }
                 if (id.isBlank() || sort == null) null else id to sort
             }
-            ?.toMap()
-            ?: emptyMap()
+            .toMap()
+    }
 
     private fun readPinnedPlaylists(): List<String> {
         val stored = prefs.getString(KEY_PINNED_PLAYLISTS, null) ?: return emptyList()

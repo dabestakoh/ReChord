@@ -1023,6 +1023,8 @@
     <string name="sort_date_added_oldest">जोड़े जाने की तारीख (पुराने पहले)</string>
 
     <string name="sort_date_added_toggle">जोड़े जाने की तारीख</string>
+    <string name="sort_date_modified_toggle">संशोधन की तारीख</string>
+    <string name="sort_genre">शैली</string>
 
     <string name="sort_default">डिफ़ॉल्ट क्रम</string>
 

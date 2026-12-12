@@ -1028,6 +1028,8 @@
     <string name="sort_date_added_oldest">תאריך הוספה (מהישן לחדש)</string>
 
     <string name="sort_date_added_toggle">תאריך הוספה</string>
+    <string name="sort_date_modified_toggle">תאריך שינוי</string>
+    <string name="sort_genre">ז\'אנר</string>
 
     <string name="sort_default">סדר ברירת מחדל</string>
 

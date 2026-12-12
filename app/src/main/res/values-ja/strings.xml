@@ -1007,6 +1007,8 @@
     <string name="sort_date_added_oldest">追加日（古い順）</string>
 
     <string name="sort_date_added_toggle">追加日</string>
+    <string name="sort_date_modified_toggle">更新日</string>
+    <string name="sort_genre">ジャンル</string>
 
     <string name="sort_default">デフォルトの順序</string>
 

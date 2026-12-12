@@ -1087,6 +1087,8 @@
     <string name="sort_date_added_oldest">Date added (oldest first)</string>
 
     <string name="sort_date_added_toggle">Date added</string>
+    <string name="sort_date_modified_toggle">วันที่แก้ไข</string>
+    <string name="sort_genre">แนวเพลง</string>
 
     <string name="sort_default">Default order</string>
 

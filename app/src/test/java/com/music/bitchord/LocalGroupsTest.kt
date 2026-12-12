@@ -414,6 +414,9 @@ class LocalGroupsTest {
         assertFalse(LocalGroups.isArtist(albumId))
         assertTrue(LocalGroups.isArtist(artistId))
         assertTrue(LocalGroups.isArtist(albumArtistId))
+        assertFalse(LocalGroups.isAlbumArtist(artistId))
+        assertTrue(LocalGroups.isAlbumArtist(albumArtistId))
+        assertFalse(LocalGroups.isAlbumArtist(albumId))
         assertFalse(LocalGroups.isAlbum(artistId))
         assertFalse(LocalGroups.isAlbum(albumArtistId))
         assertFalse(LocalGroups.isAlbum("local:all"))
@@ -430,5 +433,18 @@ class LocalGroupsTest {
         val albums = LocalGroups.albumsOf("local:all", tracks, emptyList())
         val catalogue = com.music.bitchord.ui.screens.localArtistAppleCatalogue(tracks, albums)
         assertEquals(listOf("Album One", "Song One", "Song Two"), catalogue)
+    }
+
+    @Test
+    fun sortedForLibrary_ordersByGenreAndDateModifiedWithMissingLast() {
+        val tracks = listOf(
+            Song(videoId = "1", title = "Track C", artist = "A", thumbnailUrl = null, localGenre = "Rock", localDateModifiedSeconds = 200L),
+            Song(videoId = "2", title = "Track A", artist = "A", thumbnailUrl = null, localGenre = "", localDateModifiedSeconds = null),
+            Song(videoId = "3", title = "Track B", artist = "A", thumbnailUrl = null, localGenre = "Ambient", localDateModifiedSeconds = 500L),
+        )
+        assertEquals(listOf("3", "1", "2"), tracks.sortedForLibrary(LocalMusicSort.GENRE_ASC).map { it.videoId })
+        assertEquals(listOf("1", "3", "2"), tracks.sortedForLibrary(LocalMusicSort.GENRE_DESC).map { it.videoId })
+        assertEquals(listOf("3", "1", "2"), tracks.sortedForLibrary(LocalMusicSort.DATE_MODIFIED).map { it.videoId })
+        assertEquals(listOf("1", "3", "2"), tracks.sortedForLibrary(LocalMusicSort.DATE_MODIFIED_OLDEST).map { it.videoId })
     }
 }

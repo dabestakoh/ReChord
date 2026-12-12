@@ -1069,6 +1069,8 @@
     <string name="sort_date_added_oldest">Data dodania (najpierw najstarsze)</string>
 
     <string name="sort_date_added_toggle">Data dodania</string>
+    <string name="sort_date_modified_toggle">Data modyfikacji</string>
+    <string name="sort_genre">Gatunek</string>
 
     <string name="sort_default">Kolejność domyślna</string>
 

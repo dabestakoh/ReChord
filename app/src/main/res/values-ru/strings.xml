@@ -1059,6 +1059,8 @@
     <string name="sort_date_added_oldest">Дата добавления (сначала старые)</string>
 
     <string name="sort_date_added_toggle">Дата добавления</string>
+    <string name="sort_date_modified_toggle">Дата изменения</string>
+    <string name="sort_genre">Жанр</string>
 
     <string name="sort_default">По умолчанию</string>
 

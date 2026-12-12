@@ -988,6 +988,8 @@
     <string name="subscriptions">Abonelikler</string>
 
     <string name="sort_date_added_toggle">Eklenme tarihi</string>
+    <string name="sort_date_modified_toggle">Değiştirilme tarihi</string>
+    <string name="sort_genre">Tür</string>
 
     <string name="sort_library">Sırala</string>
 

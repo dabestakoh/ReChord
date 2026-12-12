@@ -1028,6 +1028,8 @@
     <string name="sort_date_added_oldest">Data de adição (mais antigas)</string>
 
     <string name="sort_date_added_toggle">Data de adição</string>
+    <string name="sort_date_modified_toggle">Data de modificação</string>
+    <string name="sort_genre">Gênero</string>
 
     <string name="sort_default">Ordem padrão</string>
 

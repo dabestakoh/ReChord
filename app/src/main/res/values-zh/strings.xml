@@ -998,6 +998,8 @@
     <string name="sort_date_added_oldest">添加日期（最旧优先）</string>
 
     <string name="sort_date_added_toggle">添加日期</string>
+    <string name="sort_date_modified_toggle">修改日期</string>
+    <string name="sort_genre">流派</string>
 
     <string name="sort_default">默认排序</string>
 
