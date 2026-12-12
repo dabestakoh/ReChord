@@ -302,7 +302,7 @@ internal fun LocalTagEditorDialog(
                                 }
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        text = stringResource(R.string.change_artwork),
+                                        text = song.title,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Medium,
                                         color = scheme.onSurface,

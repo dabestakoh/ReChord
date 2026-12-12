@@ -254,14 +254,15 @@ object ArtworkSearchRepository {
         runCatching {
             val resolver = context.contentResolver
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                ?: return@runCatching null
+            val probeStream = resolver.openInputStream(uri) ?: return@runCatching null
+            probeStream.use { BitmapFactory.decodeStream(it, null, bounds) }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
             val opts = BitmapFactory.Options().apply {
                 inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, MAX_COVER_SIDE)
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            val decodeStream = resolver.openInputStream(uri) ?: return@runCatching null
+            val decoded = decodeStream.use { BitmapFactory.decodeStream(it, null, opts) }
                 ?: return@runCatching null
             bitmapToNormalizedJpeg(decoded)
         }.getOrNull()
