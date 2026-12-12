@@ -1880,4 +1880,22 @@
     <string name="app_mode_local_only">Apenas local</string>
     <string name="playback_fade">Fade ao reproduzir, pausar e pular</string>
     <string name="playback_fade_subtitle">Suaviza o volume ao iniciar, pausar ou trocar de faixa</string>
+    <string name="change_artwork">Alterar capa</string>
+    <string name="change_album_art">Alterar capa do álbum</string>
+    <string name="change_cover">Alterar capa</string>
+    <string name="reset_cover">Redefinir capa</string>
+    <string name="choose_from_device">Escolher do dispositivo</string>
+    <string name="search_artwork_hint">Pesquisar artista ou álbum</string>
+    <string name="artwork_source_all">Todos</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">Atualizando %1$d / %2$d faixas…</string>
+    <string name="artwork_updated">Capa atualizada</string>
+    <string name="artwork_updated_app_only">Capa salva no ReChord</string>
+    <string name="artwork_update_failed">Não foi possível atualizar a capa</string>
+    <string name="artwork_no_results">Nenhuma capa encontrada</string>
+    <string name="artwork_apply">Aplicar</string>
+    <string name="artwork_tracks_count">%1$d faixas</string>
+    <string name="artwork_reset_done">Capa redefinida</string>
 </resources>

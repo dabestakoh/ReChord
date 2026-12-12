@@ -1814,4 +1814,22 @@
     <string name="app_mode_local_only">Solo locale</string>
     <string name="playback_fade">Dissolvenza su riproduci, pausa e salta</string>
     <string name="playback_fade_subtitle">Sfuma dolcemente il volume all\'avvio, in pausa o al cambio brano</string>
+    <string name="change_artwork">Cambia copertina</string>
+    <string name="change_album_art">Cambia copertina dell\'album</string>
+    <string name="change_cover">Cambia copertina</string>
+    <string name="reset_cover">Ripristina copertina</string>
+    <string name="choose_from_device">Scegli dal dispositivo</string>
+    <string name="search_artwork_hint">Cerca artista o album</string>
+    <string name="artwork_source_all">Tutti</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">Aggiornamento %1$d / %2$d brani…</string>
+    <string name="artwork_updated">Copertina aggiornata</string>
+    <string name="artwork_updated_app_only">Copertina salvata in ReChord</string>
+    <string name="artwork_update_failed">Impossibile aggiornare la copertina</string>
+    <string name="artwork_no_results">Nessuna copertina trovata</string>
+    <string name="artwork_apply">Applica</string>
+    <string name="artwork_tracks_count">%1$d brani</string>
+    <string name="artwork_reset_done">Copertina ripristinata</string>
 </resources>

@@ -1842,4 +1842,22 @@
     <string name="app_mode_local_only">仅本地</string>
     <string name="playback_fade">播放、暂停与切歌淡入淡出</string>
     <string name="playback_fade_subtitle">在开始播放、暂停或切换曲目时平滑过渡音量</string>
+    <string name="change_artwork">更换封面</string>
+    <string name="change_album_art">更换专辑封面</string>
+    <string name="change_cover">更换封面</string>
+    <string name="reset_cover">重置封面</string>
+    <string name="choose_from_device">从设备选择</string>
+    <string name="search_artwork_hint">搜索艺人或专辑</string>
+    <string name="artwork_source_all">全部</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">正在更新 %1$d / %2$d 首歌曲…</string>
+    <string name="artwork_updated">封面已更新</string>
+    <string name="artwork_updated_app_only">封面已保存在 ReChord</string>
+    <string name="artwork_update_failed">无法更新封面</string>
+    <string name="artwork_no_results">未找到封面</string>
+    <string name="artwork_apply">应用</string>
+    <string name="artwork_tracks_count">%1$d 首歌曲</string>
+    <string name="artwork_reset_done">封面已重置</string>
 </resources>

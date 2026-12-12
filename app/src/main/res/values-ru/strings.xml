@@ -1927,4 +1927,22 @@
     <string name="app_mode_local_only">Только локально</string>
     <string name="playback_fade">Плавное затухание при воспроизведении, паузе и переключении</string>
     <string name="playback_fade_subtitle">Плавно изменяет громкость при запуске, паузе или переключении треков</string>
+    <string name="change_artwork">Изменить обложку</string>
+    <string name="change_album_art">Изменить обложку альбома</string>
+    <string name="change_cover">Изменить обложку</string>
+    <string name="reset_cover">Сбросить обложку</string>
+    <string name="choose_from_device">Выбрать с устройства</string>
+    <string name="search_artwork_hint">Поиск исполнителя или альбома</string>
+    <string name="artwork_source_all">Все</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">Обновление %1$d / %2$d треков…</string>
+    <string name="artwork_updated">Обложка обновлена</string>
+    <string name="artwork_updated_app_only">Обложка сохранена в ReChord</string>
+    <string name="artwork_update_failed">Не удалось обновить обложку</string>
+    <string name="artwork_no_results">Обложки не найдены</string>
+    <string name="artwork_apply">Применить</string>
+    <string name="artwork_tracks_count">%1$d треков</string>
+    <string name="artwork_reset_done">Обложка сброшена</string>
 </resources>

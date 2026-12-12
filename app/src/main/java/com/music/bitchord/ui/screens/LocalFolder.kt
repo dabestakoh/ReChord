@@ -1727,7 +1727,9 @@ private fun LocalGroup.coverArt(): String? {
 }
 
 private fun LocalGroup.usesFourTileCollage(): Boolean =
-    (OfflinePlaylists.isOfflinePlaylist(browseId) && !OfflinePlaylists.isLikedPage(browseId)) ||
+    (OfflinePlaylists.isOfflinePlaylist(browseId) &&
+        !OfflinePlaylists.isLikedPage(browseId) &&
+        OfflinePlaylists.get(browseId)?.customCoverUrl() == null) ||
         LocalGroups.isDirectory(browseId)
 
 @Composable

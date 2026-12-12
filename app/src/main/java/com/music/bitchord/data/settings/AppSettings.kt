@@ -270,6 +270,8 @@ data class LocalTagOverride(
     val discNumber: Int? = null,
     val genre: String? = null,
     val year: Int? = null,
+    val customArtworkPath: String? = null,
+    val preferEmbeddedCover: Boolean = false,
 )
 
 /**

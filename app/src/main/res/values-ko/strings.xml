@@ -1722,4 +1722,22 @@
     <string name="app_mode_local_only">로컬 전용</string>
     <string name="playback_fade">재생, 일시정지 및 건너뛰기 페이드</string>
     <string name="playback_fade_subtitle">트랙을 재생, 일시정지하거나 건너뛸 때 볼륨을 부드럽게 페이드합니다</string>
+    <string name="change_artwork">아트워크 변경</string>
+    <string name="change_album_art">앨범 아트 변경</string>
+    <string name="change_cover">커버 변경</string>
+    <string name="reset_cover">커버 초기화</string>
+    <string name="choose_from_device">기기에서 선택</string>
+    <string name="search_artwork_hint">아티스트 또는 앨범 검색</string>
+    <string name="artwork_source_all">전체</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">%1$d / %2$d곡 업데이트 중…</string>
+    <string name="artwork_updated">아트워크가 업데이트되었습니다</string>
+    <string name="artwork_updated_app_only">ReChord에 아트워크가 저장되었습니다</string>
+    <string name="artwork_update_failed">아트워크를 업데이트할 수 없습니다</string>
+    <string name="artwork_no_results">아트워크를 찾을 수 없습니다</string>
+    <string name="artwork_apply">적용</string>
+    <string name="artwork_tracks_count">%1$d곡</string>
+    <string name="artwork_reset_done">아트워크가 초기화되었습니다</string>
 </resources>

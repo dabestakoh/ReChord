@@ -1750,4 +1750,22 @@
     <string name="app_mode_local_only">Local only</string>
     <string name="playback_fade">Fade on play, pause &amp; skip</string>
     <string name="playback_fade_subtitle">Smoothly fades volume when starting, pausing, or skipping tracks</string>
+    <string name="change_artwork">Change artwork</string>
+    <string name="change_album_art">Change album art</string>
+    <string name="change_cover">Change cover</string>
+    <string name="reset_cover">Reset cover</string>
+    <string name="choose_from_device">Choose from device</string>
+    <string name="search_artwork_hint">Search artist or album</string>
+    <string name="artwork_source_all">All</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">Updating %1$d / %2$d tracks…</string>
+    <string name="artwork_updated">Artwork updated</string>
+    <string name="artwork_updated_app_only">Artwork saved in ReChord</string>
+    <string name="artwork_update_failed">Could not update artwork</string>
+    <string name="artwork_no_results">No artwork found</string>
+    <string name="artwork_apply">Apply</string>
+    <string name="artwork_tracks_count">%1$d tracks</string>
+    <string name="artwork_reset_done">Artwork reset</string>
 </resources>

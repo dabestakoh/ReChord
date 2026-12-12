@@ -1848,4 +1848,22 @@
     <string name="app_mode_local_only">เฉพาะในเครื่อง</string>
     <string name="playback_fade">เฟดเมื่อเล่น หยุดชั่วคราว และข้ามเพลง</string>
     <string name="playback_fade_subtitle">ค่อยๆ ปรับระดับเสียงอย่างนุ่มนวลเมื่อเริ่มเล่น หยุดชั่วคราว หรือเปลี่ยนเพลง</string>
+    <string name="change_artwork">เปลี่ยนภาพปก</string>
+    <string name="change_album_art">เปลี่ยนปกอัลบั้ม</string>
+    <string name="change_cover">เปลี่ยนภาพปก</string>
+    <string name="reset_cover">รีเซ็ตภาพปก</string>
+    <string name="choose_from_device">เลือกจากอุปกรณ์</string>
+    <string name="search_artwork_hint">ค้นหาศิลปินหรืออัลบั้ม</string>
+    <string name="artwork_source_all">ทั้งหมด</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">กำลังอัปเดต %1$d / %2$d เพลง…</string>
+    <string name="artwork_updated">อัปเดตภาพปกแล้ว</string>
+    <string name="artwork_updated_app_only">บันทึกภาพปกใน ReChord แล้ว</string>
+    <string name="artwork_update_failed">ไม่สามารถอัปเดตภาพปกได้</string>
+    <string name="artwork_no_results">ไม่พบภาพปก</string>
+    <string name="artwork_apply">นำไปใช้</string>
+    <string name="artwork_tracks_count">%1$d เพลง</string>
+    <string name="artwork_reset_done">รีเซ็ตภาพปกแล้ว</string>
 </resources>

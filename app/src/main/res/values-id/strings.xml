@@ -1842,4 +1842,22 @@
     <string name="app_mode_local_only">Lokal saja</string>
     <string name="playback_fade">Fade saat putar, jeda &amp; lewati</string>
     <string name="playback_fade_subtitle">Memudarkan volume secara halus saat memutar, menjeda, atau melewati lagu</string>
+    <string name="change_artwork">Ubah sampul</string>
+    <string name="change_album_art">Ubah sampul album</string>
+    <string name="change_cover">Ubah sampul</string>
+    <string name="reset_cover">Atur ulang sampul</string>
+    <string name="choose_from_device">Pilih dari perangkat</string>
+    <string name="search_artwork_hint">Cari artis atau album</string>
+    <string name="artwork_source_all">Semua</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">Memperbarui %1$d / %2$d lagu…</string>
+    <string name="artwork_updated">Sampul diperbarui</string>
+    <string name="artwork_updated_app_only">Sampul disimpan di ReChord</string>
+    <string name="artwork_update_failed">Gagal memperbarui sampul</string>
+    <string name="artwork_no_results">Sampul tidak ditemukan</string>
+    <string name="artwork_apply">Terapkan</string>
+    <string name="artwork_tracks_count">%1$d lagu</string>
+    <string name="artwork_reset_done">Sampul diatur ulang</string>
 </resources>

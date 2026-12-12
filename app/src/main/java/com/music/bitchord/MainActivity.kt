@@ -4854,6 +4854,14 @@ private fun BitChordApp(
                 } else {
                     null
                 },
+                onChangeArtwork = if (song.localUri != null) {
+                    {
+                        songActions = null
+                        com.music.bitchord.ui.screens.LocalMusicDialogRequests.openSongArtwork(song)
+                    }
+                } else {
+                    null
+                },
                 onOpenFolder = if (song.localPath != null) {
                     {
                         songActions = null
@@ -5779,6 +5787,39 @@ private fun BitChordApp(
                     {
                         browseActions = null
                         exportLocalPlaylist(offline.browseId, offline.title, offline.songs)
+                    }
+                },
+                onChangeAlbumArt = target.browseId?.takeIf { LocalGroups.isAlbum(it) }?.let { albumBrowseId ->
+                    {
+                        val songs = target.songs.ifEmpty {
+                            val folderSongs = com.music.bitchord.data.LocalLibraryIndex.songs.value
+                            LocalGroups.songsOf(albumBrowseId, folderSongs)
+                        }
+                        browseActions = null
+                        com.music.bitchord.ui.screens.LocalMusicDialogRequests.openAlbumArtwork(
+                            title = target.title,
+                            subtitle = target.subtitle.orEmpty(),
+                            songs = songs,
+                            currentCoverUrl = target.thumbnailUrl,
+                        )
+                    }
+                },
+                onChangeCover = OfflinePlaylists.get(target.browseId)?.takeIf { !it.isLiked }?.let { offline ->
+                    {
+                        browseActions = null
+                        com.music.bitchord.ui.screens.LocalMusicDialogRequests.playlistCoverTarget.value = offline.browseId
+                    }
+                },
+                onResetCover = OfflinePlaylists.get(target.browseId)?.takeIf { !it.isLiked && it.customCoverUrl() != null }?.let { offline ->
+                    {
+                        browseActions = null
+                        scope.launch {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                OfflinePlaylists.setCustomCover(context, offline.browseId, null)
+                            }
+                            viewModel.updateOfflinePlaylistCoverInOpenPages(offline.browseId, null)
+                            showQueueNotice(context.getString(R.string.artwork_reset_done))
+                        }
                     }
                 },
                 onExcludeFolder = LocalGroups.directoryPathOf(target.browseId)?.let { dirPath ->

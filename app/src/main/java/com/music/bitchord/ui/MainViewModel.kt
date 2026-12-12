@@ -1830,6 +1830,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun updateOfflinePlaylistCoverInOpenPages(browseId: String, coverUrl: String?) {
+        _detailStack.update { stack ->
+            stack.map { page ->
+                if (page.browseId == browseId) page.copy(thumbnailUrl = coverUrl) else page
+            }
+        }
+    }
+
     fun deletePlaylist(playlist: UserPlaylist) {
         if (!requireSignIn()) return
         viewModelScope.launch {
@@ -2150,8 +2158,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         currentStack.map { page ->
                             when {
                                 isLocalRootPage(page.browseId) -> page.copy(songs = UiState.Success(songs))
-                                LocalGroups.folderOf(page.browseId) == "local:all" ->
-                                    page.copy(songs = UiState.Success(LocalGroups.songsOf(page.browseId, songs, useCachedGroup = false)))
+                                LocalGroups.folderOf(page.browseId) == "local:all" -> {
+                                    val groupSongs = LocalGroups.songsOf(page.browseId, songs, useCachedGroup = false)
+                                    val nextCover = if (LocalGroups.isAlbum(page.browseId)) {
+                                        com.music.bitchord.data.LocalArtwork.albumCover(groupSongs) ?: page.thumbnailUrl
+                                    } else {
+                                        page.thumbnailUrl
+                                    }
+                                    page.copy(
+                                        songs = UiState.Success(groupSongs),
+                                        thumbnailUrl = nextCover,
+                                    )
+                                }
                                 else -> page
                             }
                         }
@@ -2161,7 +2179,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }.associateBy { it.browseId }
                     _detailStack.update { stack ->
                         stack.map { page ->
-                            localPages[page.browseId]?.let { page.copy(songs = it.songs) } ?: page
+                            localPages[page.browseId]?.let {
+                                page.copy(songs = it.songs, thumbnailUrl = it.thumbnailUrl ?: page.thumbnailUrl)
+                            } ?: page
                         }
                     }
                 }
@@ -3618,7 +3638,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             // Named by the store rather than by whatever opened it, which
             // may be a "Playing from" label from before a rename.
-            OfflinePlaylists.get(browseId)?.let { name = it.title }
+            OfflinePlaylists.get(browseId)?.let { pl ->
+                name = pl.title
+                pl.customCoverUrl()?.let { artwork = it }
+            }
             val local = localPageState(browseId)
             val playlistListener = playlistCacheListener()
                 ?.takeIf { local == null && resolved == BrowseType.PLAYLIST && PlaylistSnapshotCache.isPlaylist(browseId) }

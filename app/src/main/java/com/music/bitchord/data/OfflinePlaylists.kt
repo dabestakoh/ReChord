@@ -36,9 +36,14 @@ data class OfflinePlaylist(
     val sourceModifiedMs: Long? = null,
     /** Set once the user manually edits or reorders an auto-imported playlist so scans never overwrite their changes. */
     val userModified: Boolean = false,
+    /** Absolute path to a user-uploaded JPEG cover in `filesDir/custom_art/`, or null for default 2x2 collage. */
+    val customCoverPath: String? = null,
 ) {
     val browseId: String get() = OfflinePlaylists.PREFIX + id
     val isLiked: Boolean get() = id == OfflinePlaylists.LIKED_ID
+
+    fun customCoverUrl(): String? =
+        customCoverPath?.takeIf { it.isNotBlank() && java.io.File(it).isFile }?.let { "file://$it" }
 }
 
 /**
@@ -194,6 +199,7 @@ object OfflinePlaylists {
         if (id == LIKED_ID) return
         synchronized(lock) {
             val target = _playlists.value.firstOrNull { it.id == id }
+            target?.customCoverPath?.let { runCatching { java.io.File(it).delete() } }
             val source = target?.sourceKey
             if (!source.isNullOrBlank()) {
                 dismissedSources = dismissedSources + source
@@ -201,6 +207,34 @@ object OfflinePlaylists {
             }
             publish(_playlists.value.filterNot { it.id == id })
         }
+    }
+
+    /** Sets or clears (when [jpeg] == null) a manual custom cover image for an offline playlist. */
+    fun setCustomCover(context: Context, browseId: String, jpeg: NormalizedJpeg?): String? {
+        val id = browseId.removePrefix(PREFIX)
+        if (id == LIKED_ID || id.isBlank()) return null
+        val appContext = context.applicationContext
+        val oldPath = get(browseId)?.customCoverPath
+        val newPath = if (jpeg != null && jpeg.bytes.isNotEmpty()) {
+            val dir = java.io.File(appContext.filesDir, "custom_art").apply { mkdirs() }
+            val out = java.io.File(dir, "playlist_${id}_${System.currentTimeMillis()}.jpg")
+            runCatching {
+                out.writeBytes(jpeg.bytes)
+                out.absolutePath
+            }.getOrNull() ?: return null
+        } else {
+            null
+        }
+        mutate { list ->
+            list.map { pl ->
+                if (pl.id == id) pl.copy(customCoverPath = newPath) else pl
+            }
+        }
+        if (!oldPath.isNullOrBlank() && oldPath != newPath) {
+            runCatching { java.io.File(oldPath).delete() }
+            LocalArtwork.invalidateCoversFor(appContext, listOf("file://$oldPath"))
+        }
+        return newPath?.let { "file://$it" }
     }
 
     /**
@@ -331,6 +365,7 @@ object OfflinePlaylists {
                         obj.optLong("sourceModifiedMs")
                     } else null,
                     userModified = obj.optBoolean("userModified", false),
+                    customCoverPath = obj.optString("customCoverPath").takeIf { it.isNotEmpty() },
                 )
             }
         }.getOrElse {
@@ -352,7 +387,8 @@ object OfflinePlaylists {
                         .put("songs", songs)
                         .putOpt("sourceKey", playlist.sourceKey)
                         .putOpt("sourceModifiedMs", playlist.sourceModifiedMs)
-                        .put("userModified", playlist.userModified),
+                        .put("userModified", playlist.userModified)
+                        .putOpt("customCoverPath", playlist.customCoverPath),
                 )
             }
             prefs.edit().putString(KEY_PLAYLISTS, array.toString()).apply()
@@ -431,7 +467,7 @@ fun OfflinePlaylist.toGroup(): LocalGroup = LocalGroup(
     browseId = browseId,
     title = title,
     subtitle = "",
-    thumbnailUrl = if (isLiked) null else songs.firstNotNullOfOrNull { it.thumbnailUrl },
+    thumbnailUrl = if (isLiked) null else (customCoverUrl() ?: songs.firstNotNullOfOrNull { it.thumbnailUrl }),
     type = com.music.bitchord.data.model.BrowseType.PLAYLIST,
     songs = songs,
 )

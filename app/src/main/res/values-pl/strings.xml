@@ -1933,4 +1933,22 @@
     <string name="app_mode_local_only">Tylko lokalne</string>
     <string name="playback_fade">Płynne przejście przy odtwarzaniu, pauzie i zmianie</string>
     <string name="playback_fade_subtitle">Płynnie wycisza i podgłaśnia dźwięk przy starcie, pauzie lub zmianie utworu</string>
+    <string name="change_artwork">Zmień okładkę</string>
+    <string name="change_album_art">Zmień okładkę albumu</string>
+    <string name="change_cover">Zmień okładkę</string>
+    <string name="reset_cover">Przywróć okładkę</string>
+    <string name="choose_from_device">Wybierz z urządzenia</string>
+    <string name="search_artwork_hint">Szukaj wykonawcy lub albumu</string>
+    <string name="artwork_source_all">Wszystkie</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">Aktualizowanie %1$d / %2$d utworów…</string>
+    <string name="artwork_updated">Zaktualizowano okładkę</string>
+    <string name="artwork_updated_app_only">Zapisano okładkę w ReChord</string>
+    <string name="artwork_update_failed">Nie udało się zaktualizować okładki</string>
+    <string name="artwork_no_results">Nie znaleziono okładek</string>
+    <string name="artwork_apply">Zastosuj</string>
+    <string name="artwork_tracks_count">%1$d utworów</string>
+    <string name="artwork_reset_done">Przywrócono okładkę</string>
 </resources>

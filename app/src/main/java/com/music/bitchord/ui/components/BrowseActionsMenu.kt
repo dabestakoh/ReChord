@@ -5,6 +5,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -139,6 +142,12 @@ fun BrowseActionsMenu(
     onReorder: (() -> Unit)? = null,
     /** Exports a local playlist as a standard UTF-8 `.m3u8` file via SAF Save picker. */
     onExportPlaylist: (() -> Unit)? = null,
+    /** Opens the online + device artwork picker to replace cover art for a whole local album. */
+    onChangeAlbumArt: (() -> Unit)? = null,
+    /** Launches the Photo Picker to set a manual custom cover for a local playlist. */
+    onChangeCover: (() -> Unit)? = null,
+    /** Clears a local playlist's custom cover to restore the 2x2 collage. */
+    onResetCover: (() -> Unit)? = null,
     /** Adds a local music folder to excluded folders so its tracks stay out of Local Music. */
     onExcludeFolder: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
@@ -307,6 +316,15 @@ fun BrowseActionsMenu(
             }
             onExportPlaylist?.let {
                 ActionRow(SfIcons.Share, stringResource(R.string.export_playlist), onClick = it)
+            }
+            onChangeAlbumArt?.let {
+                ActionRow(Icons.Rounded.Image, stringResource(R.string.change_album_art), onClick = it)
+            }
+            onChangeCover?.let {
+                ActionRow(Icons.Rounded.Image, stringResource(R.string.change_cover), onClick = it)
+            }
+            onResetCover?.let {
+                ActionRow(Icons.Rounded.RestartAlt, stringResource(R.string.reset_cover), onClick = it)
             }
             onExcludeFolder?.let {
                 ActionRow(SfIcons.Close, stringResource(R.string.local_exclude_folder), onClick = it)

@@ -1832,4 +1832,22 @@
     <string name="app_mode_local_only">Yalnızca yerel</string>
     <string name="playback_fade">Oynat, duraklat ve atla geçişi</string>
     <string name="playback_fade_subtitle">Parça başlatırken, duraklatırken veya değiştirirken sesi yumuşakça açıp kısar</string>
+    <string name="change_artwork">Kapağı değiştir</string>
+    <string name="change_album_art">Albüm kapağını değiştir</string>
+    <string name="change_cover">Kapağı değiştir</string>
+    <string name="reset_cover">Kapağı sıfırla</string>
+    <string name="choose_from_device">Cihazdan seç</string>
+    <string name="search_artwork_hint">Sanatçı veya albüm ara</string>
+    <string name="artwork_source_all">Tümü</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">%1$d / %2$d parça güncelleniyor…</string>
+    <string name="artwork_updated">Kapak güncellendi</string>
+    <string name="artwork_updated_app_only">Kapak ReChord içine kaydedildi</string>
+    <string name="artwork_update_failed">Kapak güncellenemedi</string>
+    <string name="artwork_no_results">Kapak bulunamadı</string>
+    <string name="artwork_apply">Uygula</string>
+    <string name="artwork_tracks_count">%1$d parça</string>
+    <string name="artwork_reset_done">Kapak sıfırlandı</string>
 </resources>

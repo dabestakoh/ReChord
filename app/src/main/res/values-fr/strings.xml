@@ -1876,4 +1876,22 @@
     <string name="app_mode_local_only">Local uniquement</string>
     <string name="playback_fade">Fondu lecture, pause et saut</string>
     <string name="playback_fade_subtitle">Fait varier le volume en douceur à la lecture, à la pause ou au changement de piste</string>
+    <string name="change_artwork">Changer la pochette</string>
+    <string name="change_album_art">Changer la pochette de l\'album</string>
+    <string name="change_cover">Changer la couverture</string>
+    <string name="reset_cover">Réinitialiser la couverture</string>
+    <string name="choose_from_device">Choisir sur l\'appareil</string>
+    <string name="search_artwork_hint">Rechercher un artiste ou un album</string>
+    <string name="artwork_source_all">Tout</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">Mise à jour de %1$d / %2$d titres…</string>
+    <string name="artwork_updated">Pochette mise à jour</string>
+    <string name="artwork_updated_app_only">Pochette enregistrée dans ReChord</string>
+    <string name="artwork_update_failed">Impossible de mettre à jour la pochette</string>
+    <string name="artwork_no_results">Aucune pochette trouvée</string>
+    <string name="artwork_apply">Appliquer</string>
+    <string name="artwork_tracks_count">%1$d titres</string>
+    <string name="artwork_reset_done">Pochette réinitialisée</string>
 </resources>

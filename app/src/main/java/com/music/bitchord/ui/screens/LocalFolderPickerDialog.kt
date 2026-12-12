@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import android.content.Intent
+import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -850,8 +851,49 @@ private fun FolderBrowserPane(
  */
 internal object LocalMusicDialogRequests {
     val editTagsTarget = kotlinx.coroutines.flow.MutableStateFlow<com.music.bitchord.data.model.Song?>(null)
+    val artworkTarget = kotlinx.coroutines.flow.MutableStateFlow<com.music.bitchord.ui.components.ArtworkEditRequest?>(null)
+    val playlistCoverTarget = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     val deleteDeviceTargets = kotlinx.coroutines.flow.MutableStateFlow<List<com.music.bitchord.data.model.Song>>(emptyList())
     val customizeHubCategories = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    fun openSongArtwork(song: com.music.bitchord.data.model.Song) {
+        val query = listOfNotNull(
+            song.artist.takeIf { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) },
+            song.albumName?.takeIf { it.isNotBlank() } ?: song.title.takeIf { it.isNotBlank() },
+        ).joinToString(" ")
+        artworkTarget.value = com.music.bitchord.ui.components.ArtworkEditRequest(
+            songs = listOf(song),
+            title = song.title,
+            subtitle = song.artist,
+            initialQuery = query,
+            currentCoverUrl = song.thumbnailUrl,
+            albumMode = false,
+        )
+    }
+
+    fun openAlbumArtwork(
+        title: String,
+        subtitle: String,
+        songs: List<com.music.bitchord.data.model.Song>,
+        currentCoverUrl: String?,
+    ) {
+        if (songs.isEmpty()) return
+        val artist = subtitle.takeIf { it.isNotBlank() }
+            ?: songs.firstNotNullOfOrNull { it.localAlbumArtist?.takeIf(String::isNotBlank) }
+            ?: songs.firstOrNull()?.artist.orEmpty()
+        val query = listOfNotNull(
+            artist.takeIf { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) },
+            title.takeIf { it.isNotBlank() },
+        ).joinToString(" ")
+        artworkTarget.value = com.music.bitchord.ui.components.ArtworkEditRequest(
+            songs = songs,
+            title = title,
+            subtitle = artist,
+            initialQuery = query,
+            currentCoverUrl = currentCoverUrl ?: com.music.bitchord.data.LocalArtwork.albumCover(songs),
+            albumMode = true,
+        )
+    }
 }
 
 @Composable
@@ -864,9 +906,11 @@ internal fun LocalMusicEffectsAndDialogs(
     onDismissClearConfirm: () -> Unit,
     onRequestStorageForScan: (LocalMusicScanMode, List<LocalScanFolder>, List<LocalScanFolder>) -> Unit,
     onSongsDeleted: (List<com.music.bitchord.data.model.Song>) -> Unit = {},
+    onArtworkUpdated: (List<com.music.bitchord.data.model.Song>) -> Unit = {},
     onNotice: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
     val localMusicFolderUri by AppSettings.localMusicFolderUri.collectAsStateWithLifecycle()
     val localMusicScanMode by AppSettings.localMusicScanMode.collectAsStateWithLifecycle()
@@ -877,9 +921,59 @@ internal fun LocalMusicEffectsAndDialogs(
     val filterNonMusicAudio by AppSettings.filterNonMusicAudio.collectAsStateWithLifecycle()
     val localMusicRespectNomedia by AppSettings.localMusicRespectNomedia.collectAsStateWithLifecycle()
     val editTagsTarget by LocalMusicDialogRequests.editTagsTarget.collectAsStateWithLifecycle()
+    val artworkTarget by LocalMusicDialogRequests.artworkTarget.collectAsStateWithLifecycle()
+    val playlistCoverTarget by LocalMusicDialogRequests.playlistCoverTarget.collectAsStateWithLifecycle()
     val deleteDeviceTargets by LocalMusicDialogRequests.deleteDeviceTargets.collectAsStateWithLifecycle()
     val showCustomizeHub by LocalMusicDialogRequests.customizeHubCategories.collectAsStateWithLifecycle()
     val localHubHidden by AppSettings.localHubHiddenCategories.collectAsStateWithLifecycle()
+
+    var pendingPlaylistCoverId by remember { mutableStateOf<String?>(null) }
+    fun applyPickedPlaylistCover(uri: android.net.Uri?) {
+        val browseId = pendingPlaylistCoverId
+        pendingPlaylistCoverId = null
+        if (uri == null || browseId == null) return
+        scope.launch {
+            val normalized = com.music.bitchord.data.ArtworkSearchRepository.decodeAndNormalizeJpeg(context, uri)
+            if (normalized == null) {
+                onNotice(context.getString(R.string.artwork_update_failed))
+                return@launch
+            }
+            val newUrl = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.music.bitchord.data.OfflinePlaylists.setCustomCover(context, browseId, normalized)
+            }
+            if (newUrl != null) {
+                viewModel.updateOfflinePlaylistCoverInOpenPages(browseId, newUrl)
+                onNotice(context.getString(R.string.artwork_updated))
+            } else {
+                onNotice(context.getString(R.string.artwork_update_failed))
+            }
+        }
+    }
+    val playlistPhotoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+        onResult = ::applyPickedPlaylistCover,
+    )
+    val playlistFallbackPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+        onResult = ::applyPickedPlaylistCover,
+    )
+    LaunchedEffect(playlistCoverTarget) {
+        val browseId = playlistCoverTarget ?: return@LaunchedEffect
+        LocalMusicDialogRequests.playlistCoverTarget.value = null
+        pendingPlaylistCoverId = browseId
+        runCatching {
+            playlistPhotoPicker.launch(
+                androidx.activity.result.PickVisualMediaRequest(
+                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                ),
+            )
+        }.onFailure {
+            runCatching { playlistFallbackPicker.launch("image/*") }.onFailure {
+                pendingPlaylistCoverId = null
+                onNotice(context.getString(R.string.artwork_update_failed))
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         LocalStorageVolumes.volumeChanges(context).collect {
@@ -981,7 +1075,17 @@ internal fun LocalMusicEffectsAndDialogs(
         com.music.bitchord.ui.components.LocalTagEditorDialog(
             song = target,
             onSaved = {},
+            onChangeArtwork = { LocalMusicDialogRequests.openSongArtwork(target) },
             onDismiss = { LocalMusicDialogRequests.editTagsTarget.value = null },
+        )
+    }
+    artworkTarget?.let { req ->
+        com.music.bitchord.ui.components.ArtworkPickerDialog(
+            request = req,
+            onApplied = { updated ->
+                onArtworkUpdated(updated)
+            },
+            onDismiss = { LocalMusicDialogRequests.artworkTarget.value = null },
         )
     }
     if (deleteDeviceTargets.isNotEmpty()) {

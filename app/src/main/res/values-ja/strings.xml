@@ -1843,4 +1843,22 @@
     <string name="app_mode_local_only">ローカルのみ</string>
     <string name="playback_fade">再生・一時停止・スキップ時のフェード</string>
     <string name="playback_fade_subtitle">再生の開始・一時停止・曲送り時に音量を滑らかにフェードします</string>
+    <string name="change_artwork">アートワークを変更</string>
+    <string name="change_album_art">アルバムアートを変更</string>
+    <string name="change_cover">カバーを変更</string>
+    <string name="reset_cover">カバーをリセット</string>
+    <string name="choose_from_device">端末から選択</string>
+    <string name="search_artwork_hint">アーティストやアルバムを検索</string>
+    <string name="artwork_source_all">すべて</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">%1$d / %2$d 曲を更新中…</string>
+    <string name="artwork_updated">アートワークを更新しました</string>
+    <string name="artwork_updated_app_only">ReChord にアートワークを保存しました</string>
+    <string name="artwork_update_failed">アートワークを更新できませんでした</string>
+    <string name="artwork_no_results">アートワークが見つかりません</string>
+    <string name="artwork_apply">適用</string>
+    <string name="artwork_tracks_count">%1$d 曲</string>
+    <string name="artwork_reset_done">アートワークをリセットしました</string>
 </resources>

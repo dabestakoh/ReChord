@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -141,6 +142,7 @@ fun SongActionsMenu(
      */
     onRemoveFromLibrary: (() -> Unit)? = null,
     onEditTags: (() -> Unit)? = null,
+    onChangeArtwork: (() -> Unit)? = null,
     onOpenFolder: (() -> Unit)? = null,
     onDeleteFromDevice: (() -> Unit)? = null,
     showSleepTimer: Boolean = false,
@@ -395,6 +397,14 @@ fun SongActionsMenu(
             ActionRow(
                 icon = SfIcons.Pencil,
                 label = stringResource(R.string.local_edit_tags),
+                accent = palette.accent,
+                onClick = it,
+            )
+        }
+        onChangeArtwork?.let {
+            ActionRow(
+                icon = Icons.Rounded.Image,
+                label = stringResource(R.string.change_artwork),
                 accent = palette.accent,
                 onClick = it,
             )

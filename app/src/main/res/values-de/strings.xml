@@ -1875,4 +1875,22 @@
     <string name="app_mode_local_only">Nur lokal</string>
     <string name="playback_fade">Bei Wiedergabe, Pause &amp; Überspringen ein-/ausblenden</string>
     <string name="playback_fade_subtitle">Blendet die Lautstärke beim Starten, Pausieren oder Überspringen sanft ein und aus</string>
+    <string name="change_artwork">Cover ändern</string>
+    <string name="change_album_art">Albumcover ändern</string>
+    <string name="change_cover">Cover ändern</string>
+    <string name="reset_cover">Cover zurücksetzen</string>
+    <string name="choose_from_device">Vom Gerät wählen</string>
+    <string name="search_artwork_hint">Künstler oder Album suchen</string>
+    <string name="artwork_source_all">Alle</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">Aktualisiere %1$d / %2$d Titel…</string>
+    <string name="artwork_updated">Cover aktualisiert</string>
+    <string name="artwork_updated_app_only">Cover in ReChord gespeichert</string>
+    <string name="artwork_update_failed">Cover konnte nicht aktualisiert werden</string>
+    <string name="artwork_no_results">Kein Cover gefunden</string>
+    <string name="artwork_apply">Übernehmen</string>
+    <string name="artwork_tracks_count">%1$d Titel</string>
+    <string name="artwork_reset_done">Cover zurückgesetzt</string>
 </resources>

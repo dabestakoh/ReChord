@@ -1847,4 +1847,22 @@
     <string name="app_mode_local_only">Solo local</string>
     <string name="playback_fade">Desvanecer al reproducir, pausar y saltar</string>
     <string name="playback_fade_subtitle">Atenúa suavemente el volumen al iniciar, pausar o cambiar de pista</string>
+    <string name="change_artwork">Cambiar carátula</string>
+    <string name="change_album_art">Cambiar carátula del álbum</string>
+    <string name="change_cover">Cambiar portada</string>
+    <string name="reset_cover">Restablecer portada</string>
+    <string name="choose_from_device">Elegir del dispositivo</string>
+    <string name="search_artwork_hint">Buscar artista o álbum</string>
+    <string name="artwork_source_all">Todo</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">Actualizando %1$d / %2$d pistas…</string>
+    <string name="artwork_updated">Carátula actualizada</string>
+    <string name="artwork_updated_app_only">Carátula guardada en ReChord</string>
+    <string name="artwork_update_failed">No se pudo actualizar la carátula</string>
+    <string name="artwork_no_results">No se encontró ninguna carátula</string>
+    <string name="artwork_apply">Aplicar</string>
+    <string name="artwork_tracks_count">%1$d pistas</string>
+    <string name="artwork_reset_done">Carátula restablecida</string>
 </resources>

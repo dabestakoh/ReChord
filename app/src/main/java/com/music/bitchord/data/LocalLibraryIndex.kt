@@ -216,6 +216,16 @@ internal object LocalLibraryIndex {
         return songs.map { song ->
             val key = songStableKey(song)
             val ov = overrides[key] ?: overrides[song.videoId] ?: return@map song
+            val customUrl = ov.customArtworkPath
+                ?.takeIf { it.isNotBlank() && File(it).isFile }
+                ?.let { "file://$it" }
+            val nextThumb = customUrl ?: song.thumbnailUrl
+            val nextAlbumArt = when {
+                customUrl != null -> customUrl
+                ov.preferEmbeddedCover && song.localAlbumArtwork != null ->
+                    LocalArtwork.promoteEmbeddedCover(song.localAlbumArtwork!!)
+                else -> song.localAlbumArtwork
+            }
             song.copy(
                 title = ov.title?.takeIf { it.isNotBlank() } ?: song.title,
                 artist = ov.artist?.takeIf { it.isNotBlank() } ?: song.artist,
@@ -225,6 +235,8 @@ internal object LocalLibraryIndex {
                 localDiscNumber = ov.discNumber ?: song.localDiscNumber,
                 localGenre = ov.genre ?: song.localGenre,
                 localYear = ov.year ?: song.localYear,
+                thumbnailUrl = nextThumb,
+                localAlbumArtwork = nextAlbumArt,
             )
         }
     }
@@ -238,37 +250,52 @@ internal object LocalLibraryIndex {
     }
 
     /** Updates a single edited song immediately in memory and disk index without rescanning. */
-    suspend fun updateSongInPlace(context: Context, updated: Song, newLastModifiedMs: Long? = null) = withContext(Dispatchers.IO) {
+    suspend fun updateSongInPlace(context: Context, updated: Song, newLastModifiedMs: Long? = null) {
+        val modMap = if (newLastModifiedMs != null) {
+            mapOf(songStableKey(updated) to newLastModifiedMs)
+        } else emptyMap()
+        updateSongsInPlace(context, listOf(updated), modMap)
+    }
+
+    /** Updates one or more edited songs in a single memory update and disk index write. */
+    suspend fun updateSongsInPlace(
+        context: Context,
+        updatedSongs: List<Song>,
+        modifiedMsByKey: Map<String, Long> = emptyMap(),
+    ) = withContext(Dispatchers.IO) {
+        if (updatedSongs.isEmpty()) return@withContext
         val appContext = context.applicationContext
-        val matchKey = songStableKey(updated)
-        val isCueTrack = updated.clipStartMs != null
-        fun matchesSong(s: Song): Boolean =
-            if (isCueTrack) s.videoId == updated.videoId
-            else songStableKey(s) == matchKey || s.videoId == updated.videoId
+        val byVideoId = HashMap<String, Song>(updatedSongs.size)
+        val byStableKey = HashMap<String, Song>(updatedSongs.size)
+        for (song in updatedSongs) {
+            byVideoId[song.videoId] = song
+            if (song.clipStartMs == null) {
+                byStableKey[songStableKey(song)] = song
+            }
+        }
+        fun findReplacement(s: Song): Song? =
+            byVideoId[s.videoId] ?: if (s.clipStartMs == null) byStableKey[songStableKey(s)] else null
+
         lock.withLock {
             if (mutableClearing.value) return@withLock
-            mutableSongs.value = mutableSongs.value.map { s ->
-                if (matchesSong(s)) updated else s
-            }
+            mutableSongs.value = mutableSongs.value.map { s -> findReplacement(s) ?: s }
             val saved = read(appContext) ?: return@withLock
-            val nextEntries = if (isCueTrack) {
-                saved.entries
-            } else {
-                saved.entries.map { entry ->
-                    if (matchesSong(entry.song)) {
-                        entry.copy(
-                            song = updated,
-                            lastModifiedMs = newLastModifiedMs ?: entry.lastModifiedMs,
-                        )
-                    } else {
-                        entry
-                    }
+            val nextEntries = saved.entries.map { entry ->
+                val repl = findReplacement(entry.song)
+                if (repl != null && repl.clipStartMs == null) {
+                    val key = songStableKey(repl)
+                    entry.copy(
+                        song = repl,
+                        lastModifiedMs = modifiedMsByKey[key] ?: entry.lastModifiedMs,
+                    )
+                } else {
+                    entry
                 }
             }
             val nextExpansion = saved.cueExpansion?.let { plan ->
                 plan.copy(
                     replacementsByAnchor = plan.replacementsByAnchor.mapValues { (_, list) ->
-                        list.map { s -> if (matchesSong(s)) updated else s }
+                        list.map { s -> findReplacement(s) ?: s }
                     },
                 )
             }

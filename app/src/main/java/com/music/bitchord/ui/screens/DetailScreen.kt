@@ -782,9 +782,10 @@ fun DetailScreen(
     val effectiveLocalArtistHero = localArtistPhoto ?: page.thumbnailUrl ?: localArtistFallbackCover
     val isLocalPlaylist = OfflinePlaylists.isOfflinePlaylist(page.browseId) && !OfflinePlaylists.isLikedPage(page.browseId)
     val isLocalDirectory = localDirectoryPath != null
-    val collageCovers = remember(isLocalPlaylist, isLocalDirectory, rawSongs, folderTree) {
+    val hasCustomPlaylistCover = isLocalPlaylist && OfflinePlaylists.get(page.browseId)?.customCoverUrl() != null
+    val collageCovers = remember(isLocalPlaylist, hasCustomPlaylistCover, isLocalDirectory, rawSongs, folderTree) {
         val src = folderTree?.allRecursiveSongs ?: rawSongs
-        if (isLocalPlaylist || isLocalDirectory) {
+        if ((isLocalPlaylist && !hasCustomPlaylistCover) || isLocalDirectory) {
             LocalGroups.latestUniqueCovers(src, newestFirst = false, byDateAdded = isLocalDirectory, limit = 4)
         } else emptyList()
     }

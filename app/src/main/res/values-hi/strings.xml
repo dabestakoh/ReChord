@@ -1875,4 +1875,22 @@
     <string name="app_mode_local_only">केवल लोकल</string>
     <string name="playback_fade">प्ले, पॉज़ और स्किप पर फ़ेड</string>
     <string name="playback_fade_subtitle">ट्रैक शुरू, पॉज़ या बदलने पर वॉल्यूम को धीरे से फ़ेड करता है</string>
+    <string name="change_artwork">कवर बदलें</string>
+    <string name="change_album_art">एल्बम कवर बदलें</string>
+    <string name="change_cover">कवर बदलें</string>
+    <string name="reset_cover">कवर रीसेट करें</string>
+    <string name="choose_from_device">डिवाइस से चुनें</string>
+    <string name="search_artwork_hint">कलाकार या एल्बम खोजें</string>
+    <string name="artwork_source_all">सभी</string>
+    <string name="artwork_source_itunes">iTunes</string>
+    <string name="artwork_source_deezer">Deezer</string>
+    <string name="artwork_source_ytm">YouTube Music</string>
+    <string name="artwork_updating_progress">%1$d / %2$d ट्रैक अपडेट हो रहे हैं…</string>
+    <string name="artwork_updated">कवर अपडेट हो गया</string>
+    <string name="artwork_updated_app_only">कवर ReChord में सहेजा गया</string>
+    <string name="artwork_update_failed">कवर अपडेट नहीं हो सका</string>
+    <string name="artwork_no_results">कोई कवर नहीं मिला</string>
+    <string name="artwork_apply">लागू करें</string>
+    <string name="artwork_tracks_count">%1$d ट्रैक</string>
+    <string name="artwork_reset_done">कवर रीसेट किया गया</string>
 </resources>

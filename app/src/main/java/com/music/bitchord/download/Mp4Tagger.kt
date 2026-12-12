@@ -82,6 +82,90 @@ object Mp4Tagger {
         }.getOrDefault(bytes)
     }
 
+    /**
+     * Replaces or removes only the `covr` artwork atom inside an existing `moov/udta/meta/ilst`
+     * while preserving every other tag atom (`©nam`, `©ART`, `trkn`, `disk`, `©lyr`, etc.) verbatim
+     * and patching `stco`/`co64` offsets by the exact signed byte delta.
+     *
+     * When no `udta/meta/ilst` exists yet and [cover] is non-empty, inserts a fresh `udta/meta/ilst`
+     * carrying only `covr`. Returns [bytes] unchanged on any unrecognized box layout.
+     */
+    fun replaceCover(
+        bytes: ByteArray,
+        cover: ByteArray?,
+        coverIsPng: Boolean = false,
+    ): ByteArray {
+        val hasNewCover = cover != null && cover.isNotEmpty()
+        val moov = runCatching {
+            parseBoxes(bytes, 0, bytes.size).firstOrNull { it.type == "moov" }
+        }.getOrNull() ?: return bytes
+
+        return runCatching {
+            val moovChildren = parseBoxes(bytes, moov.contentOffset, moov.end)
+            val udta = moovChildren.firstOrNull { it.type == "udta" }
+            val meta = udta?.let { u ->
+                parseBoxes(bytes, u.contentOffset, u.end).firstOrNull { it.type == "meta" }
+            }
+            val ilst = meta?.let { m ->
+                // `meta` is a FullBox: 4 bytes of version/flags precede its children.
+                if (m.contentOffset + 4 <= m.end) {
+                    parseBoxes(bytes, m.contentOffset + 4, m.end).firstOrNull { it.type == "ilst" }
+                } else null
+            }
+
+            if (udta != null && meta != null && ilst != null) {
+                val children = parseBoxes(bytes, ilst.contentOffset, ilst.end)
+                val kept = ArrayList<ByteArray>(children.size + 1)
+                for (child in children) {
+                    if (child.type != "covr") {
+                        kept.add(bytes.copyOfRange(child.offset, child.end))
+                    }
+                }
+                if (hasNewCover) {
+                    kept.add(coverItem(cover!!, coverIsPng))
+                }
+                val newIlst = ilstAtom(kept)
+                val delta = newIlst.size - ilst.size
+                val result = ByteArray(bytes.size + delta)
+                bytes.copyInto(result, 0, 0, ilst.offset)
+                newIlst.copyInto(result, ilst.offset)
+                bytes.copyInto(result, ilst.offset + newIlst.size, ilst.end, bytes.size)
+
+                fun updateBoxSize(box: BoxRef) {
+                    if (box.rawSize32 == 0L) return
+                    val newSize = box.size.toLong() + delta
+                    if (newSize < box.headerLen) throw IllegalStateException("Invalid box size")
+                    if (box.headerLen == 16) {
+                        writeU64(result, box.offset + 8, newSize)
+                    } else {
+                        writeU32(result, box.offset, newSize)
+                    }
+                }
+                updateBoxSize(meta)
+                updateBoxSize(udta)
+                updateBoxSize(moov)
+
+                if (delta != 0) {
+                    val updatedMoov = parseBoxes(result, 0, result.size).firstOrNull { it.type == "moov" }
+                        ?: return@runCatching bytes
+                    val offsetBoxes = mutableListOf<BoxRef>()
+                    collectOffsetBoxes(result, updatedMoov, offsetBoxes)
+                    offsetBoxes.forEach { box ->
+                        when (box.type) {
+                            "stco" -> patchStco(result, box, ilst.end, delta)
+                            "co64" -> patchCo64(result, box, ilst.end, delta)
+                        }
+                    }
+                }
+                result
+            } else if (hasNewCover) {
+                insert(bytes, moov, udtaAtom(metaAtom(ilstAtom(listOf(coverItem(cover!!, coverIsPng))))))
+            } else {
+                bytes
+            }
+        }.getOrDefault(bytes)
+    }
+
     private fun insert(bytes: ByteArray, moov: BoxRef, udta: ByteArray): ByteArray {
         val insertAt = moov.end
         val delta = udta.size

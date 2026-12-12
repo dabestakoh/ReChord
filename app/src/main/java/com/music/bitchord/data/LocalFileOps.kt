@@ -66,10 +66,15 @@ object LocalFileOps {
         }.getOrNull()
     }
 
-    fun createWriteRequestIntent(context: Context, uri: Uri): PendingIntent? {
+    fun createWriteRequestIntent(context: Context, uri: Uri): PendingIntent? =
+        createWriteRequestIntent(context, listOf(uri))
+
+    fun createWriteRequestIntent(context: Context, uris: Collection<Uri>): PendingIntent? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val distinct = uris.distinct()
+        if (distinct.isEmpty()) return null
         return runCatching {
-            MediaStore.createWriteRequest(context.contentResolver, listOf(uri))
+            MediaStore.createWriteRequest(context.contentResolver, distinct)
         }.getOrNull()
     }
 

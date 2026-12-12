@@ -295,8 +295,55 @@ internal object LocalArtwork {
     }
 
     fun albumCover(tracks: List<Song>): String? =
-        tracks.firstNotNullOfOrNull { it.localAlbumArtwork?.takeIf { u -> u.startsWith(PREFIX) } }
+        tracks.firstNotNullOfOrNull { it.localAlbumArtwork?.takeIf { u -> u.startsWith(PREFIX) || u.startsWith("file://") } }
             ?: tracks.firstNotNullOfOrNull { it.thumbnailUrl }
+
+    /**
+     * Reorders a `localart://` source chain so the track's own `embedded:` artwork
+     * takes priority over folder sidecar images (`folder.jpg`/`cover.jpg`).
+     */
+    internal fun promoteEmbeddedCover(url: String): String {
+        if (!url.startsWith(PREFIX)) return url
+        val parts = url.removePrefix(PREFIX).split('|')
+        if (parts.size < 3) return url
+        val embeddedIdx = parts.indexOfFirst { it.startsWith("embedded%3A") || it.startsWith("embedded:") }
+        if (embeddedIdx <= 1) return url
+        val reordered = ArrayList<String>(parts.size)
+        reordered.add(parts[0]) // revision token
+        reordered.add(parts[embeddedIdx])
+        for (i in 1 until parts.size) {
+            if (i != embeddedIdx) reordered.add(parts[i])
+        }
+        return PREFIX + reordered.joinToString("|")
+    }
+
+    /** Evicts Coil memory cache, disk thumbnail cache, and absent-cover flags for replaced covers. */
+    fun invalidateCoversFor(context: Context, urls: Collection<String>) {
+        if (urls.isEmpty()) return
+        val appContext = context.applicationContext
+        val unique = urls.filter { it.isNotBlank() }.toSet()
+        if (unique.isEmpty()) return
+        synchronized(cacheLock) {
+            val removed = absentCovers.removeAll(unique)
+            if (removed) absentDirty = true
+        }
+        runCatching {
+            val disk = thumbnailCache(appContext)
+            for (u in unique) {
+                disk.remove(u)
+                disk.remove("$u#thumb")
+                disk.remove("$u#full")
+            }
+        }
+        runCatching {
+            val mem = coil3.SingletonImageLoader.get(appContext).memoryCache ?: return@runCatching
+            for (u in unique) {
+                mem.remove(coil3.memory.MemoryCache.Key(u))
+                mem.remove(coil3.memory.MemoryCache.Key("$u#thumb"))
+                mem.remove(coil3.memory.MemoryCache.Key("$u#full"))
+            }
+        }
+    }
 
     fun clearThumbnailCache(context: Context) {
         synchronized(cacheLock) {
