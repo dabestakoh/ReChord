@@ -8,7 +8,7 @@ Canonical standards: [RECHORD-STANDARDS.md](docs/RECHORD-STANDARDS.md) · Upstre
 - **Pattern:** `StateFlow` singleton holders/repositories + Jetpack Compose (Material 3) + Media3 `PlaybackService` (no Hilt/Koin, no Room, no XML screen layouts).
 
 ## Token-Safe Build & Verification Commands
-Run Gradle only via the `flash_lite` Build Scout using `--console=plain --quiet` (add `--offline` when deps are cached; on Windows PowerShell run sequentially with `--no-daemon --max-workers=1 "-Dorg.gradle.jvmargs=-Xmx2560m" "-Dkotlin.daemon.jvm.options=-Xmx2048m"` and quote any `-P` property containing a dot such as `"-Pbitchord.bundleWear=false"`):
+Run Gradle only via the `flash_lite` Build Scout using `--console=plain --quiet` (add `--offline` when deps are cached; combine independent tasks into one `./gradlew` call to reuse the warm Gradle/Kotlin daemon; on Windows PowerShell use `--parallel --max-workers=6 --build-cache "-Dorg.gradle.jvmargs=-Xmx4096m" "-Dkotlin.daemon.jvm.options=-Xmx3072m"` and quote any `-P` property containing a dot such as `"-Pbitchord.bundleWear=false"`):
 - Shared JVM tests: `./gradlew :shared:jvmTest :sharedUi:jvmTest --console=plain --quiet`
 - Targeted unit test: `./gradlew :app:testDevDebugUnitTest --tests "com.music.bitchord.<ClassOrTest>" --console=plain --quiet`
 - Locale strings check: `./gradlew :app:testDevDebugUnitTest --tests "com.music.bitchord.LocaleStringsTest" --console=plain --quiet`

@@ -13,7 +13,7 @@ Designed to run on `flash_lite` (on-demand `/repo-health-check` or Desktop App A
 2. **Build & Dependency Drift:**
    - Check root `build.gradle.kts` (`bitchordVersionCode`, `bitchordVersionName`, `r8:8.13.23` pin) and `gradle/` (`gradle/libs.versions.toml` is not used; check `gradle-wrapper.properties`).
    - Check recent GitHub Actions status (`gh run list --branch $(git branch --show-current) --limit 3`) **or** run fast targeted compile:
-     `.\gradlew.bat :app:compileDevDebugKotlin --console=plain --quiet --no-daemon --max-workers=1 "-Dorg.gradle.jvmargs=-Xmx2560m" "-Dkotlin.daemon.jvm.options=-Xmx2048m"`
+     `.\gradlew.bat :app:compileDevDebugKotlin --console=plain --quiet --parallel --max-workers=6 --build-cache "-Dorg.gradle.jvmargs=-Xmx4096m" "-Dkotlin.daemon.jvm.options=-Xmx3072m"`
 3. **Output Format (Strict ≤10 lines, caveman-terse):**
    - Branch + clean/dirty count
    - Version (`bitchordVersionName` / `bitchordVersionCode`) + R8 pin intact?
