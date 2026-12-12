@@ -658,6 +658,7 @@ object AppSettings {
     val hideVinylVolumeBar = MutableStateFlow(false)
     val hidePosterVolumeBar = MutableStateFlow(false)
     val posterVisualizer = MutableStateFlow(false)
+    val posterInteractiveLyrics = MutableStateFlow(true)
     val vinylLandscapeFullDisc = MutableStateFlow(false)
     /** Per-song lyrics timing offsets in milliseconds, keyed by song videoId. */
     val perSongLyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -1171,7 +1172,6 @@ object AppSettings {
     fun init(context: Context, authStore: AuthStore) {
         prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
         this.authStore = authStore
-        FeatureLock.init(prefs)
         if (prefs.all.isEmpty()) {
             val isCarMode = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
                 android.content.res.Configuration.UI_MODE_TYPE_CAR
@@ -1373,6 +1373,7 @@ object AppSettings {
         hideVinylVolumeBar.value = prefs.getBoolean(KEY_HIDE_VINYL_VOLUME_BAR, false)
         hidePosterVolumeBar.value = prefs.getBoolean(KEY_HIDE_POSTER_VOLUME_BAR, false)
         posterVisualizer.value = prefs.getBoolean(KEY_POSTER_VISUALIZER, false)
+        posterInteractiveLyrics.value = prefs.getBoolean(KEY_POSTER_INTERACTIVE_LYRICS, true)
         vinylLandscapeFullDisc.value = prefs.getBoolean(KEY_VINYL_LANDSCAPE_FULL_DISC, false)
         perSongLyricsOffsets.value = parsePerSongOffsets(prefs.getString(KEY_PER_SONG_LYRICS_OFFSETS, null))
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
@@ -2382,6 +2383,12 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_POSTER_VISUALIZER, enabled).apply()
     }
 
+    fun setPosterInteractiveLyrics(enabled: Boolean) {
+        if (posterInteractiveLyrics.value == enabled) return
+        posterInteractiveLyrics.value = enabled
+        prefs.edit().putBoolean(KEY_POSTER_INTERACTIVE_LYRICS, enabled).apply()
+    }
+
     fun setVinylLandscapeFullDisc(enabled: Boolean) {
         if (vinylLandscapeFullDisc.value == enabled) return
         vinylLandscapeFullDisc.value = enabled
@@ -3380,6 +3387,7 @@ object AppSettings {
     private const val KEY_HIDE_VINYL_VOLUME_BAR = "hide_vinyl_volume_bar"
     private const val KEY_HIDE_POSTER_VOLUME_BAR = "hide_poster_volume_bar"
     private const val KEY_POSTER_VISUALIZER = "poster_visualizer"
+    private const val KEY_POSTER_INTERACTIVE_LYRICS = "poster_interactive_lyrics"
     private const val KEY_VINYL_LANDSCAPE_FULL_DISC = "vinyl_landscape_full_disc"
     private const val KEY_PER_SONG_LYRICS_OFFSETS = "per_song_lyrics_offsets"
     private const val KEY_HIDE_STATUS_BAR_IN_PLAYER = "hide_status_bar_in_player"

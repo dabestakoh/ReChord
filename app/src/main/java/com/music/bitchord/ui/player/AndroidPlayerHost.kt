@@ -31,7 +31,6 @@ import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsTranslation
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.data.settings.FeatureLock
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.VinylAppearance
@@ -116,18 +115,6 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
 
     override val supportsAutoMixCanvas: Boolean get() = true
 
-    // Friends-only extras: until unlocked the player is handed the plain record
-    // and plain lyrics. The saved choices stay in AppSettings, so unlocking
-    // brings them straight back.
-    private val effectiveLyricsStyle: StateFlow<LyricsStyle> =
-        combine(AppSettings.lyricsStyle, FeatureLock.unlocked) { style, unlocked ->
-            if (unlocked) style else LyricsStyle.PLAIN
-        }.stateIn(scope, SharingStarted.Eagerly, if (FeatureLock.unlocked.value) AppSettings.lyricsStyle.value else LyricsStyle.PLAIN)
-    private val effectiveVinylAppearance: StateFlow<VinylAppearance> =
-        combine(AppSettings.vinylAppearance, FeatureLock.unlocked) { appearance, unlocked ->
-            if (unlocked) appearance else VinylAppearance()
-        }.stateIn(scope, SharingStarted.Eagerly, if (FeatureLock.unlocked.value) AppSettings.vinylAppearance.value else VinylAppearance())
-
     override val settings: PlayerSettingsSource = object : PlayerSettingsSource {
         override val animatedCanvas get() = AppSettings.animatedCanvas
         override val audioQualityCellular get() = AppSettings.audioQualityCellular
@@ -146,10 +133,10 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         }
         override val hideStatusBar get() = AppSettings.hideStatusBarInPlayer
         override val lastPlayerScreen get() = AppSettings.lastPlayerScreen
-        override val lyricsStyle get() = effectiveLyricsStyle
-        override val vinylAppearance get() = effectiveVinylAppearance
-        override val extrasUnlocked get() = FeatureLock.unlocked
+        override val lyricsStyle get() = AppSettings.lyricsStyle
+        override val vinylAppearance get() = AppSettings.vinylAppearance
         override val posterVisualizer get() = AppSettings.posterVisualizer
+        override val posterInteractiveLyrics get() = AppSettings.posterInteractiveLyrics
         override val vinylLandscapeFullDisc get() = AppSettings.vinylLandscapeFullDisc
         override val playerTheme get() = AppSettings.playerTheme
         override val lyricsBlur get() = AppSettings.lyricsBlur

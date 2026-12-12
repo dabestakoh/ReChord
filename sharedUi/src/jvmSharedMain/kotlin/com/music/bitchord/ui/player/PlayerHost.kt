@@ -307,6 +307,7 @@ interface PlayerSettingsSource {
     val lyricsStyle: StateFlow<LyricsStyle> get() = DefaultLyricsStyle
     val vinylAppearance: StateFlow<VinylAppearance> get() = DefaultVinylAppearance
     val posterVisualizer: StateFlow<Boolean> get() = DefaultPosterVisualizer
+    val posterInteractiveLyrics: StateFlow<Boolean> get() = DefaultTrue
     val vinylLandscapeFullDisc: StateFlow<Boolean> get() = DefaultVinylLandscapeFullDisc
     val playerTheme: StateFlow<PlayerTheme>
     val lyricsBlur: StateFlow<Boolean>
@@ -323,12 +324,6 @@ interface PlayerSettingsSource {
     /** Turns [LocalPlayerChrome] off: glyphs and text over the artwork in plain white. */
     val disableBlendEffects: StateFlow<Boolean>
     val showNerdStats: StateFlow<Boolean>
-    /**
-     * Whether the friends-only player extras are on: Vinyl's record drop and
-     * Poster's animated lyrics and artwork-coloured controls. True where a host
-     * has no lock, which is every host but the phone's.
-     */
-    val extrasUnlocked: StateFlow<Boolean> get() = DefaultTrue
     /** Whether the "Best Part" button is offered on the artwork. */
     val showBestPart: StateFlow<Boolean> get() = DefaultTrue
     /** Whether the output / Listen Together pill sits under the transport. */

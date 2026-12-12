@@ -613,12 +613,13 @@ internal fun adjustedLyricsSeekTarget(lineTimeMs: Long, offsetMs: Int): Long =
  * saying why there isn't one.
  */
 /**
- * Multi-line plain synced lyrics window for the Poster layout when extras are
- * locked, filling the Poster lyrics space cleanly while leaving the animated
- * [PosterLyricSpotlight] untouched for unlocked users.
+ * Multi-line plain synced lyrics window for the Poster layout when interactive
+ * lyrics are disabled, filling the Poster lyrics space cleanly while leaving
+ * the expressive animated [PosterLyricSpotlight] for when interactive lyrics
+ * are enabled.
  */
 @Composable
-internal fun PosterLockedLyricsPreview(
+internal fun PosterPlainLyricsPreview(
     lines: List<LyricLine>,
     trackKey: String,
     playhead: LyricPlayhead,

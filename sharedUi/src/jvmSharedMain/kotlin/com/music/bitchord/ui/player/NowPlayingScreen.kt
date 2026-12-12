@@ -1173,7 +1173,6 @@ fun NowPlayingScreen(
     val savedHideVolumeBar by PlayerSettings.hideVolumeBarFor(layout).collectAsStateWithLifecycle()
     val hideVolumeBar = previewHideVolume ?: savedHideVolumeBar
     val disableBlendEffects by PlayerSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    val extrasUnlocked by PlayerSettings.extrasUnlocked.collectAsStateWithLifecycle()
     // The lyric slot above the scrubber: the tallest line it holds — titleMedium's
     // own line box — and the 4dp each of them is padded by above and below.
     val lyricSlotHeight = with(density) {
@@ -2543,9 +2542,7 @@ fun NowPlayingScreen(
     DisposableEffect(Unit) { onDispose { reportLiveCanvas(false) } }
     val frostOff by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val frost = if (frostOff) null else PlayerPlatform.host.rememberPlayerFrost()
-    // Locked Vinyl and Poster draw their glyphs and text in plain white, the
-    // same as "Disable blend effects" does for every layout.
-    val plainInk = disableBlendEffects || (alternateLayout && !extrasUnlocked)
+    val plainInk = disableBlendEffects
     CompositionLocalProvider(LocalPlayerAccent provides if (plainInk) Color.White else trackAccent) {
     FrostedPlayerFrame(
         modifier = modifier,
@@ -2740,7 +2737,6 @@ fun NowPlayingScreen(
                     onMenu = onOpenMenu,
                     onOpenPicker = openLayoutPicker,
                     reduceAnimation = reduceAnimation,
-                    vinylDropAnimation = extrasUnlocked,
                     artworkBackdrop = accentTarget,
                     recordPalette = resolvedAccent ?: Color.Unspecified,
                     statusScrimAlpha = artworkStatusScrimAlpha,
@@ -2772,29 +2768,23 @@ fun NowPlayingScreen(
                     dock = dock,
                     lyrics = {
                         key(song.videoId) {
-                            if (layout == NowPlayingLayout.POSTER && extrasUnlocked) {
-                                PosterLyricSpotlight(
-                                    lines = (if (lyricsTranslation.subLines != null) lyrics.orEmpty() else lyricsTranslation.displayedLyrics)
+                            if (layout == NowPlayingLayout.POSTER) {
+                                PosterLyricsSlot(
+                                    spotlightLines = (if (lyricsTranslation.subLines != null) lyrics.orEmpty() else lyricsTranslation.displayedLyrics)
                                         .takeIf { syncedLyricsEnabled }.orEmpty(),
-                                    subLines = lyricsTranslation.subLines.takeIf { syncedLyricsEnabled },
+                                    spotlightSubLines = lyricsTranslation.subLines.takeIf { syncedLyricsEnabled },
                                     subAlpha = if (lyricsTranslation.showingRomanization) 0.74f else 0.56f,
+                                    displayedLines = lyricsTranslation.displayedLyrics,
+                                    syncedLyricsEnabled = syncedLyricsEnabled,
+                                    hideLyricsPreview = hideLyricsPreview,
                                     title = song.title,
-                                    trackKey = song.videoId,
-                                    playhead = lyricsPlayhead,
-                                    isPlaying = isPlaying && position.advancing,
-                                    onOpenLyrics = openLyrics,
-                                    titleTargetCoords = LocalPosterTitleTarget.current,
-                                    landscape = sideways,
-                                )
-                            } else if (layout == NowPlayingLayout.POSTER && syncedLyricsEnabled && !hideLyricsPreview) {
-                                PosterLockedLyricsPreview(
-                                    lines = lyricsTranslation.displayedLyrics,
                                     trackKey = song.videoId,
                                     playhead = lyricsPlayhead,
                                     isPlaying = isPlaying && position.advancing,
                                     lyricsUnavailable = lyricsUnavailable,
                                     loadingText = lyricsLoadingText,
-                                    onClick = openLyrics,
+                                    onOpenLyrics = openLyrics,
+                                    titleTargetCoords = LocalPosterTitleTarget.current,
                                     landscape = sideways,
                                 )
                             } else if (syncedLyricsEnabled && !hideLyricsPreview) {
@@ -5179,4 +5169,50 @@ private suspend fun AwaitPointerEventScope.dragQueueIn(
     }
     onHold(false)
     onSettle(open)
+}
+
+@Composable
+private fun PosterLyricsSlot(
+    spotlightLines: List<LyricLine>,
+    spotlightSubLines: List<LyricLine>?,
+    subAlpha: Float,
+    displayedLines: List<LyricLine>,
+    syncedLyricsEnabled: Boolean,
+    hideLyricsPreview: Boolean,
+    title: String,
+    trackKey: String,
+    playhead: LyricPlayhead,
+    isPlaying: Boolean,
+    lyricsUnavailable: Boolean,
+    loadingText: String,
+    onOpenLyrics: () -> Unit,
+    titleTargetCoords: (() -> androidx.compose.ui.layout.LayoutCoordinates?)?,
+    landscape: Boolean,
+) {
+    val interactiveLyrics by PlayerSettings.posterInteractiveLyrics.collectAsStateWithLifecycle()
+    if (interactiveLyrics) {
+        PosterLyricSpotlight(
+            lines = spotlightLines,
+            subLines = spotlightSubLines,
+            subAlpha = subAlpha,
+            title = title,
+            trackKey = trackKey,
+            playhead = playhead,
+            isPlaying = isPlaying,
+            onOpenLyrics = onOpenLyrics,
+            titleTargetCoords = titleTargetCoords,
+            landscape = landscape,
+        )
+    } else if (syncedLyricsEnabled && !hideLyricsPreview) {
+        PosterPlainLyricsPreview(
+            lines = displayedLines,
+            trackKey = trackKey,
+            playhead = playhead,
+            isPlaying = isPlaying,
+            lyricsUnavailable = lyricsUnavailable,
+            loadingText = loadingText,
+            onClick = onOpenLyrics,
+            landscape = landscape,
+        )
+    }
 }

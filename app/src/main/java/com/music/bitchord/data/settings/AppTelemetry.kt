@@ -30,7 +30,7 @@ object AppTelemetry {
     private var engine: AppTelemetryEngine? = null
 
     fun pingIfDue(context: Context) {
-        val baseUrl = httpsUrl(BuildConfig.UNLOCK_REDEEM_URL) ?: return
+        val baseUrl = httpsUrl(BuildConfig.STATS_API_URL) ?: return
         val instance = engine ?: synchronized(this) {
             engine ?: AppTelemetryEngine(
                 store = PrefsTelemetryStore(

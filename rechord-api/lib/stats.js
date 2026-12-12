@@ -1,8 +1,66 @@
 import { timingSafeEqual } from 'node:crypto';
-import { clientIp, isValidFingerprint, readJsonBody, sendJson } from './unlock.js';
 
+const HASH_HEX_LENGTH = 64;
+const MAX_BODY_BYTES = 8 * 1024;
 const PING_RATE_PER_MIN = 10;
 const PING_RATE_MAX_IPS = 2_000;
+
+function isValidFingerprint(fp) {
+  return typeof fp === 'string' && fp.length === HASH_HEX_LENGTH && /^[0-9a-f]{64}$/.test(fp);
+}
+
+function clientIp(req) {
+  const fwd = req.headers?.['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  const real = req.headers?.['x-real-ip'];
+  if (typeof real === 'string' && real.trim()) return real.trim();
+  return req.socket?.remoteAddress || '';
+}
+
+async function readJsonBody(req) {
+  let body;
+  try {
+    body = req.body;
+  } catch {
+    return { ok: false, status: 422, error: 'invalid_json' };
+  }
+  if (body && typeof body === 'object' && !Buffer.isBuffer(body)) {
+    return { ok: true, value: body };
+  }
+  if (typeof body === 'string') {
+    if (Buffer.byteLength(body, 'utf8') > MAX_BODY_BYTES) {
+      return { ok: false, status: 413, error: 'request_too_large' };
+    }
+    try {
+      return { ok: true, value: JSON.parse(body) };
+    } catch {
+      return { ok: false, status: 422, error: 'invalid_json' };
+    }
+  }
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > MAX_BODY_BYTES) {
+      return { ok: false, status: 413, error: 'request_too_large' };
+    }
+    chunks.push(buf);
+  }
+  try {
+    return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString('utf8')) };
+  } catch {
+    return { ok: false, status: 422, error: 'invalid_json' };
+  }
+}
+
+function sendJson(res, status, body) {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(status).send(JSON.stringify(body));
+}
 
 export function utcDayKey(nowMs = Date.now()) {
   const d = new Date(nowMs);

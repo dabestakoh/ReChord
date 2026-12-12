@@ -67,19 +67,12 @@ android {
             "LISTEN_TOGETHER_SERVER",
             "\"${listenTogetherServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
-        // Where the friends-only unlock list is kept (a plain file of one-way
-        // fingerprints, never the codes). Empty is supported: the unlock row is
-        // simply not offered. Must be https. See FeatureLock.
-        val unlockListUrl = (
-            localProps.getProperty("UNLOCK_LIST_URL")?.takeIf { it.isNotBlank() }
-                ?: providers.environmentVariable("UNLOCK_LIST_URL").orNull
+        // Anonymous active-device telemetry endpoint base URL. Empty disables pings. See AppTelemetry.
+        val statsApiUrl = (
+            localProps.getProperty("STATS_API_URL")?.takeIf { it.isNotBlank() }
+                ?: providers.environmentVariable("STATS_API_URL").orNull
             ).orEmpty().trim()
-        buildConfigField("String", "UNLOCK_LIST_URL", "\"${unlockListUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
-        val unlockRedeemUrl = (
-            localProps.getProperty("UNLOCK_REDEEM_URL")?.takeIf { it.isNotBlank() }
-                ?: providers.environmentVariable("UNLOCK_REDEEM_URL").orNull
-            ).orEmpty().trim()
-        buildConfigField("String", "UNLOCK_REDEEM_URL", "\"${unlockRedeemUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        buildConfigField("String", "STATS_API_URL", "\"${statsApiUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         // Which release assets are this app's: the phone and TV APKs ship in
         // the same GitHub release, told apart by file name. See
         // AppUpdateChecker.apkAssetUrl.
