@@ -30,12 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -88,49 +90,76 @@ private const val MAX_RELOAD_STEP_MS = 34f
 private const val NEW_FROM_X = 0.85f
 private const val NEW_FROM_Y = 0.08f
 
+/** How the Cassette layout's two reels are placed. */
+internal enum class ReelLayout {
+    /** Portrait: big reels on a diagonal, cropped by the screen edges. */
+    PORTRAIT,
+    /** Landscape: big reels on a diagonal, cropped by the stage's edges. */
+    CROPPED,
+    /** Landscape, "Whole reels": both whole, the supply reel up left and the take-up reel down right. */
+    STAGGERED,
+    /** Landscape, "Whole reels" lined up: both whole, level with each other. */
+    LEVEL,
+}
+
+/** A stop on the tape's path between the reels: a roller of [radius] it wraps round, or a point it passes (0). */
+internal class TapeNode(val center: Offset, val radius: Float)
+
 /**
- * Pure layout of the Cassette layout's two tape reels. By default they sit on a diagonal, cropped by
- * the screen edges like the Vinyl layout's record: in portrait the supply reel (album art hub) top
- * right and the take-up reel lower left (clear of the player's side buttons); in landscape the supply
- * reel top left and the take-up reel low in the stage. A guide roller sits between them for the tape.
- * With [wholeReels] (the "Show whole reels" setting, and previews) both sit whole, side by side.
+ * Pure layout of the Cassette layout's two tape reels and the deck parts the tape runs through. In
+ * portrait the supply reel (album art hub) sits top right and the take-up reel lower left, cropped by
+ * the screen edges and clear of the player's side buttons, with one guide roller between them; the
+ * whole-reels choices apply only in landscape. In landscape the tape runs through a small transport
+ * below the reels, as on a real deck: guide rollers, a tape head, and the capstan with its pinch roller.
  */
 internal class ReelsGeometry(
     val size: Size,
     landscape: Boolean = false,
     maxBottom: Float? = null,
     wholeReels: Boolean = false,
+    levelReels: Boolean = false,
 ) {
+    val layout: ReelLayout = when {
+        !landscape -> ReelLayout.PORTRAIT
+        !wholeReels -> ReelLayout.CROPPED
+        levelReels -> ReelLayout.LEVEL
+        else -> ReelLayout.STAGGERED
+    }
     val radius: Float
     val supply: Offset
     val takeUp: Offset
-
-    /** True when both reels are whole, side by side ("Show whole reels" and previews). */
-    val sideBySide: Boolean = wholeReels
 
     init {
         val w = size.width
         val bottom = if (landscape) size.height
         else (maxBottom?.takeIf { it > 0f } ?: (size.height * 0.62f)).coerceAtMost(size.height)
-        when {
-            sideBySide -> {
-                // Side by side with a clear gap; the roller sits centred below, so the tape runs in a V.
+        when (layout) {
+            ReelLayout.LEVEL -> {
+                // Side by side with a clear gap; the transport runs underneath them.
                 val r = minOf(bottom * 0.33f, w * 0.195f)
                 radius = r
                 val y = bottom / 2f - r * 0.24f
                 supply = Offset(w / 2f - r * 1.24f, y)
                 takeUp = Offset(w / 2f + r * 1.24f, y)
             }
-            landscape -> {
-                // Cropped, on a diagonal inside the stage: the supply reel off the top left corner, the
-                // take-up reel off the bottom, and neither past the stage's right edge into the controls.
+            ReelLayout.STAGGERED -> {
+                // Whole, on a gentle diagonal like the cropped look, with room for the transport below
+                // the supply reel.
+                val r = minOf(bottom * 0.29f, w * 0.225f)
+                radius = r
+                supply = Offset(w / 2f - r, bottom / 2f - r * 0.65f)
+                takeUp = Offset(w / 2f + r, bottom / 2f + r * 0.65f)
+            }
+            ReelLayout.CROPPED -> {
+                // On a diagonal inside the stage: the supply reel off the top left corner, the take-up
+                // reel off the bottom, and neither past the stage's right edge into the controls.
                 val s = Offset(w * 0.18f, bottom * 0.30f)
                 val t = Offset(w * 0.62f, bottom * 0.72f)
                 radius = minOf((t - s).getDistance() / 2.04f, w - t.x - w * 0.02f)
                 supply = s
                 takeUp = t
             }
-            else -> {
+            ReelLayout.PORTRAIT -> {
                 var r = w * 0.40f
                 var s: Offset
                 var t: Offset
@@ -152,9 +181,11 @@ internal class ReelsGeometry(
     /** Which way the supply reel sits from the take-up reel: 1 to the right (portrait), -1 to the left. */
     val supplySide: Float get() = if (supply.x > takeUp.x) 1f else -1f
 
-    /** The roller the tape runs around between the reels: off the line joining them, toward the open corner. */
+    /** True when the tape runs through the landscape transport (rollers, head and capstan). */
+    val hasTransport: Boolean get() = layout != ReelLayout.PORTRAIT
+
+    /** Portrait's guide roller: off the line joining the reels, toward the open corner. */
     val guide: Offset get() {
-        if (sideBySide) return Offset((supply.x + takeUp.x) / 2f, supply.y + radius * 1.22f)
         val d = takeUp - supply
         val len = d.getDistance().coerceAtLeast(1f)
         val mid = (supply + takeUp) / 2f
@@ -164,14 +195,55 @@ internal class ReelsGeometry(
     }
     val guideRadius: Float get() = radius * 0.055f
 
-    /**
-     * The point the tape leaving the [supplyReel] (or take-up) reel bends away from: in a V it leaves
-     * each pack from underneath, on a diagonal from the far side of the other reel.
-     */
-    fun tapeAwayFrom(supplyReel: Boolean): Offset {
-        val own = if (supplyReel) supply else takeUp
-        if (sideBySide) return own - Offset(0f, radius * 4f)
-        return if (supplyReel) takeUp else supply
+    /** The transport's guide rollers' radius. */
+    val rollerRadius: Float get() = radius * 0.06f
+    val capstanRadius: Float get() = radius * 0.032f
+    val pinchRadius: Float get() = radius * 0.075f
+
+    /** Height of the level run of tape through the transport, below the reels. */
+    private val run: Float get() = when (layout) {
+        ReelLayout.LEVEL -> supply.y + radius * 1.3f + rollerRadius
+        else -> cornerY + rollerRadius
+    }
+
+    /** On a diagonal, the corner roller's height: level with the take-up reel, but always clear below the supply reel. */
+    private val cornerY: Float get() = maxOf(takeUp.y, supply.y + radius * 1.2f + rollerRadius)
+
+    /** The transport's guide rollers, where the tape turns from the reels into the level run. */
+    val rollers: List<Offset> get() = when (layout) {
+        ReelLayout.PORTRAIT -> emptyList()
+        ReelLayout.LEVEL -> listOf(Offset(supply.x, run - rollerRadius), Offset(takeUp.x, run - rollerRadius))
+        else -> listOf(Offset(supply.x, cornerY))
+    }
+
+    /** Where the tape passes between the capstan (on the reels' side) and the pinch roller. */
+    val capstanGap: Offset? get() = when (layout) {
+        ReelLayout.PORTRAIT -> null
+        ReelLayout.LEVEL -> Offset((supply.x + takeUp.x) / 2f + radius * 0.4f, run)
+        else -> Offset(takeUp.x - radius * 1.12f, run)
+    }
+    val capstan: Offset? get() = capstanGap?.let { it - Offset(0f, capstanRadius) }
+    val pinch: Offset? get() = capstanGap?.let { it + Offset(0f, pinchRadius) }
+
+    /** The tape head, its face resting on the level run between the first roller and the capstan. */
+    val head: Rect? get() {
+        val k = capstanGap ?: return null
+        val from = rollers.first().x + rollerRadius
+        val cx = if (layout == ReelLayout.LEVEL) (supply.x + takeUp.x) / 2f - radius * 0.35f else (from + k.x - capstanRadius) / 2f
+        val hw = radius * 0.09f
+        val hh = radius * 0.1f
+        return Rect(cx - hw, run - hh, cx + hw, run)
+    }
+
+    /** The stops on the tape's path, from the supply reel to the take-up reel. */
+    val tapeNodes: List<TapeNode> get() = when (layout) {
+        ReelLayout.PORTRAIT -> listOf(TapeNode(guide, 0f))
+        ReelLayout.LEVEL -> listOf(
+            TapeNode(rollers[0], rollerRadius),
+            TapeNode(capstanGap!!, 0f),
+            TapeNode(rollers[1], rollerRadius),
+        )
+        else -> listOf(TapeNode(rollers[0], rollerRadius), TapeNode(capstanGap!!, 0f))
     }
 
     fun supplyPack(progress: Float): Float = radius * reelPackFraction(progress)
@@ -515,9 +587,10 @@ private fun DrawScope.drawHubFittings(art: ReelArt, angle: Float) {
 }
 
 /**
- * The tape joining a pair of reels centred at [supplyAt] and [takeUpAt]. [onRoller] 1 runs it round the
- * deck's guide roller; 0 lets it hang straight between the reels, as it does while a pair is lifted on
- * or off the deck, so the tape always travels with its reels instead of appearing from nowhere.
+ * The tape joining a pair of reels centred at [supplyAt] and [takeUpAt], run along the deck's path.
+ * [onRoller] 1 runs it round the deck's rollers and through the transport; 0 lets it hang straight
+ * between the reels, as it does while a pair is lifted on or off the deck, so the tape always travels
+ * with its reels instead of appearing from nowhere.
  */
 private fun DrawScope.drawTape(
     g: ReelsGeometry,
@@ -529,27 +602,86 @@ private fun DrawScope.drawTape(
     tape: Color,
 ) {
     val k = onRoller.coerceIn(0f, 1f)
-    val slack = (supplyAt + takeUpAt) / 2f + Offset(0f, g.radius * 0.12f)
-    val mid = slack + (g.guide - slack) * k
-    val a = tangentPoint(supplyAt, supplyPack, mid, supplyAt + (g.tapeAwayFrom(supplyReel = true) - g.supply))
-    val b = tangentPoint(takeUpAt, takeUpPack, mid, takeUpAt + (g.tapeAwayFrom(supplyReel = false) - g.takeUp))
+    val deck = g.tapeNodes
+    val nodes = deck.mapIndexed { i, node ->
+        val slack = supplyAt + (takeUpAt - supplyAt) * ((i + 1f) / (deck.size + 1f)) + Offset(0f, g.radius * 0.12f)
+        TapeNode(slack + (node.center - slack) * k, node.radius * k)
+    }
+    val start = tangentPoint(supplyAt, supplyPack, nodes.first().center, supplyAt + (g.takeUp - g.supply))
+    val end = tangentPoint(takeUpAt, takeUpPack, nodes.last().center, takeUpAt + (g.supply - g.takeUp))
+    val path = Path().apply { moveTo(start.x, start.y) }
+    var previous = start
+    for ((i, node) in nodes.withIndex()) {
+        val next = nodes.getOrNull(i + 1)?.center ?: end
+        val c = node.center
+        if (node.radius < 0.5f) {
+            path.lineTo(c.x, c.y)
+            previous = c
+            continue
+        }
+        // Wrap the outside of the roller: the side away from the corner the tape turns through.
+        val toPrevious = (previous - c).let { it / it.getDistance().coerceAtLeast(0.001f) }
+        val toNext = (next - c).let { it / it.getDistance().coerceAtLeast(0.001f) }
+        val inside = c + (toPrevious + toNext) * (g.radius * 4f)
+        val entry = tangentPoint(c, node.radius, previous, inside)
+        val exit = tangentPoint(c, node.radius, next, inside)
+        path.lineTo(entry.x, entry.y)
+        val from = angleAround(c, entry)
+        path.arcTo(Rect(c, node.radius), from, shortestTurn(from, angleAround(c, exit)), false)
+        previous = exit
+    }
+    path.lineTo(end.x, end.y)
     val width = 3.dp.toPx()
-    val gloss = Color(0x55FFE2C4)
-    drawLine(tape, a, mid, strokeWidth = width, cap = StrokeCap.Round)
-    drawLine(tape, mid, b, strokeWidth = width, cap = StrokeCap.Round)
-    drawLine(gloss, a, mid, strokeWidth = width * 0.25f)
-    drawLine(gloss, mid, b, strokeWidth = width * 0.25f)
+    drawPath(path, tape, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(path, Color(0x55FFE2C4), style = Stroke(width * 0.25f, join = StrokeJoin.Round))
 }
 
-/** The deck's guide roller, polished steel; it stays put while reels come and go. */
-private fun DrawScope.drawGuideRoller(g: ReelsGeometry) {
-    val gr = g.guideRadius
-    drawCircle(Color.Black.copy(alpha = 0.4f), gr * 1.25f, g.guide + Offset(0f, gr * 0.3f))
+/** A polished steel roller of radius [r] at [c], with a dark axle. */
+private fun DrawScope.drawSteelRoller(c: Offset, r: Float) {
+    drawCircle(Color.Black.copy(alpha = 0.4f), r * 1.25f, c + Offset(0f, r * 0.3f))
     drawCircle(
-        Brush.radialGradient(0f to metalLight, 0.6f to metalMid, 1f to metalDark, center = g.guide + Offset(-gr * 0.3f, -gr * 0.3f), radius = gr * 1.2f),
-        gr, g.guide,
+        Brush.radialGradient(0f to metalLight, 0.6f to metalMid, 1f to metalDark, center = c + Offset(-r * 0.3f, -r * 0.3f), radius = r * 1.2f),
+        r, c,
     )
-    drawCircle(Color(0xFF1A1B1F), gr * 0.3f, g.guide)
+    drawCircle(Color(0xFF1A1B1F), r * 0.3f, c)
+}
+
+/**
+ * The deck's fixed parts, which stay put while reels come and go: portrait's guide roller, or the
+ * landscape transport's guide rollers, tape head, capstan and rubber pinch roller.
+ */
+private fun DrawScope.drawDeck(g: ReelsGeometry) {
+    if (!g.hasTransport) {
+        drawSteelRoller(g.guide, g.guideRadius)
+        return
+    }
+    for (c in g.rollers) drawSteelRoller(c, g.rollerRadius)
+    g.head?.let { h ->
+        val corner = CornerRadius(h.width * 0.18f)
+        drawRoundRect(Color.Black.copy(alpha = 0.35f), h.topLeft + Offset(0f, h.height * 0.12f), h.size, corner)
+        drawRoundRect(
+            Brush.verticalGradient(0f to metalMid, 0.55f to metalDark, 1f to Color(0xFF26272B), startY = h.top, endY = h.bottom),
+            h.topLeft, h.size, corner,
+        )
+        // The polished face the tape runs across, and the head's gap.
+        val face = h.height * 0.28f
+        drawRoundRect(
+            Brush.horizontalGradient(0f to metalMid, 0.5f to metalLight, 1f to metalMid, startX = h.left, endX = h.right),
+            Offset(h.left + h.width * 0.12f, h.bottom - face), Size(h.width * 0.76f, face), CornerRadius(face * 0.4f),
+        )
+        drawLine(Color(0xFF1A1B1F), Offset(h.center.x, h.bottom - face), Offset(h.center.x, h.bottom), strokeWidth = (h.width * 0.03f).coerceAtLeast(1f))
+        drawCircle(metalLight.copy(alpha = 0.7f), h.width * 0.07f, Offset(h.center.x, h.top + h.height * 0.3f))
+    }
+    g.pinch?.let { p ->
+        val r = g.pinchRadius
+        drawCircle(Color.Black.copy(alpha = 0.4f), r * 1.15f, p + Offset(0f, r * 0.25f))
+        drawCircle(
+            Brush.radialGradient(0f to Color(0xFF3A3B40), 0.7f to Color(0xFF18181B), 1f to Color(0xFF0B0B0D), center = p + Offset(-r * 0.3f, -r * 0.3f), radius = r * 1.2f),
+            r, p,
+        )
+        drawSteelRoller(p, r * 0.38f)
+    }
+    g.capstan?.let { drawSteelRoller(it, g.capstanRadius) }
 }
 
 /** How far a reel of [radius] turns, in degrees, rolling along [travel]. */
@@ -588,6 +720,7 @@ internal fun CassetteTape(
 ) {
     val savedLook by PlayerSettings.cassetteAppearance.collectAsStateWithLifecycle()
     val savedWhole by PlayerSettings.cassetteWholeReels.collectAsStateWithLifecycle()
+    val level by PlayerSettings.cassetteReelsLevel.collectAsStateWithLifecycle()
     val look = appearance ?: savedLook
     val whole = wholeOverride ?: savedWhole
     val foreground = com.music.bitchord.ui.rememberIsForeground()
@@ -676,10 +809,10 @@ internal fun CassetteTape(
 
     BoxWithConstraints(modifier) {
         val geometry = with(density) {
-            ReelsGeometry(Size(maxWidth.toPx(), maxHeight.toPx()), landscape, maxDiscBottom, whole)
+            ReelsGeometry(Size(maxWidth.toPx(), maxHeight.toPx()), landscape, maxDiscBottom, whole, level)
         }
         Box(Modifier.fillMaxSize().drawWithCache {
-            val g = ReelsGeometry(size, landscape, maxDiscBottom, whole)
+            val g = ReelsGeometry(size, landscape, maxDiscBottom, whole, level)
             val supplyArt = ReelArt(g.supply, g.radius, colors, density.density)
             val takeUpArt = ReelArt(g.takeUp, g.radius, colors, density.density)
             // During a reload the old reels lift up and away; the new ones slide in from the sides.
@@ -690,7 +823,7 @@ internal fun CassetteTape(
             onDrawBehind {
                 val beats = ReloadBeats(1f - reload.value)
                 val progress = shown()
-                drawGuideRoller(g)
+                drawDeck(g)
                 if (beats.oldVisible && reload.value > 0f) {
                     // The old song's reels, played through: supply down to its core, take-up full. Their
                     // tape lifts off the roller and leaves with them.
@@ -788,7 +921,7 @@ internal fun CassetteTape(
             }
         }
         Box(Modifier.fillMaxSize().drawWithCache {
-            val g = ReelsGeometry(size, landscape, maxDiscBottom, whole)
+            val g = ReelsGeometry(size, landscape, maxDiscBottom, whole, level)
             val supplyArt = ReelArt(g.supply, g.radius, colors, density.density)
             val supplyAway = newSupplyAway(g)
             val oldAway = oldSupplyAway(g)
@@ -836,8 +969,8 @@ internal fun CassetteScrubber(
     onNeedleSeated: (Boolean) -> Unit,
     wholeTape: Boolean,
 ) {
-    val savedWhole by PlayerSettings.cassetteWholeReels.collectAsStateWithLifecycle()
-    val whole = savedWhole
+    val whole by PlayerSettings.cassetteWholeReels.collectAsStateWithLifecycle()
+    val level by PlayerSettings.cassetteReelsLevel.collectAsStateWithLifecycle()
     val reportSeated by rememberUpdatedState(onNeedleSeated)
     LaunchedEffect(recordLanded, reduced) { reportSeated(recordLanded || reduced) }
     var seeking by remember { mutableStateOf(false) }
@@ -855,11 +988,11 @@ internal fun CassetteScrubber(
     val gesture = Modifier.seekArtwork(
         shown, onScrub, onFinish, onCancel, claimDown = true,
         accepts = { bounds, down, tolerance, _ ->
-            ReelsGeometry(bounds, landscape, maxDiscBottom, whole).reelAt(down, tolerance) != null
+            ReelsGeometry(bounds, landscape, maxDiscBottom, whole, level).reelAt(down, tolerance) != null
         },
         // Turning a reel: the finger moves around its centre rather than toward or away from it.
         along = { bounds, down, delta ->
-            val c = ReelsGeometry(bounds, landscape, maxDiscBottom, whole).reelAt(down, Float.MAX_VALUE)
+            val c = ReelsGeometry(bounds, landscape, maxDiscBottom, whole, level).reelAt(down, Float.MAX_VALUE)
             if (c == null) false else {
                 val radial = down - c
                 val length = radial.getDistance().coerceAtLeast(1f)
@@ -869,14 +1002,14 @@ internal fun CassetteScrubber(
             }
         },
         fraction = { bounds, down, current, initial ->
-            val c = ReelsGeometry(bounds, landscape, maxDiscBottom, whole).reelAt(down, Float.MAX_VALUE)
+            val c = ReelsGeometry(bounds, landscape, maxDiscBottom, whole, level).reelAt(down, Float.MAX_VALUE)
             if (c == null) initial
             else initial + shortestTurn(angleAround(c, down), angleAround(c, current)) / 360f * REEL_SEEK_PER_TURN
         },
         onDragging = { seeking = it; onSeeking(it) },
     )
     Box(modifier.then(gesture).drawWithCache {
-        val g = ReelsGeometry(size, landscape, maxDiscBottom, whole)
+        val g = ReelsGeometry(size, landscape, maxDiscBottom, whole, level)
         onDrawBehind {
             if (timeAlpha <= 0.01f || durationMs <= 0L) return@onDrawBehind
             val label = measurer.measure(formatTime((durationMs * shown()).toLong()), timeStyle)

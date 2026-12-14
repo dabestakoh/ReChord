@@ -1820,6 +1820,8 @@
     <string name="drive_over_cellular_subtitle">끄면 자동 동기화가 Wi-Fi를 기다립니다</string>
     <string name="radio">라디오</string>
     <string name="cassette_appearance">카세트 모양</string>
-    <string name="cassette_whole_reels">릴 전체 보기</string>
-    <string name="cassette_whole_reels_subtitle">화면 가장자리에서 잘리지 않게 두 릴 전체를 나란히 표시합니다</string>
+    <string name="cassette_whole_reels">가로 모드에서 릴 전체 보기</string>
+    <string name="cassette_whole_reels_subtitle">가로 모드에서 화면 가장자리에서 잘리지 않게 두 릴 전체를 표시합니다</string>
+    <string name="cassette_reels_level">릴 나란히 정렬</string>
+    <string name="cassette_reels_level_subtitle">릴 전체를 엇갈리지 않게 같은 높이로 나란히 놓습니다</string>
 </resources>

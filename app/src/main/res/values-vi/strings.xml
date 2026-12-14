@@ -1880,6 +1880,8 @@
     <string name="drive_over_cellular_subtitle">Khi tắt, đồng bộ tự động sẽ chờ Wi-Fi</string>
     <string name="radio">Radio</string>
     <string name="cassette_appearance">Giao diện băng cassette</string>
-    <string name="cassette_whole_reels">Hiện cuộn băng đầy đủ</string>
-    <string name="cassette_whole_reels_subtitle">Hiện cả hai cuộn băng đầy đủ cạnh nhau thay vì bị cắt ở mép màn hình</string>
+    <string name="cassette_whole_reels">Cuộn băng đầy đủ khi xoay ngang</string>
+    <string name="cassette_whole_reels_subtitle">Khi xoay ngang, hiện cả hai cuộn băng đầy đủ thay vì bị cắt ở mép màn hình</string>
+    <string name="cassette_reels_level">Xếp cuộn băng ngang hàng</string>
+    <string name="cassette_reels_level_subtitle">Đặt các cuộn băng đầy đủ ngang hàng nhau thay vì so le</string>
 </resources>

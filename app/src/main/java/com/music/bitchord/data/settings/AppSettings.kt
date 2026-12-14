@@ -671,6 +671,7 @@ object AppSettings {
     val posterInteractiveLyrics = MutableStateFlow(true)
     val vinylLandscapeFullDisc = MutableStateFlow(false)
     val cassetteWholeReels = MutableStateFlow(false)
+    val cassetteReelsLevel = MutableStateFlow(false)
     /** Per-song lyrics timing offsets in milliseconds, keyed by song videoId. */
     val perSongLyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
 
@@ -1407,6 +1408,7 @@ object AppSettings {
         posterInteractiveLyrics.value = prefs.getBoolean(KEY_POSTER_INTERACTIVE_LYRICS, true)
         vinylLandscapeFullDisc.value = prefs.getBoolean(KEY_VINYL_LANDSCAPE_FULL_DISC, false)
         cassetteWholeReels.value = prefs.getBoolean(KEY_CASSETTE_WHOLE_REELS, false)
+        cassetteReelsLevel.value = prefs.getBoolean(KEY_CASSETTE_REELS_LEVEL, false)
         perSongLyricsOffsets.value = parsePerSongOffsets(prefs.getString(KEY_PER_SONG_LYRICS_OFFSETS, null))
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
@@ -2427,6 +2429,12 @@ object AppSettings {
         if (cassetteWholeReels.value == enabled) return
         cassetteWholeReels.value = enabled
         prefs.edit().putBoolean(KEY_CASSETTE_WHOLE_REELS, enabled).apply()
+    }
+
+    fun setCassetteReelsLevel(enabled: Boolean) {
+        if (cassetteReelsLevel.value == enabled) return
+        cassetteReelsLevel.value = enabled
+        prefs.edit().putBoolean(KEY_CASSETTE_REELS_LEVEL, enabled).apply()
     }
 
     fun setCassetteAppearance(value: CassetteAppearance) {
@@ -3484,6 +3492,7 @@ object AppSettings {
     private const val KEY_POSTER_INTERACTIVE_LYRICS = "poster_interactive_lyrics"
     private const val KEY_VINYL_LANDSCAPE_FULL_DISC = "vinyl_landscape_full_disc"
     private const val KEY_CASSETTE_WHOLE_REELS = "cassette_whole_reels"
+    private const val KEY_CASSETTE_REELS_LEVEL = "cassette_reels_level"
     private const val KEY_PER_SONG_LYRICS_OFFSETS = "per_song_lyrics_offsets"
     private const val KEY_HIDE_STATUS_BAR_IN_PLAYER = "hide_status_bar_in_player"
     private const val KEY_HIDE_SONG_STATUS = "hide_song_status"

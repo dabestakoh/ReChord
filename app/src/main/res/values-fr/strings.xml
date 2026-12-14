@@ -1974,6 +1974,8 @@
     <string name="drive_over_cellular_subtitle">Désactivé, les synchronisations automatiques attendent le Wi-Fi</string>
     <string name="radio">Radio</string>
     <string name="cassette_appearance">Apparence de la cassette</string>
-    <string name="cassette_whole_reels">Afficher les bobines entières</string>
-    <string name="cassette_whole_reels_subtitle">Affiche les deux bobines entières côte à côte, sans les rogner aux bords de l’écran</string>
+    <string name="cassette_whole_reels">Bobines entières en paysage</string>
+    <string name="cassette_whole_reels_subtitle">En paysage, affiche les deux bobines entières, sans les rogner aux bords de l’écran</string>
+    <string name="cassette_reels_level">Aligner les bobines</string>
+    <string name="cassette_reels_level_subtitle">Place les bobines entières côte à côte à la même hauteur plutôt que décalées</string>
 </resources>

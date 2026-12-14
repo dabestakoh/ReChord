@@ -311,8 +311,10 @@ interface PlayerSettingsSource {
     val posterInteractiveLyrics: StateFlow<Boolean> get() = DefaultTrue
     val vinylLandscapeFullDisc: StateFlow<Boolean> get() = DefaultVinylLandscapeFullDisc
     val cassetteAppearance: StateFlow<CassetteAppearance> get() = DefaultCassetteAppearance
-    /** Cassette layout: both reels whole, side by side, instead of cropped by the screen edges. */
+    /** Cassette layout in landscape: both reels whole instead of cropped by the screen edges. */
     val cassetteWholeReels: StateFlow<Boolean> get() = DefaultFalse
+    /** Cassette layout in landscape, with whole reels: level with each other instead of staggered. */
+    val cassetteReelsLevel: StateFlow<Boolean> get() = DefaultFalse
     val playerTheme: StateFlow<PlayerTheme>
     val lyricsBlur: StateFlow<Boolean>
     val lyricsOffsetMs: StateFlow<Int>

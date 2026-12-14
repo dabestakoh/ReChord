@@ -2025,6 +2025,8 @@
     <string name="drive_over_cellular_subtitle">Если выключено, автосинхронизация ждёт Wi-Fi</string>
     <string name="radio">Радио</string>
     <string name="cassette_appearance">Вид кассеты</string>
-    <string name="cassette_whole_reels">Показывать катушки целиком</string>
-    <string name="cassette_whole_reels_subtitle">Показывать обе катушки целиком рядом, а не обрезанными краями экрана</string>
+    <string name="cassette_whole_reels">Целые катушки в альбомной ориентации</string>
+    <string name="cassette_whole_reels_subtitle">В альбомной ориентации показывать обе катушки целиком, а не обрезанными краями экрана</string>
+    <string name="cassette_reels_level">Выровнять катушки в ряд</string>
+    <string name="cassette_reels_level_subtitle">Располагать целые катушки на одной высоте, а не со смещением</string>
 </resources>

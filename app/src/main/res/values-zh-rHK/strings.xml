@@ -1935,6 +1935,8 @@
     <string name="drive_over_cellular_subtitle">關閉時，自動同步會等待 Wi-Fi</string>
     <string name="radio">電台</string>
     <string name="cassette_appearance">卡式帶外觀</string>
-    <string name="cassette_whole_reels">顯示完整捲盤</string>
-    <string name="cassette_whole_reels_subtitle">並排顯示兩個完整捲盤，而不是被螢幕邊緣裁切</string>
+    <string name="cassette_whole_reels">橫向時顯示完整捲盤</string>
+    <string name="cassette_whole_reels_subtitle">橫向時顯示兩個完整捲盤，而不是被螢幕邊緣裁切</string>
+    <string name="cassette_reels_level">捲盤並排對齊</string>
+    <string name="cassette_reels_level_subtitle">讓完整捲盤水平並排，而不是錯開擺放</string>
 </resources>

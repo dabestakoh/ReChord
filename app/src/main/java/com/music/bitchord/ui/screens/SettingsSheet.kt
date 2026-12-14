@@ -1526,6 +1526,7 @@ fun SettingsScreen(
                     for ((title, page) in listOf(
                         stringResource(R.string.cassette_appearance) to SettingsChoiceKind.CASSETTE_APPEARANCE,
                         stringResource(R.string.cassette_whole_reels) to SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS,
+                        stringResource(R.string.cassette_reels_level) to SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS,
                     )) {
                         row(title, "cassette", "tape", "reel", "reels", "finish", "whole") {
                             SettingsRow(
@@ -4525,10 +4526,15 @@ private fun CassetteAppearanceRow(onOpen: () -> Unit) {
     )
 }
 
-/** Cassette layout options: whole reels side by side, or cropped by the screen edges. */
+/**
+ * Cassette layout options for landscape: whole reels instead of cropped by the screen edges and, with
+ * whole reels, whether they sit level with each other instead of staggered. Portrait always keeps the
+ * original cropped reels.
+ */
 @Composable
 private fun CassetteWholeReelsRow() {
     val whole by AppSettings.cassetteWholeReels.collectAsStateWithLifecycle()
+    val level by AppSettings.cassetteReelsLevel.collectAsStateWithLifecycle()
     SettingsRow(
         icon = SfIcons.Album,
         title = stringResource(R.string.cassette_whole_reels),
@@ -4536,6 +4542,15 @@ private fun CassetteWholeReelsRow() {
         trailing = { IosSwitch(checked = whole, onCheckedChange = AppSettings::setCassetteWholeReels) },
         onClick = { AppSettings.setCassetteWholeReels(!whole) },
     )
+    if (whole) {
+        SettingsRow(
+            icon = SfIcons.Album,
+            title = stringResource(R.string.cassette_reels_level),
+            subtitle = stringResource(R.string.cassette_reels_level_subtitle),
+            trailing = { IosSwitch(checked = level, onCheckedChange = AppSettings::setCassetteReelsLevel) },
+            onClick = { AppSettings.setCassetteReelsLevel(!level) },
+        )
+    }
 }
 
 /** The Cassette appearance page, laid out as the Vinyl one is. */

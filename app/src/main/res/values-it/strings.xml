@@ -1912,6 +1912,8 @@
     <string name="drive_over_cellular_subtitle">Se disattivato, le sincronizzazioni automatiche attendono il Wi-Fi</string>
     <string name="radio">Radio</string>
     <string name="cassette_appearance">Aspetto della cassetta</string>
-    <string name="cassette_whole_reels">Mostra bobine intere</string>
-    <string name="cassette_whole_reels_subtitle">Mostra entrambe le bobine intere affiancate, invece che tagliate dai bordi dello schermo</string>
+    <string name="cassette_whole_reels">Bobine intere in orizzontale</string>
+    <string name="cassette_whole_reels_subtitle">In orizzontale, mostra entrambe le bobine intere invece che tagliate dai bordi dello schermo</string>
+    <string name="cassette_reels_level">Allinea le bobine</string>
+    <string name="cassette_reels_level_subtitle">Posiziona le bobine intere alla stessa altezza invece che sfalsate</string>
 </resources>

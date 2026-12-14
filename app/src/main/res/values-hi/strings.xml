@@ -1973,6 +1973,8 @@
     <string name="drive_over_cellular_subtitle">बंद होने पर, ऑटो सिंक Wi-Fi का इंतज़ार करते हैं</string>
     <string name="radio">रेडियो</string>
     <string name="cassette_appearance">कैसेट का रूप</string>
-    <string name="cassette_whole_reels">पूरी रीलें दिखाएँ</string>
-    <string name="cassette_whole_reels_subtitle">स्क्रीन के किनारों से कटी रीलों के बजाय दोनों पूरी रीलें साथ-साथ दिखाएँ</string>
+    <string name="cassette_whole_reels">लैंडस्केप में पूरी रीलें</string>
+    <string name="cassette_whole_reels_subtitle">लैंडस्केप में स्क्रीन के किनारों से कटी रीलों के बजाय दोनों पूरी रीलें दिखाएँ</string>
+    <string name="cassette_reels_level">रीलें एक सीध में रखें</string>
+    <string name="cassette_reels_level_subtitle">पूरी रीलों को ऊपर-नीचे के बजाय एक ही ऊँचाई पर साथ-साथ रखें</string>
 </resources>

@@ -1978,6 +1978,8 @@
     <string name="drive_over_cellular_subtitle">Quando desativado, as sincronizações automáticas aguardam o Wi-Fi</string>
     <string name="radio">Rádio</string>
     <string name="cassette_appearance">Aparência da cassete</string>
-    <string name="cassette_whole_reels">Mostrar bobinas inteiras</string>
-    <string name="cassette_whole_reels_subtitle">Mostra as duas bobinas inteiras lado a lado, em vez de cortadas pelas bordas da tela</string>
+    <string name="cassette_whole_reels">Bobinas inteiras na horizontal</string>
+    <string name="cassette_whole_reels_subtitle">Na horizontal, mostra as duas bobinas inteiras em vez de cortadas pelas bordas da tela</string>
+    <string name="cassette_reels_level">Alinhar as bobinas</string>
+    <string name="cassette_reels_level_subtitle">Coloca as bobinas inteiras na mesma altura em vez de escalonadas</string>
 </resources>

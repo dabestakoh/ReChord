@@ -142,6 +142,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val vinylLandscapeFullDisc get() = AppSettings.vinylLandscapeFullDisc
         override val cassetteAppearance get() = AppSettings.cassetteAppearance
         override val cassetteWholeReels get() = AppSettings.cassetteWholeReels
+        override val cassetteReelsLevel get() = AppSettings.cassetteReelsLevel
         override val playerTheme get() = AppSettings.playerTheme
         override val lyricsBlur get() = AppSettings.lyricsBlur
         override val lyricsOffsetMs get() = AppSettings.lyricsOffsetMs

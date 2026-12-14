@@ -1978,6 +1978,8 @@
     <string name="drive_over_cellular_subtitle">כשכבוי, סנכרונים אוטומטיים ממתינים ל-Wi-Fi</string>
     <string name="radio">רדיו</string>
     <string name="cassette_appearance">מראה הקלטת</string>
-    <string name="cassette_whole_reels">הצגת סלילים שלמים</string>
-    <string name="cassette_whole_reels_subtitle">הצגת שני הסלילים במלואם זה לצד זה, במקום חיתוך בקצוות המסך</string>
+    <string name="cassette_whole_reels">סלילים שלמים במצב לרוחב</string>
+    <string name="cassette_whole_reels_subtitle">במצב לרוחב, הצגת שני הסלילים במלואם במקום חיתוך בקצוות המסך</string>
+    <string name="cassette_reels_level">יישור הסלילים זה לצד זה</string>
+    <string name="cassette_reels_level_subtitle">הצבת הסלילים השלמים באותו גובה במקום בדירוג</string>
 </resources>

@@ -1851,6 +1851,8 @@
     <string name="drive_over_cellular_subtitle">When off, automatic syncs wait for Wi-Fi</string>
     <string name="radio">Radio</string>
     <string name="cassette_appearance">Cassette appearance</string>
-    <string name="cassette_whole_reels">Show whole reels</string>
-    <string name="cassette_whole_reels_subtitle">Show both reels whole, side by side, instead of cropped by the screen edges</string>
+    <string name="cassette_whole_reels">Whole reels in landscape</string>
+    <string name="cassette_whole_reels_subtitle">In landscape, show both reels whole instead of cropped by the screen edges</string>
+    <string name="cassette_reels_level">Line up reels side by side</string>
+    <string name="cassette_reels_level_subtitle">Place the whole reels level with each other instead of staggered</string>
 </resources>
