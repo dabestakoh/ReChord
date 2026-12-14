@@ -321,7 +321,7 @@ internal fun VinylDisc(
     if (cassette != null) {
         CassetteTape(
             cassette, artwork, trackKey, palette, spin, shown, seeking, modifier, labelPlacement,
-            coastOnPause, coverAlpha, maxDiscBottom, landscape, dropElevation, wholeDisc,
+            coastOnPause, coverAlpha, mountTopInset, maxDiscBottom, landscape, dropElevation, wholeDisc,
         )
         return
     }
@@ -1001,7 +1001,7 @@ internal fun VinylTonearm(
 ) {
     if (cassette) {
         CassetteScrubber(
-            shown, onScrub, onFinish, onCancel, onSeeking, reduced, modifier, durationMs, maxDiscBottom,
+            shown, onScrub, onFinish, onCancel, onSeeking, reduced, modifier, durationMs, mountTopInset, maxDiscBottom,
             landscape, recordLanded, onNeedleSeated, wholeDisc,
         )
         return

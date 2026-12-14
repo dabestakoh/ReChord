@@ -71,19 +71,19 @@ private const val SCRUB_DEG_PER_PROGRESS = 5400f
 // The portrait tape is this much wider than the stage, so it runs off both sides like the record.
 private const val PORTRAIT_WIDTH_FRACTION = 1.30f
 
-// Share of the tape's width hidden past the left edge in portrait.
-private const val PORTRAIT_LEFT_BLEED = 0.123f
-
-// Share of the tape's height hidden above the top edge in portrait.
-private const val PORTRAIT_TOP_BLEED = 0.10f
+// Gap between the status bar and the tape's top edge in portrait, as a share of the stage width,
+// so the label clears the player's header.
+private const val PORTRAIT_TOP_GAP = 0.025f
 
 /**
  * Pure layout of the Cassette layout's tape on a stage of [size], mirroring [RecordGeometry]:
- * portrait crops a giant tape off the left, top and right edges; landscape centres a large tape;
+ * portrait runs a giant tape off the left and right edges just under the status bar (it shrinks to
+ * keep its bottom above the controls); landscape centres a large tape;
  * [wholeTape] keeps all of it visible for previews.
  */
 internal class CassetteGeometry(
     val size: Size,
+    mountTopInset: Int = 0,
     landscape: Boolean = false,
     maxBottom: Float? = null,
     wholeTape: Boolean = false,
@@ -111,13 +111,14 @@ internal class CassetteGeometry(
             }
             else -> {
                 val bottomLimit = (maxBottom?.takeIf { it > 0f } ?: (size.height * 0.89f))
+                top = mountTopInset + size.width * PORTRAIT_TOP_GAP
                 var h = size.width * PORTRAIT_WIDTH_FRACTION / TAPE_ASPECT
-                val visibleShare = 1f - PORTRAIT_TOP_BLEED
-                if (h * visibleShare > bottomLimit) h = bottomLimit / visibleShare
+                // Room for the whole tape, its shadow included, above the controls.
+                val room = (bottomLimit - top) / 1.04f
+                if (h > room) h = maxOf(room, size.width * 0.5f / TAPE_ASPECT)
                 height = h
                 width = h * TAPE_ASPECT
-                left = -width * PORTRAIT_LEFT_BLEED
-                top = -height * PORTRAIT_TOP_BLEED
+                left = (size.width - width) / 2f
             }
         }
     }
@@ -198,7 +199,8 @@ private class ReelAngles {
     var right by mutableFloatStateOf(0f)
 }
 
-private val tapeBrown = Color(0xFF2B2119)
+private val tapeBrown = Color(0xFF6A4A34)
+private val tapeRing = Color(0xFF3A281C)
 private val hubLight = Color(0xFFDCDCE0)
 private val hubDark = Color(0xFF101013)
 
@@ -221,6 +223,7 @@ internal fun CassetteTape(
     labelPlacement: ((LayoutCoordinates, () -> Float) -> Unit)?,
     coastOnPause: Boolean,
     coverAlpha: () -> Float,
+    mountTopInset: Int,
     maxDiscBottom: Float?,
     landscape: Boolean,
     dropElevation: () -> Float,
@@ -270,17 +273,17 @@ internal fun CassetteTape(
 
     BoxWithConstraints(modifier) {
         val geometry = with(density) {
-            CassetteGeometry(Size(maxWidth.toPx(), maxHeight.toPx()), landscape, maxDiscBottom, wholeTape)
+            CassetteGeometry(Size(maxWidth.toPx(), maxHeight.toPx()), mountTopInset, landscape, maxDiscBottom, wholeTape)
         }
         // Shadow under the tape: tight when seated, softer and lower while it is lifted.
         Box(Modifier.fillMaxSize().drawWithCache {
-            val g = CassetteGeometry(size, landscape, maxDiscBottom, wholeTape)
+            val g = CassetteGeometry(size, mountTopInset, landscape, maxDiscBottom, wholeTape)
             onDrawBehind {
                 val elev = dropElevation().coerceIn(0f, 1f)
-                val spread = g.width * (0.012f + 0.03f * elev)
+                val spread = g.width * (0.008f + 0.03f * elev)
                 drawRoundRect(
-                    Color.Black.copy(alpha = 0.55f - 0.2f * elev),
-                    topLeft = Offset(g.left - spread * 0.5f, g.top + g.height * (0.02f + 0.05f * elev)),
+                    Color.Black.copy(alpha = 0.45f - 0.15f * elev),
+                    topLeft = Offset(g.left - spread * 0.5f, g.top + g.height * (0.012f + 0.04f * elev)),
                     size = Size(g.width + spread, g.height + spread),
                     cornerRadius = CornerRadius(g.corner * 1.4f),
                 )
@@ -298,7 +301,7 @@ internal fun CassetteTape(
             },
         ) {
             Box(Modifier.fillMaxSize().drawWithCache {
-                val g = CassetteGeometry(size, landscape, maxDiscBottom, wholeTape)
+                val g = CassetteGeometry(size, mountTopInset, landscape, maxDiscBottom, wholeTape)
                 val sheen = Brush.linearGradient(
                     0f to Color.White.copy(alpha = 0.07f),
                     0.45f to Color.Transparent,
@@ -410,7 +413,14 @@ private fun DrawScope.drawReel(center: Offset, pack: Float, hub: Float, angle: F
     // Wound tape, with a faint edge so the pack reads as a disc of tape.
     if (pack > hub * 1.01f) {
         drawCircle(tapeBrown, pack, center)
-        drawCircle(Color.White.copy(alpha = 0.05f), pack, center, style = Stroke(pack * 0.02f))
+        // Faint winding rings between the hub and the edge of the pack.
+        val ring = Stroke(maxOf(1f, hub * 0.025f))
+        var r = hub * 1.25f
+        while (r < pack * 0.97f) {
+            drawCircle(tapeRing.copy(alpha = 0.55f), r, center, style = ring)
+            r += hub * 0.22f
+        }
+        drawCircle(Color.White.copy(alpha = 0.18f), pack, center, style = Stroke(pack * 0.02f))
     }
     // Hub with six drive teeth; the teeth make the turning visible.
     drawCircle(hubLight, hub, center)
@@ -444,6 +454,7 @@ internal fun CassetteScrubber(
     reduced: Boolean,
     modifier: Modifier,
     durationMs: Long,
+    mountTopInset: Int,
     maxDiscBottom: Float?,
     landscape: Boolean,
     recordLanded: Boolean,
@@ -463,17 +474,17 @@ internal fun CassetteScrubber(
     val gesture = Modifier.seekArtwork(
         shown, onScrub, onFinish, onCancel, claimDown = true,
         accepts = { bounds, down, tolerance, _ ->
-            CassetteGeometry(bounds, landscape, maxDiscBottom, wholeTape).window.inflate(tolerance).contains(down)
+            CassetteGeometry(bounds, mountTopInset, landscape, maxDiscBottom, wholeTape).window.inflate(tolerance).contains(down)
         },
         along = { _, _, delta -> abs(delta.x) >= abs(delta.y) },
         fraction = { bounds, down, current, initial ->
-            val g = CassetteGeometry(bounds, landscape, maxDiscBottom, wholeTape)
+            val g = CassetteGeometry(bounds, mountTopInset, landscape, maxDiscBottom, wholeTape)
             initial + (current.x - down.x) / (g.window.width * 2.2f).coerceAtLeast(1f)
         },
         onDragging = { seeking = it; onSeeking(it) },
     )
     Box(modifier.then(gesture).drawWithCache {
-        val g = CassetteGeometry(size, landscape, maxDiscBottom, wholeTape)
+        val g = CassetteGeometry(size, mountTopInset, landscape, maxDiscBottom, wholeTape)
         onDrawBehind {
             if (timeAlpha <= 0.01f || durationMs <= 0L) return@onDrawBehind
             val label = measurer.measure(formatTime((durationMs * shown()).toLong()), timeStyle)
