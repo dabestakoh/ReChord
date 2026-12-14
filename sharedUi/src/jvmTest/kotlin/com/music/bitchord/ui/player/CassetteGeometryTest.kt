@@ -59,25 +59,59 @@ class CassetteGeometryTest {
     }
 
     @Test
-    fun previewReelsSitSideBySideInsideTheirBounds() {
-        for (bounds in listOf(Size(240f, 240f), Size(320f, 180f), Size(180f, 360f))) {
-            val g = ReelsGeometry(bounds, wholeReels = true)
-            assertTrue((g.takeUp - g.supply).getDistance() >= g.radius * 2f)
-            assertTrue(g.supply.x - g.radius >= 0f && g.takeUp.x + g.radius <= bounds.width + 0.01f)
-            assertTrue(g.supply.y - g.radius >= 0f && g.supply.y + g.radius <= bounds.height + 0.01f)
+    fun wholeReelsApplyOnlyInLandscape() {
+        val portrait = ReelsGeometry(Size(393f, 851f), maxBottom = 560f, wholeReels = true, levelReels = true)
+        assertEquals(ReelLayout.PORTRAIT, portrait.layout)
+        assertTrue("Portrait keeps the original cropped reels", portrait.supply.x + portrait.radius > 393f)
+        assertTrue("Portrait keeps its single guide roller", !portrait.hasTransport)
+        assertEquals(ReelLayout.CROPPED, ReelsGeometry(Size(714f, 640f), landscape = true).layout)
+        assertEquals(ReelLayout.STAGGERED, ReelsGeometry(Size(714f, 640f), landscape = true, wholeReels = true).layout)
+        assertEquals(ReelLayout.LEVEL, ReelsGeometry(Size(714f, 640f), landscape = true, wholeReels = true, levelReels = true).layout)
+    }
+
+    @Test
+    fun wholeLandscapeReelsFitTheirStage() {
+        for (stage in listOf(Size(900f, 520f), Size(714f, 640f), Size(340f, 170f), Size(600f, 360f))) {
+            for (level in listOf(false, true)) {
+                val g = ReelsGeometry(stage, landscape = true, wholeReels = true, levelReels = level)
+                assertTrue("Clear gap between the reels", (g.takeUp - g.supply).getDistance() >= g.radius * 2.3f)
+                for (c in listOf(g.supply, g.takeUp)) {
+                    assertTrue("Whole reels stay inside the stage", c.x - g.radius >= -0.01f && c.x + g.radius <= stage.width + 0.01f)
+                    assertTrue("Whole reels stay inside the stage", c.y - g.radius >= -0.01f && c.y + g.radius <= stage.height + 0.01f)
+                }
+                if (level) assertEquals(g.supply.y, g.takeUp.y, 0.01f) else assertTrue("Staggered", g.takeUp.y > g.supply.y + g.radius * 0.5f)
+            }
         }
     }
 
     @Test
-    fun landscapeTapeRunsInAVBelowTheReels() {
-        val g = ReelsGeometry(Size(900f, 520f), landscape = true, wholeReels = true)
-        assertTrue("Clear gap between the reels", (g.takeUp - g.supply).getDistance() >= g.radius * 2.3f)
-        assertEquals((g.supply.x + g.takeUp.x) / 2f, g.guide.x, 0.01f)
-        assertTrue("Roller below the reels", g.guide.y > g.supply.y + g.radius * 0.5f)
-        assertTrue("Roller inside the stage", g.guide.y + g.guideRadius < 520f)
-        val a = tangentPoint(g.supply, g.supplyPack(0.5f), g.guide, g.tapeAwayFrom(supplyReel = true))
-        val b = tangentPoint(g.takeUp, g.takeUpPack(0.5f), g.guide, g.tapeAwayFrom(supplyReel = false))
-        assertTrue("Tape leaves both packs from underneath", a.y > g.supply.y && b.y > g.takeUp.y)
+    fun landscapeTransportClearsTheReelsAndStaysOnStage() {
+        for (stage in listOf(Size(900f, 520f), Size(714f, 640f), Size(600f, 360f))) {
+            for ((whole, level) in listOf(false to false, true to false, true to true)) {
+                val g = ReelsGeometry(stage, landscape = true, wholeReels = whole, levelReels = level)
+                assertTrue(g.hasTransport)
+                val parts = g.rollers.map { it to g.rollerRadius } +
+                    listOf(g.capstan!! to g.capstanRadius, g.pinch!! to g.pinchRadius, g.head!!.center to g.head!!.width / 2f)
+                for ((c, r) in parts) {
+                    for (reel in listOf(g.supply, g.takeUp)) {
+                        assertTrue("${g.layout}: deck part clears the reels", (c - reel).getDistance() - r > g.radius)
+                    }
+                    assertTrue("${g.layout}: deck part inside the stage", c.x - r >= 0f && c.x + r <= stage.width && c.y + r <= stage.height)
+                }
+                val head = g.head!!
+                assertTrue("Head sits between the first roller and the capstan", head.left > g.rollers.first().x && head.right < g.capstan!!.x)
+                assertEquals("The tape runs between capstan and pinch roller", g.capstan!!.y + g.capstanRadius, g.pinch!!.y - g.pinchRadius, 0.01f)
+            }
+        }
+    }
+
+    @Test
+    fun landscapeTapeLeavesBothPacksOnTheOutside() {
+        val g = ReelsGeometry(Size(900f, 520f), landscape = true, wholeReels = true, levelReels = true)
+        val a = tangentPoint(g.supply, g.supplyPack(0.5f), g.tapeNodes.first().center, g.takeUp)
+        val b = tangentPoint(g.takeUp, g.takeUpPack(0.5f), g.tapeNodes.last().center, g.supply)
+        assertTrue("Tape leaves the supply reel on its far side", a.x < g.supply.x)
+        assertTrue("Tape reaches the take-up reel on its far side", b.x > g.takeUp.x)
     }
 
     @Test
@@ -87,15 +121,7 @@ class CassetteGeometryTest {
             assertTrue("Reels must not overlap", (g.takeUp - g.supply).getDistance() >= g.radius * 2f)
             assertTrue("Supply reel runs off the left edge", g.supply.x - g.radius < 0f)
             assertTrue("Nothing crosses the stage's right edge", g.takeUp.x + g.radius <= stage.width)
-            assertTrue("Guide roller clears both reels", (g.guide - g.supply).getDistance() > g.radius && (g.guide - g.takeUp).getDistance() > g.radius)
         }
-    }
-
-    @Test
-    fun wholeReelsInPortraitStayAboveTheControls() {
-        val g = ReelsGeometry(Size(393f, 851f), maxBottom = 560f, wholeReels = true)
-        assertTrue(g.supply.x - g.radius >= 0f && g.takeUp.x + g.radius <= 393f)
-        assertTrue(g.supply.y - g.radius >= 0f && g.guide.y + g.guideRadius <= 560f)
     }
 
     @Test

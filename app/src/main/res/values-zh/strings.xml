@@ -1952,6 +1952,8 @@
     <string name="radio">电台</string>
     <string name="remove_from_queue">从播放队列中移除</string>
     <string name="cassette_appearance">磁带外观</string>
-    <string name="cassette_whole_reels">显示完整卷盘</string>
-    <string name="cassette_whole_reels_subtitle">并排显示两个完整卷盘，而不是被屏幕边缘裁切</string>
+    <string name="cassette_whole_reels">横向时显示完整卷盘</string>
+    <string name="cassette_whole_reels_subtitle">横向时显示两个完整卷盘，而不是被屏幕边缘裁切</string>
+    <string name="cassette_reels_level">卷盘并排对齐</string>
+    <string name="cassette_reels_level_subtitle">让完整卷盘水平并排，而不是错开摆放</string>
 </resources>
