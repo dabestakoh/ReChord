@@ -574,6 +574,11 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
             val previous = colors(if (prevColor == Color.Unspecified && !prevAnalysis.unavailable) currentTone else prevColor)
             val next = colors(if (nextColor == Color.Unspecified && !nextAnalysis.unavailable) currentTone else nextColor)
             onDrawBehind {
+                if (layout == NowPlayingLayout.CASSETTE) {
+                    // The Cassette reload decides when the new song's colour comes in.
+                    with(CassetteReloadBackdrop) { draw(currentTone) { colors(it) } }
+                    return@onDrawBehind
+                }
                 drawRect(current)
                 val offset = swipe.artworkOffset(song)
                 val toward = if (offset > 0f) previous else next
