@@ -801,7 +801,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                         if (current) shown else ({ 0f }),
                                                         { current && seekingArm },
                                                         Modifier.fillMaxSize().graphicsLayer {
-                                                            translationX = (slot + swipe.artworkOffset(song)) * landscapeVinylTravelPx
+                                                            translationX = (slot + if (layout == NowPlayingLayout.CASSETTE) 0f else swipe.artworkOffset(song)) * landscapeVinylTravelPx
                                                         },
                                                         albumKey = track.videoId,
                                                         labelPlacement = if (pane == PlayerPane.Main && current) ({ coordinates, angle ->
@@ -819,6 +819,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                             { swipe.neighborDropElevation(song) }
                                                         },
                                                         cassette = if (layout == NowPlayingLayout.CASSETTE) track else null,
+                                                        cassetteCurrent = current,
                                                     )
                                                 }
                                             }
@@ -1076,7 +1077,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                     if (current) shown else ({ 0f }),
                                                     { current && seekingArm },
                                                     Modifier.fillMaxSize().graphicsLayer {
-                                                        translationX = (slot + swipe.artworkOffset(song)) * size.width * artworkStride
+                                                        translationX = (slot + if (layout == NowPlayingLayout.CASSETTE) 0f else swipe.artworkOffset(song)) * size.width * artworkStride
                                                     },
                                                     albumKey = track.videoId,
                                                     labelPlacement = if (vinylMain && current) ({ coordinates, angle ->
@@ -1094,6 +1095,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                         { swipe.neighborDropElevation(song) }
                                                     },
                                                     cassette = if (layout == NowPlayingLayout.CASSETTE) track else null,
+                                                    cassetteCurrent = current,
                                                 )
                                             }
                                         }

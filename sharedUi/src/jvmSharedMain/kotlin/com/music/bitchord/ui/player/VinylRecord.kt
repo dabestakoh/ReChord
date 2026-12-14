@@ -317,11 +317,14 @@ internal fun VinylDisc(
     wholeDisc: Boolean = false,
     /** Set in the Cassette layout: draw this song's tape instead of a record. */
     cassette: com.music.bitchord.data.model.Song? = null,
+    /** In the Cassette layout: whether this is the playing song's reel set (it plays the reload). */
+    cassetteCurrent: Boolean = false,
 ) {
     if (cassette != null) {
         CassetteTape(
             cassette, artwork, trackKey, palette, spin, shown, seeking, modifier, labelPlacement,
             coastOnPause, coverAlpha, mountTopInset, maxDiscBottom, landscape, dropElevation, wholeDisc,
+            cassetteCurrent,
         )
         return
     }
