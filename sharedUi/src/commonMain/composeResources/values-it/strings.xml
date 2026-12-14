@@ -209,6 +209,7 @@
     <string name="layout_default">Predefinito</string>
     <string name="layout_vinyl">Vinile</string>
     <string name="layout_poster">Poster</string>
+    <string name="layout_cassette">Cassetta</string>
     <string name="apply_layout">Applica</string>
     <string name="video_mode">Modalità video</string>
     <string name="video_searching">Ricerca di un video musicale…</string>

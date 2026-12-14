@@ -209,6 +209,7 @@
     <string name="layout_default">ค่าเริ่มต้น</string>
     <string name="layout_vinyl">แผ่นเสียง</string>
     <string name="layout_poster">โปสเตอร์</string>
+    <string name="layout_cassette">เทปคาสเซ็ท</string>
     <string name="apply_layout">ใช้</string>
     <string name="video_mode">โหมดวิดีโอ</string>
     <string name="video_searching">กำลังค้นหามิวสิกวิดีโอ…</string>

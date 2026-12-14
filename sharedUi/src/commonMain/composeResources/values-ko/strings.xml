@@ -289,6 +289,7 @@
     <string name="layout_default">기본</string>
     <string name="layout_vinyl">바이닐</string>
     <string name="layout_poster">포스터</string>
+    <string name="layout_cassette">카세트</string>
     <string name="apply_layout">적용</string>
     <string name="video_mode">동영상 모드</string>
     <string name="video_searching">뮤직비디오 검색 중…</string>

@@ -209,6 +209,7 @@
     <string name="layout_default">默认</string>
     <string name="layout_vinyl">黑胶</string>
     <string name="layout_poster">海报</string>
+    <string name="layout_cassette">磁带</string>
     <string name="apply_layout">应用</string>
     <string name="video_mode">视频模式</string>
     <string name="video_searching">正在查找音乐视频…</string>

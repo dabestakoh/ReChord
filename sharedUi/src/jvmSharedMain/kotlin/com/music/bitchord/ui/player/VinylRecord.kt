@@ -315,7 +315,16 @@ internal fun VinylDisc(
     landscape: Boolean = false,
     dropElevation: () -> Float = { 0f },
     wholeDisc: Boolean = false,
+    /** Set in the Cassette layout: draw this song's tape instead of a record. */
+    cassette: com.music.bitchord.data.model.Song? = null,
 ) {
+    if (cassette != null) {
+        CassetteTape(
+            cassette, artwork, trackKey, palette, spin, shown, seeking, modifier, labelPlacement,
+            coastOnPause, coverAlpha, maxDiscBottom, landscape, dropElevation, wholeDisc,
+        )
+        return
+    }
     var rotation by remember(trackKey) { mutableFloatStateOf(lastRecordPhases[trackKey] ?: 0f) }
     val foreground = com.music.bitchord.ui.rememberIsForeground()
     val coverAngle: () -> Float = remember(trackKey) { { rotation } }
@@ -987,7 +996,16 @@ internal fun VinylTonearm(
     recordLanded: Boolean = true,
     onNeedleSeated: (Boolean) -> Unit = {},
     wholeDisc: Boolean = false,
+    /** Set in the Cassette layout: scrub across the tape window instead of drawing an arm. */
+    cassette: Boolean = false,
 ) {
+    if (cassette) {
+        CassetteScrubber(
+            shown, onScrub, onFinish, onCancel, onSeeking, reduced, modifier, durationMs, maxDiscBottom,
+            landscape, recordLanded, onNeedleSeated, wholeDisc,
+        )
+        return
+    }
     val measurer = rememberTextMeasurer()
     val timeStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
     var seeking by remember { mutableStateOf(false) }

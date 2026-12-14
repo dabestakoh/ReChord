@@ -209,6 +209,7 @@
     <string name="layout_default">Domyślny</string>
     <string name="layout_vinyl">Winyl</string>
     <string name="layout_poster">Plakat</string>
+    <string name="layout_cassette">Kaseta</string>
     <string name="apply_layout">Zastosuj</string>
     <string name="video_mode">Tryb wideo</string>
     <string name="video_searching">Szukanie teledysku…</string>

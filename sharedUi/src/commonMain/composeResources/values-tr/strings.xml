@@ -209,6 +209,7 @@
     <string name="layout_default">Varsayılan</string>
     <string name="layout_vinyl">Plak</string>
     <string name="layout_poster">Poster</string>
+    <string name="layout_cassette">Kaset</string>
     <string name="apply_layout">Uygula</string>
     <string name="video_mode">Video modu</string>
     <string name="video_searching">Müzik videosu aranıyor…</string>

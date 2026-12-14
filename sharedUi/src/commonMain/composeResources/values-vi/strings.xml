@@ -209,6 +209,7 @@
     <string name="layout_default">Mặc định</string>
     <string name="layout_vinyl">Đĩa vinyl</string>
     <string name="layout_poster">Áp phích</string>
+    <string name="layout_cassette">Băng cassette</string>
     <string name="apply_layout">Áp dụng</string>
     <string name="video_mode">Chế độ video</string>
     <string name="video_searching">Đang tìm video âm nhạc…</string>

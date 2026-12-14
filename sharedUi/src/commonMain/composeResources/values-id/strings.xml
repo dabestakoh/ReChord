@@ -209,6 +209,7 @@
     <string name="layout_default">Bawaan</string>
     <string name="layout_vinyl">Vinil</string>
     <string name="layout_poster">Poster</string>
+    <string name="layout_cassette">Kaset</string>
     <string name="apply_layout">Terapkan</string>
     <string name="video_mode">Mode video</string>
     <string name="video_searching">Mencari video musik…</string>

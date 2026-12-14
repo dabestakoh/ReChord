@@ -298,6 +298,7 @@
     <string name="layout_default">Default</string>
     <string name="layout_vinyl">Vinyl</string>
     <string name="layout_poster">Poster</string>
+    <string name="layout_cassette">Cassette</string>
     <string name="apply_layout">Apply</string>
     <string name="video_mode">Video mode</string>
     <string name="video_searching">Looking for a music video…</string>

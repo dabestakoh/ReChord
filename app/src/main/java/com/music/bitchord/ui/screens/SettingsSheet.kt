@@ -1535,6 +1535,7 @@ fun SettingsScreen(
                         NowPlayingLayout.DEFAULT to SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
                         NowPlayingLayout.VINYL to SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
                         NowPlayingLayout.POSTER to SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
+                        NowPlayingLayout.CASSETTE to SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
                     )) {
                         val label = stringResource(R.string.hide_volume_bar)
                         val skin = nowPlayingLayoutLabel(layout)
@@ -4227,6 +4228,7 @@ fun SettingsChoicePage(
                         NowPlayingLayout.DEFAULT -> defaultHide
                         NowPlayingLayout.VINYL -> vinylHide
                         NowPlayingLayout.POSTER -> posterHide
+                        NowPlayingLayout.CASSETTE -> vinylHide
                     }
                 }
                 NowPlayingLayoutPicker(
@@ -4267,6 +4269,7 @@ fun SettingsChoicePage(
                                     NowPlayingLayout.DEFAULT -> defaultHide = hidden
                                     NowPlayingLayout.VINYL -> vinylHide = hidden
                                     NowPlayingLayout.POSTER -> posterHide = hidden
+                                    NowPlayingLayout.CASSETTE -> vinylHide = hidden
                                 }
                             }
                             SettingsRow(

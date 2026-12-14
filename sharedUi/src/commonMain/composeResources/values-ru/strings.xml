@@ -209,6 +209,7 @@
     <string name="layout_default">По умолчанию</string>
     <string name="layout_vinyl">Винил</string>
     <string name="layout_poster">Постер</string>
+    <string name="layout_cassette">Кассета</string>
     <string name="apply_layout">Применить</string>
     <string name="video_mode">Режим видео</string>
     <string name="video_searching">Поиск клипа…</string>

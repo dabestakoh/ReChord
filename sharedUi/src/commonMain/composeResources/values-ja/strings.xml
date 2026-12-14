@@ -209,6 +209,7 @@
     <string name="layout_default">標準</string>
     <string name="layout_vinyl">レコード</string>
     <string name="layout_poster">ポスター</string>
+    <string name="layout_cassette">カセット</string>
     <string name="apply_layout">適用</string>
     <string name="video_mode">ビデオモード</string>
     <string name="video_searching">ミュージックビデオを検索中…</string>

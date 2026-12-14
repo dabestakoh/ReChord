@@ -209,6 +209,7 @@
     <string name="layout_default">ברירת מחדל</string>
     <string name="layout_vinyl">תקליט</string>
     <string name="layout_poster">כרזה</string>
+    <string name="layout_cassette">קלטת</string>
     <string name="apply_layout">החלה</string>
     <string name="video_mode">מצב וידאו</string>
     <string name="video_searching">מחפש קליפ…</string>
