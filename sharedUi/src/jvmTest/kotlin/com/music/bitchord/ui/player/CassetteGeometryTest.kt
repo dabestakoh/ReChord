@@ -64,6 +64,18 @@ class CassetteGeometryTest {
     }
 
     @Test
+    fun landscapeTapeRunsInAVBelowTheReels() {
+        val g = ReelsGeometry(Size(900f, 520f), landscape = true)
+        assertTrue("Clear gap between the reels", (g.takeUp - g.supply).getDistance() >= g.radius * 2.3f)
+        assertEquals((g.supply.x + g.takeUp.x) / 2f, g.guide.x, 0.01f)
+        assertTrue("Roller below the reels", g.guide.y > g.supply.y + g.radius * 0.5f)
+        assertTrue("Roller inside the stage", g.guide.y + g.guideRadius < 520f)
+        val a = tangentPoint(g.supply, g.supplyPack(0.5f), g.guide, g.tapeAwayFrom(supplyReel = true))
+        val b = tangentPoint(g.takeUp, g.takeUpPack(0.5f), g.guide, g.tapeAwayFrom(supplyReel = false))
+        assertTrue("Tape leaves both packs from underneath", a.y > g.supply.y && b.y > g.takeUp.y)
+    }
+
+    @Test
     fun onlyTheRingsAroundTheHubsTurnTheReels() {
         val g = ReelsGeometry(Size(393f, 851f), maxBottom = 560f)
         assertNull("The album art itself is not a grab point", g.reelAt(g.supply, 0f))

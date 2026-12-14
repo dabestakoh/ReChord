@@ -97,13 +97,17 @@ internal class ReelsGeometry(
     val supply: Offset
     val takeUp: Offset
 
+    /** True when the reels sit side by side (landscape and previews) rather than on a diagonal. */
+    val sideBySide: Boolean = landscape || wholeReels
+
     init {
-        if (landscape || wholeReels) {
-            val r = if (wholeReels) minOf(size.height * 0.40f, size.width * 0.215f)
-            else minOf(size.height * 0.44f, size.width * 0.23f)
+        if (sideBySide) {
+            // Side by side with a clear gap; the roller sits centred below, so the tape runs in a V.
+            val r = minOf(size.height * 0.33f, size.width * 0.195f)
             radius = r
-            supply = Offset(size.width / 2f - r * 1.08f, size.height / 2f)
-            takeUp = Offset(size.width / 2f + r * 1.08f, size.height / 2f)
+            val y = size.height / 2f - r * 0.24f
+            supply = Offset(size.width / 2f - r * 1.24f, y)
+            takeUp = Offset(size.width / 2f + r * 1.24f, y)
         } else {
             val w = size.width
             val bottom = (maxBottom?.takeIf { it > 0f } ?: (size.height * 0.62f)).coerceAtMost(size.height)
@@ -129,6 +133,7 @@ internal class ReelsGeometry(
 
     /** The roller the tape runs around between the reels: off the line joining them, toward the open corner. */
     val guide: Offset get() {
+        if (sideBySide) return Offset((supply.x + takeUp.x) / 2f, supply.y + radius * 1.22f)
         val d = takeUp - supply
         val len = d.getDistance().coerceAtLeast(1f)
         val mid = (supply + takeUp) / 2f
@@ -137,6 +142,16 @@ internal class ReelsGeometry(
         return mid + side * push
     }
     val guideRadius: Float get() = radius * 0.055f
+
+    /**
+     * The point the tape leaving the [supplyReel] (or take-up) reel bends away from: in a V it leaves
+     * each pack from underneath, on a diagonal from the far side of the other reel.
+     */
+    fun tapeAwayFrom(supplyReel: Boolean): Offset {
+        val own = if (supplyReel) supply else takeUp
+        if (sideBySide) return own - Offset(0f, radius * 4f)
+        return if (supplyReel) takeUp else supply
+    }
 
     fun supplyPack(progress: Float): Float = radius * reelPackFraction(progress)
     fun takeUpPack(progress: Float): Float = radius * reelPackFraction(1f - progress)
@@ -212,11 +227,28 @@ internal class ReloadBeats(t: Float) {
     val newAlpha: Float get() = (((into - 0f) * 3f)).coerceIn(0f, 1f)
 }
 
-/** Where the outgoing supply reel lifts off to: up and out past its own screen edge. */
-private fun oldSupplyAway(g: ReelsGeometry, width: Float) = Offset(g.supplySide * width * 0.30f, -width * 0.95f)
+// Side by side (landscape), the reels never cross the controls beside them: the old pair lifts straight
+// up and the new pair rises from below. On the diagonal they leave and arrive past their own edges.
 
-/** Where a new supply reel slides in from: beyond its own screen edge. */
-private fun newSupplyAway(g: ReelsGeometry, width: Float) = Offset(g.supplySide * width * NEW_FROM_X, width * NEW_FROM_Y)
+/** Where the outgoing supply reel lifts off to. */
+private fun oldSupplyAway(g: ReelsGeometry) =
+    if (g.sideBySide) Offset(0f, -g.size.height * 1.15f)
+    else Offset(g.supplySide * g.size.width * 0.30f, -g.size.width * 0.95f)
+
+/** Where the outgoing take-up reel lifts off to. */
+private fun oldTakeUpAway(g: ReelsGeometry) =
+    if (g.sideBySide) Offset(0f, -g.size.height * 1.15f)
+    else Offset(-g.supplySide * g.size.width * 0.80f, -g.size.width * 0.20f)
+
+/** Where a new supply reel slides in from. */
+private fun newSupplyAway(g: ReelsGeometry) =
+    if (g.sideBySide) Offset(0f, g.size.height * 1.15f)
+    else Offset(g.supplySide * g.size.width * NEW_FROM_X, g.size.width * NEW_FROM_Y)
+
+/** Where a new take-up reel slides in from. */
+private fun newTakeUpAway(g: ReelsGeometry) =
+    if (g.sideBySide) Offset(0f, g.size.height * 1.15f)
+    else Offset(-g.supplySide * g.size.width * NEW_FROM_X, g.size.width * 0.12f)
 
 private fun easeInOut(x: Float): Float = if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).let { it * it * it } / 2f
 
@@ -226,6 +258,45 @@ private fun easeOutBack(x: Float): Float {
     val c3 = c1 + 1f
     val y = x - 1f
     return 1f + c3 * y * y * y + c1 * y * y
+}
+
+/**
+ * Keeps the player's background in step with the Cassette reload: the old song's colour stays while the
+ * old reels are on the deck and fades to the new one as the new reels slide in.
+ */
+internal object CassetteReloadBackdrop {
+    private var lastTone: Color = Color.Unspecified
+    private var fromTone: Color = Color.Unspecified
+    private var active = false
+    private var blend by mutableFloatStateOf(1f)
+
+    fun begin() {
+        if (active || lastTone == Color.Unspecified) return
+        fromTone = lastTone
+        active = true
+        blend = 0f
+    }
+
+    fun update(into: Float) {
+        if (active) blend = into.coerceIn(0f, 1f)
+    }
+
+    fun end() {
+        active = false
+        blend = 1f
+    }
+
+    /** Draws the background for [tone], held at the outgoing song's colour while a reload plays. */
+    fun DrawScope.draw(tone: Color, brush: (Color) -> Brush) {
+        val b = blend
+        if (!active) {
+            lastTone = tone
+            drawRect(brush(tone))
+            return
+        }
+        drawRect(brush(fromTone))
+        if (b > 0f) drawRect(brush(tone), alpha = b)
+    }
 }
 
 /** The album art of the reel set last seen playing, so the next reload can lift it off the deck. */
@@ -360,8 +431,8 @@ private fun DrawScope.drawHubFittings(art: ReelArt, angle: Float) {
 /** The tape from the supply pack, round the guide roller, to the take-up pack; [threaded] of it shown. */
 private fun DrawScope.drawTapePath(g: ReelsGeometry, supplyPack: Float, takeUpPack: Float, threaded: Float) {
     if (threaded <= 0f) return
-    val a = tangentPoint(g.supply, supplyPack, g.guide, g.takeUp)
-    val b = tangentPoint(g.takeUp, takeUpPack, g.guide, g.supply)
+    val a = tangentPoint(g.supply, supplyPack, g.guide, g.tapeAwayFrom(supplyReel = true))
+    val b = tangentPoint(g.takeUp, takeUpPack, g.guide, g.tapeAwayFrom(supplyReel = false))
     val first = (g.guide - a).getDistance()
     val second = (b - g.guide).getDistance()
     var left = (first + second) * threaded.coerceIn(0f, 1f)
@@ -417,13 +488,18 @@ internal fun CassetteTape(
     val previousArtwork = remember(trackKey) { CassetteDeckMemory.artwork }
     val spinRate = remember(trackKey) { Animatable(if (spin) 1f else 0f) }
     // 1 while a reload is still to play, running down to 0 as it plays; 0 when the reels are seated.
-    val reload = remember(trackKey) { Animatable(if (current && dropElevation() > 0.3f) 1f else 0f) }
+    val reload = remember(trackKey) {
+        val starting = current && dropElevation() > 0.3f
+        if (starting) CassetteReloadBackdrop.begin()
+        Animatable(if (starting) 1f else 0f)
+    }
     val latestSeeking by rememberUpdatedState(seeking)
     val latestShown by rememberUpdatedState(shown)
     val latestElevation by rememberUpdatedState(dropElevation)
     val scrubbing by remember { derivedStateOf { latestSeeking() } }
     LaunchedEffect(current, trackKey) {
         if (current && (reload.value > 0f || latestElevation() > 0.3f)) {
+            CassetteReloadBackdrop.begin()
             reload.snapTo(1f)
             // A song change can stall the first frames while the new track loads; start the clock
             // only once frames flow again, so the whole reload is seen instead of jumping to its end.
@@ -434,7 +510,13 @@ internal fun CassetteTape(
                 smooth = if (now - last < 50_000_000L) smooth + 1 else 0
                 last = now
             }
-            reload.animateTo(0f, tween(RELOAD_MS, easing = LinearEasing))
+            try {
+                reload.animateTo(0f, tween(RELOAD_MS, easing = LinearEasing)) {
+                    CassetteReloadBackdrop.update(ReloadBeats(1f - value).into)
+                }
+            } finally {
+                CassetteReloadBackdrop.end()
+            }
         } else if (!current) {
             reload.snapTo(0f)
         }
@@ -477,16 +559,15 @@ internal fun CassetteTape(
         val geometry = with(density) {
             ReelsGeometry(Size(maxWidth.toPx(), maxHeight.toPx()), landscape, maxDiscBottom, wholeTape)
         }
-        val w = with(density) { maxWidth.toPx() }
         Box(Modifier.fillMaxSize().drawWithCache {
             val g = ReelsGeometry(size, landscape, maxDiscBottom, wholeTape)
             val supplyArt = ReelArt(g.supply, g.radius, tint, density.density)
             val takeUpArt = ReelArt(g.takeUp, g.radius, tint, density.density)
             // During a reload the old reels lift up and away; the new ones slide in from the sides.
-            val oldSupplyAway = oldSupplyAway(g, size.width)
-            val oldTakeUpAway = Offset(-g.supplySide * size.width * 0.80f, -size.width * 0.20f)
-            val supplyAway = newSupplyAway(g, size.width)
-            val takeUpAway = Offset(-g.supplySide * size.width * NEW_FROM_X, size.width * 0.12f)
+            val oldSupplyAway = oldSupplyAway(g)
+            val oldTakeUpAway = oldTakeUpAway(g)
+            val supplyAway = newSupplyAway(g)
+            val takeUpAway = newTakeUpAway(g)
             onDrawBehind {
                 val beats = ReloadBeats(1f - reload.value)
                 val progress = shown()
@@ -529,7 +610,7 @@ internal fun CassetteTape(
                         .requiredSize(art.width.toDp())
                         .graphicsLayer {
                             val o = ReloadBeats(1f - reload.value).out
-                            val away = oldSupplyAway(geometry, w)
+                            val away = oldSupplyAway(geometry)
                             translationX = away.x * o
                             translationY = away.y * o
                             scaleX = 1f - 0.08f * o
@@ -556,7 +637,7 @@ internal fun CassetteTape(
                         val beats = ReloadBeats(1f - reload.value)
                         val k = if (reload.value <= 0f) 1f else beats.into
                         val away = 1f - k
-                        val from = newSupplyAway(geometry, w)
+                        val from = newSupplyAway(geometry)
                         translationX = from.x * away
                         translationY = from.y * away
                         val s = 1f + 0.06f * away
@@ -573,8 +654,8 @@ internal fun CassetteTape(
         Box(Modifier.fillMaxSize().drawWithCache {
             val g = ReelsGeometry(size, landscape, maxDiscBottom, wholeTape)
             val supplyArt = ReelArt(g.supply, g.radius, tint, density.density)
-            val supplyAway = newSupplyAway(g, size.width)
-            val oldAway = oldSupplyAway(g, size.width)
+            val supplyAway = newSupplyAway(g)
+            val oldAway = oldSupplyAway(g)
             onDrawBehind {
                 val beats = ReloadBeats(1f - reload.value)
                 if (reload.value > 0f && beats.oldVisible && previousArtwork != null) {
