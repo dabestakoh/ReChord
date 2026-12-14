@@ -1850,4 +1850,7 @@
     <string name="drive_over_cellular">Sync over mobile data</string>
     <string name="drive_over_cellular_subtitle">When off, automatic syncs wait for Wi-Fi</string>
     <string name="radio">Radio</string>
+    <string name="cassette_appearance">Cassette appearance</string>
+    <string name="cassette_whole_reels">Show whole reels</string>
+    <string name="cassette_whole_reels_subtitle">Show both reels whole, side by side, instead of cropped by the screen edges</string>
 </resources>

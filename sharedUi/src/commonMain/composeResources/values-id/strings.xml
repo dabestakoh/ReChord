@@ -276,4 +276,15 @@
     <string name="autoplay_mode_discovery">Temukan</string>
     <string name="mixes_yours">Mix Anda</string>
     <string name="mixes_none">Belum ada mix. Terus dengarkan dan YouTube Music akan membuatkannya untuk Anda.</string>
+    <string name="cassette_reel_finish">Lapisan gulungan</string>
+    <string name="cassette_finish_aluminum">Aluminium sikat</string>
+    <string name="cassette_finish_black">Hitam anodisasi</string>
+    <string name="cassette_finish_gold">Emas sampanye</string>
+    <string name="cassette_finish_chrome">Krom mengilap</string>
+    <string name="cassette_finish_smoked">Bening berasap</string>
+    <string name="cassette_reel_color">Warna gulungan</string>
+    <string name="cassette_color_natural">Alami</string>
+    <string name="cassette_tape_color">Warna pita</string>
+    <string name="cassette_tape_brown">Cokelat klasik</string>
+    <string name="cassette_tape_black">Hitam pekat</string>
 </resources>

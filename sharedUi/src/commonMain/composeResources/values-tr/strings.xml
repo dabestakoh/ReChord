@@ -276,4 +276,15 @@
     <string name="autoplay_mode_discovery">Keşif</string>
     <string name="mixes_yours">Mikslerin</string>
     <string name="mixes_none">Henüz miks yok. Dinlemeye devam et, YouTube Music senin için miksler oluşturacak.</string>
+    <string name="cassette_reel_finish">Makara kaplaması</string>
+    <string name="cassette_finish_aluminum">Fırçalanmış alüminyum</string>
+    <string name="cassette_finish_black">Siyah eloksal</string>
+    <string name="cassette_finish_gold">Şampanya altın</string>
+    <string name="cassette_finish_chrome">Parlak krom</string>
+    <string name="cassette_finish_smoked">Füme şeffaf</string>
+    <string name="cassette_reel_color">Makara rengi</string>
+    <string name="cassette_color_natural">Doğal</string>
+    <string name="cassette_tape_color">Bant rengi</string>
+    <string name="cassette_tape_brown">Klasik kahverengi</string>
+    <string name="cassette_tape_black">Simsiyah</string>
 </resources>

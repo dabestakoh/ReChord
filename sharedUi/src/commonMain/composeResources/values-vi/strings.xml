@@ -276,4 +276,15 @@
     <string name="autoplay_mode_discovery">Khám phá</string>
     <string name="mixes_yours">Mix của bạn</string>
     <string name="mixes_none">Chưa có mix nào. Hãy tiếp tục nghe và YouTube Music sẽ tạo mix cho bạn.</string>
+    <string name="cassette_reel_finish">Lớp hoàn thiện cuộn</string>
+    <string name="cassette_finish_aluminum">Nhôm xước</string>
+    <string name="cassette_finish_black">Đen anod hóa</string>
+    <string name="cassette_finish_gold">Vàng sâm panh</string>
+    <string name="cassette_finish_chrome">Crôm bóng</string>
+    <string name="cassette_finish_smoked">Trong suốt khói</string>
+    <string name="cassette_reel_color">Màu cuộn băng</string>
+    <string name="cassette_color_natural">Tự nhiên</string>
+    <string name="cassette_tape_color">Màu băng từ</string>
+    <string name="cassette_tape_brown">Nâu cổ điển</string>
+    <string name="cassette_tape_black">Đen tuyền</string>
 </resources>

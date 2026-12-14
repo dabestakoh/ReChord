@@ -356,4 +356,15 @@
     <string name="autoplay_mode_discovery">새로운 곡</string>
     <string name="mixes_yours">내 믹스</string>
     <string name="mixes_none">아직 믹스가 없습니다. 계속 들으면 YouTube Music이 믹스를 만들어 드립니다.</string>
+    <string name="cassette_reel_finish">릴 마감</string>
+    <string name="cassette_finish_aluminum">브러시드 알루미늄</string>
+    <string name="cassette_finish_black">블랙 아노다이즈</string>
+    <string name="cassette_finish_gold">샴페인 골드</string>
+    <string name="cassette_finish_chrome">폴리시드 크롬</string>
+    <string name="cassette_finish_smoked">스모크 클리어</string>
+    <string name="cassette_reel_color">릴 색상</string>
+    <string name="cassette_color_natural">자연색</string>
+    <string name="cassette_tape_color">테이프 색상</string>
+    <string name="cassette_tape_brown">클래식 브라운</string>
+    <string name="cassette_tape_black">제트 블랙</string>
 </resources>

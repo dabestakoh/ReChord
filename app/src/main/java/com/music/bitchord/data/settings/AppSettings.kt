@@ -670,6 +670,7 @@ object AppSettings {
     val posterVisualizer = MutableStateFlow(false)
     val posterInteractiveLyrics = MutableStateFlow(true)
     val vinylLandscapeFullDisc = MutableStateFlow(false)
+    val cassetteWholeReels = MutableStateFlow(false)
     /** Per-song lyrics timing offsets in milliseconds, keyed by song videoId. */
     val perSongLyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
 
@@ -854,6 +855,11 @@ object AppSettings {
     val nowPlayingLayout = MutableStateFlow(NowPlayingLayout.DEFAULT)
     val lyricsStyle = MutableStateFlow(LyricsStyle.MOTION)
     val vinylAppearance = MutableStateFlow(VinylAppearance())
+    val cassetteAppearance = MutableStateFlow(CassetteAppearance())
+    private const val CASSETTE_REEL_FINISH = "cassette_reel_finish"
+    private const val CASSETTE_COLOR_MODE = "cassette_color_mode"
+    private const val CASSETTE_CUSTOM_COLOR = "cassette_custom_color"
+    private const val CASSETTE_TAPE_COLOR = "cassette_tape_color"
     private const val VINYL_COLOR_MODE = "vinyl_color_mode"
     private const val VINYL_FINISH = "vinyl_finish"
     private const val VINYL_CUSTOM_COLOR = "vinyl_custom_color"
@@ -1400,6 +1406,7 @@ object AppSettings {
         posterVisualizer.value = prefs.getBoolean(KEY_POSTER_VISUALIZER, false)
         posterInteractiveLyrics.value = prefs.getBoolean(KEY_POSTER_INTERACTIVE_LYRICS, true)
         vinylLandscapeFullDisc.value = prefs.getBoolean(KEY_VINYL_LANDSCAPE_FULL_DISC, false)
+        cassetteWholeReels.value = prefs.getBoolean(KEY_CASSETTE_WHOLE_REELS, false)
         perSongLyricsOffsets.value = parsePerSongOffsets(prefs.getString(KEY_PER_SONG_LYRICS_OFFSETS, null))
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
@@ -1481,6 +1488,16 @@ object AppSettings {
             finish = VinylFinish.entries.firstOrNull { it.name == vinylFinish } ?: defaultVinyl.finish,
             customColor = prefs.getInt(VINYL_CUSTOM_COLOR, defaultVinyl.customColor),
             secondaryColor = if (prefs.contains(VINYL_SECONDARY_COLOR)) prefs.getInt(VINYL_SECONDARY_COLOR, 0) else null,
+        )
+        val defaultCassette = CassetteAppearance()
+        val reelFinish = prefs.getString(CASSETTE_REEL_FINISH, null)
+        val reelColor = prefs.getString(CASSETTE_COLOR_MODE, null)
+        val tapeColor = prefs.getString(CASSETTE_TAPE_COLOR, null)
+        cassetteAppearance.value = CassetteAppearance(
+            finish = ReelFinish.entries.firstOrNull { it.name == reelFinish } ?: defaultCassette.finish,
+            colorMode = ReelColorMode.entries.firstOrNull { it.name == reelColor } ?: defaultCassette.colorMode,
+            customColor = prefs.getInt(CASSETTE_CUSTOM_COLOR, defaultCassette.customColor),
+            tape = TapeColor.entries.firstOrNull { it.name == tapeColor } ?: defaultCassette.tape,
         )
         val savedLyricsStyle = prefs.getString(KEY_LYRICS_STYLE, null)
         lyricsStyle.value = LyricsStyle.entries.firstOrNull { it.name == savedLyricsStyle && it != LyricsStyle.DEFAULT }
@@ -2404,6 +2421,23 @@ object AppSettings {
         if (posterInteractiveLyrics.value == enabled) return
         posterInteractiveLyrics.value = enabled
         prefs.edit().putBoolean(KEY_POSTER_INTERACTIVE_LYRICS, enabled).apply()
+    }
+
+    fun setCassetteWholeReels(enabled: Boolean) {
+        if (cassetteWholeReels.value == enabled) return
+        cassetteWholeReels.value = enabled
+        prefs.edit().putBoolean(KEY_CASSETTE_WHOLE_REELS, enabled).apply()
+    }
+
+    fun setCassetteAppearance(value: CassetteAppearance) {
+        if (cassetteAppearance.value == value) return
+        cassetteAppearance.value = value
+        prefs.edit()
+            .putString(CASSETTE_REEL_FINISH, value.finish.name)
+            .putString(CASSETTE_COLOR_MODE, value.colorMode.name)
+            .putInt(CASSETTE_CUSTOM_COLOR, value.customColor)
+            .putString(CASSETTE_TAPE_COLOR, value.tape.name)
+            .apply()
     }
 
     fun setVinylLandscapeFullDisc(enabled: Boolean) {
@@ -3449,6 +3483,7 @@ object AppSettings {
     private const val KEY_POSTER_VISUALIZER = "poster_visualizer"
     private const val KEY_POSTER_INTERACTIVE_LYRICS = "poster_interactive_lyrics"
     private const val KEY_VINYL_LANDSCAPE_FULL_DISC = "vinyl_landscape_full_disc"
+    private const val KEY_CASSETTE_WHOLE_REELS = "cassette_whole_reels"
     private const val KEY_PER_SONG_LYRICS_OFFSETS = "per_song_lyrics_offsets"
     private const val KEY_HIDE_STATUS_BAR_IN_PLAYER = "hide_status_bar_in_player"
     private const val KEY_HIDE_SONG_STATUS = "hide_song_status"

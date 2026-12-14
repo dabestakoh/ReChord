@@ -1911,4 +1911,7 @@
     <string name="drive_over_cellular">Sincronizza con dati mobili</string>
     <string name="drive_over_cellular_subtitle">Se disattivato, le sincronizzazioni automatiche attendono il Wi-Fi</string>
     <string name="radio">Radio</string>
+    <string name="cassette_appearance">Aspetto della cassetta</string>
+    <string name="cassette_whole_reels">Mostra bobine intere</string>
+    <string name="cassette_whole_reels_subtitle">Mostra entrambe le bobine intere affiancate, invece che tagliate dai bordi dello schermo</string>
 </resources>

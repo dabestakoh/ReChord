@@ -365,4 +365,15 @@
     <string name="autoplay_mode_discovery">Discovery</string>
     <string name="mixes_yours">Your Mixes</string>
     <string name="mixes_none">No mixes yet. Keep listening and YouTube Music will make some for you.</string>
+    <string name="cassette_reel_finish">Reel finish</string>
+    <string name="cassette_finish_aluminum">Brushed aluminum</string>
+    <string name="cassette_finish_black">Black anodized</string>
+    <string name="cassette_finish_gold">Champagne gold</string>
+    <string name="cassette_finish_chrome">Polished chrome</string>
+    <string name="cassette_finish_smoked">Smoked clear</string>
+    <string name="cassette_reel_color">Reel color</string>
+    <string name="cassette_color_natural">Natural</string>
+    <string name="cassette_tape_color">Tape color</string>
+    <string name="cassette_tape_brown">Classic brown</string>
+    <string name="cassette_tape_black">Jet black</string>
 </resources>

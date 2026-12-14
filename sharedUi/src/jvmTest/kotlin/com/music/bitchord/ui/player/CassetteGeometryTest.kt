@@ -2,6 +2,11 @@ package com.music.bitchord.ui.player
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import com.music.bitchord.data.settings.CassetteAppearance
+import com.music.bitchord.data.settings.ReelColorMode
+import com.music.bitchord.data.settings.ReelFinish
+import com.music.bitchord.data.settings.TapeColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -65,7 +70,7 @@ class CassetteGeometryTest {
 
     @Test
     fun landscapeTapeRunsInAVBelowTheReels() {
-        val g = ReelsGeometry(Size(900f, 520f), landscape = true)
+        val g = ReelsGeometry(Size(900f, 520f), landscape = true, wholeReels = true)
         assertTrue("Clear gap between the reels", (g.takeUp - g.supply).getDistance() >= g.radius * 2.3f)
         assertEquals((g.supply.x + g.takeUp.x) / 2f, g.guide.x, 0.01f)
         assertTrue("Roller below the reels", g.guide.y > g.supply.y + g.radius * 0.5f)
@@ -73,6 +78,36 @@ class CassetteGeometryTest {
         val a = tangentPoint(g.supply, g.supplyPack(0.5f), g.guide, g.tapeAwayFrom(supplyReel = true))
         val b = tangentPoint(g.takeUp, g.takeUpPack(0.5f), g.guide, g.tapeAwayFrom(supplyReel = false))
         assertTrue("Tape leaves both packs from underneath", a.y > g.supply.y && b.y > g.takeUp.y)
+    }
+
+    @Test
+    fun croppedLandscapeReelsStayOutOfTheControls() {
+        for (stage in listOf(Size(714f, 640f), Size(600f, 360f), Size(900f, 420f))) {
+            val g = ReelsGeometry(stage, landscape = true)
+            assertTrue("Reels must not overlap", (g.takeUp - g.supply).getDistance() >= g.radius * 2f)
+            assertTrue("Supply reel runs off the left edge", g.supply.x - g.radius < 0f)
+            assertTrue("Nothing crosses the stage's right edge", g.takeUp.x + g.radius <= stage.width)
+            assertTrue("Guide roller clears both reels", (g.guide - g.supply).getDistance() > g.radius && (g.guide - g.takeUp).getDistance() > g.radius)
+        }
+    }
+
+    @Test
+    fun wholeReelsInPortraitStayAboveTheControls() {
+        val g = ReelsGeometry(Size(393f, 851f), maxBottom = 560f, wholeReels = true)
+        assertTrue(g.supply.x - g.radius >= 0f && g.takeUp.x + g.radius <= 393f)
+        assertTrue(g.supply.y - g.radius >= 0f && g.guide.y + g.guideRadius <= 560f)
+    }
+
+    @Test
+    fun everyFinishAndTapeHasItsOwnLook() {
+        val looks = ReelFinish.entries.map { reelColors(CassetteAppearance(finish = it), Color.Red).mid }
+        assertEquals(looks.size, looks.distinct().size)
+        val brown = reelColors(CassetteAppearance(tape = TapeColor.BROWN), Color.Red).tapeMid
+        val black = reelColors(CassetteAppearance(tape = TapeColor.BLACK), Color.Red).tapeMid
+        assertTrue(brown != black)
+        val natural = reelColors(CassetteAppearance(), Color.Red).mid
+        val album = reelColors(CassetteAppearance(colorMode = ReelColorMode.ALBUM), Color.Red).mid
+        assertTrue("Album colour tints the reels", natural != album)
     }
 
     @Test
@@ -103,7 +138,7 @@ class CassetteGeometryTest {
         assertEquals(1f, end.out, 0.0001f)
         assertEquals(1f, end.into, 0.0001f)
         assertEquals(1f, end.thread, 0.0001f)
-        assertTrue("Old reels are mostly away before the tape is threaded", ReloadBeats(0.62f).out == 1f)
+        assertTrue("Old reels are gone before the new tape settles on the roller", ReloadBeats(0.52f).out == 1f)
     }
 
     @Test

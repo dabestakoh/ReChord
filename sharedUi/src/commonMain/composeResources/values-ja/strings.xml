@@ -276,4 +276,15 @@
     <string name="autoplay_mode_discovery">ディスカバリー</string>
     <string name="mixes_yours">あなたのミックス</string>
     <string name="mixes_none">まだミックスはありません。聴き続けると、YouTube Music があなた向けのミックスを作成します。</string>
+    <string name="cassette_reel_finish">リールの仕上げ</string>
+    <string name="cassette_finish_aluminum">ヘアラインアルミ</string>
+    <string name="cassette_finish_black">ブラックアルマイト</string>
+    <string name="cassette_finish_gold">シャンパンゴールド</string>
+    <string name="cassette_finish_chrome">ポリッシュクローム</string>
+    <string name="cassette_finish_smoked">スモーククリア</string>
+    <string name="cassette_reel_color">リールの色</string>
+    <string name="cassette_color_natural">ナチュラル</string>
+    <string name="cassette_tape_color">テープの色</string>
+    <string name="cassette_tape_brown">クラシックブラウン</string>
+    <string name="cassette_tape_black">ジェットブラック</string>
 </resources>

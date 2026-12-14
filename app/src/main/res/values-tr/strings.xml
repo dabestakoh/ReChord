@@ -1929,4 +1929,7 @@
     <string name="drive_over_cellular">Mobil veriyle eşitle</string>
     <string name="drive_over_cellular_subtitle">Kapalıyken otomatik eşitlemeler Wi-Fi\'ı bekler</string>
     <string name="radio">Radyo</string>
+    <string name="cassette_appearance">Kaset görünümü</string>
+    <string name="cassette_whole_reels">Makaraları tam göster</string>
+    <string name="cassette_whole_reels_subtitle">İki makarayı ekran kenarlarında kesilmeden, yan yana tam gösterir</string>
 </resources>

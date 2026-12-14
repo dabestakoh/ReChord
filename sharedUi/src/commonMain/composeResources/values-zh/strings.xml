@@ -276,4 +276,15 @@
     <string name="autoplay_mode_discovery">探索</string>
     <string name="mixes_yours">你的混音</string>
     <string name="mixes_none">暂无混音。继续收听，YouTube Music 会为你生成混音。</string>
+    <string name="cassette_reel_finish">卷盘质感</string>
+    <string name="cassette_finish_aluminum">拉丝铝</string>
+    <string name="cassette_finish_black">黑色阳极氧化</string>
+    <string name="cassette_finish_gold">香槟金</string>
+    <string name="cassette_finish_chrome">抛光铬</string>
+    <string name="cassette_finish_smoked">烟熏透明</string>
+    <string name="cassette_reel_color">卷盘颜色</string>
+    <string name="cassette_color_natural">原色</string>
+    <string name="cassette_tape_color">磁带颜色</string>
+    <string name="cassette_tape_brown">经典棕</string>
+    <string name="cassette_tape_black">乌黑</string>
 </resources>

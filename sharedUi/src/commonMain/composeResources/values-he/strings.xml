@@ -276,4 +276,15 @@
     <string name="autoplay_mode_discovery">גילוי</string>
     <string name="mixes_yours">המיקסים שלך</string>
     <string name="mixes_none">עדיין אין מיקסים. המשיכו להאזין ו-YouTube Music ייצור עבורכם מיקסים.</string>
+    <string name="cassette_reel_finish">גימור הסלילים</string>
+    <string name="cassette_finish_aluminum">אלומיניום מוברש</string>
+    <string name="cassette_finish_black">שחור מאולגן</string>
+    <string name="cassette_finish_gold">זהב שמפניה</string>
+    <string name="cassette_finish_chrome">כרום מבריק</string>
+    <string name="cassette_finish_smoked">שקוף מעושן</string>
+    <string name="cassette_reel_color">צבע הסלילים</string>
+    <string name="cassette_color_natural">טבעי</string>
+    <string name="cassette_tape_color">צבע הסרט</string>
+    <string name="cassette_tape_brown">חום קלאסי</string>
+    <string name="cassette_tape_black">שחור עמוק</string>
 </resources>

@@ -1945,4 +1945,7 @@
     <string name="drive_over_cellular">ซิงค์ผ่านอินเทอร์เน็ตมือถือ</string>
     <string name="drive_over_cellular_subtitle">เมื่อปิด การซิงค์อัตโนมัติจะรอ Wi-Fi</string>
     <string name="radio">วิทยุ</string>
+    <string name="cassette_appearance">รูปลักษณ์ของเทป</string>
+    <string name="cassette_whole_reels">แสดงม้วนเต็ม</string>
+    <string name="cassette_whole_reels_subtitle">แสดงม้วนทั้งสองแบบเต็มวางเคียงกัน แทนการถูกตัดที่ขอบจอ</string>
 </resources>

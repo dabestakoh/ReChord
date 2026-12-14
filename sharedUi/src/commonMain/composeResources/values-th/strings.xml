@@ -276,4 +276,15 @@
     <string name="autoplay_mode_discovery">ค้นพบใหม่</string>
     <string name="mixes_yours">มิกซ์ของคุณ</string>
     <string name="mixes_none">ยังไม่มีมิกซ์ ฟังต่อไปแล้ว YouTube Music จะสร้างมิกซ์ให้คุณ</string>
+    <string name="cassette_reel_finish">ผิวม้วนเทป</string>
+    <string name="cassette_finish_aluminum">อะลูมิเนียมขัดลาย</string>
+    <string name="cassette_finish_black">ดำอะโนไดซ์</string>
+    <string name="cassette_finish_gold">ทองแชมเปญ</string>
+    <string name="cassette_finish_chrome">โครเมียมขัดเงา</string>
+    <string name="cassette_finish_smoked">ใสแบบรมควัน</string>
+    <string name="cassette_reel_color">สีม้วนเทป</string>
+    <string name="cassette_color_natural">ธรรมชาติ</string>
+    <string name="cassette_tape_color">สีเนื้อเทป</string>
+    <string name="cassette_tape_brown">น้ำตาลคลาสสิก</string>
+    <string name="cassette_tape_black">ดำสนิท</string>
 </resources>

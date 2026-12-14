@@ -276,4 +276,15 @@
     <string name="autoplay_mode_discovery">Descoberta</string>
     <string name="mixes_yours">Seus mixes</string>
     <string name="mixes_none">Ainda não há mixes. Continue ouvindo e o YouTube Music criará alguns para você.</string>
+    <string name="cassette_reel_finish">Acabamento das bobinas</string>
+    <string name="cassette_finish_aluminum">Alumínio escovado</string>
+    <string name="cassette_finish_black">Preto anodizado</string>
+    <string name="cassette_finish_gold">Ouro champanhe</string>
+    <string name="cassette_finish_chrome">Cromo polido</string>
+    <string name="cassette_finish_smoked">Transparente fumê</string>
+    <string name="cassette_reel_color">Cor das bobinas</string>
+    <string name="cassette_color_natural">Natural</string>
+    <string name="cassette_tape_color">Cor da fita</string>
+    <string name="cassette_tape_brown">Marrom clássico</string>
+    <string name="cassette_tape_black">Preto azeviche</string>
 </resources>

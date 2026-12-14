@@ -276,4 +276,15 @@
     <string name="autoplay_mode_discovery">Odkrywanie</string>
     <string name="mixes_yours">Twoje miksy</string>
     <string name="mixes_none">Nie ma jeszcze miksów. Słuchaj dalej, a YouTube Music przygotuje je dla Ciebie.</string>
+    <string name="cassette_reel_finish">Wykończenie szpul</string>
+    <string name="cassette_finish_aluminum">Szczotkowane aluminium</string>
+    <string name="cassette_finish_black">Czarny anodowany</string>
+    <string name="cassette_finish_gold">Szampańskie złoto</string>
+    <string name="cassette_finish_chrome">Polerowany chrom</string>
+    <string name="cassette_finish_smoked">Przydymiony przezroczysty</string>
+    <string name="cassette_reel_color">Kolor szpul</string>
+    <string name="cassette_color_natural">Naturalny</string>
+    <string name="cassette_tape_color">Kolor taśmy</string>
+    <string name="cassette_tape_brown">Klasyczny brąz</string>
+    <string name="cassette_tape_black">Głęboka czerń</string>
 </resources>

@@ -276,4 +276,15 @@
     <string name="autoplay_mode_discovery">नया खोजें</string>
     <string name="mixes_yours">आपके मिक्स</string>
     <string name="mixes_none">अभी कोई मिक्स नहीं है। सुनते रहें, YouTube Music आपके लिए मिक्स बनाएगा।</string>
+    <string name="cassette_reel_finish">रील फ़िनिश</string>
+    <string name="cassette_finish_aluminum">ब्रश्ड एल्युमिनियम</string>
+    <string name="cassette_finish_black">काला एनोडाइज़्ड</string>
+    <string name="cassette_finish_gold">शैम्पेन गोल्ड</string>
+    <string name="cassette_finish_chrome">पॉलिश्ड क्रोम</string>
+    <string name="cassette_finish_smoked">धुँधला पारदर्शी</string>
+    <string name="cassette_reel_color">रील का रंग</string>
+    <string name="cassette_color_natural">प्राकृतिक</string>
+    <string name="cassette_tape_color">टेप का रंग</string>
+    <string name="cassette_tape_brown">क्लासिक भूरा</string>
+    <string name="cassette_tape_black">गहरा काला</string>
 </resources>

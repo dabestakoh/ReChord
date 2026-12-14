@@ -576,7 +576,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
             onDrawBehind {
                 if (layout == NowPlayingLayout.CASSETTE) {
                     // The Cassette reload decides when the new song's colour comes in.
-                    with(CassetteReloadBackdrop) { draw(currentTone) { colors(it) } }
+                    with(CassetteReloadBackdrop) { draw(currentTone, song.swipeIdentity) { colors(it) } }
                     return@onDrawBehind
                 }
                 drawRect(current)

@@ -1944,4 +1944,7 @@
     <string name="drive_over_cellular">Sincronizar con datos móviles</string>
     <string name="drive_over_cellular_subtitle">Si está desactivado, las sincronizaciones automáticas esperan al Wi-Fi</string>
     <string name="radio">Radio</string>
+    <string name="cassette_appearance">Apariencia del casete</string>
+    <string name="cassette_whole_reels">Mostrar bobinas completas</string>
+    <string name="cassette_whole_reels_subtitle">Muestra las dos bobinas completas, una al lado de la otra, en lugar de recortadas por los bordes de la pantalla</string>
 </resources>

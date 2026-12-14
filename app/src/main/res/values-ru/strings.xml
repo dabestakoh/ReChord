@@ -2024,4 +2024,7 @@
     <string name="drive_over_cellular">Синхронизировать по мобильной сети</string>
     <string name="drive_over_cellular_subtitle">Если выключено, автосинхронизация ждёт Wi-Fi</string>
     <string name="radio">Радио</string>
+    <string name="cassette_appearance">Вид кассеты</string>
+    <string name="cassette_whole_reels">Показывать катушки целиком</string>
+    <string name="cassette_whole_reels_subtitle">Показывать обе катушки целиком рядом, а не обрезанными краями экрана</string>
 </resources>

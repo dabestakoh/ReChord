@@ -1879,4 +1879,7 @@
     <string name="drive_over_cellular">Đồng bộ qua dữ liệu di động</string>
     <string name="drive_over_cellular_subtitle">Khi tắt, đồng bộ tự động sẽ chờ Wi-Fi</string>
     <string name="radio">Radio</string>
+    <string name="cassette_appearance">Giao diện băng cassette</string>
+    <string name="cassette_whole_reels">Hiện cuộn băng đầy đủ</string>
+    <string name="cassette_whole_reels_subtitle">Hiện cả hai cuộn băng đầy đủ cạnh nhau thay vì bị cắt ở mép màn hình</string>
 </resources>

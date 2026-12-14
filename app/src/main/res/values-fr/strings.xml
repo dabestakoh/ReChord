@@ -1973,4 +1973,7 @@
     <string name="drive_over_cellular">Synchroniser via les données mobiles</string>
     <string name="drive_over_cellular_subtitle">Désactivé, les synchronisations automatiques attendent le Wi-Fi</string>
     <string name="radio">Radio</string>
+    <string name="cassette_appearance">Apparence de la cassette</string>
+    <string name="cassette_whole_reels">Afficher les bobines entières</string>
+    <string name="cassette_whole_reels_subtitle">Affiche les deux bobines entières côte à côte, sans les rogner aux bords de l’écran</string>
 </resources>

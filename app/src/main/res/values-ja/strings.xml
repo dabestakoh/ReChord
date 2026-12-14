@@ -1940,4 +1940,7 @@
     <string name="drive_over_cellular">モバイルデータで同期</string>
     <string name="drive_over_cellular_subtitle">オフの場合、自動同期は Wi-Fi 接続を待ちます</string>
     <string name="radio">ラジオ</string>
+    <string name="cassette_appearance">カセットの外観</string>
+    <string name="cassette_whole_reels">リール全体を表示</string>
+    <string name="cassette_whole_reels_subtitle">画面の端で切らずに、2つのリール全体を横に並べて表示します</string>
 </resources>
