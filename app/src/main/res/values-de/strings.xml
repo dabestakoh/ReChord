@@ -1984,4 +1984,7 @@
     <string name="drive_over_cellular_subtitle">Wenn aus, warten automatische Synchronisierungen auf WLAN</string>
     <string name="radio">Radio</string>
     <string name="remove_from_queue">Aus der Warteschlange entfernen</string>
+    <string name="cassette_appearance">Kassetten-Darstellung</string>
+    <string name="cassette_whole_reels">Ganze Spulen zeigen</string>
+    <string name="cassette_whole_reels_subtitle">Beide Spulen ganz nebeneinander zeigen, statt sie am Bildschirmrand abzuschneiden</string>
 </resources>

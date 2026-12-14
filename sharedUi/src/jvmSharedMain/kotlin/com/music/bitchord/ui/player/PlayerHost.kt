@@ -15,6 +15,7 @@ import com.music.bitchord.data.settings.LastPlayerScreen
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.VinylAppearance
+import com.music.bitchord.data.settings.CassetteAppearance
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.SmartAnalysis
 import com.music.bitchord.data.settings.MixBlend
@@ -309,6 +310,9 @@ interface PlayerSettingsSource {
     val posterVisualizer: StateFlow<Boolean> get() = DefaultPosterVisualizer
     val posterInteractiveLyrics: StateFlow<Boolean> get() = DefaultTrue
     val vinylLandscapeFullDisc: StateFlow<Boolean> get() = DefaultVinylLandscapeFullDisc
+    val cassetteAppearance: StateFlow<CassetteAppearance> get() = DefaultCassetteAppearance
+    /** Cassette layout: both reels whole, side by side, instead of cropped by the screen edges. */
+    val cassetteWholeReels: StateFlow<Boolean> get() = DefaultFalse
     val playerTheme: StateFlow<PlayerTheme>
     val lyricsBlur: StateFlow<Boolean>
     val lyricsOffsetMs: StateFlow<Int>
@@ -374,6 +378,7 @@ private val DefaultLyricsStyle = MutableStateFlow(LyricsStyle.DEFAULT)
 private val DefaultVinylAppearance = MutableStateFlow(VinylAppearance())
 private val DefaultPosterVisualizer = MutableStateFlow(false)
 private val DefaultVinylLandscapeFullDisc = MutableStateFlow(false)
+private val DefaultCassetteAppearance = MutableStateFlow(CassetteAppearance())
 private val DefaultPerSongLyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
 private val DefaultLyricsAutoSync = MutableStateFlow<LyricsAutoSyncState>(LyricsAutoSyncState.Idle)
 private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = MutableStateFlow(AutoMixArtworkPreferences())

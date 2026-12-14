@@ -1951,4 +1951,7 @@
     <string name="drive_over_cellular_subtitle">Jika nonaktif, sinkronisasi otomatis menunggu Wi-Fi</string>
     <string name="radio">Radio</string>
     <string name="remove_from_queue">Hapus dari antrean</string>
+    <string name="cassette_appearance">Tampilan kaset</string>
+    <string name="cassette_whole_reels">Tampilkan gulungan utuh</string>
+    <string name="cassette_whole_reels_subtitle">Tampilkan kedua gulungan utuh berdampingan, bukan terpotong tepi layar</string>
 </resources>

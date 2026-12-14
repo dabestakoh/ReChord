@@ -1302,7 +1302,9 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     DEFAULT_LAYOUT_SETTINGS(R.string.now_playing_layout),
     VINYL_LAYOUT_SETTINGS(R.string.now_playing_layout),
     POSTER_LAYOUT_SETTINGS(R.string.now_playing_layout),
+    CASSETTE_LAYOUT_SETTINGS(R.string.now_playing_layout),
     VINYL_APPEARANCE(R.string.vinyl_appearance),
+    CASSETTE_APPEARANCE(R.string.cassette_appearance),
     LYRICS_STYLE(R.string.lyrics_style),
 }
 

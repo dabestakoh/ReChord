@@ -43,6 +43,22 @@ data class VinylAppearance(
     val secondaryColor: Int? = null,
 )
 
+/** The metal (or plastic) the Cassette layout's tape reels are made of. */
+enum class ReelFinish { ALUMINUM, BLACK, GOLD, CHROME, SMOKED }
+
+/** What colours the Cassette layout's reels: their own finish, the album art, or a picked colour. */
+enum class ReelColorMode { NATURAL, ALBUM, CUSTOM }
+
+/** The colour of the tape wound on the Cassette layout's reels. */
+enum class TapeColor { BROWN, BLACK }
+
+data class CassetteAppearance(
+    val finish: ReelFinish = ReelFinish.ALUMINUM,
+    val colorMode: ReelColorMode = ReelColorMode.NATURAL,
+    val customColor: Int = 0xFF33668D.toInt(),
+    val tape: TapeColor = TapeColor.BROWN,
+)
+
 enum class LyricsStyle(val rises: Boolean, val blooms: Boolean, val shimmers: Boolean) {
     DEFAULT(rises = true, blooms = true, shimmers = false),
     MOTION(rises = true, blooms = true, shimmers = false),

@@ -2042,4 +2042,7 @@
     <string name="drive_over_cellular_subtitle">Gdy wyłączone, automatyczne synchronizacje czekają na Wi-Fi</string>
     <string name="radio">Radio</string>
     <string name="remove_from_queue">Usuń z kolejki</string>
+    <string name="cassette_appearance">Wygląd kasety</string>
+    <string name="cassette_whole_reels">Pokaż całe szpule</string>
+    <string name="cassette_whole_reels_subtitle">Pokazuje obie szpule w całości obok siebie zamiast przyciętych przez krawędzie ekranu</string>
 </resources>

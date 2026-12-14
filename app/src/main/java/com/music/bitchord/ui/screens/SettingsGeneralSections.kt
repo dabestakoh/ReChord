@@ -496,6 +496,19 @@ internal fun SettingsAppearanceSection(
                             onClick = { onOpenChoice(SettingsChoiceKind.POSTER_LAYOUT_SETTINGS) },
                         )
                     }
+                    for ((title, page) in listOf(
+                        stringResource(R.string.cassette_appearance) to SettingsChoiceKind.CASSETTE_APPEARANCE,
+                        stringResource(R.string.cassette_whole_reels) to SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS,
+                    )) {
+                        row(title, "cassette", "tape", "reel", "reels", "finish", "whole") {
+                            SettingsRow(
+                                icon = SfIcons.Appearance,
+                                title = title,
+                                subtitle = nowPlayingLayoutLabel(NowPlayingLayout.CASSETTE),
+                                onClick = { onOpenChoice(page) },
+                            )
+                        }
+                    }
                     val posterInteractiveLyricsTitle = stringResource(R.string.poster_interactive_lyrics)
                     row(posterInteractiveLyricsTitle, "poster", "interactive", "lyrics", "animated", "spotlight") {
                         SettingsRow(
@@ -509,7 +522,7 @@ internal fun SettingsAppearanceSection(
                         NowPlayingLayout.DEFAULT to SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
                         NowPlayingLayout.VINYL to SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
                         NowPlayingLayout.POSTER to SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
-                        NowPlayingLayout.CASSETTE to SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
+                        NowPlayingLayout.CASSETTE to SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS,
                     )) {
                         val label = stringResource(R.string.hide_volume_bar)
                         val skin = nowPlayingLayoutLabel(layout)

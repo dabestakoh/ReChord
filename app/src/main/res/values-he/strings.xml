@@ -1989,4 +1989,7 @@
     <string name="drive_over_cellular_subtitle">כשכבוי, סנכרונים אוטומטיים ממתינים ל-Wi-Fi</string>
     <string name="radio">רדיו</string>
     <string name="remove_from_queue">הסר מהתור</string>
+    <string name="cassette_appearance">מראה הקלטת</string>
+    <string name="cassette_whole_reels">הצגת סלילים שלמים</string>
+    <string name="cassette_whole_reels_subtitle">הצגת שני הסלילים במלואם זה לצד זה, במקום חיתוך בקצוות המסך</string>
 </resources>
