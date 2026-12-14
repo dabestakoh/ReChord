@@ -88,6 +88,12 @@ private const val MAX_RELOAD_STEP_MS = 34f
 
 // Where a new supply reel slides in from, as shares of the stage width (the take-up mirrors it).
 private const val NEW_FROM_X = 0.85f
+
+/** Reload time at which the old title has faded out (the old reels have left) and the new one starts in. */
+private const val CAPTION_SWAP = 0.28f
+
+/** Share of the reload the new title takes to fade in, matching the new reels' arrival. */
+private const val CAPTION_FADE_IN = 0.3f
 private const val NEW_FROM_Y = 0.08f
 
 /** How the Cassette layout's two reels are placed. */
@@ -345,8 +351,9 @@ private fun easeOutBack(x: Float): Float {
 }
 
 /**
- * Keeps the player's background in step with the Cassette reload: the old song's colour stays while the
- * old reels are on the deck and fades to the new one as the new reels slide in.
+ * Keeps the player's background and song title in step with the Cassette reload: the old song's colour
+ * and title stay while the old reels are on the deck (including while the new song loads), the title
+ * fades as those reels leave, and the new colour and title come in as the new reels slide in.
  */
 internal object CassetteReloadBackdrop {
     private var lastTone: Color = Color.Unspecified
@@ -354,23 +361,72 @@ internal object CassetteReloadBackdrop {
     private var active = false
     private var blend by mutableFloatStateOf(1f)
 
-    /** The song whose reels are seated on the deck; only its colour is remembered for the next reload. */
+    /** How far the running reload has got (0 to 1); -1 when none is playing. */
+    private var reloadT by mutableFloatStateOf(-1f)
+
+    /** True once the running reload has passed the point where the new song's title takes over. */
+    private var captionSwapped by mutableStateOf(false)
+
+    /** The song whose reels are seated on the deck; only its colour and title are held for the next reload. */
     var seatedKey by mutableStateOf<String?>(null)
+        private set
+    private var seatedSong by mutableStateOf<Song?>(null)
+
+    /** Records [song] (keyed [key]) as the one whose reels now sit on the deck. */
+    fun seat(key: String, song: Song) {
+        if (seatedKey != key) seatedKey = key
+        if (seatedSong != song) seatedSong = song
+    }
 
     fun begin() {
+        reloadT = 0f
+        captionSwapped = false
         if (active || lastTone == Color.Unspecified) return
         fromTone = lastTone
         active = true
         blend = 0f
     }
 
-    fun update(into: Float) {
+    fun update(t: Float, into: Float) {
+        reloadT = t
+        if (t >= CAPTION_SWAP && !captionSwapped) captionSwapped = true
         if (active) blend = into.coerceIn(0f, 1f)
     }
 
     fun end() {
         active = false
         blend = 1f
+        reloadT = -1f
+        captionSwapped = false
+    }
+
+    /** The song whose title and artist to show for [current]: the seated one until the reload swaps them. */
+    fun captionSong(current: Song, cassette: Boolean): Song {
+        if (!cassette) return current
+        val held = seatedSong ?: return current
+        if (seatedKey == current.swipeIdentity || captionSwapped) return current
+        return held
+    }
+
+    /**
+     * Opacity of the line under the title (the lyrics preview), which always belongs to the current
+     * song [key]: hidden while the seated song's title is still held, so the two never mismatch.
+     */
+    fun lineAlpha(key: String, cassette: Boolean): Float =
+        if (!cassette || seatedSong == null || key == seatedKey || captionSwapped) 1f else 0f
+
+    /**
+     * Opacity of the title for [key] (the current song): the held title fades as the old reels leave,
+     * and the new one fades in as the new reels arrive.
+     */
+    fun captionAlpha(key: String, cassette: Boolean): Float {
+        if (!cassette || seatedSong == null || key == seatedKey) return 1f
+        val t = reloadT
+        return when {
+            t < 0f -> 1f
+            t < CAPTION_SWAP -> 1f - ReloadBeats(t).out
+            else -> ((t - CAPTION_SWAP) / CAPTION_FADE_IN).coerceIn(0f, 1f)
+        }
     }
 
     /**
@@ -761,8 +817,10 @@ internal fun CassetteTape(
                     previous = now
                     t = (t + stepMs / RELOAD_MS).coerceAtMost(1f)
                     reload.snapTo(1f - t)
-                    CassetteReloadBackdrop.update(ReloadBeats(t).into)
+                    CassetteReloadBackdrop.update(t, ReloadBeats(t).into)
                 }
+                // Seat the new song before the reload ends, so its title shows without a frame of the old one.
+                CassetteReloadBackdrop.seat(trackKey, song)
             } finally {
                 CassetteReloadBackdrop.end()
             }
@@ -773,7 +831,7 @@ internal fun CassetteTape(
     val seated = reload.value <= 0f
     if (current && seated) SideEffect {
         CassetteDeckMemory.artwork = artwork
-        CassetteReloadBackdrop.seatedKey = trackKey
+        CassetteReloadBackdrop.seat(trackKey, song)
     }
     LaunchedEffect(spin, coastOnPause, foreground, trackKey, seated) {
         when {

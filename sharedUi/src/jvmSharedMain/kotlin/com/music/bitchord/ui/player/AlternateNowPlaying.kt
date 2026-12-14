@@ -521,7 +521,9 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
         controlsLocked, onBlockedControl,
     )
     val textOpacity: () -> Float = {
-        (1f - abs(swipe.artworkOffset(song)) * 3.5f).coerceIn(0f, 1f)
+        // Cassette's reels don't slide with a swipe, so its text follows the reel reload instead.
+        if (layout == NowPlayingLayout.CASSETTE) CassetteReloadBackdrop.captionAlpha(song.swipeIdentity, cassette = true)
+        else (1f - abs(swipe.artworkOffset(song)) * 3.5f).coerceIn(0f, 1f)
     }
     val tracks = remember(song, previousSong, nextSong) {
         listOfNotNull(previousSong?.let { -1 to it }, 0 to song, nextSong?.let { 1 to it })
@@ -925,7 +927,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                     .onGloballyPositioned { creditsTitleCoords = it }
                                                                     .graphicsLayer { alpha = textOpacity() },
                                                             ) {
-                                                                PlayerLayoutCredits(song, onOpenAlbum, onOpenArtist)
+                                                                PlayerLayoutCredits(CassetteReloadBackdrop.captionSong(song, layout == NowPlayingLayout.CASSETTE), onOpenAlbum, onOpenArtist)
                                                             }
                                                             if (playbackOrigin != null) {
                                                                 PlaybackOriginCaption(
@@ -967,7 +969,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                 Box(
                                                                     Modifier
                                                                         .fillMaxWidth()
-                                                                        .graphicsLayer { alpha = textOpacity() },
+                                                                        .graphicsLayer { alpha = textOpacity() * CassetteReloadBackdrop.lineAlpha(song.swipeIdentity, layout == NowPlayingLayout.CASSETTE) },
                                                                     contentAlignment = Alignment.CenterStart,
                                                                 ) {
                                                                     if (active) key(song.swipeIdentity) { lyrics() }
@@ -987,7 +989,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                     .weight(1f)
                                                                     .clipToBounds()
                                                                     .graphicsLayer {
-                                                                        alpha = textOpacity()
+                                                                        alpha = textOpacity() * CassetteReloadBackdrop.lineAlpha(song.swipeIdentity, layout == NowPlayingLayout.CASSETTE)
                                                                         val maxShift = if (narrowLandscape) 6.dp else 10.dp
                                                                         translationX = posterSidewaysSeekExpand * maxShift.toPx()
                                                                     },
@@ -1304,7 +1306,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                             .fillMaxWidth()
                                                             .onGloballyPositioned { creditsTitleCoords = it },
                                                     ) {
-                                                        PlayerLayoutCredits(song, onOpenAlbum, onOpenArtist)
+                                                        PlayerLayoutCredits(CassetteReloadBackdrop.captionSong(song, layout == NowPlayingLayout.CASSETTE), onOpenAlbum, onOpenArtist)
                                                     }
                                                     Row(
                                                         Modifier.fillMaxWidth(),
@@ -1347,7 +1349,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                     alpha = if (pane == PlayerPane.Main) textOpacity() else 1f
                                                                 },
                                                         ) {
-                                                            PlayerLayoutCredits(song, onOpenAlbum, onOpenArtist)
+                                                            PlayerLayoutCredits(CassetteReloadBackdrop.captionSong(song, layout == NowPlayingLayout.CASSETTE), onOpenAlbum, onOpenArtist)
                                                         }
                                                         if (playbackOrigin != null && pane == PlayerPane.Main) {
                                                             PlaybackOriginCaption(
@@ -1358,7 +1360,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                             // Reserve the same placement for the credits across all three panes.
                                                             Box(
                                                                 Modifier.fillMaxWidth().height(32.dp).clipToBounds().graphicsLayer {
-                                                                    alpha = textOpacity()
+                                                                    alpha = textOpacity() * CassetteReloadBackdrop.lineAlpha(song.swipeIdentity, layout == NowPlayingLayout.CASSETTE)
                                                                 },
                                                                 contentAlignment = Alignment.CenterStart,
                                                             ) {
