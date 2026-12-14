@@ -509,6 +509,7 @@ internal fun SettingsAppearanceSection(
                         NowPlayingLayout.DEFAULT to SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
                         NowPlayingLayout.VINYL to SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
                         NowPlayingLayout.POSTER to SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
+                        NowPlayingLayout.CASSETTE to SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
                     )) {
                         val label = stringResource(R.string.hide_volume_bar)
                         val skin = nowPlayingLayoutLabel(layout)

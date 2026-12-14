@@ -27,7 +27,7 @@ enum class AudioQuality(
     ;
 }
 
-enum class NowPlayingLayout { DEFAULT, VINYL, POSTER }
+enum class NowPlayingLayout { DEFAULT, VINYL, POSTER, CASSETTE }
 
 enum class VinylColorMode { BLACK, ALBUM, CUSTOM }
 

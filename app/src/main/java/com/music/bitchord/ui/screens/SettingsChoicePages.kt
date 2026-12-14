@@ -630,6 +630,7 @@ fun SettingsChoicePage(
                         NowPlayingLayout.DEFAULT -> defaultHide
                         NowPlayingLayout.VINYL -> vinylHide
                         NowPlayingLayout.POSTER -> posterHide
+                        NowPlayingLayout.CASSETTE -> vinylHide
                     }
                 }
                 NowPlayingLayoutPicker(
@@ -670,6 +671,7 @@ fun SettingsChoicePage(
                                     NowPlayingLayout.DEFAULT -> defaultHide = hidden
                                     NowPlayingLayout.VINYL -> vinylHide = hidden
                                     NowPlayingLayout.POSTER -> posterHide = hidden
+                                    NowPlayingLayout.CASSETTE -> vinylHide = hidden
                                 }
                             }
                             SettingsRow(
