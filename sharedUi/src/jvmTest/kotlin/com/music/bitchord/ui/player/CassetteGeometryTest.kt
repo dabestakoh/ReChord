@@ -37,11 +37,11 @@ class CassetteGeometryTest {
     }
 
     @Test
-    fun portraitTapeBleedsOffTheEdgesButKeepsReelsAndLabelOnScreen() {
+    fun portraitTapeBleedsOffTheSidesButKeepsItsLabelUnderTheStatusBar() {
         for ((width, height) in listOf(393f to 851f, 360f to 640f)) {
-            val g = CassetteGeometry(Size(width, height))
+            val g = CassetteGeometry(Size(width, height), mountTopInset = 40)
             assertTrue("Tape runs off the left edge", g.left < 0f)
-            assertTrue("Tape runs off the top edge", g.top < 0f)
+            assertTrue("Label starts below the status bar", g.label.top > 40f)
             assertTrue("Tape runs off the right edge", g.left + g.width > width)
             assertTrue("Both reels are on screen", g.leftReel.x > 0f && g.rightReel.x < width)
             assertTrue("Album art starts on screen", g.art.left >= 0f)
@@ -51,8 +51,9 @@ class CassetteGeometryTest {
 
     @Test
     fun portraitTapeRespectsTheControlsBelowIt() {
-        val g = CassetteGeometry(Size(393f, 851f), maxBottom = 300f)
-        assertTrue("Tape ends above the controls", g.top + g.height <= 300.01f)
+        val g = CassetteGeometry(Size(393f, 851f), mountTopInset = 40, maxBottom = 400f)
+        assertTrue("Tape ends above the controls", g.top + g.height <= 400.01f)
+        assertTrue("Tape still runs edge to edge", g.width >= 393f)
     }
 
     @Test
