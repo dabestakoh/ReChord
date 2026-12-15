@@ -127,9 +127,11 @@ android {
 
     signingConfigs {
         // One persistent debug certificate for repeatable ARM64 Preview APK updates.
-        if (providers.gradleProperty("bitchordArm64Only").orNull == "true") {
+        // Only CI has it, and checks it there; a local build keeps its own debug key.
+        val previewStore = rootProject.file("ci-debug.keystore")
+        if (providers.gradleProperty("bitchordArm64Only").orNull == "true" && previewStore.exists()) {
             getByName("debug") {
-                storeFile = rootProject.file("ci-debug.keystore")
+                storeFile = previewStore
                 storePassword = "android"
                 keyAlias = "androiddebugkey"
                 keyPassword = "android"
