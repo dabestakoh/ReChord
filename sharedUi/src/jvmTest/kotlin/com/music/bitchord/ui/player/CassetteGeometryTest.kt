@@ -98,17 +98,47 @@ class CassetteGeometryTest {
                 val g = ReelsGeometry(stage, landscape = true, wholeReels = whole, levelReels = level)
                 assertTrue(g.hasTransport)
                 val parts = g.rollers.map { it to g.rollerRadius } +
-                    listOf(g.capstan!! to g.capstanRadius, g.pinch!! to g.pinchRadius, g.head!!.center to g.head!!.width / 2f)
+                    listOf(g.capstan!! to g.capstanRadius, g.pinch!! to g.pinchRadius)
                 for ((c, r) in parts) {
                     for (reel in listOf(g.supply, g.takeUp)) {
                         assertTrue("${g.layout}: deck part clears the reels", (c - reel).getDistance() - r > g.radius)
                     }
                     assertTrue("${g.layout}: deck part inside the stage", c.x - r >= 0f && c.x + r <= stage.width && c.y + r <= stage.height)
                 }
-                val head = g.head!!
-                assertTrue("Head sits between the first roller and the capstan", head.left > g.rollers.first().x && head.right < g.capstan!!.x)
                 assertEquals("The tape runs between capstan and pinch roller", g.capstan!!.y + g.capstanRadius, g.pinch!!.y - g.pinchRadius, 0.01f)
             }
+        }
+    }
+
+    @Test
+    fun headPadShieldAndSensorFitOnTheTapesRun() {
+        val layouts = listOf(Size(393f, 851f) to 560f, Size(360f, 640f) to 380f, Size(393f, 851f) to null)
+            .map { (size, bottom) -> size to ReelsGeometry(size, maxBottom = bottom) } +
+            listOf(Size(900f, 520f), Size(714f, 640f), Size(600f, 360f)).flatMap { stage ->
+                listOf(false to false, true to false, true to true).map { (whole, level) ->
+                    stage to ReelsGeometry(stage, landscape = true, wholeReels = whole, levelReels = level)
+                }
+            }
+        for ((stage, g) in layouts) {
+            val length = (g.run.to - g.run.from).getDistance()
+            val u = g.partUnit
+            // Half width along the tape, reach on the head's side, reach on the pad's side.
+            val parts = listOf(Triple(g.headAlong, 0.175f, 0.17f to 0.145f), Triple(g.sensorAlong, 0.07f, 0.14f to 0.1f))
+            for ((along, half, reach) in parts) {
+                for (end in listOf(-half, half)) for (across in listOf(-reach.first, reach.second)) {
+                    val p = g.run.at(along + end * u / length, across * u)
+                    for (reel in listOf(g.supply, g.takeUp)) {
+                        assertTrue("${g.layout} $stage: part clears the reels", (p - reel).getDistance() > g.radius)
+                    }
+                    assertTrue("${g.layout} $stage: part on screen", p.x >= 0f && p.y >= 0f && p.x <= stage.width && p.y <= stage.height)
+                }
+            }
+            val sensorEnd = g.sensorAlong * length + 0.07f * u
+            assertTrue("Sensor clears the first roller", g.sensorAlong * length - 0.07f * u > g.rollerRadius * 0.9f)
+            assertTrue("Sensor comes before the head", sensorEnd < g.headAlong * length - 0.175f * u)
+            val next = if (g.hasTransport) g.pinchRadius else g.guideRadius
+            assertTrue("Shield clears the next roller", g.headAlong * length + 0.175f * u < length - next)
+            assertTrue(g.sensorShare > 0f && g.sensorShare < 1f)
         }
     }
 
