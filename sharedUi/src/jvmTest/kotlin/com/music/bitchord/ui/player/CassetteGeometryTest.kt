@@ -249,6 +249,14 @@ class CassetteGeometryTest {
     }
 
     @Test
+    fun aBigCoverLeavesItsReelUnnoticed() {
+        assertEquals("The real reel shows while the player is only pulled down a little", 0f, flyingReelCoverAlpha(0.8f), 0f)
+        assertEquals("The flying cover is solid by the time it moves", 1f, flyingReelCoverAlpha(REEL_COVER_LANDS), 0f)
+        assertEquals("It leaves cut like the reel's cover", 1f, flyingReelCoverHoles(1f), 0f)
+        assertEquals("It reaches the mini player whole", 0f, flyingReelCoverHoles(0f), 0f)
+    }
+
+    @Test
     fun aTouchTurnsTheReelItLandsOn() {
         val g = ReelsGeometry(Size(393f, 851f), maxBottom = 560f)
         for (reel in listOf(g.supply, g.takeUp)) {
