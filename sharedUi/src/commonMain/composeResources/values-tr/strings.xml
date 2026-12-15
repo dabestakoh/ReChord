@@ -284,6 +284,10 @@
     <string name="cassette_finish_smoked">Füme şeffaf</string>
     <string name="cassette_reel_color">Makara rengi</string>
     <string name="cassette_color_natural">Doğal</string>
+    <string name="cassette_album_cover">Albüm kapağı</string>
+    <string name="cassette_cover_center">Orta</string>
+    <string name="cassette_cover_whole_reel">Tüm makara</string>
+    <string name="cassette_cover_full">Tam kapak</string>
     <string name="cassette_tape_color">Bant rengi</string>
     <string name="cassette_tape_brown">Klasik kahverengi</string>
     <string name="cassette_tape_black">Simsiyah</string>

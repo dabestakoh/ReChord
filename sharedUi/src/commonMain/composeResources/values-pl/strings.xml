@@ -284,6 +284,10 @@
     <string name="cassette_finish_smoked">Przydymiony przezroczysty</string>
     <string name="cassette_reel_color">Kolor szpul</string>
     <string name="cassette_color_natural">Naturalny</string>
+    <string name="cassette_album_cover">Okładka albumu</string>
+    <string name="cassette_cover_center">Środek</string>
+    <string name="cassette_cover_whole_reel">Cała szpula</string>
+    <string name="cassette_cover_full">Pełna okładka</string>
     <string name="cassette_tape_color">Kolor taśmy</string>
     <string name="cassette_tape_brown">Klasyczny brąz</string>
     <string name="cassette_tape_black">Głęboka czerń</string>

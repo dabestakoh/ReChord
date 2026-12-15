@@ -284,6 +284,10 @@
     <string name="cassette_finish_smoked">スモーククリア</string>
     <string name="cassette_reel_color">リールの色</string>
     <string name="cassette_color_natural">ナチュラル</string>
+    <string name="cassette_album_cover">アルバムアート</string>
+    <string name="cassette_cover_center">中央</string>
+    <string name="cassette_cover_whole_reel">リール全体</string>
+    <string name="cassette_cover_full">全面カバー</string>
     <string name="cassette_tape_color">テープの色</string>
     <string name="cassette_tape_brown">クラシックブラウン</string>
     <string name="cassette_tape_black">ジェットブラック</string>

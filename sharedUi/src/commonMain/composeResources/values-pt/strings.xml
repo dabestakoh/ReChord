@@ -284,6 +284,10 @@
     <string name="cassette_finish_smoked">Transparente fumê</string>
     <string name="cassette_reel_color">Cor das bobinas</string>
     <string name="cassette_color_natural">Natural</string>
+    <string name="cassette_album_cover">Capa do álbum</string>
+    <string name="cassette_cover_center">Centro</string>
+    <string name="cassette_cover_whole_reel">Bobina inteira</string>
+    <string name="cassette_cover_full">Capa completa</string>
     <string name="cassette_tape_color">Cor da fita</string>
     <string name="cassette_tape_brown">Marrom clássico</string>
     <string name="cassette_tape_black">Preto azeviche</string>

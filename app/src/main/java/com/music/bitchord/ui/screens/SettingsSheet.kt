@@ -1528,7 +1528,7 @@ fun SettingsScreen(
                         stringResource(R.string.cassette_whole_reels) to SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS,
                         stringResource(R.string.cassette_reels_level) to SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS,
                     )) {
-                        row(title, "cassette", "tape", "reel", "reels", "finish", "whole") {
+                        row(title, "cassette", "tape", "reel", "reels", "finish", "whole", "cover") {
                             SettingsRow(
                                 icon = SfIcons.Appearance,
                                 title = title,

@@ -284,6 +284,10 @@
     <string name="cassette_finish_smoked">שקוף מעושן</string>
     <string name="cassette_reel_color">צבע הסלילים</string>
     <string name="cassette_color_natural">טבעי</string>
+    <string name="cassette_album_cover">עטיפת האלבום</string>
+    <string name="cassette_cover_center">מרכז</string>
+    <string name="cassette_cover_whole_reel">כל הסליל</string>
+    <string name="cassette_cover_full">עטיפה מלאה</string>
     <string name="cassette_tape_color">צבע הסרט</string>
     <string name="cassette_tape_brown">חום קלאסי</string>
     <string name="cassette_tape_black">שחור עמוק</string>

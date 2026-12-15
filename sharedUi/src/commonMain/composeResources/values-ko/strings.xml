@@ -364,6 +364,10 @@
     <string name="cassette_finish_smoked">스모크 클리어</string>
     <string name="cassette_reel_color">릴 색상</string>
     <string name="cassette_color_natural">자연색</string>
+    <string name="cassette_album_cover">앨범 아트</string>
+    <string name="cassette_cover_center">가운데</string>
+    <string name="cassette_cover_whole_reel">릴 전체</string>
+    <string name="cassette_cover_full">전체 커버</string>
     <string name="cassette_tape_color">테이프 색상</string>
     <string name="cassette_tape_brown">클래식 브라운</string>
     <string name="cassette_tape_black">제트 블랙</string>

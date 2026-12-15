@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import com.music.bitchord.data.settings.CassetteAppearance
 import com.music.bitchord.data.settings.ReelColorMode
+import com.music.bitchord.data.settings.ReelCover
 import com.music.bitchord.data.settings.ReelFinish
 import com.music.bitchord.data.settings.TapeColor
 import org.junit.Assert.assertEquals
@@ -233,6 +234,27 @@ class CassetteGeometryTest {
             val b = ReloadBeats(step / 100f)
             if (b.out > 0.05f) assertEquals("Old tape is off before its reels leave", 1f, b.unthread, 0.01f)
             if (b.thread > 0.01f) assertEquals("New reels are seated before the tape is threaded", 1f, b.into, 0.02f)
+        }
+    }
+
+    @Test
+    fun bigCoversFillTheReelButLeaveItsRim() {
+        val g = ReelsGeometry(Size(393f, 851f), maxBottom = 560f)
+        assertEquals("The default is still the centre", ReelCover.CENTER, CassetteAppearance().cover)
+        assertEquals(g.hubRadius, g.coverRadius(ReelCover.CENTER), 0f)
+        for (cover in listOf(ReelCover.WHOLE_REEL, ReelCover.FULL)) {
+            assertTrue("Covers a full pack of tape", g.coverRadius(cover) > g.supplyPack(0f))
+            assertTrue("Leaves the metal rim", g.coverRadius(cover) < g.radius)
+        }
+    }
+
+    @Test
+    fun aTouchTurnsTheReelItLandsOn() {
+        val g = ReelsGeometry(Size(393f, 851f), maxBottom = 560f)
+        for (reel in listOf(g.supply, g.takeUp)) {
+            val touch = reel + Offset(g.radius * 0.7f, 0f)
+            assertEquals(reel, g.reelAt(touch, 23f))
+            assertEquals("However far the finger may stray", reel, g.reelAt(touch, Float.MAX_VALUE))
         }
     }
 

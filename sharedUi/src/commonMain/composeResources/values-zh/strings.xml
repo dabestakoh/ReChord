@@ -284,6 +284,10 @@
     <string name="cassette_finish_smoked">烟熏透明</string>
     <string name="cassette_reel_color">卷盘颜色</string>
     <string name="cassette_color_natural">原色</string>
+    <string name="cassette_album_cover">专辑封面</string>
+    <string name="cassette_cover_center">中心</string>
+    <string name="cassette_cover_whole_reel">整个卷盘</string>
+    <string name="cassette_cover_full">完整封面</string>
     <string name="cassette_tape_color">磁带颜色</string>
     <string name="cassette_tape_brown">经典棕</string>
     <string name="cassette_tape_black">乌黑</string>

@@ -861,6 +861,7 @@ object AppSettings {
     private const val CASSETTE_COLOR_MODE = "cassette_color_mode"
     private const val CASSETTE_CUSTOM_COLOR = "cassette_custom_color"
     private const val CASSETTE_TAPE_COLOR = "cassette_tape_color"
+    private const val CASSETTE_ALBUM_COVER = "cassette_album_cover"
     private const val VINYL_COLOR_MODE = "vinyl_color_mode"
     private const val VINYL_FINISH = "vinyl_finish"
     private const val VINYL_CUSTOM_COLOR = "vinyl_custom_color"
@@ -1495,11 +1496,13 @@ object AppSettings {
         val reelFinish = prefs.getString(CASSETTE_REEL_FINISH, null)
         val reelColor = prefs.getString(CASSETTE_COLOR_MODE, null)
         val tapeColor = prefs.getString(CASSETTE_TAPE_COLOR, null)
+        val reelCover = prefs.getString(CASSETTE_ALBUM_COVER, null)
         cassetteAppearance.value = CassetteAppearance(
             finish = ReelFinish.entries.firstOrNull { it.name == reelFinish } ?: defaultCassette.finish,
             colorMode = ReelColorMode.entries.firstOrNull { it.name == reelColor } ?: defaultCassette.colorMode,
             customColor = prefs.getInt(CASSETTE_CUSTOM_COLOR, defaultCassette.customColor),
             tape = TapeColor.entries.firstOrNull { it.name == tapeColor } ?: defaultCassette.tape,
+            cover = ReelCover.entries.firstOrNull { it.name == reelCover } ?: defaultCassette.cover,
         )
         val savedLyricsStyle = prefs.getString(KEY_LYRICS_STYLE, null)
         lyricsStyle.value = LyricsStyle.entries.firstOrNull { it.name == savedLyricsStyle && it != LyricsStyle.DEFAULT }
@@ -2445,6 +2448,7 @@ object AppSettings {
             .putString(CASSETTE_COLOR_MODE, value.colorMode.name)
             .putInt(CASSETTE_CUSTOM_COLOR, value.customColor)
             .putString(CASSETTE_TAPE_COLOR, value.tape.name)
+            .putString(CASSETTE_ALBUM_COVER, value.cover.name)
             .apply()
     }
 

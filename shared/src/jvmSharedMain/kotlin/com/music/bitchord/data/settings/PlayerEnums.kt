@@ -52,11 +52,18 @@ enum class ReelColorMode { NATURAL, ALBUM, CUSTOM }
 /** The colour of the tape wound on the Cassette layout's reels. */
 enum class TapeColor { BROWN, BLACK }
 
+/**
+ * How much of the Cassette layout's reels the album cover fills: the supply reel's centre, the whole face
+ * of both reels with their windows left open to the tape, or both reels as solid cover discs.
+ */
+enum class ReelCover { CENTER, WHOLE_REEL, FULL }
+
 data class CassetteAppearance(
     val finish: ReelFinish = ReelFinish.ALUMINUM,
     val colorMode: ReelColorMode = ReelColorMode.NATURAL,
     val customColor: Int = 0xFF33668D.toInt(),
     val tape: TapeColor = TapeColor.BROWN,
+    val cover: ReelCover = ReelCover.CENTER,
 )
 
 enum class LyricsStyle(val rises: Boolean, val blooms: Boolean, val shimmers: Boolean) {

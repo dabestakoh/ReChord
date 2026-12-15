@@ -284,6 +284,10 @@
     <string name="cassette_finish_smoked">धुँधला पारदर्शी</string>
     <string name="cassette_reel_color">रील का रंग</string>
     <string name="cassette_color_natural">प्राकृतिक</string>
+    <string name="cassette_album_cover">एल्बम कवर</string>
+    <string name="cassette_cover_center">बीच में</string>
+    <string name="cassette_cover_whole_reel">पूरी रील</string>
+    <string name="cassette_cover_full">पूरा कवर</string>
     <string name="cassette_tape_color">टेप का रंग</string>
     <string name="cassette_tape_brown">क्लासिक भूरा</string>
     <string name="cassette_tape_black">गहरा काला</string>

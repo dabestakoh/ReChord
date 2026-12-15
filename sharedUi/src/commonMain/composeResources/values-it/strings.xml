@@ -284,6 +284,10 @@
     <string name="cassette_finish_smoked">Trasparente fumé</string>
     <string name="cassette_reel_color">Colore delle bobine</string>
     <string name="cassette_color_natural">Naturale</string>
+    <string name="cassette_album_cover">Copertina dell’album</string>
+    <string name="cassette_cover_center">Centro</string>
+    <string name="cassette_cover_whole_reel">Bobina intera</string>
+    <string name="cassette_cover_full">Copertina piena</string>
     <string name="cassette_tape_color">Colore del nastro</string>
     <string name="cassette_tape_brown">Marrone classico</string>
     <string name="cassette_tape_black">Nero corvino</string>

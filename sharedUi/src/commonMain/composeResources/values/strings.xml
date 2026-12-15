@@ -373,6 +373,10 @@
     <string name="cassette_finish_smoked">Smoked clear</string>
     <string name="cassette_reel_color">Reel color</string>
     <string name="cassette_color_natural">Natural</string>
+    <string name="cassette_album_cover">Album cover</string>
+    <string name="cassette_cover_center">Center</string>
+    <string name="cassette_cover_whole_reel">Whole reel</string>
+    <string name="cassette_cover_full">Full cover</string>
     <string name="cassette_tape_color">Tape color</string>
     <string name="cassette_tape_brown">Classic brown</string>
     <string name="cassette_tape_black">Jet black</string>

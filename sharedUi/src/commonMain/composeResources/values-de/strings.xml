@@ -284,6 +284,10 @@
     <string name="cassette_finish_smoked">Rauchglas</string>
     <string name="cassette_reel_color">Spulenfarbe</string>
     <string name="cassette_color_natural">Natur</string>
+    <string name="cassette_album_cover">Albumcover</string>
+    <string name="cassette_cover_center">Mitte</string>
+    <string name="cassette_cover_whole_reel">Ganze Spule</string>
+    <string name="cassette_cover_full">Volles Cover</string>
     <string name="cassette_tape_color">Bandfarbe</string>
     <string name="cassette_tape_brown">Klassisch braun</string>
     <string name="cassette_tape_black">Tiefschwarz</string>

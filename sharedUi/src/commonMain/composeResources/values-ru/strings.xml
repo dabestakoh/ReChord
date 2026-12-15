@@ -284,6 +284,10 @@
     <string name="cassette_finish_smoked">Дымчатый прозрачный</string>
     <string name="cassette_reel_color">Цвет катушек</string>
     <string name="cassette_color_natural">Натуральный</string>
+    <string name="cassette_album_cover">Обложка альбома</string>
+    <string name="cassette_cover_center">В центре</string>
+    <string name="cassette_cover_whole_reel">Вся катушка</string>
+    <string name="cassette_cover_full">Целиком</string>
     <string name="cassette_tape_color">Цвет ленты</string>
     <string name="cassette_tape_brown">Классический коричневый</string>
     <string name="cassette_tape_black">Угольно-чёрный</string>

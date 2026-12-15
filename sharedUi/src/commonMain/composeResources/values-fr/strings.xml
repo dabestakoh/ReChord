@@ -284,6 +284,10 @@
     <string name="cassette_finish_smoked">Transparent fumé</string>
     <string name="cassette_reel_color">Couleur des bobines</string>
     <string name="cassette_color_natural">Naturel</string>
+    <string name="cassette_album_cover">Pochette de l’album</string>
+    <string name="cassette_cover_center">Centre</string>
+    <string name="cassette_cover_whole_reel">Bobine entière</string>
+    <string name="cassette_cover_full">Pochette pleine</string>
     <string name="cassette_tape_color">Couleur de la bande</string>
     <string name="cassette_tape_brown">Brun classique</string>
     <string name="cassette_tape_black">Noir de jais</string>

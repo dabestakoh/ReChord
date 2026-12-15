@@ -284,6 +284,10 @@
     <string name="cassette_finish_smoked">ใสแบบรมควัน</string>
     <string name="cassette_reel_color">สีม้วนเทป</string>
     <string name="cassette_color_natural">ธรรมชาติ</string>
+    <string name="cassette_album_cover">ปกอัลบั้ม</string>
+    <string name="cassette_cover_center">ตรงกลาง</string>
+    <string name="cassette_cover_whole_reel">ทั้งม้วน</string>
+    <string name="cassette_cover_full">ปกเต็มแผ่น</string>
     <string name="cassette_tape_color">สีเนื้อเทป</string>
     <string name="cassette_tape_brown">น้ำตาลคลาสสิก</string>
     <string name="cassette_tape_black">ดำสนิท</string>
