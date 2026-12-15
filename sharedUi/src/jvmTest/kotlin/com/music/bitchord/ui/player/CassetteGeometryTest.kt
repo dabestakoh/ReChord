@@ -1,0 +1,344 @@
+package com.music.bitchord.ui.player
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.settings.CassetteAppearance
+import com.music.bitchord.data.settings.NowPlayingLayout
+import com.music.bitchord.data.settings.ReelColorMode
+import com.music.bitchord.data.settings.ReelCover
+import com.music.bitchord.data.settings.ReelFinish
+import com.music.bitchord.data.settings.TapeColor
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+class CassetteGeometryTest {
+
+    @Test
+    fun supplyReelUnwindsOntoTheTakeUpReel() {
+        assertEquals(REEL_FULL_FRACTION, reelPackFraction(0f), 0.0001f)
+        assertEquals(REEL_CORE_FRACTION, reelPackFraction(1f), 0.0001f)
+        val g = ReelsGeometry(Size(393f, 851f), maxBottom = 560f)
+        assertTrue(g.supplyPack(0.2f) > g.takeUpPack(0.2f))
+        assertTrue(g.supplyPack(0.8f) < g.takeUpPack(0.8f))
+        assertEquals(g.supplyPack(0.5f), g.takeUpPack(0.5f), 0.001f)
+    }
+
+    @Test
+    fun tapeAreaChangesSteadily() {
+        val core2 = REEL_CORE_FRACTION * REEL_CORE_FRACTION
+        val full2 = REEL_FULL_FRACTION * REEL_FULL_FRACTION
+        for (step in 0..10) {
+            val p = step / 10f
+            val r = reelPackFraction(p)
+            assertEquals(full2 - (full2 - core2) * p, r * r, 0.0001f)
+        }
+    }
+
+    @Test
+    fun emptierReelSpinsFaster() {
+        assertEquals(1f, reelSpinRatio(REEL_FULL_FRACTION), 0.0001f)
+        assertTrue(reelSpinRatio(REEL_CORE_FRACTION) > reelSpinRatio(0.7f))
+    }
+
+    @Test
+    fun portraitReelsSitOnADiagonalWithoutTouching() {
+        for ((size, bottom) in listOf(Size(393f, 851f) to 560f, Size(360f, 640f) to 380f, Size(393f, 851f) to null)) {
+            val g = ReelsGeometry(size, maxBottom = bottom)
+            assertTrue("Reels must not overlap", (g.takeUp - g.supply).getDistance() >= g.radius * 2f)
+            assertTrue("Supply reel runs off the right edge", g.supply.x + g.radius > size.width)
+            assertTrue("Take-up reel runs off the left edge", g.takeUp.x - g.radius < 0f)
+            assertTrue("Take-up reel leaves the lower right free for the side buttons", g.takeUp.x + g.radius < size.width * 0.84f)
+            assertTrue("Take-up reel sits lower", g.takeUp.y > g.supply.y)
+            val limit = bottom ?: (size.height * 0.62f)
+            assertTrue("Reels stay above the controls", g.takeUp.y + g.radius <= limit + 0.5f)
+            for (c in listOf(g.supply, g.takeUp)) {
+                for (node in g.tapeNodes) {
+                    assertTrue("Rollers clear both reels", (node.center - c).getDistance() - node.radius > g.radius)
+                }
+            }
+            assertEquals("Two rollers and the guide", 3, g.tapeNodes.size)
+            for (node in g.tapeNodes) {
+                assertTrue("Rollers stay on screen", node.center.x - node.radius > 0f && node.center.y - node.radius > 0f)
+            }
+        }
+    }
+
+    @Test
+    fun wholeReelsApplyOnlyInLandscape() {
+        val portrait = ReelsGeometry(Size(393f, 851f), maxBottom = 560f, wholeReels = true, levelReels = true)
+        assertEquals(ReelLayout.PORTRAIT, portrait.layout)
+        assertTrue("Portrait keeps the original cropped reels", portrait.supply.x + portrait.radius > 393f)
+        assertTrue("Portrait has no landscape transport", !portrait.hasTransport)
+        assertEquals(ReelLayout.CROPPED, ReelsGeometry(Size(714f, 640f), landscape = true).layout)
+        assertEquals(ReelLayout.STAGGERED, ReelsGeometry(Size(714f, 640f), landscape = true, wholeReels = true).layout)
+        assertEquals(ReelLayout.LEVEL, ReelsGeometry(Size(714f, 640f), landscape = true, wholeReels = true, levelReels = true).layout)
+    }
+
+    @Test
+    fun wholeLandscapeReelsFitTheirStage() {
+        for (stage in listOf(Size(900f, 520f), Size(714f, 640f), Size(340f, 170f), Size(600f, 360f))) {
+            for (level in listOf(false, true)) {
+                val g = ReelsGeometry(stage, landscape = true, wholeReels = true, levelReels = level)
+                assertTrue("Clear gap between the reels", (g.takeUp - g.supply).getDistance() >= g.radius * 2.3f)
+                for (c in listOf(g.supply, g.takeUp)) {
+                    assertTrue("Whole reels stay inside the stage", c.x - g.radius >= -0.01f && c.x + g.radius <= stage.width + 0.01f)
+                    assertTrue("Whole reels stay inside the stage", c.y - g.radius >= -0.01f && c.y + g.radius <= stage.height + 0.01f)
+                }
+                if (level) assertEquals(g.supply.y, g.takeUp.y, 0.01f) else assertTrue("Staggered", g.takeUp.y > g.supply.y + g.radius * 0.5f)
+            }
+        }
+    }
+
+    @Test
+    fun landscapeTransportClearsTheReelsAndStaysOnStage() {
+        for (stage in listOf(Size(900f, 520f), Size(714f, 640f), Size(600f, 360f))) {
+            for ((whole, level) in listOf(false to false, true to false, true to true)) {
+                val g = ReelsGeometry(stage, landscape = true, wholeReels = whole, levelReels = level)
+                assertTrue(g.hasTransport)
+                val parts = g.rollers.map { it to g.rollerRadius } +
+                    listOf(g.capstan!! to g.capstanRadius, g.pinch!! to g.pinchRadius)
+                for ((c, r) in parts) {
+                    for (reel in listOf(g.supply, g.takeUp)) {
+                        assertTrue("${g.layout}: deck part clears the reels", (c - reel).getDistance() - r > g.radius)
+                    }
+                    assertTrue("${g.layout}: deck part inside the stage", c.x - r >= 0f && c.x + r <= stage.width && c.y + r <= stage.height)
+                }
+                assertEquals("The tape runs between capstan and pinch roller", g.capstan!!.y + g.capstanRadius, g.pinch!!.y - g.pinchRadius, 0.01f)
+            }
+        }
+    }
+
+    @Test
+    fun headPadShieldAndSensorFitOnTheTapesRun() {
+        val layouts = listOf(Size(393f, 851f) to 560f, Size(360f, 640f) to 380f, Size(393f, 851f) to null)
+            .map { (size, bottom) -> size to ReelsGeometry(size, maxBottom = bottom) } +
+            listOf(Size(900f, 520f), Size(714f, 640f), Size(600f, 360f)).flatMap { stage ->
+                listOf(false to false, true to false, true to true).map { (whole, level) ->
+                    stage to ReelsGeometry(stage, landscape = true, wholeReels = whole, levelReels = level)
+                }
+            }
+        for ((stage, g) in layouts) {
+            val length = (g.run.to - g.run.from).getDistance()
+            val u = g.partUnit
+            // Half width along the tape, reach on the head's side, reach on the pad's side.
+            val parts = listOf(Triple(g.headAlong, 0.175f, 0.17f to 0.145f), Triple(g.sensorAlong, 0.07f, 0.14f to 0.1f))
+            for ((along, half, reach) in parts) {
+                for (end in listOf(-half, half)) for (across in listOf(-reach.first, reach.second)) {
+                    val p = g.run.at(along + end * u / length, across * u)
+                    for (reel in listOf(g.supply, g.takeUp)) {
+                        assertTrue("${g.layout} $stage: part clears the reels", (p - reel).getDistance() > g.radius)
+                    }
+                    assertTrue("${g.layout} $stage: part on screen", p.x >= 0f && p.y >= 0f && p.x <= stage.width && p.y <= stage.height)
+                }
+            }
+            val sensorEnd = g.sensorAlong * length + 0.07f * u
+            assertTrue("Sensor clears the first roller", g.sensorAlong * length - 0.07f * u > g.rollerRadius * 0.9f)
+            assertTrue("Sensor comes before the head", sensorEnd < g.headAlong * length - 0.175f * u)
+            val next = if (g.hasTransport) g.pinchRadius else g.guideRadius
+            assertTrue("Shield clears the next roller", g.headAlong * length + 0.175f * u < length - next)
+            assertTrue(g.sensorShare > 0f && g.sensorShare < 1f)
+        }
+    }
+
+    @Test
+    fun landscapeTapeLeavesBothPacksOnTheOutside() {
+        val g = ReelsGeometry(Size(900f, 520f), landscape = true, wholeReels = true, levelReels = true)
+        val a = packTangent(g.supply, g.supplyPack(0.5f), g.tapeNodes.first().center, leaving = true)
+        val b = packTangent(g.takeUp, g.takeUpPack(0.5f), g.tapeNodes.last().center, leaving = false)
+        assertTrue("Tape leaves the supply reel on its far side", a.x < g.supply.x)
+        assertTrue("Tape reaches the take-up reel on its far side", b.x > g.takeUp.x)
+    }
+
+    @Test
+    fun croppedLandscapeReelsStayOutOfTheControls() {
+        for (stage in listOf(Size(714f, 640f), Size(600f, 360f), Size(900f, 420f))) {
+            val g = ReelsGeometry(stage, landscape = true)
+            assertTrue("Reels must not overlap", (g.takeUp - g.supply).getDistance() >= g.radius * 2f)
+            assertTrue("Supply reel runs off the left edge", g.supply.x - g.radius < 0f)
+            assertTrue("Nothing crosses the stage's right edge", g.takeUp.x + g.radius <= stage.width)
+        }
+    }
+
+    @Test
+    fun everyFinishAndTapeHasItsOwnLook() {
+        val looks = ReelFinish.entries.map { reelColors(CassetteAppearance(finish = it), Color.Red).mid }
+        assertEquals(looks.size, looks.distinct().size)
+        val brown = reelColors(CassetteAppearance(tape = TapeColor.BROWN), Color.Red).tapeMid
+        val black = reelColors(CassetteAppearance(tape = TapeColor.BLACK), Color.Red).tapeMid
+        assertTrue(brown != black)
+        val natural = reelColors(CassetteAppearance(), Color.Red).mid
+        val album = reelColors(CassetteAppearance(colorMode = ReelColorMode.ALBUM), Color.Red).mid
+        assertTrue("Album colour tints the reels", natural != album)
+    }
+
+    @Test
+    fun onlyTheRingsAroundTheHubsTurnTheReels() {
+        val g = ReelsGeometry(Size(393f, 851f), maxBottom = 560f)
+        assertNull("The album art itself is not a grab point", g.reelAt(g.supply, 0f))
+        assertEquals(g.supply, g.reelAt(g.supply + Offset(g.radius * 0.7f, 0f), 0f))
+        assertEquals(g.takeUp, g.reelAt(g.takeUp + Offset(0f, -g.radius * 0.7f), 0f))
+    }
+
+    @Test
+    fun tapeMovesTheSameWayAsTheReelsItIsWoundOn() {
+        val layouts = listOf(ReelsGeometry(Size(393f, 851f), maxBottom = 560f)) +
+            listOf(false to false, true to false, true to true).map { (whole, level) ->
+                ReelsGeometry(Size(714f, 640f), landscape = true, wholeReels = whole, levelReels = level)
+            }
+        for (g in layouts) for (p in listOf(0f, 0.5f, 1f)) {
+            val first = g.tapeNodes.first().center
+            val last = g.tapeNodes.last().center
+            val a = packTangent(g.supply, g.supplyPack(p), first, leaving = true) - g.supply
+            val b = packTangent(g.takeUp, g.takeUpPack(p), last, leaving = false) - g.takeUp
+            assertEquals(g.supplyPack(p), a.getDistance(), 0.05f)
+            assertEquals(g.takeUpPack(p), b.getDistance(), 0.05f)
+            val leaving = first - g.supply - a
+            val arriving = g.takeUp + b - last
+            assertTrue("${g.layout}: leaves with the supply reel", a.y * leaving.x - a.x * leaving.y > 0f)
+            assertTrue("${g.layout}: arrives with the take-up reel", b.y * arriving.x - b.x * arriving.y > 0f)
+        }
+    }
+
+    @Test
+    fun landscapeReloadLeavesTheFrameWithoutCrossingTheControls() {
+        for (stage in listOf(Size(714f, 640f), Size(600f, 360f), Size(900f, 420f))) {
+            for ((whole, level) in listOf(false to false, true to false, true to true)) {
+                val g = ReelsGeometry(stage, landscape = true, wholeReels = whole, levelReels = level)
+                for ((reel, out, into) in listOf(
+                    Triple(g.supply, oldSupplyAway(g), newSupplyAway(g)),
+                    Triple(g.takeUp, oldTakeUpAway(g), newTakeUpAway(g)),
+                )) {
+                    assertEquals("Never sideways into the controls", 0f, abs(out.x) + abs(into.x), 0f)
+                    assertTrue("Old reels end above the frame", reel.y + out.y + g.radius < 0f)
+                    assertTrue("New reels start below the frame", reel.y + into.y - g.radius > stage.height)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun reloadBeatsPlayInOrder() {
+        val start = ReloadBeats(0f)
+        assertEquals(0f, start.out, 0.0001f)
+        assertEquals(0f, start.into, 0.0001f)
+        assertEquals(0f, start.thread, 0.0001f)
+        val end = ReloadBeats(1f)
+        assertEquals(1f, end.out, 0.0001f)
+        assertEquals(1f, end.into, 0.0001f)
+        assertEquals(1f, end.thread, 0.0001f)
+        assertEquals(1f, end.unthread, 0.0001f)
+        for (step in 0..100) {
+            val b = ReloadBeats(step / 100f)
+            if (b.out > 0.05f) assertEquals("Old tape is off before its reels leave", 1f, b.unthread, 0.01f)
+            if (b.thread > 0.01f) assertEquals("New reels are seated before the tape is threaded", 1f, b.into, 0.02f)
+        }
+    }
+
+    @Test
+    fun bigCoversFillTheReelButLeaveItsRim() {
+        val g = ReelsGeometry(Size(393f, 851f), maxBottom = 560f)
+        assertEquals("The default is still the centre", ReelCover.CENTER, CassetteAppearance().cover)
+        assertEquals(g.hubRadius, g.coverRadius(ReelCover.CENTER), 0f)
+        for (cover in listOf(ReelCover.WHOLE_REEL, ReelCover.FULL)) {
+            assertTrue("Covers a full pack of tape", g.coverRadius(cover) > g.supplyPack(0f))
+            assertTrue("Leaves the metal rim", g.coverRadius(cover) < g.radius)
+        }
+    }
+
+    @Test
+    fun albumTintDyesTheFinishInsteadOfPaintingOverIt() {
+        fun Color.brightness() = 0.299f * red + 0.587f * green + 0.114f * blue
+        val tint = Color(0xFF8A2F55)
+        for (finish in ReelFinish.entries) {
+            val plain = reelColors(CassetteAppearance(finish = finish), tint)
+            val dyed = reelColors(CassetteAppearance(finish = finish, colorMode = ReelColorMode.ALBUM), tint)
+            assertTrue("$finish takes the colour", dyed.mid != plain.mid)
+            assertEquals("$finish keeps its sheen", plain.mid.alpha, dyed.mid.alpha, 0.01f)
+            assertTrue("$finish keeps its light and shade", dyed.light.brightness() > dyed.mid.brightness() && dyed.mid.brightness() > dyed.dark.brightness())
+            assertTrue("$finish shows through a cover", dyed.coverInk in 0.5f..0.9f)
+        }
+        assertTrue("A black tint is safe", dyed(Color.White, Color.Black).red in 0f..1f)
+    }
+
+    @Test
+    fun buttonsKeepTheOldInkUntilTheTitleSwaps() {
+        val deck = CassetteReloadBackdrop
+        val old = Song(videoId = "old", title = "Old", artist = "A", thumbnailUrl = null)
+        val new = Song(videoId = "new", title = "New", artist = "B", thumbnailUrl = null)
+        deck.reelsShown()
+        try {
+            deck.seat("old", old)
+            assertEquals(Color.Red, deck.accent(Color.Red, "old", cassette = true))
+            assertEquals("Held while the new song loads", Color.Red, deck.accent(Color.Blue, "new", cassette = true))
+            deck.begin()
+            deck.update(0.2f, 0f)
+            assertEquals("Held while the old reels are there", Color.Red, deck.accent(Color.Blue, "new", cassette = true))
+            deck.update(0.5f, 0.5f)
+            assertEquals("Changed with the title", Color.Blue, deck.accent(Color.Blue, "new", cassette = true))
+            deck.seat("new", new)
+            deck.end()
+            assertEquals(Color.Blue, deck.accent(Color.Blue, "new", cassette = true))
+            assertEquals("Other layouts never wait", Color.Green, deck.accent(Color.Green, "third", cassette = false))
+        } finally {
+            deck.end()
+            deck.reelsHidden()
+        }
+    }
+
+    @Test
+    fun theWholeTapeWindsOnBeforeTheReelsLeave() {
+        for (from in listOf(0f, 0.3f, 0.95f)) {
+            val start = WindOn(from, 0f)
+            assertEquals("Starts as it was last seen", from, start.progress, 1e-4f)
+            assertEquals(0f, start.supplyTurn, 1e-2f)
+            assertEquals(0f, start.takeUpTurn, 1e-2f)
+            val end = WindOn(from, 1f)
+            assertEquals("Ends with all of it on the take-up reel", 1f, end.progress, 1e-4f)
+            var last = start
+            for (step in 1..50) {
+                val w = WindOn(from, step / 50f)
+                assertTrue("Never winds back", w.supplyTurn >= last.supplyTurn && w.takeUpTurn >= last.takeUpTurn && w.length >= last.length)
+                last = w
+            }
+        }
+        assertEquals("Nothing to wind at the end of a song", 0f, WindOn.millis(1f), 0f)
+        assertTrue("More tape takes longer", WindOn.millis(0.1f) > WindOn.millis(0.8f))
+    }
+
+    @Test
+    fun aBigCoverLeavesItsReelUnnoticed() {
+        assertEquals("The real reel shows while the player is only pulled down a little", 0f, flyingReelCoverAlpha(0.8f), 0f)
+        assertEquals("The flying cover is solid by the time it moves", 1f, flyingReelCoverAlpha(REEL_COVER_LANDS), 0f)
+        assertEquals("It leaves cut like the reel's cover", 1f, flyingReelCoverHoles(1f), 0f)
+        assertEquals("It reaches the mini player whole", 0f, flyingReelCoverHoles(0f), 0f)
+    }
+
+    @Test
+    fun aTouchTurnsTheReelItLandsOn() {
+        val g = ReelsGeometry(Size(393f, 851f), maxBottom = 560f)
+        for (reel in listOf(g.supply, g.takeUp)) {
+            val touch = reel + Offset(g.radius * 0.7f, 0f)
+            assertEquals(reel, g.reelAt(touch, 23f))
+            assertEquals("However far the finger may stray", reel, g.reelAt(touch, Float.MAX_VALUE))
+        }
+    }
+
+    @Test
+    fun theReelsOnlyTurnWhileTheSongIsHeard() {
+        assertTrue(deckTurns(NowPlayingLayout.CASSETTE, wantsPlayback = true, isPlaying = true))
+        assertFalse("Buffering, or past the last song", deckTurns(NowPlayingLayout.CASSETTE, wantsPlayback = true, isPlaying = false))
+        assertTrue("A record keeps turning", deckTurns(NowPlayingLayout.VINYL, wantsPlayback = true, isPlaying = false))
+    }
+
+    @Test
+    fun turningTakesTheShortWayRound() {
+        assertEquals(20f, shortestTurn(170f, -170f), 0.001f)
+        assertEquals(-20f, shortestTurn(-170f, 170f), 0.001f)
+    }
+}

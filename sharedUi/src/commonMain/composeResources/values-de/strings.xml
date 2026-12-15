@@ -209,6 +209,7 @@
     <string name="layout_default">Standard</string>
     <string name="layout_vinyl">Vinyl</string>
     <string name="layout_poster">Poster</string>
+    <string name="layout_cassette">Kassette</string>
     <string name="apply_layout">Anwenden</string>
     <string name="video_mode">Videomodus</string>
     <string name="video_searching">Musikvideo wird gesucht…</string>
@@ -275,4 +276,19 @@
     <string name="autoplay_mode_discovery">Entdecken</string>
     <string name="mixes_yours">Deine Mixe</string>
     <string name="mixes_none">Noch keine Mixe. Hör weiter Musik, dann erstellt YouTube Music welche für dich.</string>
+    <string name="cassette_reel_finish">Spulen-Finish</string>
+    <string name="cassette_finish_aluminum">Gebürstetes Aluminium</string>
+    <string name="cassette_finish_black">Schwarz eloxiert</string>
+    <string name="cassette_finish_gold">Champagnergold</string>
+    <string name="cassette_finish_chrome">Hochglanzchrom</string>
+    <string name="cassette_finish_smoked">Rauchglas</string>
+    <string name="cassette_reel_color">Spulenfarbe</string>
+    <string name="cassette_color_natural">Natur</string>
+    <string name="cassette_album_cover">Albumcover</string>
+    <string name="cassette_cover_center">Mitte</string>
+    <string name="cassette_cover_whole_reel">Ganze Spule</string>
+    <string name="cassette_cover_full">Volles Cover</string>
+    <string name="cassette_tape_color">Bandfarbe</string>
+    <string name="cassette_tape_brown">Klassisch braun</string>
+    <string name="cassette_tape_black">Tiefschwarz</string>
 </resources>

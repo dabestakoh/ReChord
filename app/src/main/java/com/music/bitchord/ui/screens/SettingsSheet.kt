@@ -205,6 +205,7 @@ import com.music.bitchord.ui.player.NowPlayingLayoutPicker
 import com.music.bitchord.ui.player.lyricsStyleLabel
 import com.music.bitchord.ui.player.nowPlayingLayoutLabel
 import com.music.bitchord.ui.player.VinylAppearanceEditor
+import com.music.bitchord.ui.player.CassetteAppearanceEditor
 import com.music.bitchord.ui.player.fullBleedArtworkAvailable
 import com.music.bitchord.data.AppDiagnostics
 import kotlinx.coroutines.Dispatchers
@@ -1523,6 +1524,20 @@ fun SettingsScreen(
                             onClick = { onOpenChoice(SettingsChoiceKind.POSTER_LAYOUT_SETTINGS) },
                         )
                     }
+                    for ((title, page) in listOf(
+                        stringResource(R.string.cassette_appearance) to SettingsChoiceKind.CASSETTE_APPEARANCE,
+                        stringResource(R.string.cassette_whole_reels) to SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS,
+                        stringResource(R.string.cassette_reels_level) to SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS,
+                    )) {
+                        row(title, "cassette", "tape", "reel", "reels", "finish", "whole", "cover") {
+                            SettingsRow(
+                                icon = SfIcons.Appearance,
+                                title = title,
+                                subtitle = nowPlayingLayoutLabel(NowPlayingLayout.CASSETTE),
+                                onClick = { onOpenChoice(page) },
+                            )
+                        }
+                    }
                     val posterInteractiveLyricsTitle = stringResource(R.string.poster_interactive_lyrics)
                     row(posterInteractiveLyricsTitle, "poster", "interactive", "lyrics", "animated", "spotlight") {
                         SettingsRow(
@@ -1536,6 +1551,7 @@ fun SettingsScreen(
                         NowPlayingLayout.DEFAULT to SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
                         NowPlayingLayout.VINYL to SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
                         NowPlayingLayout.POSTER to SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
+                        NowPlayingLayout.CASSETTE to SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS,
                     )) {
                         val label = stringResource(R.string.hide_volume_bar)
                         val skin = nowPlayingLayoutLabel(layout)
@@ -3822,8 +3838,10 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     DEFAULT_LAYOUT_SETTINGS(R.string.now_playing_layout),
     VINYL_LAYOUT_SETTINGS(R.string.now_playing_layout),
     POSTER_LAYOUT_SETTINGS(R.string.now_playing_layout),
+    CASSETTE_LAYOUT_SETTINGS(R.string.now_playing_layout),
     VINYL_APPEARANCE(R.string.vinyl_appearance),
     TURNTABLE_WIDGET(R.string.turntable_widget),
+    CASSETTE_APPEARANCE(R.string.cassette_appearance),
     LYRICS_STYLE(R.string.lyrics_style),
 }
 
@@ -4091,13 +4109,15 @@ fun SettingsChoicePage(
     val appMode by AppSettings.appMode.collectAsStateWithLifecycle()
     val localOnly = appMode == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY
     val landscapeWindow = windowWidth > windowHeight && windowWidth >= 560.dp
-    val editorPage = choice == SettingsChoiceKind.VINYL_APPEARANCE || choice == SettingsChoiceKind.TURNTABLE_WIDGET
+    val editorPage = choice == SettingsChoiceKind.VINYL_APPEARANCE || choice == SettingsChoiceKind.TURNTABLE_WIDGET ||
+        choice == SettingsChoiceKind.CASSETTE_APPEARANCE
     val fixedPage = editorPage || (
         landscapeWindow && choice in listOf(
             SettingsChoiceKind.NOW_PLAYING_LAYOUT,
             SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
             SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
             SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
+            SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS,
         )
         )
     val pageScroll = rememberScrollState()
@@ -4225,7 +4245,8 @@ fun SettingsChoicePage(
             SettingsChoiceKind.NOW_PLAYING_LAYOUT,
             SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
             SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
-            SettingsChoiceKind.POSTER_LAYOUT_SETTINGS -> {
+            SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
+            SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS -> {
                 val layout by AppSettings.nowPlayingLayout.collectAsStateWithLifecycle()
                 var defaultHide by rememberSaveable { mutableStateOf(AppSettings.hideVolumeBar.value) }
                 var vinylHide by rememberSaveable { mutableStateOf(AppSettings.hideVinylVolumeBar.value) }
@@ -4244,6 +4265,7 @@ fun SettingsChoicePage(
                         NowPlayingLayout.DEFAULT -> defaultHide
                         NowPlayingLayout.VINYL -> vinylHide
                         NowPlayingLayout.POSTER -> posterHide
+                        NowPlayingLayout.CASSETTE -> vinylHide
                     }
                 }
                 NowPlayingLayoutPicker(
@@ -4252,6 +4274,7 @@ fun SettingsChoicePage(
                         SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS -> NowPlayingLayout.DEFAULT
                         SettingsChoiceKind.VINYL_LAYOUT_SETTINGS -> NowPlayingLayout.VINYL
                         SettingsChoiceKind.POSTER_LAYOUT_SETTINGS -> NowPlayingLayout.POSTER
+                        SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS -> NowPlayingLayout.CASSETTE
                         else -> layout
                     },
                     onApply = {
@@ -4278,12 +4301,16 @@ fun SettingsChoicePage(
                                     onClick = { onOpenChoice(SettingsChoiceKind.VINYL_APPEARANCE) },
                                 )
                             }
+                            if (skin == NowPlayingLayout.CASSETTE) {
+                                CassetteAppearanceRow { onOpenChoice(SettingsChoiceKind.CASSETTE_APPEARANCE) }
+                            }
                             val volumeHidden = hideVolume(skin)
                             val setVolumeHidden: (Boolean) -> Unit = { hidden ->
                                 when (skin) {
                                     NowPlayingLayout.DEFAULT -> defaultHide = hidden
                                     NowPlayingLayout.VINYL -> vinylHide = hidden
                                     NowPlayingLayout.POSTER -> posterHide = hidden
+                                    NowPlayingLayout.CASSETTE -> vinylHide = hidden
                                 }
                             }
                             SettingsRow(
@@ -4301,6 +4328,7 @@ fun SettingsChoicePage(
                                     onClick = { AppSettings.setVinylLandscapeFullDisc(!vinylLandscapeFullDisc) },
                                 )
                             }
+                            if (skin == NowPlayingLayout.CASSETTE) CassetteWholeReelsRow()
                             if (skin == NowPlayingLayout.POSTER) {
                                 SettingsRow(
                                     icon = SfIcons.GraphicEq,
@@ -4409,6 +4437,9 @@ fun SettingsChoicePage(
                 availableHeight = windowHeight,
                 bottomContentPadding = if (landscapeWindow) 0.dp else contentPadding.calculateBottomPadding(),
             )
+            SettingsChoiceKind.CASSETTE_APPEARANCE -> CassetteAppearancePage(
+                currentArtwork, windowHeight, if (landscapeWindow) 0.dp else contentPadding.calculateBottomPadding(),
+            )
             SettingsChoiceKind.LYRICS_STYLE -> {
                 val style by AppSettings.lyricsStyle.collectAsStateWithLifecycle()
                 LyricsStyleSample(style, Modifier.fillMaxWidth().padding(ROW_INSET))
@@ -4506,4 +4537,58 @@ internal fun <T> ChoiceGroup(
             }
         }
     }
+}
+
+/** Cassette layout options: opens the Cassette appearance page. */
+@Composable
+private fun CassetteAppearanceRow(onOpen: () -> Unit) {
+    SettingsRow(
+        icon = SfIcons.Appearance,
+        title = stringResource(R.string.cassette_appearance),
+        trailing = { Chevron() },
+        onClick = onOpen,
+    )
+}
+
+/**
+ * Cassette layout options for landscape: whole reels instead of cropped by the screen edges and, with
+ * whole reels, whether they sit level with each other instead of staggered. Portrait always keeps the
+ * original cropped reels.
+ */
+@Composable
+private fun CassetteWholeReelsRow() {
+    val whole by AppSettings.cassetteWholeReels.collectAsStateWithLifecycle()
+    val level by AppSettings.cassetteReelsLevel.collectAsStateWithLifecycle()
+    SettingsRow(
+        icon = SfIcons.Album,
+        title = stringResource(R.string.cassette_whole_reels),
+        subtitle = stringResource(R.string.cassette_whole_reels_subtitle),
+        trailing = { IosSwitch(checked = whole, onCheckedChange = AppSettings::setCassetteWholeReels) },
+        onClick = { AppSettings.setCassetteWholeReels(!whole) },
+    )
+    if (whole) {
+        SettingsRow(
+            icon = SfIcons.Album,
+            title = stringResource(R.string.cassette_reels_level),
+            subtitle = stringResource(R.string.cassette_reels_level_subtitle),
+            trailing = { IosSwitch(checked = level, onCheckedChange = AppSettings::setCassetteReelsLevel) },
+            onClick = { AppSettings.setCassetteReelsLevel(!level) },
+        )
+    }
+}
+
+/** The Cassette appearance page, laid out as the Vinyl one is. */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.CassetteAppearancePage(
+    artwork: String?,
+    windowHeight: androidx.compose.ui.unit.Dp,
+    bottomClearance: androidx.compose.ui.unit.Dp,
+) {
+    val appearance by AppSettings.cassetteAppearance.collectAsStateWithLifecycle()
+    CassetteAppearanceEditor(
+        appearance, AppSettings::setCassetteAppearance, artwork,
+        Modifier.fillMaxWidth().weight(1f).padding(horizontal = ROW_INSET),
+        availableHeight = windowHeight,
+        bottomContentPadding = bottomClearance,
+    )
 }

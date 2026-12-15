@@ -209,6 +209,7 @@
     <string name="layout_default">Mặc định</string>
     <string name="layout_vinyl">Đĩa vinyl</string>
     <string name="layout_poster">Áp phích</string>
+    <string name="layout_cassette">Băng cassette</string>
     <string name="apply_layout">Áp dụng</string>
     <string name="video_mode">Chế độ video</string>
     <string name="video_searching">Đang tìm video âm nhạc…</string>
@@ -275,4 +276,19 @@
     <string name="autoplay_mode_discovery">Khám phá</string>
     <string name="mixes_yours">Mix của bạn</string>
     <string name="mixes_none">Chưa có mix nào. Hãy tiếp tục nghe và YouTube Music sẽ tạo mix cho bạn.</string>
+    <string name="cassette_reel_finish">Lớp hoàn thiện cuộn</string>
+    <string name="cassette_finish_aluminum">Nhôm xước</string>
+    <string name="cassette_finish_black">Đen anod hóa</string>
+    <string name="cassette_finish_gold">Vàng sâm panh</string>
+    <string name="cassette_finish_chrome">Crôm bóng</string>
+    <string name="cassette_finish_smoked">Trong suốt khói</string>
+    <string name="cassette_reel_color">Màu cuộn băng</string>
+    <string name="cassette_color_natural">Tự nhiên</string>
+    <string name="cassette_album_cover">Bìa album</string>
+    <string name="cassette_cover_center">Ở giữa</string>
+    <string name="cassette_cover_whole_reel">Cả cuộn</string>
+    <string name="cassette_cover_full">Bìa toàn phần</string>
+    <string name="cassette_tape_color">Màu băng từ</string>
+    <string name="cassette_tape_brown">Nâu cổ điển</string>
+    <string name="cassette_tape_black">Đen tuyền</string>
 </resources>
