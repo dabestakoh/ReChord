@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Off the record onto the rest. The picture is of the arm at rest. -->
+<rotate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="450"
+    android:fromDegrees="14.67"
+    android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+    android:pivotX="87.96%"
+    android:pivotY="21.12%"
+    android:toDegrees="0" />

@@ -858,6 +858,18 @@ object AppSettings {
     private const val VINYL_FINISH = "vinyl_finish"
     private const val VINYL_CUSTOM_COLOR = "vinyl_custom_color"
     private const val VINYL_SECONDARY_COLOR = "vinyl_secondary_color"
+
+    /** The vinyl home-screen widget's look and movement. Separate from the player's [vinylAppearance]. */
+    val turntableStyle = MutableStateFlow(TurntableStyle())
+    val turntableMotion = MutableStateFlow(TurntableMotion.AUTOMATIC)
+    private const val TURNTABLE_MATERIAL = "turntable_material"
+    private const val TURNTABLE_TEXTURE = "turntable_texture"
+    private const val TURNTABLE_COLOR = "turntable_color"
+    private const val TURNTABLE_MOTION = "turntable_motion"
+    private const val TURNTABLE_RECORD_COLOR_MODE = "turntable_record_color_mode"
+    private const val TURNTABLE_RECORD_FINISH = "turntable_record_finish"
+    private const val TURNTABLE_RECORD_CUSTOM_COLOR = "turntable_record_custom_color"
+    private const val TURNTABLE_RECORD_SECONDARY_COLOR = "turntable_record_secondary_color"
     val playerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
 
     /** Restores the expanded player to the surface the listener left open. */
@@ -1482,6 +1494,8 @@ object AppSettings {
             customColor = prefs.getInt(VINYL_CUSTOM_COLOR, defaultVinyl.customColor),
             secondaryColor = if (prefs.contains(VINYL_SECONDARY_COLOR)) prefs.getInt(VINYL_SECONDARY_COLOR, 0) else null,
         )
+        turntableStyle.value = readTurntableStyle()
+        turntableMotion.value = enumNamed(prefs.getString(TURNTABLE_MOTION, null), TurntableMotion.AUTOMATIC)
         val savedLyricsStyle = prefs.getString(KEY_LYRICS_STYLE, null)
         lyricsStyle.value = LyricsStyle.entries.firstOrNull { it.name == savedLyricsStyle && it != LyricsStyle.DEFAULT }
             ?: LyricsStyle.MOTION
@@ -2455,6 +2469,50 @@ object AppSettings {
         val secondary = value.secondaryColor
         if (secondary == null) editor.remove(VINYL_SECONDARY_COLOR) else editor.putInt(VINYL_SECONDARY_COLOR, secondary)
         editor.apply()
+    }
+
+    private fun readTurntableStyle(): TurntableStyle {
+        val default = TurntableStyle()
+        return TurntableStyle(
+            material = enumNamed(prefs.getString(TURNTABLE_MATERIAL, null), default.material),
+            texture = enumNamed(prefs.getString(TURNTABLE_TEXTURE, null), default.texture),
+            color = prefs.getInt(TURNTABLE_COLOR, default.color),
+            record = VinylAppearance(
+                colorMode = enumNamed(prefs.getString(TURNTABLE_RECORD_COLOR_MODE, null), default.record.colorMode),
+                finish = enumNamed(prefs.getString(TURNTABLE_RECORD_FINISH, null), default.record.finish),
+                customColor = prefs.getInt(TURNTABLE_RECORD_CUSTOM_COLOR, default.record.customColor),
+                secondaryColor = if (prefs.contains(TURNTABLE_RECORD_SECONDARY_COLOR)) {
+                    prefs.getInt(TURNTABLE_RECORD_SECONDARY_COLOR, 0)
+                } else {
+                    null
+                },
+            ),
+        )
+    }
+
+    fun setTurntableStyle(value: TurntableStyle) {
+        if (turntableStyle.value == value) return
+        turntableStyle.value = value
+        val editor = prefs.edit()
+            .putString(TURNTABLE_MATERIAL, value.material.name)
+            .putString(TURNTABLE_TEXTURE, value.texture.name)
+            .putInt(TURNTABLE_COLOR, value.color)
+            .putString(TURNTABLE_RECORD_COLOR_MODE, value.record.colorMode.name)
+            .putString(TURNTABLE_RECORD_FINISH, value.record.finish.name)
+            .putInt(TURNTABLE_RECORD_CUSTOM_COLOR, value.record.customColor)
+        val secondary = value.record.secondaryColor
+        if (secondary == null) {
+            editor.remove(TURNTABLE_RECORD_SECONDARY_COLOR)
+        } else {
+            editor.putInt(TURNTABLE_RECORD_SECONDARY_COLOR, secondary)
+        }
+        editor.apply()
+    }
+
+    fun setTurntableMotion(value: TurntableMotion) {
+        if (turntableMotion.value == value) return
+        turntableMotion.value = value
+        prefs.edit().putString(TURNTABLE_MOTION, value.name).apply()
     }
 
     fun setLyricsStyle(value: LyricsStyle) {

@@ -568,9 +568,9 @@ internal fun VinylDisc(
     }
 }
 
-private data class VinylColors(val base: Color, val tint: Color, val darkTint: Color, val accent: Color)
+internal data class VinylColors(val base: Color, val tint: Color, val darkTint: Color, val accent: Color)
 
-private fun resolveVinylColors(style: VinylAppearance, palette: Color): VinylColors {
+internal fun resolveVinylColors(style: VinylAppearance, palette: Color): VinylColors {
     if (style.finish == VinylFinish.GOLD_RECORD) {
         val goldBase = Color(0xFFC8A042)
         val goldTint = Color(0xFFF7E29C)
@@ -596,13 +596,13 @@ private fun resolveVinylColors(style: VinylAppearance, palette: Color): VinylCol
     return VinylColors(base, tint, darkTint, accent)
 }
 
-private class VinylWaxCache(
+internal class VinylWaxCache(
     val swirlPaths: List<Path>,
     val spots: List<Pair<Offset, Float>>,
     val haze: List<Brush>,
 )
 
-private fun buildVinylWaxCache(
+internal fun buildVinylWaxCache(
     finish: VinylFinish,
     seedKey: String,
     r: Float,
@@ -673,7 +673,7 @@ private fun buildVinylWaxCache(
     return VinylWaxCache(swirlPaths, spots, haze)
 }
 
-private fun DrawScope.drawVinylWax(
+internal fun DrawScope.drawVinylWax(
     finish: VinylFinish,
     r: Float,
     center: Offset,
@@ -849,14 +849,14 @@ private fun DrawScope.drawVinylWax(
     }
 }
 
-private class GrooveOverlayCache(
+internal class GrooveOverlayCache(
     val sheen: Brush,
     val bands: Brush,
     val fine: Brush,
     val rimSheen: Brush,
 )
 
-private fun buildGrooveOverlayCache(center: Offset, radius: Float, finePeriodPx: Float, bandWidthPx: Float): GrooveOverlayCache {
+internal fun buildGrooveOverlayCache(center: Offset, radius: Float, finePeriodPx: Float, bandWidthPx: Float): GrooveOverlayCache {
     val sheen = Brush.sweepGradient(
         0.00f to Color.Transparent,
         0.10f to Color.Black.copy(alpha = 0.24f),
@@ -900,7 +900,7 @@ private fun buildGrooveOverlayCache(center: Offset, radius: Float, finePeriodPx:
     return GrooveOverlayCache(sheen, bands, fine, rimSheen)
 }
 
-private fun DrawScope.drawGrooveOverlay(
+internal fun DrawScope.drawGrooveOverlay(
     c: Offset,
     r: Float,
     pictureCover: Boolean,
@@ -1104,48 +1104,10 @@ internal fun VinylTonearm(
         // smooth machined shading with zero harsh stroke outlines.
         Box(Modifier.fillMaxSize().drawWithCache {
             val g = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape, wholeDisc)
-            val u = g.unit
-            val mountSize = Size(u * 0.148f, u * 0.248f)
-            val mount = g.pivot - Offset(mountSize.width * 0.5f, mountSize.height * 0.34f)
-            val round = CornerRadius(mountSize.width * 0.46f)
-            val cueBase = g.pivot + Offset(u * 0.044f, u * 0.095f)
-            val mountFill = Brush.verticalGradient(
-                listOf(Color(0xFF353A43), Color(0xFF1A1D24), Color(0xFF0E1015)),
-                mount.y,
-                mount.y + mountSize.height,
-            )
-            val outerRingFill = Brush.radialGradient(
-                listOf(Color(0xFFDCE3EC), Color(0xFF9EA6B2), Color(0xFF535A66)),
-                center = g.pivot - Offset(u * 0.014f, u * 0.016f),
-                radius = (u * 0.066f).coerceAtLeast(1f),
-            )
-            val bearingWellFill = Brush.radialGradient(
-                listOf(Color(0xFF1F232B), Color(0xFF0D0F14)),
-                center = g.pivot + Offset(u * 0.008f, u * 0.008f),
-                radius = (u * 0.048f).coerceAtLeast(1f),
-            )
-            val innerCapFill = Brush.radialGradient(
-                listOf(Color(0xFFC8D0DA), Color(0xFF7B8390), Color(0xFF3B404A)),
-                center = g.pivot - Offset(u * 0.010f, u * 0.010f),
-                radius = (u * 0.042f).coerceAtLeast(1f),
-            )
+            val mount = TonearmMount(g)
             onDrawBehind {
                 if (g.radius <= 1f) return@onDrawBehind
-                for (i in 1..4) {
-                    val spread = i * u * 0.003f
-                    drawRoundRect(
-                        Color.Black.copy(alpha = 0.07f),
-                        mount + Offset(u * 0.011f - spread, u * 0.017f - spread),
-                        Size(mountSize.width + spread * 2f, mountSize.height + spread * 2f),
-                        round,
-                    )
-                }
-                drawRoundRect(mountFill, mount, mountSize, round)
-                drawLine(Color(0xFFB6BFC9), cueBase, cueBase + Offset(u * 0.022f, u * 0.014f), u * 0.0055f, StrokeCap.Round)
-                drawCircle(Color(0xFFE3E8F0), u * 0.0065f, cueBase + Offset(u * 0.024f, u * 0.015f))
-                drawCircle(outerRingFill, u * 0.058f, g.pivot)
-                drawCircle(bearingWellFill, u * 0.047f, g.pivot)
-                drawCircle(innerCapFill, u * 0.039f, g.pivot)
+                with(mount) { draw() }
             }
         })
         Canvas(Modifier.fillMaxSize().then(gesture).artworkSeekControls(shown, durationMs, onScrub, onFinish)) {
@@ -1207,7 +1169,56 @@ internal fun VinylTonearm(
     }
 }
 
-private fun DrawScope.drawArm(pivot: Offset, length: Float, unit: Float, shadow: Color?) {
+/** The arm's mount with its brushes ready, so the player can redraw it without allocating. */
+internal class TonearmMount(private val g: RecordGeometry) {
+    private val u = g.unit
+    private val mountSize = Size(u * 0.148f, u * 0.248f)
+    private val mount = g.pivot - Offset(mountSize.width * 0.5f, mountSize.height * 0.34f)
+    private val round = CornerRadius(mountSize.width * 0.46f)
+    private val cueBase = g.pivot + Offset(u * 0.044f, u * 0.095f)
+    private val mountFill = Brush.verticalGradient(
+        listOf(Color(0xFF353A43), Color(0xFF1A1D24), Color(0xFF0E1015)),
+        mount.y,
+        mount.y + mountSize.height,
+    )
+    private val outerRingFill = Brush.radialGradient(
+        listOf(Color(0xFFDCE3EC), Color(0xFF9EA6B2), Color(0xFF535A66)),
+        center = g.pivot - Offset(u * 0.014f, u * 0.016f),
+        radius = (u * 0.066f).coerceAtLeast(1f),
+    )
+    private val bearingWellFill = Brush.radialGradient(
+        listOf(Color(0xFF1F232B), Color(0xFF0D0F14)),
+        center = g.pivot + Offset(u * 0.008f, u * 0.008f),
+        radius = (u * 0.048f).coerceAtLeast(1f),
+    )
+    private val innerCapFill = Brush.radialGradient(
+        listOf(Color(0xFFC8D0DA), Color(0xFF7B8390), Color(0xFF3B404A)),
+        center = g.pivot - Offset(u * 0.010f, u * 0.010f),
+        radius = (u * 0.042f).coerceAtLeast(1f),
+    )
+
+    fun DrawScope.draw() {
+        for (i in 1..4) {
+            val spread = i * u * 0.003f
+            drawRoundRect(
+                Color.Black.copy(alpha = 0.07f),
+                mount + Offset(u * 0.011f - spread, u * 0.017f - spread),
+                Size(mountSize.width + spread * 2f, mountSize.height + spread * 2f),
+                round,
+            )
+        }
+        drawRoundRect(mountFill, mount, mountSize, round)
+        drawLine(Color(0xFFB6BFC9), cueBase, cueBase + Offset(u * 0.022f, u * 0.014f), u * 0.0055f, StrokeCap.Round)
+        drawCircle(Color(0xFFE3E8F0), u * 0.0065f, cueBase + Offset(u * 0.024f, u * 0.015f))
+        drawCircle(outerRingFill, u * 0.058f, g.pivot)
+        drawCircle(bearingWellFill, u * 0.047f, g.pivot)
+        drawCircle(innerCapFill, u * 0.039f, g.pivot)
+    }
+}
+
+internal fun DrawScope.drawTonearmMount(g: RecordGeometry) = with(TonearmMount(g)) { draw() }
+
+internal fun DrawScope.drawArm(pivot: Offset, length: Float, unit: Float, shadow: Color?) {
     val tip = pivot + Offset(length, 0f)
     val bend = 13f
     val radians = bend * (PI / 180).toFloat()

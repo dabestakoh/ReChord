@@ -74,7 +74,6 @@ import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.PlaybackTracker
 import com.music.bitchord.data.stats.ListeningRecorder
 import com.music.bitchord.data.innertube.PlayerClient
-import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.remote.RemoteArtworkStore
 import com.music.bitchord.data.settings.AppSettings
@@ -85,7 +84,9 @@ import com.music.bitchord.ui.player.discardBlockedAutoMixAmbient
 import com.music.bitchord.ui.player.prefetchAutoMixArtwork
 import com.music.bitchord.widget.MediaWidget
 import com.music.bitchord.widget.MediaWidgetSnapshot
+import com.music.bitchord.widget.VinylWidgetConfigActivity
 import com.music.bitchord.wear.WearBridge
+import com.music.bitchord.playback.session.WidgetPublisher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1191,6 +1192,7 @@ class PlaybackService : MediaLibraryService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+            widgets.onPlaybackStateChanged()
             if (state == Player.STATE_ENDED) {
                 if (SleepTimer.afterTrack.value) exoPlayer.pause()
                 SleepTimer.cancel()
@@ -1285,6 +1287,7 @@ class PlaybackService : MediaLibraryService() {
                 crossfade?.checkAutoMixVisualTimeline(exoPlayer)
                 speakers.onLocalQueueChanged()
                 queue.saveQueueSnapshot(exoPlayer)
+                widgets.onQueueChanged()
                 buttons.refreshCustomLayouts()
                 // Queue edits can remove AutoPlay's whole tail while leaving
                 // its old seed memoized. Detect that state at its source and
@@ -2050,56 +2053,15 @@ class PlaybackService : MediaLibraryService() {
      */
 
 
-    /**
-     * Tell the home-screen widgets what is playing.
-     *
-     * Kept out of [saveQueue] even though every caller does both: that one also
-     * runs from the per-second sampler in [reportProgress], and pushing a bitmap
-     * to the launcher once a second would be a lot of work to redraw the same
-     * picture.
-     *
-     * [playing] overrides what the player reports, for the one caller that knows
-     * better than it does — teardown, where the player is still nominally set to
-     * play right up to the moment it is released.
-     */
-    private fun publishWidgetState(playing: Boolean? = null) {
-        val exoPlayer = player
-        val song = exoPlayer?.currentMediaItem?.toSong()
-        if (song == null) {
-            // Clearing the queue is a real state: do not leave the launcher
-            // and the watch showing the last track's controls forever.
-            MediaWidgetSnapshot.save(this, MediaWidgetSnapshot.EMPTY)
-            return
-        }
-        // LikeState only knows ratings this process has seen: a fresh service
-        // started from the widget or a restart has none until something seeds
-        // it. Unknown is not "not liked", so keep what was last published for
-        // this same track rather than emptying a heart that was right.
-        val liked = (if (song.localUri != null) OfflinePlaylists.isLiked(song) else null)
-            ?: LikeState.overrides.value[song.videoId]?.let { it == LikeStatus.LIKE }
-            ?: MediaWidgetSnapshot.load(this).takeIf { it.mediaId == song.videoId }?.isLiked
-            ?: false
-        val reported: Player = mediaSession?.player ?: exoPlayer
-        val snapshot = MediaWidgetSnapshot(
-            mediaId = song.videoId,
-            title = song.title,
-            artist = song.artist,
-            artworkUrl = song.thumbnailUrl,
-            // playWhenReady, not isPlaying — see MediaWidgetSnapshot.isPlaying.
-            // Through the session player, which answers for Cast or the watch
-            // while one of them is the speaker.
-            isPlaying = playing ?: reported.playWhenReady,
-            hasPrevious = exoPlayer.hasPreviousMediaItem(),
-            hasNext = exoPlayer.hasNextMediaItem(),
-            isLiked = liked,
-            canLike = buttons.canLike(exoPlayer.currentMediaItem),
-            shuffleEnabled = QueueShuffle.enabled.value,
-        )
-        MediaWidgetSnapshot.save(this, snapshot)
-        MediaWidget.refresh(this)
-        // The watch app follows the widget — same moments, same snapshot.
-        WearBridge.publish(this, snapshot, reported, playing)
+    private val widgets: WidgetPublisher by lazy {
+        WidgetPublisher(this, scope, object : WidgetPublisher.Host {
+            override val player get() = this@PlaybackService.player
+            override val sessionPlayer get() = mediaSession?.player.asSessionPlayer()
+            override fun canLike(item: MediaItem?) = buttons.canLike(item)
+        })
     }
+
+    private fun publishWidgetState(playing: Boolean? = null) = widgets.publish(playing)
 
     /**
      * Push current settings onto a player. Called for both: whichever one is
@@ -2347,6 +2309,8 @@ class PlaybackService : MediaLibraryService() {
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        // Closing a widget's own screen is not leaving the app.
+        if (rootIntent?.component?.className == VinylWidgetConfigActivity::class.java.name) return
         if (AppSettings.stopOnTaskRemoved.value) {
             crossfade?.cancelAutoMixVisual()
             // A receiver left playing with nothing on the phone to drive it
@@ -2391,7 +2355,7 @@ class PlaybackService : MediaLibraryService() {
         // And to leave the widgets showing a play button. Nothing else reports a
         // swipe-away, so a widget left on the home screen would sit there with a
         // pause glyph on a service that no longer exists.
-        publishWidgetState(playing = false)
+        widgets.close()
         lyrics.close()
         readAhead.cancelPrefetch()
         trackAnalyzer.release()

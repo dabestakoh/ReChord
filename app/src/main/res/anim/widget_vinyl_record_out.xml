@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lifted off. Kept inside the deck, which the launcher clips to. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="350"
+    android:fillAfter="true"
+    android:interpolator="@android:anim/accelerate_interpolator"
+    android:startOffset="200">
+    <alpha
+        android:fromAlpha="1"
+        android:toAlpha="0" />
+    <scale
+        android:fromXScale="1"
+        android:fromYScale="1"
+        android:pivotX="43%"
+        android:pivotY="50%"
+        android:toXScale="1.08"
+        android:toYScale="1.08" />
+    <translate
+        android:fromYDelta="0%"
+        android:toYDelta="-16%" />
+</set>

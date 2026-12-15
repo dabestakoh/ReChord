@@ -24,11 +24,11 @@ decoder -> BitPerfectRoutingSink -> normal sink (effects) or exclusive output ->
 | `cache/` | Read-ahead, Direct Source window, music-only and length checks |
 | `progress/` | Once-a-second sample and sleep timer |
 | `library/` | Android Auto catalog and session command handling |
-| `session/` | Session player, commands, notification buttons, audio effect session |
+| `session/` | Session player, commands, notification buttons, audio effect session, widget publishing |
 | `presence/`, `lyrics/`, `diagnostics/` | Scrobbles and Discord, lyric subtitle, stats for nerds |
 | `render/` | Decoder and renderer selection |
 
-Still in `PlaybackService`: the player and analytics listeners, crossfade wiring and AutoMix artwork, player handoff, widget publishing, settings observers, the rebuild steps and each unit's host object.
+Still in `PlaybackService`: the player and analytics listeners, crossfade wiring and AutoMix artwork, player handoff, settings observers, the rebuild steps and each unit's host object.
 
 ## How units connect
 

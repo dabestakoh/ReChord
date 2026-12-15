@@ -55,7 +55,7 @@ class MediaWidgetActions : BroadcastReceiver() {
         future.addListener(
             {
                 runCatching { future.get() }.getOrNull()?.let { controller ->
-                    runCatching { controller.execute(action) }
+                    runCatching { controller.execute(action, intent) }
                 }
                 // Not released on the spot. The command has been sent, but the
                 // service still has a stream to resolve before it goes foreground
@@ -72,7 +72,7 @@ class MediaWidgetActions : BroadcastReceiver() {
         handler.postDelayed(::release, GIVE_UP_MS)
     }
 
-    private fun MediaController.execute(action: String) {
+    private fun MediaController.execute(action: String, intent: Intent) {
         // No live or restored queue means the buttons have nothing to control.
         if (mediaItemCount == 0) return
         when (action) {
@@ -109,6 +109,18 @@ class MediaWidgetActions : BroadcastReceiver() {
                 SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY),
                 Bundle.EMPTY,
             )
+            // A row of the vinyl widget's queue, started as the watch's is.
+            ACTION_PLAY_UP_NEXT -> {
+                val index = resolveUpNext(
+                    count = mediaItemCount,
+                    current = currentMediaItemIndex,
+                    offset = intent.getIntExtra(EXTRA_OFFSET, 0),
+                    mediaId = intent.getStringExtra(EXTRA_MEDIA_ID) ?: return,
+                ) { getMediaItemAt(it).mediaId } ?: return
+                seekToDefaultPosition(index)
+                prepareIfIdle()
+                play()
+            }
         }
     }
 
@@ -125,6 +137,19 @@ class MediaWidgetActions : BroadcastReceiver() {
         const val ACTION_LIKE = "com.music.bitchord.widget.LIKE"
         const val ACTION_SHUFFLE = "com.music.bitchord.widget.SHUFFLE"
 
+        const val ACTION_PLAY_UP_NEXT = "com.music.bitchord.widget.PLAY_UP_NEXT"
+        private const val EXTRA_OFFSET = "offset"
+        private const val EXTRA_MEDIA_ID = "mediaId"
+
+        /** [action] as a plain intent, for Glance, which makes the PendingIntent itself. */
+        fun intent(context: Context, action: String): Intent =
+            Intent(context, MediaWidgetActions::class.java).setAction(action)
+
+        internal fun upNextIntent(context: Context, row: UpNext): Intent =
+            intent(context, ACTION_PLAY_UP_NEXT)
+                .putExtra(EXTRA_OFFSET, row.offset)
+                .putExtra(EXTRA_MEDIA_ID, row.mediaId)
+
         fun pendingIntent(context: Context, action: String): PendingIntent =
             PendingIntent.getBroadcast(
                 context,
@@ -137,7 +162,7 @@ class MediaWidgetActions : BroadcastReceiver() {
             )
 
         private val ACTIONS =
-            listOf(ACTION_TOGGLE, ACTION_NEXT, ACTION_PREVIOUS, ACTION_LIKE, ACTION_SHUFFLE)
+            listOf(ACTION_TOGGLE, ACTION_NEXT, ACTION_PREVIOUS, ACTION_LIKE, ACTION_SHUFFLE, ACTION_PLAY_UP_NEXT)
 
         private const val REQUEST_BASE = 100
 
@@ -147,4 +172,24 @@ class MediaWidgetActions : BroadcastReceiver() {
         /** Backstop for a session that never connects. Inside the broadcast window. */
         private const val GIVE_UP_MS = 7_000L
     }
+}
+
+/**
+ * Where the tapped queue row is now, or null if it is gone.
+ *
+ * The queue can move between the widget being drawn and being tapped, so the row
+ * is trusted only where the track still matches. Otherwise the nearest later copy
+ * of it is used; never whatever happens to sit in that slot.
+ */
+internal inline fun resolveUpNext(
+    count: Int,
+    current: Int,
+    offset: Int,
+    mediaId: String,
+    idAt: (Int) -> String,
+): Int? {
+    val expected = current + offset
+    if (offset > 0 && expected in 0 until count && idAt(expected) == mediaId) return expected
+    for (index in (current + 1).coerceAtLeast(0) until count) if (idAt(index) == mediaId) return index
+    return null
 }

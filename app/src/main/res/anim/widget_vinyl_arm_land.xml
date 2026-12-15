@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From the rest onto the record. The pivot and angle are TurntableDeck.ARM_PIVOT and ARM_SWING. -->
+<rotate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="450"
+    android:fromDegrees="-14.67"
+    android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+    android:pivotX="87.96%"
+    android:pivotY="21.12%"
+    android:toDegrees="0" />

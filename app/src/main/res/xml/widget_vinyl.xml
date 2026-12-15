@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The record player. One entry in the picker that resizes both ways; VinylWidgetSpec
+  decides what each size shows. Its look is chosen in VinylWidgetConfigActivity,
+  which is optional: it starts out as a walnut turntable.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="com.music.bitchord.widget.VinylWidgetConfigActivity"
+    android:description="@string/widget_vinyl_description"
+    android:initialLayout="@layout/widget_vinyl_loading"
+    android:minHeight="110dp"
+    android:minResizeHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minWidth="250dp"
+    android:previewImage="@drawable/widget_preview_vinyl"
+    android:previewLayout="@layout/widget_vinyl_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellHeight="3"
+    android:targetCellWidth="4"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

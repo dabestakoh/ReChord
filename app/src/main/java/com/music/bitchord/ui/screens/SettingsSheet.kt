@@ -1476,6 +1476,7 @@ fun SettingsScreen(
                         onClick = { onOpenChoice(SettingsChoiceKind.NOW_PLAYING_LAYOUT) },
                     )
                 }
+                turntableWidgetRow(onOpenChoice)
                 if (searching) {
                     val defaultOptions = buildList {
                         add(R.string.full_screen_cover_art to listOf("artwork", "cover", "player", "default"))
@@ -3297,6 +3298,20 @@ private class SettingsGroupScope(
     }
 }
 
+/** Its own function, and not written out where it's used, to spare that one's registers. */
+@Composable
+private fun SettingsGroupScope.turntableWidgetRow(onOpenChoice: (SettingsChoiceKind) -> Unit) {
+    val title = stringResource(R.string.turntable_widget)
+    row(title, "vinyl", "widget", "turntable", "record", "home screen", "material", "texture", "spin") {
+        SettingsRow(
+            icon = SfIcons.Appearance,
+            title = title,
+            subtitle = stringResource(R.string.turntable_widget_subtitle),
+            onClick = { onOpenChoice(SettingsChoiceKind.TURNTABLE_WIDGET) },
+        )
+    }
+}
+
 /**
  * A [SettingsGroup] whose rows are filtered by the search field, and which
  * takes itself off the screen when none of them are left. Dividers fall
@@ -3808,6 +3823,7 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     VINYL_LAYOUT_SETTINGS(R.string.now_playing_layout),
     POSTER_LAYOUT_SETTINGS(R.string.now_playing_layout),
     VINYL_APPEARANCE(R.string.vinyl_appearance),
+    TURNTABLE_WIDGET(R.string.turntable_widget),
     LYRICS_STYLE(R.string.lyrics_style),
 }
 
@@ -4075,7 +4091,8 @@ fun SettingsChoicePage(
     val appMode by AppSettings.appMode.collectAsStateWithLifecycle()
     val localOnly = appMode == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY
     val landscapeWindow = windowWidth > windowHeight && windowWidth >= 560.dp
-    val fixedPage = choice == SettingsChoiceKind.VINYL_APPEARANCE || (
+    val editorPage = choice == SettingsChoiceKind.VINYL_APPEARANCE || choice == SettingsChoiceKind.TURNTABLE_WIDGET
+    val fixedPage = editorPage || (
         landscapeWindow && choice in listOf(
             SettingsChoiceKind.NOW_PLAYING_LAYOUT,
             SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
@@ -4086,7 +4103,7 @@ fun SettingsChoicePage(
     val pageScroll = rememberScrollState()
     // In landscape the tabs and mini player share one row, so a fixed page
     // reserves only that much instead of the scrolling pages' deeper clearance.
-    val pagePadding = if (choice == SettingsChoiceKind.VINYL_APPEARANCE && !landscapeWindow) {
+    val pagePadding = if (editorPage && !landscapeWindow) {
         val direction = LocalLayoutDirection.current
         PaddingValues(
             start = contentPadding.calculateStartPadding(direction),
@@ -4386,6 +4403,12 @@ fun SettingsChoicePage(
                     bottomContentPadding = bottomClearance,
                 )
             }
+            SettingsChoiceKind.TURNTABLE_WIDGET -> TurntableStyleEditor(
+                currentArtwork,
+                Modifier.fillMaxWidth().weight(1f).padding(horizontal = ROW_INSET),
+                availableHeight = windowHeight,
+                bottomContentPadding = if (landscapeWindow) 0.dp else contentPadding.calculateBottomPadding(),
+            )
             SettingsChoiceKind.LYRICS_STYLE -> {
                 val style by AppSettings.lyricsStyle.collectAsStateWithLifecycle()
                 LyricsStyleSample(style, Modifier.fillMaxWidth().padding(ROW_INSET))

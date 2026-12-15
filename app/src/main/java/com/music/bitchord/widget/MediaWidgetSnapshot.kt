@@ -1,6 +1,35 @@
 package com.music.bitchord.widget
 
 import android.content.Context
+import androidx.media3.common.Player
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/**
+ * What the sound is doing, as opposed to what the play button says.
+ *
+ * [MediaWidgetSnapshot.isPlaying] answers "was play pressed"; this answers "can
+ * anything be heard", which is what the vinyl widget's record turns to.
+ */
+internal enum class PlaybackPhase { PLAYING, BUFFERING, STOPPED }
+
+/** [playWhenReady] and [isPlaying] as the session's player reports them, [state] a `Player.STATE_*`. */
+internal fun playbackPhase(playWhenReady: Boolean, isPlaying: Boolean, state: Int): PlaybackPhase = when {
+    !playWhenReady -> PlaybackPhase.STOPPED
+    isPlaying -> PlaybackPhase.PLAYING
+    state == Player.STATE_BUFFERING -> PlaybackPhase.BUFFERING
+    // Ended, failed, or silenced by a call: nothing is on its way.
+    else -> PlaybackPhase.STOPPED
+}
+
+/** One coming track. [offset] counts from the playing one, so 1 is next. */
+internal data class UpNext(val offset: Int, val mediaId: String, val title: String, val artist: String)
 
 /**
  * Everything a home-screen widget needs to know about playback.
@@ -44,6 +73,10 @@ internal data class MediaWidgetSnapshot(
     val canLike: Boolean = false,
     /** Whether shuffle is on. Drawn by the 4×1 widget's Shuffle. */
     val shuffleEnabled: Boolean = false,
+    /** Whether anything can be heard. Drawn by the vinyl widget's record and arm. */
+    val phase: PlaybackPhase = PlaybackPhase.STOPPED,
+    /** The next few tracks, for the vinyl widget's queue. */
+    val upNext: List<UpNext> = emptyList(),
 ) {
     /** Whether there is a track to draw at all. */
     val hasTrack: Boolean get() = mediaId != null
@@ -72,6 +105,8 @@ internal data class MediaWidgetSnapshot(
                 .putBoolean(KEY_LIKED, snapshot.isLiked)
                 .putBoolean(KEY_CAN_LIKE, snapshot.canLike)
                 .putBoolean(KEY_SHUFFLE, snapshot.shuffleEnabled)
+                .putString(KEY_PHASE, snapshot.phase.name)
+                .putString(KEY_UP_NEXT, encodeUpNext(snapshot.upNext))
                 .apply()
         }
 
@@ -91,6 +126,9 @@ internal data class MediaWidgetSnapshot(
                     isLiked = prefs.getBoolean(KEY_LIKED, false),
                     canLike = prefs.getBoolean(KEY_CAN_LIKE, false),
                     shuffleEnabled = prefs.getBoolean(KEY_SHUFFLE, false),
+                    phase = PlaybackPhase.entries.firstOrNull { it.name == prefs.getString(KEY_PHASE, null) }
+                        ?: PlaybackPhase.STOPPED,
+                    upNext = decodeUpNext(prefs.getString(KEY_UP_NEXT, null)),
                 )
             }
             return EMPTY
@@ -100,6 +138,34 @@ internal data class MediaWidgetSnapshot(
         fun prefs(context: Context) =
             context.getSharedPreferences("bitchord_widget", Context.MODE_PRIVATE)
 
+        /** How many coming tracks are kept; a widget is a glance, not the queue screen. */
+        const val MAX_UP_NEXT = 20
+
+        private const val MAX_TEXT = 200
+
+        fun encodeUpNext(rows: List<UpNext>): String = buildJsonArray {
+            for (row in rows.take(MAX_UP_NEXT)) addJsonObject {
+                put("o", row.offset)
+                put("id", row.mediaId)
+                put("t", row.title.take(MAX_TEXT))
+                put("a", row.artist.take(MAX_TEXT))
+            }
+        }.toString()
+
+        /** Empty for anything unreadable: a widget without a queue beats one that can't draw. */
+        fun decodeUpNext(stored: String?): List<UpNext> {
+            if (stored.isNullOrBlank()) return emptyList()
+            return runCatching {
+                Json.parseToJsonElement(stored).jsonArray.map { element ->
+                    val row = element.jsonObject
+                    fun text(key: String) = row.getValue(key).jsonPrimitive.content
+                    UpNext(row.getValue("o").jsonPrimitive.int, text("id"), text("t"), text("a"))
+                }
+            }.getOrDefault(emptyList())
+        }
+
+        private const val KEY_PHASE = "phase"
+        private const val KEY_UP_NEXT = "up_next"
         private const val KEY_MEDIA_ID = "media_id"
         private const val KEY_TITLE = "title"
         private const val KEY_ARTIST = "artist"

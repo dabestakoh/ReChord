@@ -171,6 +171,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             CoroutineScope(Dispatchers.IO).launch { Innertube.ensureSessionScope() }
         }
         AppSettings.init(this, authStore)
+        com.music.bitchord.widget.VinylWidgetUpdater.followSettings(this)
         if (!AppSettings.reduceDynamicBlur.value) {
             com.music.bitchord.ui.components.backdrop.GlassShaderWarmup.warmUp()
         }
@@ -298,6 +299,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             com.music.bitchord.ui.player.trimSharedUiPlayerCaches()
             com.music.bitchord.widget.MediaWidget.trimMemory()
             com.music.bitchord.widget.MediaWidgetPill.trimMemory()
+            com.music.bitchord.widget.VinylWidgetUpdater.trimMemory()
             com.music.bitchord.data.LocalArtwork.trimMemory()
             com.music.bitchord.data.backup.DriveBackup.trimMemory()
         }

@@ -762,6 +762,31 @@
                 android:resource="@xml/widget_media_pill" />
         </receiver>
 
+        <!-- The record player. Resizes both ways; see VinylWidget. -->
+        <receiver
+            android:name=".widget.VinylWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_vinyl_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_vinyl" />
+        </receiver>
+
+        <!-- Its settings, opened by launchers: on older ones directly, hence exported. -->
+        <activity
+            android:name=".widget.VinylWidgetConfigActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/turntable_widget"
+            android:theme="@style/Theme.BitChord">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- Quick Settings tile: play or pause the last queue. See PlaybackTile. -->
         <service
             android:name=".widget.PlaybackTile"

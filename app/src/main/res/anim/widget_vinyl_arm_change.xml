@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Out of the way of the records, then back onto the new one. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shareInterpolator="false">
+    <rotate
+        android:duration="250"
+        android:fillAfter="true"
+        android:fromDegrees="0"
+        android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+        android:pivotX="87.96%"
+        android:pivotY="21.12%"
+        android:toDegrees="-14.67" />
+    <rotate
+        android:duration="400"
+        android:fromDegrees="0"
+        android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+        android:pivotX="87.96%"
+        android:pivotY="21.12%"
+        android:startOffset="850"
+        android:toDegrees="14.67" />
+</set>

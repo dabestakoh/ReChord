@@ -62,6 +62,21 @@ import com.music.bitchord.ui.theme.rememberArtworkPlayerAnalysis
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
+/** A record playing in miniature, arm and all, to show [appearance] off. */
+@Composable
+fun VinylShowcase(appearance: VinylAppearance, artwork: String?, modifier: Modifier = Modifier) {
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    VinylArtwork(
+        artwork = artwork,
+        isPlaying = !reduceAnimation,
+        shown = { 0.36f },
+        modifier = modifier,
+        appearance = appearance,
+        palette = rememberArtworkPlayerAnalysis(artwork).accent ?: MaterialTheme.colorScheme.primary,
+        landscape = true,
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VinylAppearanceEditor(
@@ -71,17 +86,20 @@ fun VinylAppearanceEditor(
     modifier: Modifier = Modifier,
     availableHeight: androidx.compose.ui.unit.Dp? = null,
     bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    /** Drawn in place of the spinning record, for a caller whose record sits in something of its own. */
+    preview: (@Composable (Modifier) -> Unit)? = null,
+    /** Options of the caller's own, above the record's. */
+    leadingControls: (@Composable () -> Unit)? = null,
 ) {
     val palette = rememberArtworkPlayerAnalysis(artwork).accent
     val sample = MaterialTheme.colorScheme.primary
     val activePalette = palette ?: sample
-    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val backdropBase = Color(0xFF141417)
     val backdropTint = lerp(backdropBase, activePalette, 0.34f)
     val colorEditable = value.finish != VinylFinish.PICTURE_DISC && value.finish != VinylFinish.GOLD_RECORD
     val usesAccent = value.finish != VinylFinish.PLAIN && value.finish != VinylFinish.TRANSLUCENT
 
-    val showcaseCard: @Composable (Modifier) -> Unit = { cardModifier ->
+    val showcaseCard: @Composable (Modifier) -> Unit = preview ?: { cardModifier ->
         // Live spinning showcase card on an ambient dark platter backdrop.
         Box(
             cardModifier
@@ -96,21 +114,14 @@ fun VinylAppearanceEditor(
                     // Wide enough for the whole disc with its arm beside it.
                     .aspectRatio(1.15f),
             ) {
-                VinylArtwork(
-                    artwork = artwork,
-                    isPlaying = !reduceAnimation,
-                    shown = { 0.36f },
-                    modifier = Modifier.fillMaxSize(),
-                    appearance = value,
-                    palette = activePalette,
-                    landscape = true,
-                )
+                VinylShowcase(value, artwork, Modifier.fillMaxSize())
             }
         }
     }
 
     val controlsContent: @Composable (Int) -> Unit = { finishColumns ->
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            leadingControls?.invoke()
             if (colorEditable) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -363,7 +374,7 @@ private fun vinylFinishLabel(finish: VinylFinish): StringResource = when (finish
 }
 
 @Composable
-private fun VinylSegmentedBar(
+fun VinylSegmentedBar(
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
@@ -407,7 +418,7 @@ private fun VinylSegmentedBar(
 }
 
 @Composable
-private fun VinylColorDot(
+fun VinylColorDot(
     color: Color,
     label: String,
     selected: Boolean,
@@ -417,8 +428,11 @@ private fun VinylColorDot(
         Modifier
             .size(44.dp)
             .clip(CircleShape)
-            .semantics { contentDescription = label }
-            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = label
+                this.selected = selected
+            }
+            .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(5.dp)
             .background(color, CircleShape)
             .border(

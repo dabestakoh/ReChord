@@ -18,6 +18,7 @@
         <exclude domain="sharedpref" path="bitchord_last_played.xml" />
         <exclude domain="sharedpref" path="bitchord_bounded_context.xml" />
         <exclude domain="sharedpref" path="bitchord_party_queue_stash.xml" />
+        <exclude domain="sharedpref" path="bitchord_widget.xml" />
         <!-- Party pseudonym key (Keystore-bound) and party server/token/device identity: session state. -->
         <exclude domain="sharedpref" path="bitchord_party_secret.xml" />
         <exclude domain="sharedpref" path="bitchord_party_secret_plain.xml" />
@@ -42,6 +43,7 @@
         <exclude domain="sharedpref" path="bitchord_last_played.xml" />
         <exclude domain="sharedpref" path="bitchord_bounded_context.xml" />
         <exclude domain="sharedpref" path="bitchord_party_queue_stash.xml" />
+        <exclude domain="sharedpref" path="bitchord_widget.xml" />
         <!-- Party pseudonym key (Keystore-bound) and party server/token/device identity: session state. -->
         <exclude domain="sharedpref" path="bitchord_party_secret.xml" />
         <exclude domain="sharedpref" path="bitchord_party_secret_plain.xml" />

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One turn in 12.9 s, the speed the player turns at. Ends by itself after ten
+     minutes: if Android stops ReChord, nothing is left to tell the launcher to.
+     The pivot is TurntableDeck.RECORD_PIVOT; TurntableDeckTest checks it. -->
+<rotate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="12900"
+    android:fromDegrees="0"
+    android:interpolator="@android:anim/linear_interpolator"
+    android:pivotX="43%"
+    android:pivotY="50%"
+    android:repeatCount="46"
+    android:toDegrees="360" />

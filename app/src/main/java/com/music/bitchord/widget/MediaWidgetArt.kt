@@ -278,7 +278,7 @@ internal object MediaWidgetArt {
 
     // ---- artwork ----
 
-    private suspend fun loadArtwork(context: Context, url: String?, longestSidePx: Int): Bitmap? {
+    internal suspend fun loadArtwork(context: Context, url: String?, longestSidePx: Int): Bitmap? {
         if (url.isNullOrBlank()) return null
         val px = artPxFor(longestSidePx)
         // Second choice, and only when the first misses: the size the media
@@ -610,6 +610,8 @@ internal object MediaWidgetArt {
             },
         )
     }
+
+    internal fun rounded(bitmap: Bitmap, radiusPx: Float): Bitmap = bitmap.withRoundedCorners(radiusPx)
 
     /**
      * The same bitmap with its corners rounded off.
