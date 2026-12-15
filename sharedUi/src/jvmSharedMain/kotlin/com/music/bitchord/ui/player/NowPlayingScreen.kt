@@ -1611,7 +1611,10 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
         else -> PlayerAccentMemory.lastResolved
     }
     val trackAccent by animateColorAsState(
-        targetValue = accentTarget,
+        // The Cassette layout keeps the old song's ink until its reels have left.
+        targetValue = if (layoutPreview) accentTarget else {
+            CassetteReloadBackdrop.accent(accentTarget, song.swipeIdentity, layout == NowPlayingLayout.CASSETTE)
+        },
         animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "trackArtworkAccent",
     )

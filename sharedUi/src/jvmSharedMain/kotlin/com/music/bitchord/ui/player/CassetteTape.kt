@@ -495,13 +495,14 @@ private fun easeOutBack(x: Float): Float {
 }
 
 /**
- * Keeps the player's background and song title in step with the Cassette reload: the old song's colour
+ * Keeps the player's background, its ink and the song title in step with the Cassette reload: the old song's colour
  * and title stay while the old reels are on the deck (including while the new song loads), the title
  * fades as those reels leave, and the new colour and title come in as the new reels slide in.
  */
 internal object CassetteReloadBackdrop {
     private var lastTone: Color = Color.Unspecified
     private var fromTone: Color = Color.Unspecified
+    private var heldAccent: Color = Color.Unspecified
     private var active = false
     private var blend by mutableFloatStateOf(1f)
 
@@ -580,6 +581,16 @@ internal object CassetteReloadBackdrop {
             t < CAPTION_SWAP -> 1f - ReloadBeats(t).out
             else -> ((t - CAPTION_SWAP) / CAPTION_FADE_IN).coerceIn(0f, 1f)
         }
+    }
+
+    /**
+     * The colour of the buttons and text for [target], the ink of song [key]: the seated song's is held
+     * until the title swaps, when nothing is left on the deck to mismatch.
+     */
+    fun accent(target: Color, key: String, cassette: Boolean): Color {
+        if (cassette && !settled(key) && !captionSwapped && heldAccent != Color.Unspecified) return heldAccent
+        heldAccent = target
+        return target
     }
 
     /**

@@ -3,6 +3,7 @@ package com.music.bitchord.ui.player
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.CassetteAppearance
 import com.music.bitchord.data.settings.ReelColorMode
 import com.music.bitchord.data.settings.ReelCover
@@ -245,6 +246,31 @@ class CassetteGeometryTest {
         for (cover in listOf(ReelCover.WHOLE_REEL, ReelCover.FULL)) {
             assertTrue("Covers a full pack of tape", g.coverRadius(cover) > g.supplyPack(0f))
             assertTrue("Leaves the metal rim", g.coverRadius(cover) < g.radius)
+        }
+    }
+
+    @Test
+    fun buttonsKeepTheOldInkUntilTheTitleSwaps() {
+        val deck = CassetteReloadBackdrop
+        val old = Song(videoId = "old", title = "Old", artist = "A", thumbnailUrl = null)
+        val new = Song(videoId = "new", title = "New", artist = "B", thumbnailUrl = null)
+        deck.reelsShown()
+        try {
+            deck.seat("old", old)
+            assertEquals(Color.Red, deck.accent(Color.Red, "old", cassette = true))
+            assertEquals("Held while the new song loads", Color.Red, deck.accent(Color.Blue, "new", cassette = true))
+            deck.begin()
+            deck.update(0.2f, 0f)
+            assertEquals("Held while the old reels are there", Color.Red, deck.accent(Color.Blue, "new", cassette = true))
+            deck.update(0.5f, 0.5f)
+            assertEquals("Changed with the title", Color.Blue, deck.accent(Color.Blue, "new", cassette = true))
+            deck.seat("new", new)
+            deck.end()
+            assertEquals(Color.Blue, deck.accent(Color.Blue, "new", cassette = true))
+            assertEquals("Other layouts never wait", Color.Green, deck.accent(Color.Green, "third", cassette = false))
+        } finally {
+            deck.end()
+            deck.reelsHidden()
         }
     }
 
