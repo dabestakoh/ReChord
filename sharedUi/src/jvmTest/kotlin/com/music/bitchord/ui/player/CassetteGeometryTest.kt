@@ -5,11 +5,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.CassetteAppearance
+import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.ReelColorMode
 import com.music.bitchord.data.settings.ReelCover
 import com.music.bitchord.data.settings.ReelFinish
 import com.music.bitchord.data.settings.TapeColor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -325,6 +327,13 @@ class CassetteGeometryTest {
             assertEquals(reel, g.reelAt(touch, 23f))
             assertEquals("However far the finger may stray", reel, g.reelAt(touch, Float.MAX_VALUE))
         }
+    }
+
+    @Test
+    fun theReelsOnlyTurnWhileTheSongIsHeard() {
+        assertTrue(deckTurns(NowPlayingLayout.CASSETTE, wantsPlayback = true, isPlaying = true))
+        assertFalse("Buffering, or past the last song", deckTurns(NowPlayingLayout.CASSETTE, wantsPlayback = true, isPlaying = false))
+        assertTrue("A record keeps turning", deckTurns(NowPlayingLayout.VINYL, wantsPlayback = true, isPlaying = false))
     }
 
     @Test

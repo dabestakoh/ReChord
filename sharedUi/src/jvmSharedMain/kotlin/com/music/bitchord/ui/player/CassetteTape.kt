@@ -1231,6 +1231,14 @@ private object FlangeCoverShape : Shape {
     }
 }
 
+/**
+ * Whether the deck in [layout] is turning. A record keeps going round under a lifted arm for as long as play is
+ * pressed ([wantsPlayback]); tape only moves while it is being heard ([isPlaying]), so the reels stop for
+ * buffering and once the last song has ended.
+ */
+internal fun deckTurns(layout: NowPlayingLayout, wantsPlayback: Boolean, isPlaying: Boolean): Boolean =
+    if (layout == NowPlayingLayout.CASSETTE) isPlaying else wantsPlayback
+
 /** Whether [layout] is showing a cover that fills its reels, rather than just the middle of one. */
 internal fun fillsReels(layout: NowPlayingLayout): Boolean =
     layout == NowPlayingLayout.CASSETTE && PlayerSettings.cassetteAppearance.value.cover != ReelCover.CENTER

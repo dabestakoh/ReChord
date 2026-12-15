@@ -310,7 +310,7 @@ internal fun AlternateNowPlaying(
             onOpenPlaybackOrigin = onOpenPlaybackOrigin,
             onOpenAlbum = onOpenAlbum,
             onOpenArtist = onOpenArtist,
-            spinRecord = spinRecord,
+            spinRecord = deckTurns(layout, spinRecord, isPlaying),
             dock = dock,
             landscape = landscape,
             onToggleRotate = onToggleRotate,
