@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.CassetteAppearance
 import com.music.bitchord.data.settings.ReelColorMode
+import com.music.bitchord.data.settings.ReelCover
 import com.music.bitchord.data.settings.ReelFinish
 import com.music.bitchord.data.settings.TapeColor
 import com.music.bitchord.sharedui.resources.*
@@ -122,6 +123,21 @@ fun CassetteAppearanceEditor(
                         }
                     }
                 }
+            }
+            section(Res.string.cassette_album_cover) {
+                VinylSegmentedBar(
+                    options = ReelCover.entries.map { cover ->
+                        stringResource(
+                            when (cover) {
+                                ReelCover.CENTER -> Res.string.cassette_cover_center
+                                ReelCover.WHOLE_REEL -> Res.string.cassette_cover_whole_reel
+                                ReelCover.FULL -> Res.string.cassette_cover_full
+                            },
+                        )
+                    },
+                    selectedIndex = value.cover.ordinal,
+                    onSelect = { onChange(value.copy(cover = ReelCover.entries[it])) },
+                )
             }
             section(Res.string.cassette_reel_color) {
                 VinylSegmentedBar(
