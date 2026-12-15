@@ -250,6 +250,21 @@ class CassetteGeometryTest {
     }
 
     @Test
+    fun albumTintDyesTheFinishInsteadOfPaintingOverIt() {
+        fun Color.brightness() = 0.299f * red + 0.587f * green + 0.114f * blue
+        val tint = Color(0xFF8A2F55)
+        for (finish in ReelFinish.entries) {
+            val plain = reelColors(CassetteAppearance(finish = finish), tint)
+            val dyed = reelColors(CassetteAppearance(finish = finish, colorMode = ReelColorMode.ALBUM), tint)
+            assertTrue("$finish takes the colour", dyed.mid != plain.mid)
+            assertEquals("$finish keeps its sheen", plain.mid.alpha, dyed.mid.alpha, 0.01f)
+            assertTrue("$finish keeps its light and shade", dyed.light.brightness() > dyed.mid.brightness() && dyed.mid.brightness() > dyed.dark.brightness())
+            assertTrue("$finish shows through a cover", dyed.coverInk in 0.5f..0.9f)
+        }
+        assertTrue("A black tint is safe", dyed(Color.White, Color.Black).red in 0f..1f)
+    }
+
+    @Test
     fun buttonsKeepTheOldInkUntilTheTitleSwaps() {
         val deck = CassetteReloadBackdrop
         val old = Song(videoId = "old", title = "Old", artist = "A", thumbnailUrl = null)
