@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
@@ -67,12 +68,14 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.CassetteAppearance
+import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.ReelColorMode
 import com.music.bitchord.data.settings.ReelCover
 import com.music.bitchord.data.settings.ReelFinish
@@ -567,14 +570,19 @@ internal object CassetteReloadBackdrop {
     }
 }
 
-/** The album art of the reel set last seen playing, so the next reload can lift it off the deck. */
+/** The reel set last seen playing, so the next reload can lift it off the deck looking just as it did. */
 private object CassetteDeckMemory {
     var artwork: Any? = null
+    var palette: Color = Color.Unspecified
+    var reels: ReelState? = null
 }
 
 private class ReelState {
     var supplyAngle by mutableFloatStateOf(0f)
     var takeUpAngle by mutableFloatStateOf(0f)
+
+    /** How far through the song the reels were last drawn seated. */
+    var progress = 1f
 
     /** How much tape has run through the deck, in reel radii; moves the tape's glints and turns the rollers. */
     var travel by mutableFloatStateOf(0f)
@@ -635,15 +643,18 @@ internal fun reelColors(appearance: CassetteAppearance, palette: Color): ReelCol
 /** A reel's flange: a disc with three cut-out windows between [inner] and [outer]. */
 private fun flangePath(center: Offset, radius: Float, inner: Float, outer: Float): Path {
     val disc = Path().apply { addOval(Rect(center, radius)) }
+    return Path.combine(PathOperation.Difference, disc, flangeWindows(center, inner, outer, 84f))
+}
+
+private fun flangeWindows(center: Offset, inner: Float, outer: Float, sweep: Float): Path {
     val windows = Path()
-    val sweep = 84f
     for (i in 0 until 3) {
         val start = i * 120f - 90f - sweep / 2f
         windows.arcTo(Rect(center, outer), start, sweep, forceMoveTo = true)
         windows.arcTo(Rect(center, inner), start + sweep, -sweep, forceMoveTo = false)
         windows.close()
     }
-    return Path.combine(PathOperation.Difference, disc, windows)
+    return windows
 }
 
 // The wound tape's picture: its size in pixels.
@@ -1095,12 +1106,12 @@ private fun windDegrees(g: ReelsGeometry, length: Float, pack: Float): Float =
     length * g.radius / pack.coerceAtLeast(1f) * DEGREES
 
 /** The outgoing supply reel's angle at [beats]: spun by the tape's tail running off, then rolling away. */
-private fun oldSupplyAngle(g: ReelsGeometry, beats: ReloadBeats): Float =
-    -windDegrees(g, g.tapeLength * beats.unthread, g.supplyPack(1f)) + rollDegrees(oldSupplyAway(g), g.radius) * beats.out
+private fun oldSupplyAngle(g: ReelsGeometry, beats: ReloadBeats, old: ReelState): Float =
+    old.supplyAngle - windDegrees(g, g.tapeLength * beats.unthread, g.supplyPack(old.progress)) + rollDegrees(oldSupplyAway(g), g.radius) * beats.out
 
 /** The outgoing take-up reel's angle at [beats]: winding the tail on, then rolling away. */
-private fun oldTakeUpAngle(g: ReelsGeometry, beats: ReloadBeats): Float =
-    -windDegrees(g, g.tapeLength * beats.unthread, g.takeUpPack(1f)) + rollDegrees(oldTakeUpAway(g), g.radius) * beats.out
+private fun oldTakeUpAngle(g: ReelsGeometry, beats: ReloadBeats, old: ReelState): Float =
+    old.takeUpAngle - windDegrees(g, g.tapeLength * beats.unthread, g.takeUpPack(old.progress)) + rollDegrees(oldTakeUpAway(g), g.radius) * beats.out
 
 /** Extra turn of the incoming supply reel at [beats]: rolling in, then paying out the tape as it is threaded. */
 private fun newSupplyTurn(g: ReelsGeometry, beats: ReloadBeats, progress: Float): Float =
@@ -1113,6 +1124,46 @@ private object FlangeCoverShape : Shape {
         val full = r / WINDOW_OUTER_FRACTION
         // The windows reach a little past the disc, so no sliver of cover is left along the rim.
         return Outline.Generic(flangePath(Offset(r, r), r, full * WINDOW_INNER_FRACTION, r * 1.01f))
+    }
+}
+
+/** Whether [layout] is showing a cover that fills its reels, rather than just the middle of one. */
+internal fun fillsReels(layout: NowPlayingLayout): Boolean =
+    layout == NowPlayingLayout.CASSETTE && PlayerSettings.cassetteAppearance.value.cover != ReelCover.CENTER
+
+/**
+ * How far open the player is when a reel-filling cover flying between it and the mini player lands on its
+ * reel. Further open than this the cover does not leave the reel, so pulling the player down a little
+ * moves the whole deck as one.
+ */
+internal const val REEL_COVER_LANDS = 0.6f
+
+/** The flying cover fades in over the reel it is about to leave: the player is see-through by then, and it is not. */
+internal fun flyingReelCoverAlpha(openFraction: Float): Float =
+    ((0.8f - openFraction) / (0.8f - REEL_COVER_LANDS)).coerceIn(0f, 1f)
+
+/** How open the flying cover's holes are: fully as it leaves the reel, closed soon after. */
+internal fun flyingReelCoverHoles(landed: Float): Float = ((landed - 0.65f) / 0.35f).coerceIn(0f, 1f)
+
+/**
+ * The shape of a reel-filling cover on its way to the mini player, [landed] of the way back to its reel. It
+ * leaves cut like the cover on the reel, with holes for the windows and the spindle, and closes to a plain cover.
+ */
+internal fun flyingReelCover(landed: Float, miniCorner: Dp): Shape =
+    FlyingReelCoverShape(landed, miniCorner, PlayerSettings.cassetteAppearance.value.cover)
+
+private data class FlyingReelCoverShape(val landed: Float, val miniCorner: Dp, val cover: ReelCover) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val r = size.minDimension / 2f
+        val corner = with(density) { miniCorner.toPx() }.let { it + (r - it) * landed }
+        val whole = RoundRect(Rect(Offset.Zero, size), CornerRadius(corner))
+        val holes = flyingReelCoverHoles(landed)
+        if (holes <= 0f) return Outline.Rounded(whole)
+        val c = Offset(size.width / 2f, size.height / 2f)
+        val full = r / WINDOW_OUTER_FRACTION
+        val cut = Path().apply { addOval(Rect(c, full * REEL_HUB_FRACTION * 0.2f * holes)) }
+        if (cover == ReelCover.WHOLE_REEL) cut.addPath(flangeWindows(c, full * WINDOW_INNER_FRACTION, r * 1.01f, 84f * holes))
+        return Outline.Generic(Path.combine(PathOperation.Difference, Path().apply { addRoundRect(whole) }, cut))
     }
 }
 
@@ -1179,6 +1230,8 @@ internal fun CassetteTape(
     val foreground = com.music.bitchord.ui.rememberIsForeground()
     val reels = remember(trackKey) { ReelState() }
     val previousArtwork = remember(trackKey, current) { CassetteDeckMemory.artwork }
+    val previousPalette = remember(trackKey, current) { CassetteDeckMemory.palette }
+    val previousReels = remember(trackKey, current) { CassetteDeckMemory.reels ?: ReelState() }
     val spinRate = remember(trackKey) { Animatable(if (spin) 1f else 0f) }
     // 1 while a reload is still to play, running down to 0 as it plays; 0 when the reels are seated.
     // Decided again when this pair becomes the current one, so it never shows seated before its reload.
@@ -1233,6 +1286,8 @@ internal fun CassetteTape(
     val seated = reload.value <= 0f
     if (current && seated) SideEffect {
         CassetteDeckMemory.artwork = artwork
+        CassetteDeckMemory.palette = palette
+        CassetteDeckMemory.reels = reels
         CassetteReloadBackdrop.seat(trackKey, song)
     }
     LaunchedEffect(spin, coastOnPause, foreground, trackKey, seated) {
@@ -1266,6 +1321,7 @@ internal fun CassetteTape(
     }
 
     val colors = remember(look, palette) { reelColors(look, palette) }
+    val oldColors = remember(look, previousPalette) { reelColors(look, previousPalette) }
     val wound = rememberWoundTape(colors)
     val density = LocalDensity.current
     val artAngle = remember(reels) { { reels.supplyAngle } }
@@ -1278,6 +1334,8 @@ internal fun CassetteTape(
             val g = ReelsGeometry(size, landscape, maxDiscBottom, whole, level)
             val supplyArt = ReelArt(g.supply, g.radius, colors, density.density, wound)
             val takeUpArt = ReelArt(g.takeUp, g.radius, colors, density.density, wound)
+            val oldSupplyArt = ReelArt(g.supply, g.radius, oldColors, density.density, wound)
+            val oldTakeUpArt = ReelArt(g.takeUp, g.radius, oldColors, density.density, wound)
             val oldSupplyAway = oldSupplyAway(g)
             val oldTakeUpAway = oldTakeUpAway(g)
             val supplyAway = newSupplyAway(g)
@@ -1286,6 +1344,7 @@ internal fun CassetteTape(
                 val beats = ReloadBeats(1f - reload.value)
                 val progress = shown()
                 val reloading = reload.value > 0f
+                if (current && !reloading) reels.progress = progress
                 // While threading, the tape moves by however much has been drawn off or onto a reel.
                 val threaded = g.tapeLength * if (!reloading) 0f else if (beats.into > 0f) beats.thread - 1f else beats.unthread
                 val travel = reels.travel + threaded
@@ -1296,7 +1355,7 @@ internal fun CassetteTape(
                 }
                 drawDeck(g, travel, tapeInSensor)
                 if (reloading && beats.oldVisible) {
-                    // The old song's reels, played through: supply down to its core, take-up full.
+                    // The old song's reels, as they were last seen.
                     val o = beats.out
                     val shrink = 1f - 0.08f * o
                     // Each reel is drawn in two halves with the loose tape between them, so the tape is seen
@@ -1309,14 +1368,15 @@ internal fun CassetteTape(
                         translate(oldTakeUpAway.x * o, oldTakeUpAway.y * o)
                         scale(shrink, shrink, g.takeUp)
                     }) { block() }
-                    val supplyPack = g.supplyPack(1f) * (1f - BARE_REEL * beats.unthread)
-                    val supplyAngle = oldSupplyAngle(g, beats)
-                    val takeUpAngle = oldTakeUpAngle(g, beats)
-                    supplyMoved { drawReelBase(supplyArt, supplyPack, supplyAngle, onto = false) }
-                    takeUpMoved { drawReelBase(takeUpArt, g.takeUpPack(1f), takeUpAngle, onto = true) }
-                    drawTape(g, supplyPack, g.takeUpPack(1f), beats.unthread, 1f, travel, colors)
-                    supplyMoved { drawReelFront(supplyArt, supplyAngle, blankHub = previousArtwork == null) }
-                    takeUpMoved { drawReelFront(takeUpArt, takeUpAngle, blankHub = true) }
+                    val supplyPack = g.supplyPack(previousReels.progress) * (1f - BARE_REEL * beats.unthread)
+                    val takeUpPack = g.takeUpPack(previousReels.progress)
+                    val supplyAngle = oldSupplyAngle(g, beats, previousReels)
+                    val takeUpAngle = oldTakeUpAngle(g, beats, previousReels)
+                    supplyMoved { drawReelBase(oldSupplyArt, supplyPack, supplyAngle, onto = false) }
+                    takeUpMoved { drawReelBase(oldTakeUpArt, takeUpPack, takeUpAngle, onto = true) }
+                    drawTape(g, supplyPack, takeUpPack, beats.unthread, 1f, travel, oldColors)
+                    supplyMoved { drawReelFront(oldSupplyArt, supplyAngle, blankHub = previousArtwork == null) }
+                    takeUpMoved { drawReelFront(oldTakeUpArt, takeUpAngle, blankHub = true) }
                 }
                 if (!reloading || beats.into > 0f) {
                     // The new pair lands first; its tape is then drawn along the rollers to the take-up reel.
@@ -1356,10 +1416,10 @@ internal fun CassetteTape(
                 rotationZ = angle(beats)
             }
             ReelCoverArt(previousArtwork, geometry.supply, coverRadius, cover) {
-                leave(oldSupplyAway(geometry)) { oldSupplyAngle(geometry, it) }
+                leave(oldSupplyAway(geometry)) { oldSupplyAngle(geometry, it, previousReels) }
             }
             if (cover != ReelCover.CENTER) ReelCoverArt(previousArtwork, geometry.takeUp, coverRadius, cover) {
-                leave(oldTakeUpAway(geometry)) { oldTakeUpAngle(geometry, it) }
+                leave(oldTakeUpAway(geometry)) { oldTakeUpAngle(geometry, it, previousReels) }
             }
         }
         fun GraphicsLayerScope.arrive(from: Offset, angle: (ReloadBeats, Float) -> Float) {
@@ -1385,9 +1445,7 @@ internal fun CassetteTape(
             arrive(newSupplyAway(geometry)) { beats, _ ->
                 reels.supplyAngle + if (reload.value <= 0f) 0f else newSupplyTurn(geometry, beats, shown())
             }
-            // A big cover is whole as soon as the cover flying in from the mini player starts to fade over it:
-            // with both of them part faded, the bare reel would show through.
-            alpha *= if (cover == ReelCover.CENTER) coverAlpha() else if (coverAlpha() > 0f) 1f else 0f
+            alpha *= coverAlpha()
         }
         Box(Modifier.fillMaxSize().drawWithCache {
             val g = ReelsGeometry(size, landscape, maxDiscBottom, whole, level)
@@ -1395,6 +1453,8 @@ internal fun CassetteTape(
             val takeUpArt = ReelArt(g.takeUp, g.radius, colors, density.density, wound)
             val supplyAway = newSupplyAway(g)
             val takeUpAway = newTakeUpAway(g)
+            val oldSupplyArt = ReelArt(g.supply, g.radius, oldColors, density.density, wound)
+            val oldTakeUpArt = ReelArt(g.takeUp, g.radius, oldColors, density.density, wound)
             val oldAway = oldSupplyAway(g)
             val oldTakeUpAway = oldTakeUpAway(g)
             onDrawBehind {
@@ -1404,11 +1464,11 @@ internal fun CassetteTape(
                     withTransform({
                         translate(oldAway.x * o, oldAway.y * o)
                         scale(1f - 0.08f * o, 1f - 0.08f * o, g.supply)
-                    }) { drawHubFittings(supplyArt, oldSupplyAngle(g, beats), cover) }
+                    }) { drawHubFittings(oldSupplyArt, oldSupplyAngle(g, beats, previousReels), cover) }
                     if (cover != ReelCover.CENTER) withTransform({
                         translate(oldTakeUpAway.x * o, oldTakeUpAway.y * o)
                         scale(1f - 0.08f * o, 1f - 0.08f * o, g.takeUp)
-                    }) { drawHubFittings(takeUpArt, oldTakeUpAngle(g, beats), cover) }
+                    }) { drawHubFittings(oldTakeUpArt, oldTakeUpAngle(g, beats, previousReels), cover) }
                 }
                 val k = if (reload.value <= 0f) 1f else beats.into
                 if (k <= 0f) return@onDrawBehind

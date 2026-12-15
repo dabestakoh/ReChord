@@ -547,6 +547,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
     // Share only the final sub-pixel frames with the actual cover once the flying cover is locked.
     fun liveCoverAlpha(): Float {
         if (dock == null || !dock.hasMiniArt() || artworkSource?.isAttached != true) return 1f
+        if (pane == PlayerPane.Main && fillsReels(layout)) return if (dock.openFraction() > REEL_COVER_LANDS) 1f else 0f
         return ((dock.openFraction() - 0.96f) / 0.04f).coerceIn(0f, 1f)
     }
     Box(modifier.fillMaxSize().onGloballyPositioned { coordinates ->
@@ -1479,7 +1480,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                         val sourceInRoot = root.localPositionOf(source, Offset.Zero)
                         val origin = atRest + sourceInRoot
                         val size = Size(source.size.width.toFloat(), source.size.height.toFloat())
-                        dock.artworkInFlight(Rect(origin, size))
+                        dock.artworkInFlight(Rect(origin, size), if (circular && fillsReels(layout)) REEL_COVER_LANDS else 1f)
                     } else null
                     if (frame == null || atRest == null || offset == null) {
                         val invisible = measurable.measure(Constraints.fixed(0, 0))
@@ -1496,6 +1497,14 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                     }
                 }
                 .graphicsLayer {
+                    if (circular && fillsReels(layout)) {
+                        val landed = (dock.openFraction() / REEL_COVER_LANDS).coerceAtMost(1f)
+                        rotationZ = roll.angle(artworkAngle?.invoke() ?: 0f, landed)
+                        shape = flyingReelCover(landed, dock.miniArtCorner())
+                        clip = true
+                        alpha = flyingReelCoverAlpha(dock.openFraction())
+                        return@graphicsLayer
+                    }
                     val fraction = dock.openFraction()
                     if (circular) rotationZ = roll.angle(artworkAngle?.invoke() ?: 0f, fraction)
                     val round = when {
