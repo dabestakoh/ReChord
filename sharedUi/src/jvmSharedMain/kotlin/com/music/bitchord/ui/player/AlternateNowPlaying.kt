@@ -387,7 +387,9 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
     val accent = LocalPlayerAccent.current
     val base = Color(0xFF141417)
     val swipe = rememberAlternateTrackSwipe(
-        song, previousSong, nextSong, pane == PlayerPane.Main && !reduceAnimation, record = vinyl,
+        song, previousSong, nextSong,
+        // Cassette's reels stay in view beside the landscape queue and lyrics, so they reload there too.
+        (pane == PlayerPane.Main || layout == NowPlayingLayout.CASSETTE) && !reduceAnimation, record = vinyl,
     )
     val prevArt = rememberRemoteArtworkUrl(previousSong)
     val nextArt = rememberRemoteArtworkUrl(nextSong)
