@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 class CassetteGeometryTest {
 
@@ -53,7 +54,13 @@ class CassetteGeometryTest {
             val limit = bottom ?: (size.height * 0.62f)
             assertTrue("Reels stay above the controls", g.takeUp.y + g.radius <= limit + 0.5f)
             for (c in listOf(g.supply, g.takeUp)) {
-                assertTrue("Guide roller clears both reels", (g.guide - c).getDistance() > g.radius)
+                for (node in g.tapeNodes) {
+                    assertTrue("Rollers clear both reels", (node.center - c).getDistance() - node.radius > g.radius)
+                }
+            }
+            assertEquals("Two rollers and the guide", 3, g.tapeNodes.size)
+            for (node in g.tapeNodes) {
+                assertTrue("Rollers stay on screen", node.center.x - node.radius > 0f && node.center.y - node.radius > 0f)
             }
         }
     }
@@ -63,7 +70,7 @@ class CassetteGeometryTest {
         val portrait = ReelsGeometry(Size(393f, 851f), maxBottom = 560f, wholeReels = true, levelReels = true)
         assertEquals(ReelLayout.PORTRAIT, portrait.layout)
         assertTrue("Portrait keeps the original cropped reels", portrait.supply.x + portrait.radius > 393f)
-        assertTrue("Portrait keeps its single guide roller", !portrait.hasTransport)
+        assertTrue("Portrait has no landscape transport", !portrait.hasTransport)
         assertEquals(ReelLayout.CROPPED, ReelsGeometry(Size(714f, 640f), landscape = true).layout)
         assertEquals(ReelLayout.STAGGERED, ReelsGeometry(Size(714f, 640f), landscape = true, wholeReels = true).layout)
         assertEquals(ReelLayout.LEVEL, ReelsGeometry(Size(714f, 640f), landscape = true, wholeReels = true, levelReels = true).layout)
@@ -108,8 +115,8 @@ class CassetteGeometryTest {
     @Test
     fun landscapeTapeLeavesBothPacksOnTheOutside() {
         val g = ReelsGeometry(Size(900f, 520f), landscape = true, wholeReels = true, levelReels = true)
-        val a = tangentPoint(g.supply, g.supplyPack(0.5f), g.tapeNodes.first().center, g.takeUp)
-        val b = tangentPoint(g.takeUp, g.takeUpPack(0.5f), g.tapeNodes.last().center, g.supply)
+        val a = packTangent(g.supply, g.supplyPack(0.5f), g.tapeNodes.first().center, leaving = true)
+        val b = packTangent(g.takeUp, g.takeUpPack(0.5f), g.tapeNodes.last().center, leaving = false)
         assertTrue("Tape leaves the supply reel on its far side", a.x < g.supply.x)
         assertTrue("Tape reaches the take-up reel on its far side", b.x > g.takeUp.x)
     }
@@ -145,13 +152,40 @@ class CassetteGeometryTest {
     }
 
     @Test
-    fun tapeLeavesTheOutsideOfEachPack() {
-        val g = ReelsGeometry(Size(393f, 851f), maxBottom = 560f)
-        val pack = g.supplyPack(0.3f)
-        val a = tangentPoint(g.supply, pack, g.guide, g.takeUp)
-        assertEquals(pack, (a - g.supply).getDistance(), 0.01f)
-        val other = tangentPoint(g.supply, pack, g.guide, g.supply + (g.supply - g.takeUp))
-        assertTrue((a - g.takeUp).getDistance() >= (other - g.takeUp).getDistance() - 0.01f)
+    fun tapeMovesTheSameWayAsTheReelsItIsWoundOn() {
+        val layouts = listOf(ReelsGeometry(Size(393f, 851f), maxBottom = 560f)) +
+            listOf(false to false, true to false, true to true).map { (whole, level) ->
+                ReelsGeometry(Size(714f, 640f), landscape = true, wholeReels = whole, levelReels = level)
+            }
+        for (g in layouts) for (p in listOf(0f, 0.5f, 1f)) {
+            val first = g.tapeNodes.first().center
+            val last = g.tapeNodes.last().center
+            val a = packTangent(g.supply, g.supplyPack(p), first, leaving = true) - g.supply
+            val b = packTangent(g.takeUp, g.takeUpPack(p), last, leaving = false) - g.takeUp
+            assertEquals(g.supplyPack(p), a.getDistance(), 0.05f)
+            assertEquals(g.takeUpPack(p), b.getDistance(), 0.05f)
+            val leaving = first - g.supply - a
+            val arriving = g.takeUp + b - last
+            assertTrue("${g.layout}: leaves with the supply reel", a.y * leaving.x - a.x * leaving.y > 0f)
+            assertTrue("${g.layout}: arrives with the take-up reel", b.y * arriving.x - b.x * arriving.y > 0f)
+        }
+    }
+
+    @Test
+    fun landscapeReloadLeavesTheFrameWithoutCrossingTheControls() {
+        for (stage in listOf(Size(714f, 640f), Size(600f, 360f), Size(900f, 420f))) {
+            for ((whole, level) in listOf(false to false, true to false, true to true)) {
+                val g = ReelsGeometry(stage, landscape = true, wholeReels = whole, levelReels = level)
+                for ((reel, out, into) in listOf(
+                    Triple(g.supply, oldSupplyAway(g), newSupplyAway(g)),
+                    Triple(g.takeUp, oldTakeUpAway(g), newTakeUpAway(g)),
+                )) {
+                    assertEquals("Never sideways into the controls", 0f, abs(out.x) + abs(into.x), 0f)
+                    assertTrue("Old reels end above the frame", reel.y + out.y + g.radius < 0f)
+                    assertTrue("New reels start below the frame", reel.y + into.y - g.radius > stage.height)
+                }
+            }
+        }
     }
 
     @Test
@@ -164,7 +198,12 @@ class CassetteGeometryTest {
         assertEquals(1f, end.out, 0.0001f)
         assertEquals(1f, end.into, 0.0001f)
         assertEquals(1f, end.thread, 0.0001f)
-        assertTrue("Old reels are gone before the new tape settles on the roller", ReloadBeats(0.52f).out == 1f)
+        assertEquals(1f, end.unthread, 0.0001f)
+        for (step in 0..100) {
+            val b = ReloadBeats(step / 100f)
+            if (b.out > 0.05f) assertEquals("Old tape is off before its reels leave", 1f, b.unthread, 0.01f)
+            if (b.thread > 0.01f) assertEquals("New reels are seated before the tape is threaded", 1f, b.into, 0.02f)
+        }
     }
 
     @Test
