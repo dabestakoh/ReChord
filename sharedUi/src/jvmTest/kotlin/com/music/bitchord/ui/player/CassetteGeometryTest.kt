@@ -249,6 +249,26 @@ class CassetteGeometryTest {
     }
 
     @Test
+    fun theWholeTapeWindsOnBeforeTheReelsLeave() {
+        for (from in listOf(0f, 0.3f, 0.95f)) {
+            val start = WindOn(from, 0f)
+            assertEquals("Starts as it was last seen", from, start.progress, 1e-4f)
+            assertEquals(0f, start.supplyTurn, 1e-2f)
+            assertEquals(0f, start.takeUpTurn, 1e-2f)
+            val end = WindOn(from, 1f)
+            assertEquals("Ends with all of it on the take-up reel", 1f, end.progress, 1e-4f)
+            var last = start
+            for (step in 1..50) {
+                val w = WindOn(from, step / 50f)
+                assertTrue("Never winds back", w.supplyTurn >= last.supplyTurn && w.takeUpTurn >= last.takeUpTurn && w.length >= last.length)
+                last = w
+            }
+        }
+        assertEquals("Nothing to wind at the end of a song", 0f, WindOn.millis(1f), 0f)
+        assertTrue("More tape takes longer", WindOn.millis(0.1f) > WindOn.millis(0.8f))
+    }
+
+    @Test
     fun aBigCoverLeavesItsReelUnnoticed() {
         assertEquals("The real reel shows while the player is only pulled down a little", 0f, flyingReelCoverAlpha(0.8f), 0f)
         assertEquals("The flying cover is solid by the time it moves", 1f, flyingReelCoverAlpha(REEL_COVER_LANDS), 0f)
