@@ -70,6 +70,8 @@ Built on upstream **[BitChord](docs/UPSTREAM-SYNC-POLICY.md)** (YouTube Music, s
 
 Get signed APKs from [Releases](https://github.com/dabestakoh/ReChord/releases) or testing builds from [Develop Preview](https://github.com/dabestakoh/ReChord/actions/workflows/preview-apk.yml).
 
+For the Windows and Linux desktop app, see [DESKTOP.md](DESKTOP.md).
+
 | Build | Package | Notes |
 | --- | --- | --- |
 | **Release** (`prodRelease`) | `com.music.rechord` | Signed production builds for daily listening |
@@ -84,6 +86,7 @@ Requires Android Studio, Android SDK, NDK 27, and JDK 17 ([CONTRIBUTING.md](CONT
 ```bash
 ./gradlew :app:assembleDevDebug      # Preview debug build
 ./gradlew :app:assembleProdRelease   # Signed release build (needs keystore.properties)
+./gradlew :desktopApp:run            # Desktop app (needs a Java 21 JDK; see DESKTOP.md)
 ```
 
 ## Credits

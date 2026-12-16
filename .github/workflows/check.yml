@@ -68,3 +68,33 @@ jobs:
             sharedUi/build/reports/tests/
             app/build/reports/tests/
           if-no-files-found: ignore
+
+  desktop:
+    name: Desktop Compile & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: chmod +x gradlew
+
+      - name: Run desktop unit tests
+        run: ./gradlew :desktopApp:test :desktopUi:jvmTest --build-cache --max-workers=3
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-test-reports
+          path: |
+            desktopApp/build/reports/tests/
+            desktopUi/build/reports/tests/
+          if-no-files-found: ignore
