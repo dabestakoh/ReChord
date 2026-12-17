@@ -1731,6 +1731,13 @@
     <string name="sort_duration">अवधि</string>
     <string name="sort_sample_rate_label">सैंपल दर</string>
     <string name="sort_track_count">ट्रैक संख्या</string>
+    <string name="sort_folder_path">फ़ोल्डर पथ</string>
+    <string name="sort_file_size">फ़ाइल आकार</string>
+    <string name="local_ignore_articles_title">शुरुआती आर्टिकल अनदेखा करें</string>
+    <string name="local_ignore_articles_subtitle">लोकल संगीत सॉर्ट करते समय \"The\", \"A\" और \"An\" को कैसे संभाला जाए</string>
+    <string name="local_ignore_articles_off">बंद</string>
+    <string name="local_ignore_articles_the">The</string>
+    <string name="local_ignore_articles_all">The, A, An</string>
     <string name="local_disc_header">डिस्क %1$d</string>
     <string name="local_open_folder">फ़ोल्डर खोलें</string>
     <string name="export_playlist">प्लेलिस्ट निर्यात करें (.m3u8)</string>

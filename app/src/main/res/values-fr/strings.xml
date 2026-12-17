@@ -1732,6 +1732,13 @@
     <string name="sort_duration">Durée</string>
     <string name="sort_sample_rate_label">Fréquence</string>
     <string name="sort_track_count">Nombre de titres</string>
+    <string name="sort_folder_path">Chemin du dossier</string>
+    <string name="sort_file_size">Taille du fichier</string>
+    <string name="local_ignore_articles_title">Ignorer les articles initiaux</string>
+    <string name="local_ignore_articles_subtitle">Traitement de \"The\", \"A\" et \"An\" lors du tri de la musique locale</string>
+    <string name="local_ignore_articles_off">Désactivé</string>
+    <string name="local_ignore_articles_the">The</string>
+    <string name="local_ignore_articles_all">The, A, An</string>
     <string name="local_disc_header">Disque %1$d</string>
     <string name="local_open_folder">Ouvrir le dossier</string>
     <string name="export_playlist">Exporter la playlist (.m3u8)</string>

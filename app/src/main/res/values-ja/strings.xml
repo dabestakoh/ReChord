@@ -1699,6 +1699,13 @@
     <string name="sort_duration">再生時間</string>
     <string name="sort_sample_rate_label">サンプルレート</string>
     <string name="sort_track_count">曲数</string>
+    <string name="sort_folder_path">フォルダパス</string>
+    <string name="sort_file_size">ファイルサイズ</string>
+    <string name="local_ignore_articles_title">先頭の冠詞を無視</string>
+    <string name="local_ignore_articles_subtitle">ローカル音楽の並び替え時に \"The\"・\"A\"・\"An\" をどう扱うか</string>
+    <string name="local_ignore_articles_off">オフ</string>
+    <string name="local_ignore_articles_the">The</string>
+    <string name="local_ignore_articles_all">The, A, An</string>
     <string name="local_disc_header">ディスク %1$d</string>
     <string name="local_open_folder">フォルダを開く</string>
     <string name="export_playlist">プレイリストを書き出す (.m3u8)</string>

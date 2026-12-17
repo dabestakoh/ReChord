@@ -579,8 +579,13 @@ object OfflinePlaylists {
                             thumbnailUrl = if (includeArtwork) updated.thumbnailUrl else s.thumbnailUrl,
                             localAlbumArtwork = if (includeArtwork) updated.localAlbumArtwork else s.localAlbumArtwork,
                             localAlbumArtist = updated.localAlbumArtist,
+                            localTitleSort = updated.localTitleSort,
+                            localArtistSort = updated.localArtistSort,
+                            localAlbumSort = updated.localAlbumSort,
+                            localAlbumArtistSort = updated.localAlbumArtistSort,
                             trackNumber = updated.trackNumber,
                             localDiscNumber = updated.localDiscNumber,
+                            localFileSizeBytes = updated.localFileSizeBytes,
                             localGenre = updated.localGenre,
                             localYear = updated.localYear,
                         )
@@ -639,11 +644,16 @@ object OfflinePlaylists {
         trackNumber = trackNumber,
         sourceHiRes = sourceHiRes,
         localAlbumArtist = localAlbumArtist,
+        localTitleSort = localTitleSort,
+        localArtistSort = localArtistSort,
+        localAlbumSort = localAlbumSort,
+        localAlbumArtistSort = localAlbumArtistSort,
         localDiscNumber = localDiscNumber,
         localSampleRateHz = localSampleRateHz,
         localBitsPerSample = localBitsPerSample,
         localChannels = localChannels,
         localFormat = localFormat,
+        localFileSizeBytes = localFileSizeBytes,
         localGenre = localGenre,
         localYear = localYear,
         clipStartMs = clipStartMs,
@@ -742,11 +752,16 @@ object OfflinePlaylists {
         trackNumber?.let { put("track", it) }
         if (sourceHiRes) put("hiRes", true)
         putOpt("albumArtist", localAlbumArtist)
+        putOpt("titleSort", localTitleSort)
+        putOpt("artistSort", localArtistSort)
+        putOpt("albumSort", localAlbumSort)
+        putOpt("albumArtistSort", localAlbumArtistSort)
         localDiscNumber?.let { put("disc", it) }
         localSampleRateHz?.let { put("sampleRate", it) }
         localBitsPerSample?.let { put("bitDepth", it) }
         localChannels?.let { put("channels", it) }
         putOpt("format", localFormat)
+        localFileSizeBytes?.let { put("sizeBytes", it) }
         putOpt("genre", localGenre)
         localYear?.let { put("year", it) }
         clipStartMs?.let { put("clipStartMs", it) }
@@ -773,11 +788,16 @@ object OfflinePlaylists {
             trackNumber = if (obj.has("track")) obj.getInt("track") else null,
             sourceHiRes = obj.optBoolean("hiRes", false),
             localAlbumArtist = obj.text("albumArtist"),
+            localTitleSort = obj.text("titleSort"),
+            localArtistSort = obj.text("artistSort"),
+            localAlbumSort = obj.text("albumSort"),
+            localAlbumArtistSort = obj.text("albumArtistSort"),
             localDiscNumber = if (obj.has("disc") && !obj.isNull("disc")) obj.optInt("disc").takeIf { it > 0 } else null,
             localSampleRateHz = if (obj.has("sampleRate") && !obj.isNull("sampleRate")) obj.optInt("sampleRate").takeIf { it > 0 } else null,
             localBitsPerSample = if (obj.has("bitDepth") && !obj.isNull("bitDepth")) obj.optInt("bitDepth").takeIf { it > 0 } else null,
             localChannels = if (obj.has("channels") && !obj.isNull("channels")) obj.optInt("channels").takeIf { it > 0 } else null,
             localFormat = obj.text("format"),
+            localFileSizeBytes = if (obj.has("sizeBytes") && !obj.isNull("sizeBytes")) obj.optLong("sizeBytes").takeIf { it > 0L } else null,
             localGenre = obj.text("genre"),
             localYear = if (obj.has("year") && !obj.isNull("year")) obj.optInt("year").takeIf { it in 1000..2999 } else null,
             clipStartMs = if (obj.has("clipStartMs")) obj.getLong("clipStartMs") else null,

@@ -570,7 +570,9 @@ internal fun LazyListScope.detailSongsContent(
                     val displayedQueue = if (activeTree != null && effectiveQuery.isBlank()) {
                         displayedMatches.map { it.value }
                     } else queue
-                    val showDiscHeaders = numbered && localPage && songSort == SongSort.DEFAULT && effectiveQuery.isBlank() &&
+                    val showDiscHeaders = numbered && localPage &&
+                        (songSort == SongSort.DEFAULT || songSort == SongSort.TRACK_NUMBER || songSort == SongSort.TRACK_NUMBER_DESC) &&
+                        effectiveQuery.isBlank() &&
                         displayedMatches.map { it.value.localDiscNumber ?: 1 }.distinct().size >= 2
                     val isCurrentRow = currentQueueRow
                     if (displayedMatches.isEmpty() && state.data.isNotEmpty() && (activeTree == null || activeTree.childFolders.isEmpty())) {

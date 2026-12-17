@@ -163,6 +163,10 @@ data class Song(
      */
     val playlistAddedOrdinal: Long? = null,
     val localAlbumArtist: String? = null,
+    val localTitleSort: String? = null,
+    val localArtistSort: String? = null,
+    val localAlbumSort: String? = null,
+    val localAlbumArtistSort: String? = null,
     val localDiscNumber: Int? = null,
     val localAlbumArtwork: String? = null,
     val localGenre: String? = null,

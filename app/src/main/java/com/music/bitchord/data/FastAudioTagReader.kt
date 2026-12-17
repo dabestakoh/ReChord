@@ -28,13 +28,17 @@ object FastAudioTagReader {
      * gains new formats, tags, or audio-spec extraction so cached libraries
      * automatically refresh without wiping user data.
      */
-    const val SCHEMA_VERSION: Int = 6
+    const val SCHEMA_VERSION: Int = 7
 
     data class FastTags(
         val title: String? = null,
         val artist: String? = null,
         val album: String? = null,
         val albumArtist: String? = null,
+        val titleSort: String? = null,
+        val artistSort: String? = null,
+        val albumSort: String? = null,
+        val albumArtistSort: String? = null,
         val durationMs: Long? = null,
         val trackNumber: Int? = null,
         val discNumber: Int? = null,
@@ -281,6 +285,10 @@ object FastAudioTagReader {
         var artist: String? = null
         var album: String? = null
         var albumArtist: String? = null
+        var titleSort: String? = null
+        var artistSort: String? = null
+        var albumSort: String? = null
+        var albumArtistSort: String? = null
         var trackNumber: Int? = null
         var discNumber: Int? = null
         var sampleRateHz: Int? = null
@@ -335,8 +343,12 @@ object FastAudioTagReader {
                 artist = comments["ARTIST"] ?: artist
                 album = comments["ALBUM"] ?: album
                 albumArtist = comments["ALBUMARTIST"] ?: comments["ALBUM ARTIST"] ?: albumArtist
-                trackNumber = parseNumber(comments["TRACKNUMBER"]) ?: trackNumber
-                discNumber = parseNumber(comments["DISCNUMBER"]) ?: discNumber
+                titleSort = comments["TITLESORT"] ?: titleSort
+                artistSort = comments["ARTISTSORT"] ?: artistSort
+                albumSort = comments["ALBUMSORT"] ?: albumSort
+                albumArtistSort = comments["ALBUMARTISTSORT"] ?: comments["ALBUM ARTIST SORT"] ?: albumArtistSort
+                trackNumber = parseNumber(comments["TRACKNUMBER"] ?: comments["TRACK"]) ?: trackNumber
+                discNumber = parseNumber(comments["DISCNUMBER"] ?: comments["DISC"]) ?: discNumber
                 genre = comments["GENRE"] ?: genre
                 year = parseVorbisYear(comments) ?: year
                 rgTrackDb = parseReplayGainDb(comments["REPLAYGAIN_TRACK_GAIN"]) ?: rgTrackDb
@@ -358,6 +370,10 @@ object FastAudioTagReader {
             artist = artist,
             album = album,
             albumArtist = albumArtist,
+            titleSort = titleSort,
+            artistSort = artistSort,
+            albumSort = albumSort,
+            albumArtistSort = albumArtistSort,
             durationMs = durationMs,
             trackNumber = trackNumber,
             discNumber = discNumber,
@@ -390,6 +406,10 @@ object FastAudioTagReader {
         var artist: String? = null
         var album: String? = null
         var albumArtist: String? = null
+        var titleSort: String? = null
+        var artistSort: String? = null
+        var albumSort: String? = null
+        var albumArtistSort: String? = null
         var durationMs: Long? = null
         var trackNumber: Int? = null
         var discNumber: Int? = null
@@ -446,8 +466,12 @@ object FastAudioTagReader {
                 artist = comments["ARTIST"] ?: artist
                 album = comments["ALBUM"] ?: album
                 albumArtist = comments["ALBUMARTIST"] ?: comments["ALBUM ARTIST"] ?: albumArtist
-                trackNumber = parseNumber(comments["TRACKNUMBER"]) ?: trackNumber
-                discNumber = parseNumber(comments["DISCNUMBER"]) ?: discNumber
+                titleSort = comments["TITLESORT"] ?: titleSort
+                artistSort = comments["ARTISTSORT"] ?: artistSort
+                albumSort = comments["ALBUMSORT"] ?: albumSort
+                albumArtistSort = comments["ALBUMARTISTSORT"] ?: comments["ALBUM ARTIST SORT"] ?: albumArtistSort
+                trackNumber = parseNumber(comments["TRACKNUMBER"] ?: comments["TRACK"]) ?: trackNumber
+                discNumber = parseNumber(comments["DISCNUMBER"] ?: comments["DISC"]) ?: discNumber
                 genre = comments["GENRE"] ?: genre
                 year = parseVorbisYear(comments) ?: year
                 rgTrackDb = parseReplayGainDb(comments["REPLAYGAIN_TRACK_GAIN"]) ?: rgTrackDb
@@ -469,6 +493,10 @@ object FastAudioTagReader {
             artist = artist,
             album = album,
             albumArtist = albumArtist,
+            titleSort = titleSort,
+            artistSort = artistSort,
+            albumSort = albumSort,
+            albumArtistSort = albumArtistSort,
             durationMs = durationMs,
             trackNumber = trackNumber,
             discNumber = discNumber,
@@ -483,6 +511,29 @@ object FastAudioTagReader {
             replayGainAlbumPeak = rgAlbumPeak,
             hasMetadataBlock = gotVorbis,
         )
+    }
+
+    private val MULTI_VALUE_COMMENT_KEYS = setOf("ARTIST", "ALBUMARTIST", "ALBUM ARTIST", "GENRE")
+
+    internal fun joinUniqueTagValue(existing: String?, addition: String): String {
+        val parts = addition.split(';')
+        val out = ArrayList<String>()
+        val seen = HashSet<String>()
+        if (!existing.isNullOrBlank()) {
+            for (part in existing.split(';')) {
+                val clean = part.trim()
+                if (clean.isNotEmpty() && seen.add(clean.lowercase(Locale.ROOT))) {
+                    out.add(clean)
+                }
+            }
+        }
+        for (part in parts) {
+            val clean = part.trim()
+            if (clean.isNotEmpty() && seen.add(clean.lowercase(Locale.ROOT))) {
+                out.add(clean)
+            }
+        }
+        return out.joinToString("; ")
     }
 
     internal fun parseVorbisComment(data: ByteArray): Map<String, String> {
@@ -507,8 +558,13 @@ object FastAudioTagReader {
             if (eq > 0) {
                 val key = entry.substring(0, eq).uppercase(Locale.ROOT)
                 val value = entry.substring(eq + 1).trim()
-                if (value.isNotEmpty() && key !in result) {
-                    result[key] = value
+                if (value.isNotEmpty()) {
+                    val prev = result[key]
+                    if (prev == null) {
+                        result[key] = value
+                    } else if (key in MULTI_VALUE_COMMENT_KEYS) {
+                        result[key] = joinUniqueTagValue(prev, value)
+                    }
                 }
             }
         }
@@ -566,7 +622,8 @@ object FastAudioTagReader {
     // ── ID3v2.3 / ID3v2.4 + MPEG Audio Frame Header (MP3, DSF trailing tag) ──
 
     private val MP3_WANTED_FRAMES = setOf(
-        "TIT2", "TPE1", "TALB", "TPE2", "TRCK", "TPOS", "TCON", "TDRC", "TYER", "TDRL", "TDOR", "TORY", "TXXX", "RVA2",
+        "TIT2", "TPE1", "TALB", "TPE2", "TSOT", "TSOP", "TSOA", "TSO2",
+        "TRCK", "TPOS", "TCON", "TDRC", "TYER", "TDRL", "TDOR", "TORY", "TXXX", "RVA2",
     )
 
     private val MP3_WANTED_V22_FRAMES = setOf(
@@ -586,6 +643,10 @@ object FastAudioTagReader {
         var artist: String? = null
         var album: String? = null
         var albumArtist: String? = null
+        var titleSort: String? = null
+        var artistSort: String? = null
+        var albumSort: String? = null
+        var albumArtistSort: String? = null
         var trackNumber: Int? = null
         var discNumber: Int? = null
         var genre: String? = null
@@ -634,12 +695,16 @@ object FastAudioTagReader {
                                 raf.readFully(payload)
                                 when (frameId) {
                                     "TIT2" -> decodeId3Text(payload, 0, frameSize)?.let { title = it }
-                                    "TPE1" -> decodeId3Text(payload, 0, frameSize)?.let { artist = it }
+                                    "TPE1" -> decodeId3Text(payload, 0, frameSize, joinMultiValue = true)?.let { artist = joinUniqueTagValue(artist, it) }
                                     "TALB" -> decodeId3Text(payload, 0, frameSize)?.let { album = it }
-                                    "TPE2" -> decodeId3Text(payload, 0, frameSize)?.let { albumArtist = it }
+                                    "TPE2" -> decodeId3Text(payload, 0, frameSize, joinMultiValue = true)?.let { albumArtist = joinUniqueTagValue(albumArtist, it) }
+                                    "TSOT" -> decodeId3Text(payload, 0, frameSize)?.let { titleSort = it }
+                                    "TSOP" -> decodeId3Text(payload, 0, frameSize)?.let { artistSort = it }
+                                    "TSOA" -> decodeId3Text(payload, 0, frameSize)?.let { albumSort = it }
+                                    "TSO2" -> decodeId3Text(payload, 0, frameSize)?.let { albumArtistSort = it }
                                     "TRCK" -> parseNumber(decodeId3Text(payload, 0, frameSize))?.let { trackNumber = it }
                                     "TPOS" -> parseNumber(decodeId3Text(payload, 0, frameSize))?.let { discNumber = it }
-                                    "TCON" -> cleanId3Genre(decodeId3Text(payload, 0, frameSize))?.let { genre = it }
+                                    "TCON" -> cleanId3Genre(decodeId3Text(payload, 0, frameSize, joinMultiValue = true))?.let { genre = it }
                                     "TDRC", "TYER" -> parseYear(decodeId3Text(payload, 0, frameSize))?.let { primaryYear = it }
                                     "TDRL", "TDOR", "TORY" -> parseYear(decodeId3Text(payload, 0, frameSize))?.let { fallbackYear = it }
                                     "TXXX" -> decodeId3Txxx(payload, 0, frameSize)?.let { (desc, value) ->
@@ -648,6 +713,10 @@ object FastAudioTagReader {
                                             "REPLAYGAIN_ALBUM_GAIN" -> parseReplayGainDb(value)?.let { rgAlbumDb = it }
                                             "REPLAYGAIN_TRACK_PEAK" -> parseReplayGainPeak(value)?.let { rgTrackPeak = it }
                                             "REPLAYGAIN_ALBUM_PEAK" -> parseReplayGainPeak(value)?.let { rgAlbumPeak = it }
+                                            "TITLESORT" -> if (titleSort == null) titleSort = value
+                                            "ARTISTSORT" -> if (artistSort == null) artistSort = value
+                                            "ALBUMSORT" -> if (albumSort == null) albumSort = value
+                                            "ALBUMARTISTSORT", "ALBUM ARTIST SORT" -> if (albumArtistSort == null) albumArtistSort = value
                                             "YEAR", "DATE", "ORIGINALYEAR", "ORIGINALDATE", "RELEASEDATE", "RELEASE_DATE" ->
                                                 parseYear(value)?.let { if (fallbackYear == null) fallbackYear = it }
                                         }
@@ -733,6 +802,10 @@ object FastAudioTagReader {
             artist = artist,
             album = album,
             albumArtist = albumArtist,
+            titleSort = titleSort,
+            artistSort = artistSort,
+            albumSort = albumSort,
+            albumArtistSort = albumArtistSort,
             trackNumber = trackNumber,
             discNumber = discNumber,
             sampleRateHz = sampleRateHz,
@@ -810,6 +883,10 @@ object FastAudioTagReader {
         var artist: String? = null
         var album: String? = null
         var albumArtist: String? = null
+        var titleSort: String? = null
+        var artistSort: String? = null
+        var albumSort: String? = null
+        var albumArtistSort: String? = null
         var trackNumber: Int? = null
         var discNumber: Int? = null
         var genre: String? = null
@@ -852,12 +929,16 @@ object FastAudioTagReader {
 
                 when (frameId) {
                     "TIT2" -> decodeId3Text(body, offset, frameSize)?.let { title = it }
-                    "TPE1" -> decodeId3Text(body, offset, frameSize)?.let { artist = it }
+                    "TPE1" -> decodeId3Text(body, offset, frameSize, joinMultiValue = true)?.let { artist = joinUniqueTagValue(artist, it) }
                     "TALB" -> decodeId3Text(body, offset, frameSize)?.let { album = it }
-                    "TPE2" -> decodeId3Text(body, offset, frameSize)?.let { albumArtist = it }
+                    "TPE2" -> decodeId3Text(body, offset, frameSize, joinMultiValue = true)?.let { albumArtist = joinUniqueTagValue(albumArtist, it) }
+                    "TSOT" -> decodeId3Text(body, offset, frameSize)?.let { titleSort = it }
+                    "TSOP" -> decodeId3Text(body, offset, frameSize)?.let { artistSort = it }
+                    "TSOA" -> decodeId3Text(body, offset, frameSize)?.let { albumSort = it }
+                    "TSO2" -> decodeId3Text(body, offset, frameSize)?.let { albumArtistSort = it }
                     "TRCK" -> parseNumber(decodeId3Text(body, offset, frameSize))?.let { trackNumber = it }
                     "TPOS" -> parseNumber(decodeId3Text(body, offset, frameSize))?.let { discNumber = it }
-                    "TCON" -> cleanId3Genre(decodeId3Text(body, offset, frameSize))?.let { genre = it }
+                    "TCON" -> cleanId3Genre(decodeId3Text(body, offset, frameSize, joinMultiValue = true))?.let { genre = it }
                     "TDRC", "TYER" -> parseYear(decodeId3Text(body, offset, frameSize))?.let { primaryYear = it }
                     "TDRL", "TDOR", "TORY" -> parseYear(decodeId3Text(body, offset, frameSize))?.let { fallbackYear = it }
                     "TXXX" -> decodeId3Txxx(body, offset, frameSize)?.let { (desc, value) ->
@@ -866,6 +947,10 @@ object FastAudioTagReader {
                             "REPLAYGAIN_ALBUM_GAIN" -> parseReplayGainDb(value)?.let { rgAlbumDb = it }
                             "REPLAYGAIN_TRACK_PEAK" -> parseReplayGainPeak(value)?.let { rgTrackPeak = it }
                             "REPLAYGAIN_ALBUM_PEAK" -> parseReplayGainPeak(value)?.let { rgAlbumPeak = it }
+                            "TITLESORT" -> if (titleSort == null) titleSort = value
+                            "ARTISTSORT" -> if (artistSort == null) artistSort = value
+                            "ALBUMSORT" -> if (albumSort == null) albumSort = value
+                            "ALBUMARTISTSORT", "ALBUM ARTIST SORT" -> if (albumArtistSort == null) albumArtistSort = value
                             "YEAR", "DATE", "ORIGINALYEAR", "ORIGINALDATE", "RELEASEDATE", "RELEASE_DATE" ->
                                 parseYear(value)?.let { if (fallbackYear == null) fallbackYear = it }
                         }
@@ -897,6 +982,10 @@ object FastAudioTagReader {
             artist = artist,
             album = album,
             albumArtist = albumArtist,
+            titleSort = titleSort,
+            artistSort = artistSort,
+            albumSort = albumSort,
+            albumArtistSort = albumArtistSort,
             trackNumber = trackNumber,
             discNumber = discNumber,
             genre = genre,
@@ -977,7 +1066,12 @@ object FastAudioTagReader {
         }
     }
 
-    private fun decodeId3Text(data: ByteArray, offset: Int, length: Int): String? {
+    private fun decodeId3Text(
+        data: ByteArray,
+        offset: Int,
+        length: Int,
+        joinMultiValue: Boolean = false,
+    ): String? {
         if (length <= 1) return null
         val encoding = data[offset].toInt() and 0xFF
         val textOffset = offset + 1
@@ -990,9 +1084,21 @@ object FastAudioTagReader {
             else -> Charsets.UTF_8
         }
         return runCatching {
-            String(data, textOffset, textLen, charset)
-                .trim { it == '\u0000' || it.isWhitespace() }
-                .takeIf { it.isNotEmpty() && it != "<unknown>" }
+            val raw = String(data, textOffset, textLen, charset)
+            if (joinMultiValue && raw.indexOf('\u0000') >= 0) {
+                var joined: String? = null
+                for (part in raw.split('\u0000')) {
+                    val clean = part.trim { it == '\u0000' || it == '\uFEFF' || it.isWhitespace() }
+                    if (clean.isNotEmpty() && clean != "<unknown>") {
+                        joined = joinUniqueTagValue(joined, clean)
+                    }
+                }
+                joined
+            } else {
+                raw.substringBefore('\u0000')
+                    .trim { it == '\u0000' || it == '\uFEFF' || it.isWhitespace() }
+                    .takeIf { it.isNotEmpty() && it != "<unknown>" }
+            }
         }.getOrNull()
     }
 
@@ -1226,8 +1332,12 @@ object FastAudioTagReader {
             artist = comments["ARTIST"],
             album = comments["ALBUM"],
             albumArtist = comments["ALBUMARTIST"] ?: comments["ALBUM ARTIST"],
-            trackNumber = parseNumber(comments["TRACKNUMBER"]),
-            discNumber = parseNumber(comments["DISCNUMBER"]),
+            titleSort = comments["TITLESORT"],
+            artistSort = comments["ARTISTSORT"],
+            albumSort = comments["ALBUMSORT"],
+            albumArtistSort = comments["ALBUMARTISTSORT"] ?: comments["ALBUM ARTIST SORT"],
+            trackNumber = parseNumber(comments["TRACKNUMBER"] ?: comments["TRACK"]),
+            discNumber = parseNumber(comments["DISCNUMBER"] ?: comments["DISC"]),
             sampleRateHz = sampleRateHz,
             channels = channels,
             genre = comments["GENRE"],
@@ -1710,6 +1820,10 @@ object FastAudioTagReader {
         var artist: String? = null
         var album: String? = null
         var albumArtist: String? = null
+        var titleSort: String? = null
+        var artistSort: String? = null
+        var albumSort: String? = null
+        var albumArtistSort: String? = null
         var genre: String? = null
         var year: Int? = null
         var fallbackYear: Int? = null
@@ -1728,9 +1842,13 @@ object FastAudioTagReader {
             val atomEnd = pos + atomSize
             when (atomType) {
                 "\u00A9nam" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { title = it }
-                "\u00A9ART" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { artist = it }
+                "\u00A9ART" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { artist = joinUniqueTagValue(artist, it) }
                 "\u00A9alb" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { album = it }
-                "aART" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { albumArtist = it }
+                "aART" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { albumArtist = joinUniqueTagValue(albumArtist, it) }
+                "sonm" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { titleSort = it }
+                "soar" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { artistSort = it }
+                "soal" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { albumSort = it }
+                "soaa" -> readMp4DataText(buf, pos + 8, atomEnd)?.let { albumArtistSort = it }
                 "\u00A9gen" -> cleanId3Genre(readMp4DataText(buf, pos + 8, atomEnd), allowBareNumeric = false)?.let { genre = it }
                 "gnre" -> if (genre == null) readMp4StandardGenre(buf, pos + 8, atomEnd)?.let { genre = it }
                 "\u00A9day" -> parseYear(readMp4DataText(buf, pos + 8, atomEnd))?.let { year = it }
@@ -1742,6 +1860,10 @@ object FastAudioTagReader {
                         "REPLAYGAIN_ALBUM_GAIN" -> parseReplayGainDb(value)?.let { rgAlbumDb = it }
                         "REPLAYGAIN_TRACK_PEAK" -> parseReplayGainPeak(value)?.let { rgTrackPeak = it }
                         "REPLAYGAIN_ALBUM_PEAK" -> parseReplayGainPeak(value)?.let { rgAlbumPeak = it }
+                        "TITLESORT" -> if (titleSort == null) titleSort = value
+                        "ARTISTSORT" -> if (artistSort == null) artistSort = value
+                        "ALBUMSORT" -> if (albumSort == null) albumSort = value
+                        "ALBUMARTISTSORT", "ALBUM ARTIST SORT" -> if (albumArtistSort == null) albumArtistSort = value
                         "YEAR", "DATE", "ORIGINALYEAR", "ORIGINALDATE", "RELEASETIME", "RELEASEDATE" ->
                             parseYear(value)?.let { if (fallbackYear == null) fallbackYear = it }
                     }
@@ -1759,6 +1881,10 @@ object FastAudioTagReader {
             artist = artist,
             album = album,
             albumArtist = albumArtist,
+            titleSort = titleSort,
+            artistSort = artistSort,
+            albumSort = albumSort,
+            albumArtistSort = albumArtistSort,
             trackNumber = trackNumber,
             discNumber = discNumber,
             genre = genre,

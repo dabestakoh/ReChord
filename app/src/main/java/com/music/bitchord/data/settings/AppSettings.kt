@@ -203,12 +203,23 @@ enum class LocalMusicSort {
     DURATION_ASC,
     FILENAME_ASC,
     FILENAME_DESC,
+    FOLDER_PATH_ASC,
+    FOLDER_PATH_DESC,
+    FILE_SIZE_DESC,
+    FILE_SIZE_ASC,
     SAMPLE_RATE_DESC,
     SAMPLE_RATE_ASC,
     TRACK_NUMBER_ASC,
     TRACK_NUMBER_DESC,
     TRACK_COUNT_DESC,
     TRACK_COUNT_ASC,
+}
+
+/** How leading articles ("The", "A", "An") are handled when sorting Local Music alphabetically. */
+enum class LocalIgnoreArticles {
+    OFF,
+    THE,
+    THE_A_AN,
 }
 
 /** Whether Local Music uses the A–Z letter index rail or a continuous fast scroll bar. */
@@ -304,6 +315,7 @@ enum class SongSort {
      * carry one, which in practice means an album off the device's files.
      */
     TRACK_NUMBER,
+    TRACK_NUMBER_DESC,
     TITLE_ASC,
     TITLE_DESC,
     ARTIST_ASC,
@@ -322,6 +334,10 @@ enum class SongSort {
     DURATION_ASC,
     FILENAME_ASC,
     FILENAME_DESC,
+    FOLDER_PATH_ASC,
+    FOLDER_PATH_DESC,
+    FILE_SIZE_DESC,
+    FILE_SIZE_ASC,
     SAMPLE_RATE_DESC,
     SAMPLE_RATE_ASC,
 }
@@ -955,6 +971,8 @@ object AppSettings {
     val localLegacyScanMode = MutableStateFlow(LocalLegacyScanMode.AUTO)
     val libraryScrollStyle = MutableStateFlow(LibraryScrollStyle.ALPHABET)
     val localMusicLayout = MutableStateFlow(LocalMusicLayout.HUB)
+    /** How leading articles ("The", "A", "An") are handled when sorting Local Music. */
+    val localIgnoreArticles = MutableStateFlow(LocalIgnoreArticles.THE)
     /** Top-level app mode: ONLINE_AND_LOCAL (default) or LOCAL_ONLY. */
     val appMode = MutableStateFlow(AppMode.ONLINE_AND_LOCAL)
     /** Skip folders containing a `.nomedia` marker during direct/SAF scans (true on fresh installs, preserved for upgrades). */
@@ -1549,6 +1567,9 @@ object AppSettings {
         localMusicLayout.value = prefs.getString(KEY_LOCAL_MUSIC_LAYOUT, null)
             ?.let { saved -> LocalMusicLayout.entries.firstOrNull { it.name == saved } }
             ?: LocalMusicLayout.HUB
+        localIgnoreArticles.value = prefs.getString(KEY_LOCAL_IGNORE_ARTICLES, null)
+            ?.let { saved -> LocalIgnoreArticles.entries.firstOrNull { it.name == saved } }
+            ?: LocalIgnoreArticles.THE
         appMode.value = prefs.getString(KEY_APP_MODE, null)
             ?.let { saved -> AppMode.entries.firstOrNull { it.name == saved } }
             ?: AppMode.ONLINE_AND_LOCAL
@@ -2861,6 +2882,13 @@ object AppSettings {
         }
     }
 
+    fun setLocalIgnoreArticles(value: LocalIgnoreArticles) {
+        localIgnoreArticles.value = value
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(KEY_LOCAL_IGNORE_ARTICLES, value.name).apply()
+        }
+    }
+
     fun setAppMode(value: AppMode) {
         appMode.value = value
         if (this::prefs.isInitialized) {
@@ -3593,6 +3621,7 @@ object AppSettings {
     private const val KEY_LAST_VERSION_CODE = "last_version_code"
     private const val KEY_LIBRARY_SCROLL_STYLE = "library_scroll_style"
     private const val KEY_LOCAL_MUSIC_LAYOUT = "local_music_layout"
+    private const val KEY_LOCAL_IGNORE_ARTICLES = "local_ignore_articles"
     private const val KEY_LOCAL_HUB_HIDDEN_CATEGORIES = "local_hub_hidden_categories"
     private const val KEY_APP_MODE = "app_mode"
     private const val KEY_LOCAL_MUSIC_RESPECT_NOMEDIA = "local_music_respect_nomedia"

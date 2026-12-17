@@ -1736,6 +1736,13 @@
     <string name="sort_duration">Duração</string>
     <string name="sort_sample_rate_label">Taxa de amostragem</string>
     <string name="sort_track_count">Número de faixas</string>
+    <string name="sort_folder_path">Caminho da pasta</string>
+    <string name="sort_file_size">Tamanho do arquivo</string>
+    <string name="local_ignore_articles_title">Ignorar artigos iniciais</string>
+    <string name="local_ignore_articles_subtitle">Como tratar \"The\", \"A\" e \"An\" ao ordenar músicas locais</string>
+    <string name="local_ignore_articles_off">Não</string>
+    <string name="local_ignore_articles_the">The</string>
+    <string name="local_ignore_articles_all">The, A, An</string>
     <string name="local_disc_header">Disco %1$d</string>
     <string name="local_open_folder">Abrir pasta</string>
     <string name="export_playlist">Exportar playlist (.m3u8)</string>

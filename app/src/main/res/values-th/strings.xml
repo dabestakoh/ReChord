@@ -1704,6 +1704,13 @@
     <string name="sort_duration">ความยาว</string>
     <string name="sort_sample_rate_label">อัตราสุ่มตัวอย่าง</string>
     <string name="sort_track_count">จำนวนเพลง</string>
+    <string name="sort_folder_path">เส้นทางโฟลเดอร์</string>
+    <string name="sort_file_size">ขนาดไฟล์</string>
+    <string name="local_ignore_articles_title">ละเว้นคำนำหน้านาม</string>
+    <string name="local_ignore_articles_subtitle">วิธีจัดการคำว่า \"The\", \"A\" และ \"An\" เมื่อเรียงลำดับเพลงในเครื่อง</string>
+    <string name="local_ignore_articles_off">ปิด</string>
+    <string name="local_ignore_articles_the">The</string>
+    <string name="local_ignore_articles_all">The, A, An</string>
     <string name="local_disc_header">แผ่น %1$d</string>
     <string name="local_open_folder">เปิดโฟลเดอร์</string>
     <string name="export_playlist">ส่งออกเพลย์ลิสต์ (.m3u8)</string>

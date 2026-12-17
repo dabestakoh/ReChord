@@ -1698,6 +1698,13 @@
     <string name="sort_duration">時長</string>
     <string name="sort_sample_rate_label">取樣率</string>
     <string name="sort_track_count">曲目數</string>
+    <string name="sort_folder_path">資料夾路徑</string>
+    <string name="sort_file_size">檔案大小</string>
+    <string name="local_ignore_articles_title">排序時忽略開頭冠詞</string>
+    <string name="local_ignore_articles_subtitle">排序本機音樂時如何處理 \"The\"、\"A\" 與 \"An\"</string>
+    <string name="local_ignore_articles_off">關閉</string>
+    <string name="local_ignore_articles_the">The</string>
+    <string name="local_ignore_articles_all">The, A, An</string>
     <string name="local_disc_header">光碟 %1$d</string>
     <string name="local_open_folder">開啟資料夾</string>
     <string name="export_playlist">匯出播放清單 (.m3u8)</string>

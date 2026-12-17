@@ -422,7 +422,7 @@ private fun AppUpdateAndSortDialogs(
             isCacheRelease = isCacheRelease,
             offerTrackNumber = !isCacheRelease && (detail?.songs as? UiState.Success)?.data
                 .orEmpty()
-                .any { it.trackNumber != null },
+                .any { it.trackNumber != null || it.localDiscNumber != null },
             onSelect = { option, dismiss ->
                 browseId?.let { AppSettings.setDetailSongSort(it, option) }
                 detailListState.requestScrollToItem(0)

@@ -260,6 +260,10 @@ enum class LocalFolderTab {
                 LocalMusicSort.DURATION_ASC,
                 LocalMusicSort.FILENAME_ASC,
                 LocalMusicSort.FILENAME_DESC,
+                LocalMusicSort.FOLDER_PATH_ASC,
+                LocalMusicSort.FOLDER_PATH_DESC,
+                LocalMusicSort.FILE_SIZE_DESC,
+                LocalMusicSort.FILE_SIZE_ASC,
                 LocalMusicSort.SAMPLE_RATE_DESC,
                 LocalMusicSort.SAMPLE_RATE_ASC,
                 LocalMusicSort.TRACK_NUMBER_ASC,
@@ -276,6 +280,8 @@ enum class LocalFolderTab {
                 LocalMusicSort.DATE_ADDED_OLDEST,
                 LocalMusicSort.DATE_MODIFIED,
                 LocalMusicSort.DATE_MODIFIED_OLDEST,
+                LocalMusicSort.FILE_SIZE_DESC,
+                LocalMusicSort.FILE_SIZE_ASC,
                 LocalMusicSort.TRACK_COUNT_DESC,
                 LocalMusicSort.TRACK_COUNT_ASC,
             )
@@ -294,6 +300,8 @@ enum class LocalFolderTab {
                 LocalMusicSort.DATE_ADDED_OLDEST,
                 LocalMusicSort.DATE_MODIFIED,
                 LocalMusicSort.DATE_MODIFIED_OLDEST,
+                LocalMusicSort.FILE_SIZE_DESC,
+                LocalMusicSort.FILE_SIZE_ASC,
                 LocalMusicSort.TRACK_COUNT_DESC,
                 LocalMusicSort.TRACK_COUNT_ASC,
             )
@@ -524,10 +532,12 @@ fun rememberLocalFolderGroups(
         }
     }
 
+    val ignoreArticles by AppSettings.localIgnoreArticles.collectAsStateWithLifecycle()
     fun sortFor(t: LocalFolderTab): LocalMusicSort = folder.state.sortFor(t, folder.sort)
-    fun alphabetFor(t: LocalFolderTab): LocalAlphabet = LocalAlphabet(
-        locale,
-        ignoreThe = t == LocalFolderTab.ALBUMS || t == LocalFolderTab.ARTISTS || t == LocalFolderTab.ALBUM_ARTISTS,
+    fun alphabetFor(t: LocalFolderTab): LocalAlphabet = LocalAlphabet.forArticles(
+        locale = locale,
+        articles = ignoreArticles,
+        allowArticleStripping = t == LocalFolderTab.ALBUMS || t == LocalFolderTab.ARTISTS || t == LocalFolderTab.ALBUM_ARTISTS,
     )
 
     fun sortedFor(
@@ -540,7 +550,7 @@ fun rememberLocalFolderGroups(
     // Pre-warm only the two heaviest primary tabs (Albums & Artists) after navigation settles
     // so entering Local Music never fights page-transition animations or Coil decoders.
     val sortsKey = folder.state.groupSorts
-    LaunchedEffect(browseId, input, singlesTitle, hiResTag, sortsKey, scanActive) {
+    LaunchedEffect(browseId, input, singlesTitle, hiResTag, sortsKey, scanActive, ignoreArticles) {
         // Skip eager background prewarming on huge (>10k track) libraries to avoid
         // multiplying peak RAM; tabs compute on demand when opened.
         if (scanActive || songs.isEmpty() || songs.size > 10_000) return@LaunchedEffect
@@ -556,7 +566,8 @@ fun rememberLocalFolderGroups(
 
     if (tab.isTrackList) return emptyList<LocalGroup>() to false
 
-    val cachedForTab = LocalGroups.peekCachedSortedTabGroups(songs, cacheKey(tab, input), sortFor(tab))
+    val tabAlphabet = alphabetFor(tab)
+    val cachedForTab = LocalGroups.peekCachedSortedTabGroups(songs, cacheKey(tab, input), sortFor(tab), tabAlphabet.cacheKey)
         ?: if ((!scanActive && songs.size <= 600) ||
                 LocalGroups.peekCachedTabGroups(songs, cacheKey(tab, input)) != null) {
             // Changing the sort of a visible view only reorders its existing
@@ -579,7 +590,7 @@ fun rememberLocalFolderGroups(
 
     val sort = sortFor(tab)
     val prepared = rememberPreparedLocalRows(
-        viewKey = listOf(browseId, tab, query, hiResTag, sort, locale, singlesTitle),
+        viewKey = listOf(browseId, tab, query, hiResTag, sort, locale, singlesTitle, ignoreArticles),
         input = input,
         initialRows = syncFiltered,
     ) { pending ->
@@ -1025,6 +1036,8 @@ internal fun LocalMusicSort.localizedLabel(): String = when (this) {
     LocalMusicSort.DURATION_DESC -> stringResource(R.string.sort_duration_longest)
     LocalMusicSort.DURATION_ASC -> stringResource(R.string.sort_duration_shortest)
     LocalMusicSort.FILENAME_ASC, LocalMusicSort.FILENAME_DESC -> stringResource(R.string.sort_filename)
+    LocalMusicSort.FOLDER_PATH_ASC, LocalMusicSort.FOLDER_PATH_DESC -> stringResource(R.string.sort_folder_path)
+    LocalMusicSort.FILE_SIZE_DESC, LocalMusicSort.FILE_SIZE_ASC -> stringResource(R.string.sort_file_size)
     LocalMusicSort.SAMPLE_RATE_DESC, LocalMusicSort.SAMPLE_RATE_ASC -> stringResource(R.string.sort_sample_rate_label)
     LocalMusicSort.TRACK_NUMBER_ASC, LocalMusicSort.TRACK_NUMBER_DESC -> stringResource(R.string.sort_track_number)
     LocalMusicSort.TRACK_COUNT_DESC, LocalMusicSort.TRACK_COUNT_ASC -> stringResource(R.string.sort_track_count)

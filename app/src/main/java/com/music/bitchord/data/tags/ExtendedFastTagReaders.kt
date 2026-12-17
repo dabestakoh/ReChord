@@ -434,11 +434,24 @@ internal object ExtendedFastTagReaders {
                 pos = keyEnd + 1
                 if (pos + valLen > buf.size) break
                 val itemType = (flags ushr 1) and 0x03
-                if (itemType == 0) { // UTF-8 text
-                    val text = String(buf, pos, valLen, Charsets.UTF_8)
-                        .substringBefore('\u0000')
-                        .trim()
-                    if (text.isNotEmpty() && key !in map) map[key] = text
+                if (itemType == 0) { // UTF-8 text (APEv2 separates multiple values with NUL)
+                    val raw = String(buf, pos, valLen, Charsets.UTF_8)
+                    val multiKey = key == "ARTIST" || key == "ALBUMARTIST" || key == "ALBUM ARTIST" || key == "GENRE"
+                    val text = if (multiKey && raw.indexOf('\u0000') >= 0) {
+                        var joined: String? = null
+                        for (part in raw.split('\u0000')) {
+                            val clean = part.trim()
+                            if (clean.isNotEmpty()) joined = FastAudioTagReader.joinUniqueTagValue(joined, clean)
+                        }
+                        joined.orEmpty()
+                    } else {
+                        raw.substringBefore('\u0000').trim()
+                    }
+                    if (text.isNotEmpty()) {
+                        val prev = map[key]
+                        if (prev == null) map[key] = text
+                        else if (multiKey) map[key] = FastAudioTagReader.joinUniqueTagValue(prev, text)
+                    }
                 }
                 pos += valLen
             }
@@ -449,6 +462,10 @@ internal object ExtendedFastTagReaders {
             artist = map["ARTIST"],
             album = map["ALBUM"],
             albumArtist = map["ALBUM ARTIST"] ?: map["ALBUMARTIST"],
+            titleSort = map["TITLESORT"],
+            artistSort = map["ARTISTSORT"],
+            albumSort = map["ALBUMSORT"],
+            albumArtistSort = map["ALBUMARTISTSORT"] ?: map["ALBUM ARTIST SORT"],
             trackNumber = FastAudioTagReader.parseNumber(map["TRACK"]),
             discNumber = FastAudioTagReader.parseNumber(map["DISC"]),
             genre = FastAudioTagReader.cleanId3Genre(map["GENRE"]),
@@ -536,8 +553,12 @@ internal object ExtendedFastTagReaders {
             artist = comments["ARTIST"],
             album = comments["ALBUM"],
             albumArtist = comments["ALBUMARTIST"] ?: comments["ALBUM ARTIST"],
-            trackNumber = FastAudioTagReader.parseNumber(comments["TRACKNUMBER"]),
-            discNumber = FastAudioTagReader.parseNumber(comments["DISCNUMBER"]),
+            titleSort = comments["TITLESORT"],
+            artistSort = comments["ARTISTSORT"],
+            albumSort = comments["ALBUMSORT"],
+            albumArtistSort = comments["ALBUMARTISTSORT"] ?: comments["ALBUM ARTIST SORT"],
+            trackNumber = FastAudioTagReader.parseNumber(comments["TRACKNUMBER"] ?: comments["TRACK"]),
+            discNumber = FastAudioTagReader.parseNumber(comments["DISCNUMBER"] ?: comments["DISC"]),
             sampleRateHz = sampleRateHz,
             channels = channels,
             genre = comments["GENRE"],
@@ -719,6 +740,10 @@ internal object ExtendedFastTagReaders {
             artist = map["ARTIST"],
             album = map["ALBUM"],
             albumArtist = map["ALBUM_ARTIST"] ?: map["ALBUMARTIST"],
+            titleSort = map["TITLESORT"] ?: map["TITLE_SORT"] ?: map["SORT_WITH"],
+            artistSort = map["ARTISTSORT"] ?: map["ARTIST_SORT"],
+            albumSort = map["ALBUMSORT"] ?: map["ALBUM_SORT"],
+            albumArtistSort = map["ALBUMARTISTSORT"] ?: map["ALBUM_ARTIST_SORT"] ?: map["ALBUM ARTIST SORT"],
             durationMs = info.durationMs,
             trackNumber = FastAudioTagReader.parseNumber(map["PART_NUMBER"] ?: map["TRACK"]),
             discNumber = FastAudioTagReader.parseNumber(map["DISCNUMBER"] ?: map["DISC"]),

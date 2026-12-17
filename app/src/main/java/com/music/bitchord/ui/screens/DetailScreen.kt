@@ -413,13 +413,20 @@ fun DetailScreen(
         internalStorageLabel = internalStorageLabel,
     )
     val locale = LocalConfiguration.current.locales[0]
+    val ignoreArticles by AppSettings.localIgnoreArticles.collectAsStateWithLifecycle()
     val trackAlphabet = remember(locale) { LocalAlphabet(locale, ignoreThe = false) }
-    val groupAlphabet = remember(locale, folder?.state?.tab) {
-        LocalAlphabet(locale, ignoreThe = folder?.state?.tab in setOf(
-            LocalFolderTab.ALBUMS, LocalFolderTab.ARTISTS, LocalFolderTab.ALBUM_ARTISTS,
-        ))
+    val groupAlphabet = remember(locale, folder?.state?.tab, ignoreArticles) {
+        LocalAlphabet.forArticles(
+            locale = locale,
+            articles = ignoreArticles,
+            allowArticleStripping = folder?.state?.tab in setOf(
+                LocalFolderTab.ALBUMS, LocalFolderTab.ARTISTS, LocalFolderTab.ALBUM_ARTISTS,
+            ),
+        )
     }
-    val artistAlbumAlphabet = remember(locale) { LocalAlphabet(locale, ignoreThe = true) }
+    val artistAlbumAlphabet = remember(locale, ignoreArticles) {
+        LocalAlphabet.forArticles(locale, ignoreArticles, allowArticleStripping = true)
+    }
     val localArtistAlbums = remember(localArtistPage, localRoot, rawSongs, songSort, artistAlbumAlphabet) {
         if (localArtistPage) {
             val base = LocalGroups.albumsOf(localRoot ?: "local:all", rawSongs, emptyList())
@@ -567,7 +574,7 @@ fun DetailScreen(
             }
         }
     }
-    val sortCacheKey = "${page.browseId}|${folderSort?.name}|${songSort.name}|${activeTab?.name}|$hiResActive|${locale.toLanguageTag()}"
+    val sortCacheKey = "${page.browseId}|${folderSort?.name}|${songSort.name}|${activeTab?.name}|$hiResActive|${trackAlphabet.cacheKey}"
     val newestFirstDateOrder = com.music.bitchord.data.playlist.isNewestFirstPlaylist(page.browseId)
     fun computeSorted(source: List<Song>): List<Song> =
         if (preservePlayedOrder) source
@@ -1031,9 +1038,9 @@ fun DetailScreen(
                     if (!alphabetic || useScrollBar || suppressFastScroll) {
                         ""
                     } else if (grouped) {
-                        "g:${System.identityHashCode(folderGroups)}:${folderGroups.size}:${folderGroups.firstOrNull()?.browseId.orEmpty()}:${folderGroups.lastOrNull()?.browseId.orEmpty()}:${indexAlphabet.hashCode()}"
+                        "g:${System.identityHashCode(folderGroups)}:${folderGroups.size}:${folderGroups.firstOrNull()?.browseId.orEmpty()}:${folderGroups.lastOrNull()?.browseId.orEmpty()}:${indexAlphabet.cacheKey}"
                     } else {
-                        "s:${System.identityHashCode(queue)}:${queue.size}:${queue.firstOrNull()?.videoId.orEmpty()}:${queue.lastOrNull()?.videoId.orEmpty()}:${indexAlphabet.hashCode()}"
+                        "s:${System.identityHashCode(queue)}:${queue.size}:${queue.firstOrNull()?.videoId.orEmpty()}:${queue.lastOrNull()?.videoId.orEmpty()}:${indexAlphabet.cacheKey}"
                     }
                 }
                 val initialLetterOffsets = remember(letterCacheKey) {
@@ -1041,8 +1048,12 @@ fun DetailScreen(
                     else LocalGroups.peekLetterPositions(letterCacheKey)
                         ?: if (totalScrollItems <= 400) {
                             LocalGroups.getOrComputeLetterPositions(letterCacheKey) {
-                                val titles = if (grouped) folderGroups.map { it.title } else queue.map { it.title }
-                                localLetterPositions(titles, 0, 1, indexAlphabet)
+                                val items = if (grouped) {
+                                    folderGroups.map { it.title to it.sortTitle }
+                                } else {
+                                    queue.map { it.title to it.localTitleSort }
+                                }
+                                localLetterPositionsExplicit(items, 0, 1, indexAlphabet)
                             }
                         } else emptyMap()
                 }
@@ -1060,8 +1071,12 @@ fun DetailScreen(
                     }
                     value = withContext(Dispatchers.Default) {
                         LocalGroups.getOrComputeLetterPositions(letterCacheKey) {
-                            val titles = if (grouped) folderGroups.map { it.title } else queue.map { it.title }
-                            localLetterPositions(titles, 0, 1, indexAlphabet)
+                            val items = if (grouped) {
+                                folderGroups.map { it.title to it.sortTitle }
+                            } else {
+                                queue.map { it.title to it.localTitleSort }
+                            }
+                            localLetterPositionsExplicit(items, 0, 1, indexAlphabet)
                         }
                     }
                 }

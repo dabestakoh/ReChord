@@ -31,7 +31,14 @@ data class LocalGroup(
     val songs: List<Song>,
     /** The record this was downloaded whole under; null for a tag grouping. */
     val downloadId: String? = null,
-)
+    /** Optional embedded sort key (`ALBUMSORT`, `ARTISTSORT`, `ALBUMARTISTSORT`). */
+    val sortTitle: String? = null,
+    /** Optional embedded sort key for [subtitle] (album's `ALBUMARTISTSORT` / `ARTISTSORT`). */
+    val sortSubtitle: String? = null,
+) {
+    /** Display text or embedded sort tag when present (used by sorting and the A–Z jump rail). */
+    val effectiveSortTitle: String get() = sortTitle?.takeIf { it.isNotBlank() } ?: title
+}
 
 /**
  * The albums and artists a device folder's tracks group into, and the page ids
@@ -66,17 +73,6 @@ object LocalGroups {
         "v.a",
     )
 
-    private val PRIMARY_ARTIST_SPLIT_REGEX = Regex(
-        """(?i)(?:\s*;\s*|\s+/\s+|\s+\bfeat\.?\b|\s+\bft\.?\b|\s+\bfeaturing\b)""",
-    )
-
-    private fun primaryPerformer(raw: String): String =
-        raw.split(PRIMARY_ARTIST_SPLIT_REGEX, limit = 2)
-            .firstOrNull()
-            .orEmpty()
-            .trimEnd(',', ';', '/', '&', '-')
-            .trim()
-
     /**
      * Normalizes an explicit `ALBUMARTIST` tag, collapsing common compilation aliases
      * (`Various Artists`, `various artists`, `Various`, `VA`, `V.A.`) into [VARIOUS_ARTISTS].
@@ -87,14 +83,19 @@ object LocalGroups {
     }
 
     /**
-     * Resolves the display credit for a single album's tracks (HiBy-style):
+     * Resolves the display credit for a single album's tracks (Poweramp / UAPP / HiBy standard):
      * - Explicit `ALBUMARTIST` tags win when present (normalized via [normalizeAlbumArtist]);
      *   any `Various Artists` tag or conflicting explicit album artists resolve to [VARIOUS_ARTISTS].
-     * - When no track carries an explicit `ALBUMARTIST`, a single distinct primary performing artist
-     *   (ignoring `feat.`/`ft.`/`;` guest credits) keeps that artist's name while 2+ distinct primary
-     *   performing artists resolve to [VARIOUS_ARTISTS].
+     * - When no track carries an explicit `ALBUMARTIST`, splits each track's artists via
+     *   [LocalArtistSplitter] (protecting atomic comma bands like `"Tyler, The Creator"` and
+     *   library-learned album artists) and computes the artist intersection across tracks:
+     *   a solo album with comma/feat. collaborations (`"Bruno Mars"` + `"Bruno Mars, Cardi B"`)
+     *   keeps `"Bruno Mars"`, while genuinely unrelated tracks resolve to [VARIOUS_ARTISTS].
      */
-    fun resolvedAlbumCredit(songs: List<Song>): String {
+    fun resolvedAlbumCredit(
+        songs: List<Song>,
+        libraryProtected: Set<String> = emptySet(),
+    ): String {
         if (songs.isEmpty()) return ""
         val explicit = LinkedHashMap<String, String>()
         for (song in songs) {
@@ -105,15 +106,39 @@ object LocalGroups {
         }
         if (explicit.size == 1) return explicit.values.first()
 
-        val performers = LinkedHashMap<String, String>()
+        var commonKeys: MutableSet<String>? = null
+        val displayByKey = LinkedHashMap<String, String>()
+        val leadCounts = HashMap<String, Int>()
+        var creditedTracks = 0
         for (song in songs) {
-            val artist = primaryPerformer(song.artist).takeIf { it.isNotEmpty() } ?: continue
-            val normalized = normalizeAlbumArtist(artist) ?: artist
-            if (normalized == VARIOUS_ARTISTS) return VARIOUS_ARTISTS
-            performers.putIfAbsent(normalized.lowercase(Locale.ROOT), normalized)
-            if (performers.size > 1) return VARIOUS_ARTISTS
+            val parts = LocalArtistSplitter.split(song.artist, libraryProtected)
+            if (parts.isEmpty()) continue
+            creditedTracks++
+            val trackKeys = LinkedHashSet<String>(parts.size)
+            for ((idx, rawPart) in parts.withIndex()) {
+                val normalized = normalizeAlbumArtist(rawPart) ?: rawPart
+                if (normalized == VARIOUS_ARTISTS) return VARIOUS_ARTISTS
+                val key = normalized.lowercase(Locale.ROOT)
+                trackKeys.add(key)
+                displayByKey.putIfAbsent(key, normalized)
+                if (idx == 0) {
+                    leadCounts[key] = (leadCounts[key] ?: 0) + 1
+                }
+            }
+            if (commonKeys == null) {
+                commonKeys = LinkedHashSet(trackKeys)
+            } else {
+                commonKeys.retainAll(trackKeys)
+                if (commonKeys.isEmpty()) return VARIOUS_ARTISTS
+            }
         }
-        return performers.values.firstOrNull().orEmpty()
+        val winners = commonKeys ?: return ""
+        val bestKey = winners.maxByOrNull { leadCounts[it] ?: 0 } ?: return ""
+        val bestLeads = leadCounts[bestKey] ?: 0
+        // Require strict lead majority so featured-only guests ("A feat. C" + "B feat. C")
+        // or incidental cross-appearances ("A" + "B feat. A") still resolve to Various Artists.
+        if (bestLeads <= creditedTracks / 2) return VARIOUS_ARTISTS
+        return displayByKey[bestKey].orEmpty()
     }
 
     fun albumPageId(folderId: String, name: String): String = pageId(ALBUM, folderId, name)
@@ -192,11 +217,18 @@ object LocalGroups {
                 folderSongs.filter { song ->
                     val dir = song.directory() ?: return@filter false
                     dir == target || dir.startsWith(prefix)
-                }.sortedByTitle()
+                }.sortedForFolder()
             }
             GENRE -> folderSongs.filter { it.genreKey() == group.name }.sortedByTitle()
             YEAR -> folderSongs.filter { it.yearKey() == group.name }.sortedByTitle()
-            else -> folderSongs.filter { it.artist == group.name }.sortedByTitle()
+            else -> {
+                val protectedNames = LocalArtistSplitter.protectedNamesFromLibrary(folderSongs)
+                val targetLower = group.name.trim().lowercase(Locale.ROOT)
+                folderSongs.filter { song ->
+                    LocalArtistSplitter.split(song.artist, protectedNames)
+                        .any { it.lowercase(Locale.ROOT) == targetLower }
+                }.sortedByTitle()
+            }
         }
     }
 
@@ -244,6 +276,7 @@ object LocalGroups {
             )
         }
         val claimed = asked.mapTo(HashSet()) { it.title.lowercase(Locale.ROOT) }
+        val protectedNames = LocalArtistSplitter.protectedNamesFromLibrary(songs)
         val releaseKeys = if (folderId == "local:all") releaseKeysFor(songs) else null
         val derived = songs
             .groupBy {
@@ -256,7 +289,7 @@ object LocalGroups {
                 // and there is no row to draw for "no album" — those are the
                 // Songs tab's and nothing else's.
                 if (name == null || name.lowercase(Locale.ROOT) in claimed) return@mapNotNull null
-                album(folderId, name, group).let { album ->
+                album(folderId, name, group, protectedNames).let { album ->
                     if (folderId == "local:all" && key != null) album.copy(browseId = pageId(RELEASE, folderId, key)) else album
                 }
             }
@@ -272,10 +305,27 @@ object LocalGroups {
      */
     fun artistsOf(folderId: String, songs: List<Song>, albumArtists: Boolean = false): List<LocalGroup> {
         if (!albumArtists) {
-            return songs.groupBy { it.artist }
-                .map { (name, group) -> artist(folderId, name, group) }
-                .sortedBy { it.title.lowercase(Locale.ROOT) }
+            val protectedNames = LocalArtistSplitter.protectedNamesFromLibrary(songs)
+            val buckets = LinkedHashMap<String, ArrayList<Song>>()
+            val displayByKey = HashMap<String, String>()
+            val sortByKey = HashMap<String, String>()
+            for (song in songs) {
+                val names = LocalArtistSplitter.split(song.artist, protectedNames)
+                val singleArtist = names.size == 1
+                val artistSort = if (singleArtist) song.normalizedArtistSort() else null
+                for (name in names) {
+                    val key = name.lowercase(Locale.ROOT)
+                    displayByKey.putIfAbsent(key, name)
+                    if (artistSort != null) sortByKey.putIfAbsent(key, artistSort)
+                    buckets.getOrPut(key) { ArrayList(4) }.add(song)
+                }
+            }
+            return buckets.map { (key, group) ->
+                val name = displayByKey[key].orEmpty()
+                artist(folderId, name, group, sortTitle = sortByKey[key])
+            }.sortedBy { it.effectiveSortTitle.lowercase(Locale.ROOT) }
         }
+        val protectedNames = LocalArtistSplitter.protectedNamesFromLibrary(songs)
         val effective = effectiveAlbumArtistsFor(songs)
         val displayByKey = HashMap<String, String>()
         return songs.groupBy { song ->
@@ -289,8 +339,17 @@ object LocalGroups {
             key
         }.map { (key, group) ->
             val name = displayByKey[key].orEmpty()
-            artist(folderId, name, group).copy(browseId = pageId(ALBUM_ARTIST, folderId, name))
-        }.sortedBy { it.title.lowercase(Locale.ROOT) }
+            val sortKey = if (key == VARIOUS_ARTISTS_LOWER) {
+                null
+            } else {
+                group.firstNotNullOfOrNull { it.normalizedAlbumArtistSort() }
+                    ?: group.firstNotNullOfOrNull { song ->
+                        val parts = LocalArtistSplitter.split(song.artist, protectedNames)
+                        if (parts.size == 1 && parts[0].equals(name, ignoreCase = true)) song.normalizedArtistSort() else null
+                    }
+            }
+            artist(folderId, name, group, sortTitle = sortKey).copy(browseId = pageId(ALBUM_ARTIST, folderId, name))
+        }.sortedBy { it.effectiveSortTitle.lowercase(Locale.ROOT) }
     }
 
     /**
@@ -340,7 +399,10 @@ object LocalGroups {
                 if (path == null) return@mapNotNull null
                 folder(folderId, path, group, volumeLabels, externalFallback)
             }
-            .sortedWith(compareBy<LocalGroup> { it.title.lowercase(Locale.ROOT) }.thenBy { it.subtitle })
+            .sortedWith(
+                Comparator<LocalGroup> { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.title, b.title) }
+                    .thenComparator { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.subtitle, b.subtitle) },
+            )
 
     /**
      * The grouping [browseId] names, rebuilt from [songs] — its own rows, as
@@ -469,22 +531,48 @@ object LocalGroups {
                     ?.takeUnless(LocalArtwork::isKnownMissing)
             }
 
-    private fun album(folderId: String, name: String, songs: List<Song>) = LocalGroup(
-        browseId = albumPageId(folderId, name),
-        title = name,
-        subtitle = resolvedAlbumCredit(songs),
-        thumbnailUrl = bestCover(songs),
-        type = BrowseType.ALBUM,
-        songs = songs.sortedForAlbum(),
-    )
+    private fun album(
+        folderId: String,
+        name: String,
+        songs: List<Song>,
+        libraryProtected: Set<String> = emptySet(),
+    ): LocalGroup {
+        val credit = resolvedAlbumCredit(songs, libraryProtected)
+        val albumSort = songs.firstNotNullOfOrNull { it.normalizedAlbumSort() }
+        val creditSort = if (credit.equals(VARIOUS_ARTISTS, ignoreCase = true)) {
+            null
+        } else {
+            songs.firstNotNullOfOrNull { it.normalizedAlbumArtistSort() }
+                ?: songs.firstNotNullOfOrNull { song ->
+                    val parts = LocalArtistSplitter.split(song.artist, libraryProtected)
+                    if (parts.size == 1 && parts[0].equals(credit, ignoreCase = true)) song.normalizedArtistSort() else null
+                }
+        }
+        return LocalGroup(
+            browseId = albumPageId(folderId, name),
+            title = name,
+            subtitle = credit,
+            thumbnailUrl = bestCover(songs),
+            type = BrowseType.ALBUM,
+            songs = songs.sortedForAlbum(),
+            sortTitle = albumSort,
+            sortSubtitle = creditSort,
+        )
+    }
 
-    private fun artist(folderId: String, name: String, songs: List<Song>) = LocalGroup(
+    private fun artist(
+        folderId: String,
+        name: String,
+        songs: List<Song>,
+        sortTitle: String? = null,
+    ) = LocalGroup(
         browseId = artistPageId(folderId, name),
         title = name,
         subtitle = "",
         thumbnailUrl = bestCover(songs),
         type = BrowseType.OTHER,
         songs = songs.sortedByTitle(),
+        sortTitle = sortTitle,
     )
 
     private fun folder(
@@ -501,7 +589,7 @@ object LocalGroups {
             else path.substringBeforeLast('/', "").readablePath(volumeLabels, externalFallback),
         thumbnailUrl = bestCover(songs),
         type = BrowseType.PLAYLIST,
-        songs = songs.sortedByTitle(),
+        songs = songs.sortedForFolder(),
     )
 
     fun genresOf(
@@ -674,8 +762,9 @@ object LocalGroups {
         songs: List<Song>,
         tabKey: String,
         sort: LocalMusicSort,
+        alphabetKey: String = "",
     ): List<LocalGroup>? =
-        sortedGroupTabCache[listScopedKey(songs, "$tabKey|${sort.name}")]
+        sortedGroupTabCache[listScopedKey(songs, "$tabKey|${sort.name}|$alphabetKey")]
 
     internal fun getOrComputeSortedTabGroups(
         songs: List<Song>,
@@ -686,7 +775,7 @@ object LocalGroups {
     ): List<LocalGroup> {
         trimCachesIfNeeded(songs.size)
         return sortedGroupTabCache.getOrPut(
-            key = listScopedKey(songs, "$tabKey|${sort.name}"),
+            key = listScopedKey(songs, "$tabKey|${sort.name}|${alphabet.cacheKey}"),
             maxEntries = sortedGroupTabCap(songs.size),
         ) {
             val base = getOrComputeTabGroups(songs, tabKey, computeBase)
@@ -781,9 +870,10 @@ object LocalGroups {
                 buckets.getOrPut(key) { ArrayList(4) }.add(song)
             }
         }
+        val protectedNames = LocalArtistSplitter.protectedNamesFromLibrary(songs)
         val creditByRelease = HashMap<String, String>(buckets.size)
         for ((key, group) in buckets) {
-            creditByRelease[key] = resolvedAlbumCredit(group)
+            creditByRelease[key] = resolvedAlbumCredit(group, protectedNames)
         }
         val result = java.util.IdentityHashMap<Song, String>(songs.size)
         for (song in songs) {
@@ -852,7 +942,10 @@ object LocalGroups {
                 roots += folderNodeGroup(folderId, common, allInVol, volumeLabels, externalFallback)
             }
         }
-        return roots.sortedWith(compareBy<LocalGroup> { it.title.lowercase(Locale.ROOT) }.thenBy { it.subtitle })
+        return roots.sortedWith(
+            Comparator<LocalGroup> { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.title, b.title) }
+                .thenComparator { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.subtitle, b.subtitle) },
+        )
     }
 
     /** Computes immediate child subfolders, direct tracks, recursive tracks, and breadcrumbs for [dirPath]. */
@@ -866,12 +959,12 @@ object LocalGroups {
     ): FolderTreeNode {
         val norm = dirPath.replace('\\', '/').trimEnd('/').ifEmpty { "/" }
         val byDir = allSongs.groupBy { it.directory() }.filterKeys { it != null }.mapKeys { it.key!! }
-        val directSongs = byDir[norm].orEmpty().sortedByTitle()
+        val directSongs = byDir[norm].orEmpty().sortedForFolder()
         val allRecursive = songsUnderDir(norm, byDir)
         val childPaths = immediateChildDirPaths(norm, byDir.keys)
         val childGroups = childPaths.map { child ->
             folderNodeGroup(folderId, child, songsUnderDir(child, byDir), volumeLabels, externalFallback)
-        }.sortedWith(compareBy<LocalGroup> { it.title.lowercase(Locale.ROOT) })
+        }.sortedWith { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.title, b.title) }
 
         val breadcrumbs = buildBreadcrumbs(norm, volumeLabels, externalFallback, internalLabel)
         val title = breadcrumbs.lastOrNull()?.second
@@ -896,7 +989,7 @@ object LocalGroups {
         for ((d, list) in byDir) {
             if (d == dirPath || d.startsWith(prefix)) out.addAll(list)
         }
-        return out.sortedByTitle()
+        return out.sortedForFolder()
     }
 
     private fun immediateChildDirPaths(parent: String, allDirs: Collection<String>): List<String> {
@@ -1060,22 +1153,56 @@ internal fun foldAccents(text: String): String =
 /** A group's songs by title, in the same alphabet the library's own title sort uses. */
 private fun List<Song>.sortedByTitle(): List<Song> {
     val alphabet = LocalAlphabet(Locale.getDefault(), ignoreThe = false)
-    return sortedWith { first, second -> alphabet.compare(first.title, second.title) }
+    return sortedWith { first, second ->
+        alphabet.compareExplicit(first.title, first.normalizedTitleSort(), second.title, second.normalizedTitleSort())
+    }
 }
 
 /**
- * Release order for one tag-derived album: by the file's own track number,
- * falling back to title only for rows whose tags say nothing. Untagged rows
- * sort after tagged ones rather than interleaving at the head.
+ * Default order for a device folder (Poweramp / UAPP / HiBy standard):
+ * grouped by natural directory path, then `Disc → Track → Natural Filename → Title`
+ * when tracks carry disc/track tags, or `Natural Filename → Title` when untagged.
  */
-fun List<Song>.sortedForAlbum(): List<Song> {
-    if (none { it.trackNumber != null }) return this
+internal fun List<Song>.sortedForFolder(): List<Song> {
+    if (size <= 1) return this
     return sortedWith(
-        compareBy<Song> { it.trackNumber == null }
+        Comparator<Song> { a, b ->
+            LocalAlphabet.compareNaturalPathIgnoreCase(
+                LocalGroups.directoryOf(a).orEmpty(),
+                LocalGroups.directoryOf(b).orEmpty(),
+            )
+        }
+            .thenBy { it.trackNumber == null && it.localDiscNumber == null }
             .thenBy { it.localDiscNumber ?: 1 }
             .thenBy { it.trackNumber ?: Int.MAX_VALUE }
-            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
+            .thenComparator { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.normalizedFilename(), b.normalizedFilename()) }
+            .thenComparator { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.title, b.title) },
     )
+}
+
+/**
+ * Release order for one tag-derived album: `Disc → Track → Natural Filename → Title`
+ * when any row carries a track or disc number (untagged rows sort last). When no track
+ * or disc tag exists on real local files, falls back to natural filename order; pathless
+ * synthetic/online lists keep their incoming order.
+ */
+fun List<Song>.sortedForAlbum(): List<Song> {
+    if (any { it.trackNumber != null || it.localDiscNumber != null }) {
+        return sortedWith(
+            compareBy<Song> { it.trackNumber == null && it.localDiscNumber == null }
+                .thenBy { it.localDiscNumber ?: 1 }
+                .thenBy { it.trackNumber ?: Int.MAX_VALUE }
+                .thenComparator { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.normalizedFilename(), b.normalizedFilename()) }
+                .thenComparator { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.title, b.title) },
+        )
+    }
+    if (any { !it.localPath.isNullOrBlank() || !it.localUri.isNullOrBlank() }) {
+        return sortedWith(
+            Comparator<Song> { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.normalizedFilename(), b.normalizedFilename()) }
+                .thenComparator { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.title, b.title) },
+        )
+    }
+    return this
 }
 
 /**

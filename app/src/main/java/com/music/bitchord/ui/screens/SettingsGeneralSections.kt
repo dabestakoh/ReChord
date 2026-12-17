@@ -827,6 +827,32 @@ internal fun SettingsLocalMusicSection(
                     )
                 }
             }
+            val localIgnoreArticles by AppSettings.localIgnoreArticles.collectAsStateWithLifecycle()
+            val ignoreArticlesTitle = stringResource(R.string.local_ignore_articles_title)
+            row(ignoreArticlesTitle, "articles", "the", "a", "an", "sort", "alphabet", "local") {
+                Column {
+                    SettingsRow(
+                        icon = SfIcons.Tune,
+                        title = ignoreArticlesTitle,
+                        subtitle = stringResource(R.string.local_ignore_articles_subtitle),
+                    )
+                    val modes = listOf(
+                        com.music.bitchord.data.settings.LocalIgnoreArticles.OFF,
+                        com.music.bitchord.data.settings.LocalIgnoreArticles.THE,
+                        com.music.bitchord.data.settings.LocalIgnoreArticles.THE_A_AN,
+                    )
+                    SegmentedControl(
+                        options = listOf(
+                            stringResource(R.string.local_ignore_articles_off),
+                            stringResource(R.string.local_ignore_articles_the),
+                            stringResource(R.string.local_ignore_articles_all),
+                        ),
+                        selectedIndex = modes.indexOf(localIgnoreArticles).coerceAtLeast(0),
+                        onSelect = { AppSettings.setLocalIgnoreArticles(modes[it]) },
+                        modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+                    )
+                }
+            }
             row(filterNonMusicAudioTitle, "podcast", "recording", "voice") {
                 SettingsRow(
                     icon = SfIcons.FilterAlt,

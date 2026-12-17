@@ -189,7 +189,11 @@ internal fun SessionQueue.tryContinueNextAlbum(exoPlayer: ExoPlayer): Boolean {
                             else -> LocalLibraryIndex.songs.value to AppSettings.localMusicSort.value
                         }
                         if (allSongs.isEmpty()) return@withContext null
-                        val alphabet = LocalAlphabet(Locale.getDefault(), ignoreThe = true)
+                        val alphabet = LocalAlphabet.forArticles(
+                            Locale.getDefault(),
+                            AppSettings.localIgnoreArticles.value,
+                            allowArticleStripping = true,
+                        )
                         val albums = LocalGroups.albumsOf(folderId, allSongs, emptyList())
                             .sortedLocalGroups(sort, alphabet)
                         val next = pickNextLocalAlbum(activeAlbumId, albums, visitedSnapshot)

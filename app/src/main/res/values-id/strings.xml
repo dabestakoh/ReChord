@@ -1698,6 +1698,13 @@
     <string name="sort_duration">Durasi</string>
     <string name="sort_sample_rate_label">Sample rate</string>
     <string name="sort_track_count">Jumlah lagu</string>
+    <string name="sort_folder_path">Jalur folder</string>
+    <string name="sort_file_size">Ukuran file</string>
+    <string name="local_ignore_articles_title">Abaikan artikel awal</string>
+    <string name="local_ignore_articles_subtitle">Cara menangani \"The\", \"A\", dan \"An\" saat mengurutkan Musik Lokal</string>
+    <string name="local_ignore_articles_off">Mati</string>
+    <string name="local_ignore_articles_the">The</string>
+    <string name="local_ignore_articles_all">The, A, An</string>
     <string name="local_disc_header">Disk %1$d</string>
     <string name="local_open_folder">Buka folder</string>
     <string name="export_playlist">Ekspor playlist (.m3u8)</string>

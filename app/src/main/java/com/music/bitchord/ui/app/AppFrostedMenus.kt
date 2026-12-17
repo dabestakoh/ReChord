@@ -138,10 +138,22 @@ internal fun FrostedSortMenu(
             onClick = { onSelect(SongSort.DEFAULT, true) },
         )
         if (offerTrackNumber) {
-            FrostedMenuRow(
+            val trackActive = selected == SongSort.TRACK_NUMBER || selected == SongSort.TRACK_NUMBER_DESC
+            val trackAsc = if (trackActive) selected == SongSort.TRACK_NUMBER else true
+            FrostedSortRow(
                 label = stringResource(R.string.sort_track_number),
-                checked = selected == SongSort.TRACK_NUMBER,
-                onClick = { onSelect(SongSort.TRACK_NUMBER, true) },
+                active = trackActive,
+                ascending = trackAsc,
+                onClick = {
+                    val next = if (!trackActive) {
+                        SongSort.TRACK_NUMBER
+                    } else if (trackAsc) {
+                        SongSort.TRACK_NUMBER_DESC
+                    } else {
+                        SongSort.TRACK_NUMBER
+                    }
+                    onSelect(next, false)
+                },
             )
         }
         specs.forEach { row ->
@@ -484,6 +496,8 @@ private val SONG_SORT_DATE_ADDED = CompactSongSortSpec(R.string.sort_date_added_
 private val SONG_SORT_DATE_MODIFIED = CompactSongSortSpec(R.string.sort_date_modified_toggle, SongSort.DATE_MODIFIED_ASC, SongSort.DATE_MODIFIED_DESC, SongSort.DATE_MODIFIED_DESC)
 private val SONG_SORT_DURATION = CompactSongSortSpec(R.string.sort_duration, SongSort.DURATION_ASC, SongSort.DURATION_DESC, SongSort.DURATION_DESC)
 private val SONG_SORT_FILENAME = CompactSongSortSpec(R.string.sort_filename, SongSort.FILENAME_ASC, SongSort.FILENAME_DESC, SongSort.FILENAME_ASC)
+private val SONG_SORT_FOLDER_PATH = CompactSongSortSpec(R.string.sort_folder_path, SongSort.FOLDER_PATH_ASC, SongSort.FOLDER_PATH_DESC, SongSort.FOLDER_PATH_ASC)
+private val SONG_SORT_FILE_SIZE = CompactSongSortSpec(R.string.sort_file_size, SongSort.FILE_SIZE_ASC, SongSort.FILE_SIZE_DESC, SongSort.FILE_SIZE_DESC)
 private val SONG_SORT_SAMPLE_RATE = CompactSongSortSpec(R.string.sort_sample_rate_label, SongSort.SAMPLE_RATE_ASC, SongSort.SAMPLE_RATE_DESC, SongSort.SAMPLE_RATE_DESC)
 
 private val ALL_SONG_SORT_SPECS = listOf(
@@ -496,6 +510,8 @@ private val ALL_SONG_SORT_SPECS = listOf(
     SONG_SORT_DATE_MODIFIED,
     SONG_SORT_DURATION,
     SONG_SORT_FILENAME,
+    SONG_SORT_FOLDER_PATH,
+    SONG_SORT_FILE_SIZE,
     SONG_SORT_SAMPLE_RATE,
 )
 private val LOCAL_ARTIST_SORT_SPECS = listOf(
@@ -507,6 +523,8 @@ private val LOCAL_ARTIST_SORT_SPECS = listOf(
     SONG_SORT_DATE_MODIFIED,
     SONG_SORT_DURATION,
     SONG_SORT_FILENAME,
+    SONG_SORT_FOLDER_PATH,
+    SONG_SORT_FILE_SIZE,
     SONG_SORT_SAMPLE_RATE,
 )
 private val LOCAL_ALBUM_ARTIST_SORT_SPECS = listOf(
@@ -519,6 +537,8 @@ private val LOCAL_ALBUM_ARTIST_SORT_SPECS = listOf(
     SONG_SORT_DATE_MODIFIED,
     SONG_SORT_DURATION,
     SONG_SORT_FILENAME,
+    SONG_SORT_FOLDER_PATH,
+    SONG_SORT_FILE_SIZE,
     SONG_SORT_SAMPLE_RATE,
 )
 private val LOCAL_ALBUM_SORT_SPECS = listOf(
@@ -530,6 +550,7 @@ private val LOCAL_ALBUM_SORT_SPECS = listOf(
     SONG_SORT_DATE_MODIFIED,
     SONG_SORT_DURATION,
     SONG_SORT_FILENAME,
+    SONG_SORT_FILE_SIZE,
     SONG_SORT_SAMPLE_RATE,
 )
 private val CACHE_DETAIL_SORT_SPECS = listOf(
@@ -585,6 +606,8 @@ private val LOCAL_PLAYLIST_SORT_SPECS = listOf(
     SONG_SORT_DATE_MODIFIED,
     SONG_SORT_DURATION,
     SONG_SORT_FILENAME,
+    SONG_SORT_FOLDER_PATH,
+    SONG_SORT_FILE_SIZE,
     SONG_SORT_SAMPLE_RATE,
 )
 private val ONLINE_ALBUM_SORT_SPECS = listOf(
@@ -609,6 +632,8 @@ private val LOCAL_SORT_SPECS = listOf(
     CompactLocalSortSpec(R.string.sort_date_modified_toggle, LocalMusicSort.DATE_MODIFIED_OLDEST, LocalMusicSort.DATE_MODIFIED, LocalMusicSort.DATE_MODIFIED),
     CompactLocalSortSpec(R.string.sort_duration, LocalMusicSort.DURATION_ASC, LocalMusicSort.DURATION_DESC, LocalMusicSort.DURATION_DESC),
     CompactLocalSortSpec(R.string.sort_filename, LocalMusicSort.FILENAME_ASC, LocalMusicSort.FILENAME_DESC, LocalMusicSort.FILENAME_ASC),
+    CompactLocalSortSpec(R.string.sort_folder_path, LocalMusicSort.FOLDER_PATH_ASC, LocalMusicSort.FOLDER_PATH_DESC, LocalMusicSort.FOLDER_PATH_ASC),
+    CompactLocalSortSpec(R.string.sort_file_size, LocalMusicSort.FILE_SIZE_ASC, LocalMusicSort.FILE_SIZE_DESC, LocalMusicSort.FILE_SIZE_DESC),
     CompactLocalSortSpec(R.string.sort_sample_rate_label, LocalMusicSort.SAMPLE_RATE_ASC, LocalMusicSort.SAMPLE_RATE_DESC, LocalMusicSort.SAMPLE_RATE_DESC),
     CompactLocalSortSpec(R.string.sort_track_number, LocalMusicSort.TRACK_NUMBER_ASC, LocalMusicSort.TRACK_NUMBER_DESC, LocalMusicSort.TRACK_NUMBER_ASC),
     CompactLocalSortSpec(R.string.sort_track_count, LocalMusicSort.TRACK_COUNT_ASC, LocalMusicSort.TRACK_COUNT_DESC, LocalMusicSort.TRACK_COUNT_DESC),

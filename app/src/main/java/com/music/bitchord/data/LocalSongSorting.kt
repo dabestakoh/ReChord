@@ -37,6 +37,33 @@ internal fun Song.normalizedDateAddedSeconds(): Long? =
 internal fun Song.normalizedDateModifiedSeconds(): Long? =
     localDateModifiedSeconds?.takeIf { it > 0L }
 
+internal fun Song.normalizedFileSizeBytes(): Long? =
+    localFileSizeBytes?.takeIf { it > 0L }
+
+internal fun Song.normalizedFolderPath(): String? {
+    LocalGroups.directoryOf(this)?.let { return it }
+    val uri = localUri?.takeIf { it.isNotBlank() } ?: return null
+    val decoded = runCatching { java.net.URLDecoder.decode(uri, "UTF-8") }.getOrDefault(uri)
+        .replace('\\', '/')
+    val parent = decoded.substringBeforeLast('/', "").trimEnd('/')
+    return parent.takeIf { it.isNotEmpty() && !it.endsWith(":/") && it != "content:" }
+}
+
+internal fun Song.normalizedTitleSort(): String? =
+    localTitleSort?.trim()?.takeIf { it.isNotEmpty() }
+
+internal fun Song.normalizedArtistSort(): String? =
+    localArtistSort?.trim()?.takeIf { it.isNotEmpty() }
+
+internal fun Song.normalizedAlbumSort(): String? =
+    localAlbumSort?.trim()?.takeIf { it.isNotEmpty() }
+
+internal fun Song.normalizedAlbumArtistSort(): String? =
+    localAlbumArtistSort?.trim()?.takeIf { it.isNotEmpty() }
+
+internal fun Song.effectiveTitleSortKey(): String =
+    normalizedTitleSort() ?: title
+
 internal fun Song.normalizedFilename(): String {
     localPath?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf { it.isNotBlank() }?.let { return it }
     val uriTail = localUri?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
@@ -73,20 +100,49 @@ internal fun parseDurationSeconds(text: String?): Int? {
 }
 
 private fun titleComparator(alphabet: LocalAlphabet): Comparator<Song> =
-    Comparator { a, b -> alphabet.compare(a.title, b.title) }
+    Comparator { a, b ->
+        alphabet.compareExplicit(a.title, a.normalizedTitleSort(), b.title, b.normalizedTitleSort())
+    }
 
 private val TIE_BREAKER: Comparator<Song> =
     compareBy<Song> { it.videoId }.thenBy { it.setVideoId.orEmpty() }
+
+private fun canonicalAlbumSorts(songs: List<Song>): Map<String, String> {
+    val map = HashMap<String, String>()
+    for (song in songs) {
+        val sort = song.normalizedAlbumSort() ?: continue
+        val album = song.normalizedAlbum()?.lowercase(Locale.ROOT) ?: continue
+        map.putIfAbsent(album, sort)
+    }
+    return map
+}
+
+private fun canonicalArtistSorts(songs: List<Song>): Map<String, String> {
+    val map = HashMap<String, String>()
+    for (song in songs) {
+        val sort = song.normalizedArtistSort() ?: continue
+        val artist = song.normalizedArtist()?.lowercase(Locale.ROOT) ?: continue
+        map.putIfAbsent(artist, sort)
+    }
+    return map
+}
 
 private fun artistComparator(
     alphabet: LocalAlphabet,
     descending: Boolean,
     secondary: Comparator<Song>,
+    canonicalArtistSort: Map<String, String> = emptyMap(),
 ): Comparator<Song> = compareBy<Song> { it.normalizedArtist() == null }
     .thenComparator { a, b ->
         val aa = a.normalizedArtist().orEmpty()
         val ab = b.normalizedArtist().orEmpty()
-        if (descending) alphabet.compare(ab, aa) else alphabet.compare(aa, ab)
+        val sa = canonicalArtistSort[aa.lowercase(Locale.ROOT)] ?: a.normalizedArtistSort()
+        val sb = canonicalArtistSort[ab.lowercase(Locale.ROOT)] ?: b.normalizedArtistSort()
+        if (descending) {
+            alphabet.compareExplicit(ab, sb, aa, sa)
+        } else {
+            alphabet.compareExplicit(aa, sa, ab, sb)
+        }
     }
     .then(secondary)
 
@@ -94,14 +150,22 @@ private fun albumTrackComparator(
     alphabet: LocalAlphabet,
     byTitle: Comparator<Song>,
     descendingAlbum: Boolean = false,
+    canonicalAlbumSort: Map<String, String> = emptyMap(),
 ): Comparator<Song> = compareBy<Song> { it.normalizedAlbum() == null }
     .thenComparator { a, b ->
         val aa = a.normalizedAlbum().orEmpty()
         val ab = b.normalizedAlbum().orEmpty()
-        if (descendingAlbum) alphabet.compare(ab, aa) else alphabet.compare(aa, ab)
+        val sa = canonicalAlbumSort[aa.lowercase(Locale.ROOT)] ?: a.normalizedAlbumSort()
+        val sb = canonicalAlbumSort[ab.lowercase(Locale.ROOT)] ?: b.normalizedAlbumSort()
+        if (descendingAlbum) {
+            alphabet.compareExplicit(ab, sb, aa, sa)
+        } else {
+            alphabet.compareExplicit(aa, sa, ab, sb)
+        }
     }
     .thenBy { it.localDiscNumber ?: 1 }
     .thenBy { it.trackNumber ?: Int.MAX_VALUE }
+    .thenComparator { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.normalizedFilename(), b.normalizedFilename()) }
     .then(byTitle)
     .then(TIE_BREAKER)
 
@@ -159,13 +223,43 @@ private fun filenameComparator(
     descending: Boolean,
     byTitle: Comparator<Song>,
 ): Comparator<Song> = if (descending) {
-    compareByDescending<Song, String>(String.CASE_INSENSITIVE_ORDER) { it.normalizedFilename() }
+    Comparator<Song> { a, b -> LocalAlphabet.compareNaturalIgnoreCase(b.normalizedFilename(), a.normalizedFilename()) }
         .then(byTitle)
         .thenBy { it.videoId }
 } else {
-    compareBy<Song, String>(String.CASE_INSENSITIVE_ORDER) { it.normalizedFilename() }
+    Comparator<Song> { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.normalizedFilename(), b.normalizedFilename()) }
         .then(byTitle)
         .thenBy { it.videoId }
+}
+
+private fun folderPathComparator(
+    descending: Boolean,
+    byTitle: Comparator<Song>,
+): Comparator<Song> = compareBy<Song> { it.normalizedFolderPath() == null }
+    .thenComparator { a, b ->
+        val pa = a.normalizedFolderPath().orEmpty()
+        val pb = b.normalizedFolderPath().orEmpty()
+        if (descending) LocalAlphabet.compareNaturalPathIgnoreCase(pb, pa)
+        else LocalAlphabet.compareNaturalPathIgnoreCase(pa, pb)
+    }
+    .thenBy { it.trackNumber == null && it.localDiscNumber == null }
+    .thenBy { it.localDiscNumber ?: 1 }
+    .thenBy { it.trackNumber ?: Int.MAX_VALUE }
+    .thenComparator { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.normalizedFilename(), b.normalizedFilename()) }
+    .then(byTitle)
+    .then(TIE_BREAKER)
+
+private fun fileSizeComparator(
+    descending: Boolean,
+    byTitle: Comparator<Song>,
+): Comparator<Song> = if (descending) {
+    compareByDescending<Song> { it.normalizedFileSizeBytes() ?: Long.MIN_VALUE }
+        .then(byTitle)
+        .then(TIE_BREAKER)
+} else {
+    compareBy<Song> { it.normalizedFileSizeBytes() ?: Long.MAX_VALUE }
+        .then(byTitle)
+        .then(TIE_BREAKER)
 }
 
 private fun dateModifiedComparator(
@@ -204,23 +298,42 @@ internal fun List<LocalGroup>.sortedLocalGroups(
         val (pinned, rest) = partition { OfflinePlaylists.isLikedPage(it.browseId) }
         return pinned + rest.sortedLocalGroups(order, alphabet)
     }
-    val byTitle = Comparator<LocalGroup> { first, second -> alphabet.compare(first.title, second.title) }
-        .thenBy { it.browseId }
+    val byTitle = Comparator<LocalGroup> { first, second ->
+        alphabet.compareExplicit(first.title, first.sortTitle, second.title, second.sortTitle)
+    }.thenBy { it.browseId }
     return when (order) {
         LocalMusicSort.TITLE_ASC, LocalMusicSort.FILENAME_ASC, LocalMusicSort.ALBUM_ASC,
-        LocalMusicSort.TRACK_NUMBER_ASC -> sortedWith(byTitle)
+        LocalMusicSort.TRACK_NUMBER_ASC, LocalMusicSort.FOLDER_PATH_ASC -> sortedWith(byTitle)
         LocalMusicSort.TITLE_DESC, LocalMusicSort.FILENAME_DESC, LocalMusicSort.ALBUM_DESC,
-        LocalMusicSort.TRACK_NUMBER_DESC -> sortedWith(byTitle.reversed())
+        LocalMusicSort.TRACK_NUMBER_DESC, LocalMusicSort.FOLDER_PATH_DESC -> sortedWith(byTitle.reversed())
         LocalMusicSort.ARTIST_ASC -> sortedWith(
             compareBy<LocalGroup> { it.subtitle.isBlank() }
-                .thenComparator { a, b -> alphabet.compare(a.subtitle.trim(), b.subtitle.trim()) }
+                .thenComparator { a, b ->
+                    alphabet.compareExplicit(a.subtitle.trim(), a.sortSubtitle, b.subtitle.trim(), b.sortSubtitle)
+                }
                 .then(byTitle),
         )
         LocalMusicSort.ARTIST_DESC -> sortedWith(
             compareBy<LocalGroup> { it.subtitle.isBlank() }
-                .thenComparator { a, b -> alphabet.compare(b.subtitle.trim(), a.subtitle.trim()) }
+                .thenComparator { a, b ->
+                    alphabet.compareExplicit(b.subtitle.trim(), b.sortSubtitle, a.subtitle.trim(), a.sortSubtitle)
+                }
                 .then(byTitle),
         )
+        LocalMusicSort.FILE_SIZE_DESC -> map { g -> g to g.songs.sumOf { it.normalizedFileSizeBytes() ?: 0L } }
+            .sortedWith(
+                compareBy<Pair<LocalGroup, Long>> { it.second <= 0L }
+                    .thenByDescending { it.second }
+                    .thenComparator { a, b -> byTitle.compare(a.first, b.first) },
+            )
+            .map { it.first }
+        LocalMusicSort.FILE_SIZE_ASC -> map { g -> g to g.songs.sumOf { it.normalizedFileSizeBytes() ?: 0L } }
+            .sortedWith(
+                compareBy<Pair<LocalGroup, Long>> { it.second <= 0L }
+                    .thenBy { it.second }
+                    .thenComparator { a, b -> byTitle.compare(a.first, b.first) },
+            )
+            .map { it.first }
         LocalMusicSort.YEAR_DESC -> map { g -> g to (g.songs.mapNotNull { it.normalizedYear() }.maxOrNull() ?: Int.MIN_VALUE) }
             .sortedWith(compareByDescending<Pair<LocalGroup, Int>> { it.second }.thenComparator { a, b -> byTitle.compare(a.first, b.first) })
             .map { it.first }
@@ -294,7 +407,9 @@ internal fun List<Song>.sortedForLibrary(
     alphabet: LocalAlphabet,
 ): List<Song> {
     val byTitle = titleComparator(alphabet)
-    val byAlbumTrack = albumTrackComparator(alphabet, byTitle)
+    val albumSorts = canonicalAlbumSorts(this)
+    val artistSorts = canonicalArtistSorts(this)
+    val byAlbumTrack = albumTrackComparator(alphabet, byTitle, canonicalAlbumSort = albumSorts)
     return when (order) {
         LocalMusicSort.TITLE_ASC -> sortedWith(byTitle.then(TIE_BREAKER))
         LocalMusicSort.TITLE_DESC -> sortedWith(byTitle.reversed().then(TIE_BREAKER))
@@ -304,28 +419,56 @@ internal fun List<Song>.sortedForLibrary(
         LocalMusicSort.DATE_MODIFIED_OLDEST -> sortedWith(dateModifiedComparator(descending = false, byTitle))
         LocalMusicSort.GENRE_ASC -> sortedWith(genreComparator(alphabet, descending = false, byAlbumTrack))
         LocalMusicSort.GENRE_DESC -> sortedWith(genreComparator(alphabet, descending = true, byAlbumTrack))
-        LocalMusicSort.ARTIST_ASC -> sortedWith(artistComparator(alphabet, descending = false, byAlbumTrack))
-        LocalMusicSort.ARTIST_DESC -> sortedWith(artistComparator(alphabet, descending = true, byAlbumTrack))
+        LocalMusicSort.ARTIST_ASC -> sortedWith(artistComparator(alphabet, descending = false, byAlbumTrack, artistSorts))
+        LocalMusicSort.ARTIST_DESC -> sortedWith(artistComparator(alphabet, descending = true, byAlbumTrack, artistSorts))
         LocalMusicSort.ALBUM_ASC -> sortedWith(byAlbumTrack)
-        LocalMusicSort.ALBUM_DESC -> sortedWith(albumTrackComparator(alphabet, byTitle, descendingAlbum = true))
+        LocalMusicSort.ALBUM_DESC -> sortedWith(albumTrackComparator(alphabet, byTitle, descendingAlbum = true, canonicalAlbumSort = albumSorts))
         LocalMusicSort.YEAR_DESC -> sortedWith(yearComparator(descending = true, byAlbumTrack))
         LocalMusicSort.YEAR_ASC -> sortedWith(yearComparator(descending = false, byAlbumTrack))
         LocalMusicSort.DURATION_DESC -> sortedWith(durationComparator(descending = true, byTitle))
         LocalMusicSort.DURATION_ASC -> sortedWith(durationComparator(descending = false, byTitle))
         LocalMusicSort.FILENAME_ASC -> sortedWith(filenameComparator(descending = false, byTitle))
         LocalMusicSort.FILENAME_DESC -> sortedWith(filenameComparator(descending = true, byTitle))
+        LocalMusicSort.FOLDER_PATH_ASC -> sortedWith(folderPathComparator(descending = false, byTitle))
+        LocalMusicSort.FOLDER_PATH_DESC -> sortedWith(folderPathComparator(descending = true, byTitle))
+        LocalMusicSort.FILE_SIZE_DESC -> sortedWith(fileSizeComparator(descending = true, byTitle))
+        LocalMusicSort.FILE_SIZE_ASC -> sortedWith(fileSizeComparator(descending = false, byTitle))
         LocalMusicSort.SAMPLE_RATE_DESC -> sortedWith(sampleRateComparator(descending = true, byTitle))
         LocalMusicSort.SAMPLE_RATE_ASC -> sortedWith(sampleRateComparator(descending = false, byTitle))
         LocalMusicSort.TRACK_NUMBER_ASC -> sortedWith(
-            compareBy<Song> { it.trackNumber == null }
+            compareBy<Song> { it.trackNumber == null && it.localDiscNumber == null }
+                .thenBy { it.normalizedAlbum() == null }
+                .thenComparator { a, b ->
+                    val aa = a.normalizedAlbum().orEmpty()
+                    val ab = b.normalizedAlbum().orEmpty()
+                    alphabet.compareExplicit(
+                        aa,
+                        albumSorts[aa.lowercase(Locale.ROOT)] ?: a.normalizedAlbumSort(),
+                        ab,
+                        albumSorts[ab.lowercase(Locale.ROOT)] ?: b.normalizedAlbumSort(),
+                    )
+                }
                 .thenBy { it.localDiscNumber ?: 1 }
                 .thenBy { it.trackNumber ?: Int.MAX_VALUE }
+                .thenComparator { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.normalizedFilename(), b.normalizedFilename()) }
                 .then(byTitle).then(TIE_BREAKER),
         )
         LocalMusicSort.TRACK_NUMBER_DESC -> sortedWith(
-            compareBy<Song> { it.trackNumber == null }
+            compareBy<Song> { it.trackNumber == null && it.localDiscNumber == null }
+                .thenBy { it.normalizedAlbum() == null }
+                .thenComparator { a, b ->
+                    val aa = a.normalizedAlbum().orEmpty()
+                    val ab = b.normalizedAlbum().orEmpty()
+                    alphabet.compareExplicit(
+                        aa,
+                        albumSorts[aa.lowercase(Locale.ROOT)] ?: a.normalizedAlbumSort(),
+                        ab,
+                        albumSorts[ab.lowercase(Locale.ROOT)] ?: b.normalizedAlbumSort(),
+                    )
+                }
                 .thenByDescending { it.localDiscNumber ?: 1 }
                 .thenByDescending { it.trackNumber ?: Int.MIN_VALUE }
+                .thenComparator { a, b -> LocalAlphabet.compareNaturalIgnoreCase(b.normalizedFilename(), a.normalizedFilename()) }
                 .then(byTitle).then(TIE_BREAKER),
         )
         LocalMusicSort.TRACK_COUNT_DESC, LocalMusicSort.TRACK_COUNT_ASC -> sortedWith(byTitle.then(TIE_BREAKER))
@@ -339,7 +482,9 @@ internal fun List<Song>.sortedForDetailPage(
     defaultDateOrderNewestFirst: Boolean = true,
 ): List<Song> {
     val byTitle = titleComparator(alphabet)
-    val byAlbumTrack = albumTrackComparator(alphabet, byTitle)
+    val albumSorts = canonicalAlbumSorts(this)
+    val artistSorts = canonicalArtistSorts(this)
+    val byAlbumTrack = albumTrackComparator(alphabet, byTitle, canonicalAlbumSort = albumSorts)
     // Keep album -> disc -> track order for local/tagged libraries; preserve pure
     // alphabetical tie-breaking on online playlists whose tracks carry no track numbers.
     val secondaryOrder = if (any { it.trackNumber != null || it.localDiscNumber != null }) {
@@ -352,15 +497,22 @@ internal fun List<Song>.sortedForDetailPage(
         // Group by album (no-op on a single album, prevents interleaving Track 1s on
         // Album Artist / Artist pages), then disc number, then track number.
         // Untagged rows go after tagged ones in their original order.
-        SongSort.TRACK_NUMBER -> if (none { it.trackNumber != null }) {
+        SongSort.TRACK_NUMBER -> if (none { it.trackNumber != null || it.localDiscNumber != null }) {
             this
         } else {
             withIndex()
                 .sortedWith(
-                    compareBy<IndexedValue<Song>> { (_, song) -> song.trackNumber == null }
+                    compareBy<IndexedValue<Song>> { (_, song) -> song.trackNumber == null && song.localDiscNumber == null }
                         .thenBy { (_, song) -> song.normalizedAlbum() == null }
                         .thenComparator { (_, a), (_, b) ->
-                            alphabet.compare(a.normalizedAlbum().orEmpty(), b.normalizedAlbum().orEmpty())
+                            val aa = a.normalizedAlbum().orEmpty()
+                            val ab = b.normalizedAlbum().orEmpty()
+                            alphabet.compareExplicit(
+                                aa,
+                                albumSorts[aa.lowercase(Locale.ROOT)] ?: a.normalizedAlbumSort(),
+                                ab,
+                                albumSorts[ab.lowercase(Locale.ROOT)] ?: b.normalizedAlbumSort(),
+                            )
                         }
                         .thenBy { (_, song) -> song.localDiscNumber ?: 1 }
                         .thenBy { (_, song) -> song.trackNumber ?: Int.MAX_VALUE }
@@ -368,12 +520,35 @@ internal fun List<Song>.sortedForDetailPage(
                 )
                 .map { it.value }
         }
+        SongSort.TRACK_NUMBER_DESC -> if (none { it.trackNumber != null || it.localDiscNumber != null }) {
+            this
+        } else {
+            withIndex()
+                .sortedWith(
+                    compareBy<IndexedValue<Song>> { (_, song) -> song.trackNumber == null && song.localDiscNumber == null }
+                        .thenBy { (_, song) -> song.normalizedAlbum() == null }
+                        .thenComparator { (_, a), (_, b) ->
+                            val aa = a.normalizedAlbum().orEmpty()
+                            val ab = b.normalizedAlbum().orEmpty()
+                            alphabet.compareExplicit(
+                                aa,
+                                albumSorts[aa.lowercase(Locale.ROOT)] ?: a.normalizedAlbumSort(),
+                                ab,
+                                albumSorts[ab.lowercase(Locale.ROOT)] ?: b.normalizedAlbumSort(),
+                            )
+                        }
+                        .thenByDescending { (_, song) -> song.localDiscNumber ?: 1 }
+                        .thenByDescending { (_, song) -> song.trackNumber ?: Int.MIN_VALUE }
+                        .thenBy { (position, _) -> position },
+                )
+                .map { it.value }
+        }
         SongSort.TITLE_ASC -> sortedWith(byTitle.then(TIE_BREAKER))
         SongSort.TITLE_DESC -> sortedWith(byTitle.reversed().then(TIE_BREAKER))
-        SongSort.ARTIST_ASC -> sortedWith(artistComparator(alphabet, descending = false, secondaryOrder))
-        SongSort.ARTIST_DESC -> sortedWith(artistComparator(alphabet, descending = true, secondaryOrder))
+        SongSort.ARTIST_ASC -> sortedWith(artistComparator(alphabet, descending = false, secondaryOrder, artistSorts))
+        SongSort.ARTIST_DESC -> sortedWith(artistComparator(alphabet, descending = true, secondaryOrder, artistSorts))
         SongSort.ALBUM_ASC -> sortedWith(byAlbumTrack)
-        SongSort.ALBUM_DESC -> sortedWith(albumTrackComparator(alphabet, byTitle, descendingAlbum = true))
+        SongSort.ALBUM_DESC -> sortedWith(albumTrackComparator(alphabet, byTitle, descendingAlbum = true, canonicalAlbumSort = albumSorts))
         SongSort.GENRE_ASC -> sortedWith(genreComparator(alphabet, descending = false, secondaryOrder))
         SongSort.GENRE_DESC -> sortedWith(genreComparator(alphabet, descending = true, secondaryOrder))
         SongSort.YEAR_DESC -> sortedWith(yearComparator(descending = true, secondaryOrder))
@@ -413,6 +588,10 @@ internal fun List<Song>.sortedForDetailPage(
         SongSort.DURATION_ASC -> sortedWith(durationComparator(descending = false, byTitle))
         SongSort.FILENAME_ASC -> sortedWith(filenameComparator(descending = false, byTitle))
         SongSort.FILENAME_DESC -> sortedWith(filenameComparator(descending = true, byTitle))
+        SongSort.FOLDER_PATH_ASC -> sortedWith(folderPathComparator(descending = false, byTitle))
+        SongSort.FOLDER_PATH_DESC -> sortedWith(folderPathComparator(descending = true, byTitle))
+        SongSort.FILE_SIZE_DESC -> sortedWith(fileSizeComparator(descending = true, byTitle))
+        SongSort.FILE_SIZE_ASC -> sortedWith(fileSizeComparator(descending = false, byTitle))
         SongSort.SAMPLE_RATE_DESC -> sortedWith(sampleRateComparator(descending = true, byTitle))
         SongSort.SAMPLE_RATE_ASC -> sortedWith(sampleRateComparator(descending = false, byTitle))
     }

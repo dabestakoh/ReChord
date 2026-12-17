@@ -1638,6 +1638,13 @@
     <string name="sort_duration">Thời lượng</string>
     <string name="sort_sample_rate_label">Tần số lấy mẫu</string>
     <string name="sort_track_count">Số bài hát</string>
+    <string name="sort_folder_path">Đường dẫn thư mục</string>
+    <string name="sort_file_size">Kích thước tệp</string>
+    <string name="local_ignore_articles_title">Bỏ qua mạo từ đầu tên</string>
+    <string name="local_ignore_articles_subtitle">Cách xử lý \"The\", \"A\" và \"An\" khi sắp xếp Nhạc trên máy</string>
+    <string name="local_ignore_articles_off">Tắt</string>
+    <string name="local_ignore_articles_the">The</string>
+    <string name="local_ignore_articles_all">The, A, An</string>
     <string name="local_disc_header">Đĩa %1$d</string>
     <string name="local_open_folder">Mở thư mục</string>
     <string name="export_playlist">Xuất danh sách phát (.m3u8)</string>

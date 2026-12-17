@@ -1688,6 +1688,13 @@
     <string name="sort_duration">Süre</string>
     <string name="sort_sample_rate_label">Örnekleme hızı</string>
     <string name="sort_track_count">Parça sayısı</string>
+    <string name="sort_folder_path">Klasör yolu</string>
+    <string name="sort_file_size">Dosya boyutu</string>
+    <string name="local_ignore_articles_title">Baştaki tanımlıkları yok say</string>
+    <string name="local_ignore_articles_subtitle">Yerel Müzik sıralanırken \"The\", \"A\" ve \"An\" kelimelerinin nasıl işleneceği</string>
+    <string name="local_ignore_articles_off">Kapalı</string>
+    <string name="local_ignore_articles_the">The</string>
+    <string name="local_ignore_articles_all">The, A, An</string>
     <string name="local_disc_header">Disk %1$d</string>
     <string name="local_open_folder">Klasörü aç</string>
     <string name="export_playlist">Çalma listesini dışa aktar (.m3u8)</string>

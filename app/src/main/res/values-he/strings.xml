@@ -1736,6 +1736,13 @@
     <string name="sort_duration">משך</string>
     <string name="sort_sample_rate_label">קצב דגימה</string>
     <string name="sort_track_count">מספר רצועות</string>
+    <string name="sort_folder_path">נתיב תיקייה</string>
+    <string name="sort_file_size">גודל קובץ</string>
+    <string name="local_ignore_articles_title">התעלמות ממילות יידוע פותחות</string>
+    <string name="local_ignore_articles_subtitle">אופן הטיפול ב-\"The\", \"A\" ו-\"An\" בעת מיון מוזיקה מקומית</string>
+    <string name="local_ignore_articles_off">כבוי</string>
+    <string name="local_ignore_articles_the">The</string>
+    <string name="local_ignore_articles_all">The, A, An</string>
     <string name="local_disc_header">דיסק %1$d</string>
     <string name="local_open_folder">פתח תיקייה</string>
     <string name="export_playlist">ייצא רשימת השמעה (.m3u8)</string>
