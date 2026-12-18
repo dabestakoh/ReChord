@@ -680,17 +680,25 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                     val menu: @Composable () -> Unit = {
                         PlaybackPill(
                             Icons.Rounded.MoreHoriz, stringResource(Res.string.more), Modifier.menuAnchor(),
-                            reduced = reduceAnimation, onClick = onMenu,
+                            reduced = reduceAnimation,
+                            onClick = { if (!CassetteReloadBackdrop.captionHeld(song.swipeIdentity, liveCassette)) onMenu() },
                         )
                     }
                     val favorite: @Composable () -> Unit = {
+                        val titledLike = rememberTitledLike(liked, song.swipeIdentity, liveCassette)
                         PlaybackPill(
-                            icon = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            description = stringResource(if (liked) Res.string.remove_from_liked else Res.string.like),
+                            icon = if (titledLike) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            description = stringResource(if (titledLike) Res.string.remove_from_liked else Res.string.like),
                             enabled = canLike,
                             reduced = reduceAnimation,
                             extraScale = heartPop.value,
-                            onClick = { haptics.play(Haptic.Tap); onFavorite() },
+                            onClick = {
+                                // Both buttons act on the current song, so they wait until its title is the one shown.
+                                if (!CassetteReloadBackdrop.captionHeld(song.swipeIdentity, liveCassette)) {
+                                    haptics.play(Haptic.Tap)
+                                    onFavorite()
+                                }
+                            },
                         )
                     }
                     val previous: @Composable () -> Unit = {
@@ -775,7 +783,13 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                     Modifier
                                         .width(leftWidth)
                                         .fillMaxHeight()
-                                        .then(if (videoActive || layout == NowPlayingLayout.CASSETTE) Modifier.clipToBounds() else Modifier)
+                                        .then(
+                                            when {
+                                                videoActive -> Modifier.clipToBounds()
+                                                layout == NowPlayingLayout.CASSETTE -> Modifier.clipLandscapeReels()
+                                                else -> Modifier
+                                            },
+                                        )
                                         .onGloballyPositioned { if (pane == PlayerPane.Main) onArtworkBand(it.boundsInRoot()) },
                                     contentAlignment = Alignment.Center,
                                 ) {

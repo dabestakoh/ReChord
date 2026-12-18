@@ -411,6 +411,122 @@ class CassetteGeometryTest {
     }
 
     @Test
+    fun sidewaysDragsSkipTheTrackWhereverTheyStart() {
+        for (radial in listOf(Offset(0f, -90f), Offset(0f, 90f), Offset(60f, -60f), Offset(-90f, 0f))) {
+            assertFalse("Swipe left from $radial", turnsReel(radial, Offset(-20f, 3f)))
+            assertFalse("Swipe right from $radial", turnsReel(radial, Offset(20f, -3f)))
+        }
+        assertTrue("Turned from its side", turnsReel(Offset(90f, 0f), Offset(1f, -20f)))
+        assertTrue("Turned from its other side", turnsReel(Offset(-90f, 0f), Offset(-1f, 20f)))
+        assertTrue("Turned from a corner", turnsReel(Offset(60f, -60f), Offset(14f, 14f)))
+        assertFalse("Pulled away from the hub", turnsReel(Offset(0f, 90f), Offset(1f, 20f)))
+    }
+
+    @Test
+    fun anInterruptedReloadCarriesOnFromWhereItWas() {
+        val fresh = ReloadStart.after(null, 0.4f)
+        assertEquals(0f, fresh.t, 0f)
+        assertEquals(0.4f, fresh.windFrom, 0f)
+        assertTrue(fresh.threaded && fresh.windMillis > 0f)
+
+        // Cut short while winding on, then while the old reels leave: the same ones carry on.
+        for (cut in listOf(ReloadStart(0f, 0.4f, 0.6f, 1f), ReloadStart(0.3f, 0.4f, 1f, 1f))) {
+            val next = ReloadStart.after(cut, 0.9f)
+            assertEquals(cut.t, next.t, 0f)
+            assertEquals(cut.windFrom, next.windFrom, 0f)
+            assertEquals(cut.wound, next.wound, 0f)
+        }
+
+        // Cut short once the new reels have taken over: those leave from where they had got to.
+        val from = Offset(300f, 40f)
+        val to = Offset(-100f, -400f)
+        for (t in listOf(0.41f, 0.5f, 0.62f, 0.8f, 0.97f)) {
+            val next = ReloadStart.after(ReloadStart(t, 0.4f, 1f, 1f), 0.01f)
+            val then = ReloadBeats(t)
+            val now = ReloadBeats(next.t)
+            assertEquals(0f, next.t, 0f)
+            assertEquals("No jump at $t", 0f, (next.place(from, to, now) - from * (1f - then.into)).getDistance(), 0.01f)
+            assertEquals(1f + 0.06f * (1f - then.into), next.scale(now), 1e-4f)
+            assertEquals(then.thread, next.threadLeft(now), 1e-4f)
+            assertEquals("They end up gone", 0f, (next.place(from, to, ReloadBeats(1f)) - to).getDistance(), 0.01f)
+            if (!next.threaded) assertEquals("Nothing to wind on without a thread", 0f, next.windMillis, 0f)
+        }
+    }
+
+    @Test
+    fun aSecondSkipKeepsTheColourTitleAndButtonsOnScreen() {
+        val deck = CassetteReloadBackdrop
+        val a = Song(videoId = "skip-a", title = "A", artist = "A", thumbnailUrl = null)
+        val b = Song(videoId = "skip-b", title = "B", artist = "B", thumbnailUrl = null)
+        val c = Song(videoId = "skip-c", title = "C", artist = "C", thumbnailUrl = null)
+        deck.reelsShown()
+        try {
+            for (cut in listOf(0f, 0.3f, 0.38f)) {
+                deck.end()
+                deck.seat(a.swipeIdentity, a)
+                deck.aim(Color.Red, a.swipeIdentity)
+                val tokenB = deck.begin(b.swipeIdentity)
+                deck.aim(Color.Green, b.swipeIdentity)
+                deck.update(cut, ReloadBeats(cut).into, tokenB)
+                val tone = deck.displayedTone()
+                val alpha = deck.captionAlpha(b.swipeIdentity, cassette = true)
+                // C is drawn once before B's reload is cancelled, and cancelled before C's begins.
+                deck.aim(Color.Blue, c.swipeIdentity)
+                assertEquals(tone, deck.displayedTone())
+                deck.cancel(tokenB)
+                assertEquals("Colour held at $cut", tone, deck.displayedTone())
+                assertEquals(alpha, deck.captionAlpha(c.swipeIdentity, cassette = true), 1e-4f)
+                val tokenC = deck.begin(c.swipeIdentity, cut)
+                deck.aim(Color.Blue, c.swipeIdentity)
+                deck.update(cut, ReloadBeats(cut).into, tokenC)
+                assertEquals("Colour carried on at $cut", tone, deck.displayedTone())
+                assertEquals(alpha, deck.captionAlpha(c.swipeIdentity, cassette = true), 1e-4f)
+                assertEquals(a, deck.captionSong(c, cassette = true))
+                assertTrue("The buttons wait for C's title", deck.captionHeld(c.swipeIdentity, cassette = true))
+                deck.update(0.41f, 0.7f, tokenC)
+                assertFalse(deck.captionHeld(c.swipeIdentity, cassette = true))
+                deck.seat(c.swipeIdentity, c)
+                deck.update(1f, 1f, tokenC)
+                deck.end(tokenC)
+                assertEquals(Color.Blue, deck.displayedTone())
+                assertEquals(1f, deck.captionAlpha(c.swipeIdentity, cassette = true), 0f)
+            }
+
+            // Interrupted after B's title came in: B's title is held, at the opacity it had reached.
+            deck.seat(a.swipeIdentity, a)
+            val tokenB = deck.begin(b.swipeIdentity)
+            deck.update(0.55f, 0.9f, tokenB)
+            deck.seat(b.swipeIdentity, b)
+            val alpha = deck.captionAlpha(b.swipeIdentity, cassette = true)
+            assertTrue(alpha in 0.1f..0.9f)
+            assertEquals("C never shows under B's alpha", b, deck.captionSong(c, cassette = true))
+            deck.cancel(tokenB)
+            val tokenC = deck.begin(c.swipeIdentity)
+            assertEquals(alpha, deck.captionAlpha(c.swipeIdentity, cassette = true), 1e-4f)
+            assertEquals(b, deck.captionSong(c, cassette = true))
+            deck.end(tokenC)
+            assertFalse("Other layouts never wait", deck.captionHeld(c.swipeIdentity, cassette = false))
+        } finally {
+            deck.end()
+            deck.reelsHidden()
+        }
+    }
+
+    @Test
+    fun landscapeReelsReachTheScreenEdgeButNotTheControls() {
+        // A 2400x1080 phone whose stage starts after an 80px cutout and ends above a 45px gesture bar.
+        val stage = Size(1160f, 1035f)
+        val g = ReelsGeometry(stage, landscape = true)
+        val ltr = landscapeReelBounds(stage, controlsOnLeft = false)
+        assertTrue("Covers the cutout's strip", ltr.left <= -80f && ltr.top <= 0f)
+        assertTrue("The lower reel is not cut short of the screen", ltr.bottom >= g.takeUp.y + g.radius)
+        assertEquals("Stops at the controls", stage.width, ltr.right, 0f)
+        val rtl = landscapeReelBounds(stage, controlsOnLeft = true)
+        assertEquals("Stops at the controls", 0f, rtl.left, 0f)
+        assertTrue(rtl.right >= stage.width + 80f)
+    }
+
+    @Test
     fun zeroSizedStageHasFiniteGeometry() {
         val g = ReelsGeometry(Size.Zero, landscape = true)
         assertEquals(0f, g.radius, 0f)

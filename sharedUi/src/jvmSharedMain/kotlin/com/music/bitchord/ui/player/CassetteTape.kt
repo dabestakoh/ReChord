@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
@@ -61,12 +62,14 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -120,6 +123,9 @@ private const val REEL_BASE_DEG_PER_SEC = 34f
 
 // One full turn of a reel by hand seeks through this share of the song.
 internal const val REEL_SEEK_PER_TURN = 0.5f
+
+// A drag this many times wider than it is tall is a swipe to another track, wherever on a reel it starts.
+private const val SWIPE_SLOPE = 1.3f
 
 // Length of the reload played when a new song's reels go on the deck.
 private const val RELOAD_MS = 2400f
@@ -516,6 +522,43 @@ internal class ReloadBeats(t: Float) {
     val oldVisible: Boolean get() = out < 1f
 }
 
+/**
+ * Where a song change's reload begins, so that one interrupting another carries on from the frame on screen:
+ * the clock [t], how much of the old tape (last seen at [windFrom]) is already [wound] on, and how far the
+ * outgoing reels had got when they were themselves still arriving ([arrival], a reload time; 1 = fully seated).
+ */
+internal class ReloadStart(val t: Float, val windFrom: Float, val wound: Float, val arrival: Float) {
+    private val arrived = ReloadBeats(arrival)
+
+    /** Whether the outgoing reels were threaded; if not, their loose tape is drawn back onto the supply reel. */
+    val threaded: Boolean get() = arrived.thread >= 1f
+
+    /** How far from the deck the outgoing reels were when interrupted. */
+    val away: Float = 1f - arrived.into
+
+    /** How much of the tape path the outgoing tape still covers at [beats]. */
+    fun threadLeft(beats: ReloadBeats): Float = arrived.thread * (1f - beats.unthread)
+
+    /** The outgoing reel's place at [beats], going from where it was on its way in [from] to [to]. */
+    fun place(from: Offset, to: Offset, beats: ReloadBeats): Offset = from * (away * (1f - beats.out)) + to * beats.out
+
+    fun scale(beats: ReloadBeats): Float = (1f + 0.06f * away * (1f - beats.out)) * (1f - 0.08f * beats.out)
+
+    /** How long the rest of the tape takes to wind on before the reels leave. */
+    val windMillis: Float get() = if (threaded) WindOn.millis(windFrom) else 0f
+
+    companion object {
+        /** The start after a reload stopped at [interrupted] (null when the reels were seated at [progress]). */
+        fun after(interrupted: ReloadStart?, progress: Float): ReloadStart = when {
+            interrupted == null -> ReloadStart(0f, progress, 0f, 1f)
+            // Its new reels had taken over, so they are the ones to leave, from wherever they are.
+            interrupted.t >= CAPTION_SWAP -> ReloadStart(0f, progress, 0f, interrupted.t)
+            // The old reels are still going: the newer song's reels simply follow them instead.
+            else -> interrupted
+        }
+    }
+}
+
 // In portrait the reels leave and arrive past the screen's sides. In landscape the controls fill the
 // right half, so the pair travels together: the old one up past the top, the new one up from below.
 
@@ -568,6 +611,15 @@ internal object CassetteReloadBackdrop {
     /** True once the running reload has passed the point where the new song's title takes over. */
     private var captionSwapped by mutableStateOf(false)
 
+    /** Opacity the held title starts the reload from: below 1 when it was still fading in. */
+    private var captionFrom by mutableFloatStateOf(1f)
+
+    /** Opacity of the held title between an interrupted reload and the one replacing it. */
+    private var captionRest by mutableFloatStateOf(1f)
+
+    /** How far the new reels had arrived when the running reload took over, so its blend starts from 0. */
+    private var blendFrom = 0f
+
     /** The song whose reels are seated on the deck; only its colour and title are held for the next reload. */
     var seatedKey by mutableStateOf<String?>(null)
         private set
@@ -593,17 +645,39 @@ internal object CassetteReloadBackdrop {
         if (seatedSong != song) seatedSong = song
     }
 
-    fun begin(forKey: String? = null): Long {
-        val token = ++activeToken
-        activeKey = forKey
-        reloadT = 0f
-        captionSwapped = false
-        val currentDisplayed = when {
-            active && fromTone != Color.Unspecified && lastTargetTone != Color.Unspecified ->
-                lerp(fromTone, lastTargetTone, blend.coerceIn(0f, 1f))
-            active && fromTone != Color.Unspecified -> fromTone
-            else -> lastTone
+    /** True once the running reload shows [key]'s own title; a song that interrupts it has yet to get there. */
+    private fun swappedTo(key: String): Boolean = captionSwapped && (activeKey == null || activeKey == key)
+
+    /** True while the title on screen is still the previous song's, not that of the current song [key]. */
+    fun captionHeld(key: String, cassette: Boolean): Boolean = cassette && !settled(key) && !swappedTo(key)
+
+    /** The background colour on screen now. */
+    internal fun displayedTone(): Color = when {
+        active && fromTone != Color.Unspecified && lastTargetTone != Color.Unspecified ->
+            lerp(fromTone, lastTargetTone, blend.coerceIn(0f, 1f))
+        active && fromTone != Color.Unspecified -> fromTone
+        else -> lastTone
+    }
+
+    private fun displayedCaption(): Float {
+        val t = reloadT
+        return when {
+            t < 0f -> captionRest
+            t < CAPTION_SWAP -> captionFrom * (1f - ReloadBeats(t).out)
+            else -> ((t - CAPTION_SWAP) / CAPTION_FADE_IN).coerceIn(0f, 1f)
         }
+    }
+
+    /** Starts the reload for [forKey] at [from], above 0 when it carries on one that was interrupted. */
+    fun begin(forKey: String? = null, from: Float = 0f): Long {
+        val token = ++activeToken
+        val currentDisplayed = displayedTone()
+        // Carrying on, the title keeps fading as it was; otherwise it leaves from the opacity it has now.
+        if (from <= 0f) captionFrom = displayedCaption()
+        activeKey = forKey
+        reloadT = from
+        captionSwapped = false
+        blendFrom = if (from <= 0f) 0f else ReloadBeats(from).into.coerceIn(0f, 0.99f)
         if (currentDisplayed != Color.Unspecified) {
             fromTone = currentDisplayed
             lastTone = currentDisplayed
@@ -617,7 +691,19 @@ internal object CassetteReloadBackdrop {
         if (token != activeToken) return
         reloadT = t
         if (t >= CAPTION_SWAP && !captionSwapped) captionSwapped = true
-        if (active) blend = into.coerceIn(0f, 1f)
+        if (active) blend = ((into - blendFrom) / (1f - blendFrom)).coerceIn(0f, 1f)
+    }
+
+    /** Stops a reload part way, keeping the colour and title opacity on screen for whatever follows. */
+    fun cancel(token: Long) {
+        if (token != activeToken) return
+        lastTone = displayedTone()
+        captionRest = displayedCaption()
+        active = false
+        activeKey = null
+        blend = 1f
+        reloadT = -1f
+        captionSwapped = false
     }
 
     fun end(token: Long = activeToken) {
@@ -628,13 +714,15 @@ internal object CassetteReloadBackdrop {
         blend = 1f
         reloadT = -1f
         captionSwapped = false
+        captionFrom = 1f
+        captionRest = 1f
     }
 
     /** The song whose title and artist to show for [current]: the seated one until the reload swaps them. */
     fun captionSong(current: Song, cassette: Boolean): Song {
         if (!cassette) return current
         val held = seatedSong ?: return current
-        if (settled(current.swipeIdentity) || captionSwapped) return current
+        if (settled(current.swipeIdentity) || swappedTo(current.swipeIdentity)) return current
         return held
     }
 
@@ -643,28 +731,21 @@ internal object CassetteReloadBackdrop {
      * song [key]: hidden while the seated song's title is still held, so the two never mismatch.
      */
     fun lineAlpha(key: String, cassette: Boolean): Float =
-        if (!cassette || settled(key) || captionSwapped) 1f else 0f
+        if (captionHeld(key, cassette)) 0f else 1f
 
     /**
      * Opacity of the title for [key] (the current song): the held title fades as the old reels leave,
      * and the new one fades in as the new reels arrive.
      */
-    fun captionAlpha(key: String, cassette: Boolean): Float {
-        if (!cassette || settled(key)) return 1f
-        val t = reloadT
-        return when {
-            t < 0f -> 1f
-            t < CAPTION_SWAP -> 1f - ReloadBeats(t).out
-            else -> ((t - CAPTION_SWAP) / CAPTION_FADE_IN).coerceIn(0f, 1f)
-        }
-    }
+    fun captionAlpha(key: String, cassette: Boolean): Float =
+        if (!cassette || settled(key)) 1f else displayedCaption()
 
     /**
      * The colour of the buttons and text for [target], the ink of song [key]: the seated song's is held
      * until the title swaps, when nothing is left on the deck to mismatch.
      */
     fun accent(target: Color, key: String, cassette: Boolean): Color {
-        if (cassette && !settled(key) && !captionSwapped && heldAccent != Color.Unspecified) return heldAccent
+        if (captionHeld(key, cassette) && heldAccent != Color.Unspecified) return heldAccent
         heldAccent = target
         return target
     }
@@ -678,16 +759,21 @@ internal object CassetteReloadBackdrop {
         }
     }
 
+    /** Notes [tone], the colour of the current song [key], as what the background is heading for or resting at. */
+    internal fun aim(tone: Color, key: String) {
+        if (!active || activeKey == null || key == activeKey) lastTargetTone = tone
+        if (!active && (settled(key) || lastTone == Color.Unspecified)) lastTone = tone
+    }
+
     /**
      * Draws the background for [tone] (the colour of song [key]), held at the outgoing song's colour
      * until the new song's reels arrive.
      */
     fun DrawScope.draw(tone: Color, key: String, currentBrush: Brush? = null, brush: (Color) -> Brush) {
         val b = blend
-        if (!active || key == activeKey) lastTargetTone = tone
+        aim(tone, key)
         if (!active) {
-            if (settled(key) || lastTone == Color.Unspecified) {
-                lastTone = tone
+            if (settled(key) || lastTone == tone) {
                 drawRect(currentBrush ?: heldBrush(tone, brush))
             } else {
                 // The song changed but its reels are not on the deck yet: keep the old colour.
@@ -696,7 +782,10 @@ internal object CassetteReloadBackdrop {
             return
         }
         drawRect(heldBrush(fromTone, brush))
-        if (b > 0f) drawRect(currentBrush ?: brush(tone), alpha = b)
+        if (b <= 0f) return
+        if (activeKey == null || key == activeKey) drawRect(currentBrush ?: brush(tone), alpha = b)
+        // The song has just changed again: stay with the running reload's colour until it is replaced.
+        else if (lastTargetTone != Color.Unspecified) drawRect(brush(lastTargetTone), alpha = b)
     }
 
     internal fun trimMemory() {
@@ -705,11 +794,58 @@ internal object CassetteReloadBackdrop {
     }
 }
 
+/**
+ * The like state to show beside the title: the titled song's own until the title swaps, so the heart
+ * never describes a song other than the one named next to it.
+ */
+@Composable
+internal fun rememberTitledLike(liked: Boolean, key: String, cassette: Boolean): Boolean {
+    val titled = remember { mutableStateOf(liked) }
+    if (CassetteReloadBackdrop.captionHeld(key, cassette)) return titled.value
+    SideEffect { titled.value = liked }
+    return liked
+}
+
+/**
+ * What of a landscape stage of [size] its reels may draw on: up to the controls on one side, but past the
+ * other three edges, since the stage stops at the system bars and camera cutout and the screen does not.
+ */
+internal fun landscapeReelBounds(size: Size, controlsOnLeft: Boolean): Rect = Rect(
+    left = if (controlsOnLeft) 0f else -size.width,
+    top = -size.height,
+    right = if (controlsOnLeft) size.width * 2f else size.width,
+    bottom = size.height * 2f,
+)
+
+/** Clips the landscape reels to [landscapeReelBounds], so the screen's own edges are what crop them. */
+@Composable
+internal fun Modifier.clipLandscapeReels(): Modifier {
+    val controlsOnLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
+    return drawWithContent {
+        val bounds = landscapeReelBounds(size, controlsOnLeft)
+        clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) { this@drawWithContent.drawContent() }
+    }
+}
+
 /** The reel set last seen playing, so the next reload can lift it off the deck looking just as it did. */
 private object CassetteDeckMemory {
     var artwork: Any? = null
     var palette: Color = Color.Unspecified
     var reels: ReelState? = null
+
+    /** The reload playing now, or the one a song change cut short; null once reels are seated. */
+    var running: ReloadStart? = null
+
+    fun hold(artwork: Any?, palette: Color, reels: ReelState) {
+        this.artwork = artwork
+        this.palette = palette
+        this.reels = reels
+    }
+
+    fun seat(artwork: Any?, palette: Color, reels: ReelState) {
+        hold(artwork, palette, reels)
+        running = null
+    }
 }
 
 private class ReelState {
@@ -1397,12 +1533,24 @@ private fun windDegrees(g: ReelsGeometry, length: Float, pack: Float): Float =
     length * g.radius / pack.coerceAtLeast(1f) * DEGREES
 
 /** The outgoing supply reel's angle at [beats]: spun by the tape's tail running off, then rolling away. */
-private fun oldSupplyAngle(g: ReelsGeometry, beats: ReloadBeats, old: ReelState, wind: WindOn): Float =
-    old.supplyAngle - wind.supplyTurn - windDegrees(g, g.tapeLength * beats.unthread, g.supplyPack(1f)) + rollDegrees(oldSupplyAway(g), g.radius) * beats.out
+private fun oldSupplyAngle(g: ReelsGeometry, beats: ReloadBeats, old: ReelState, wind: WindOn, start: ReloadStart): Float {
+    val rolled = rollDegrees(oldSupplyAway(g), g.radius) * beats.out
+    if (start.threaded) {
+        return old.supplyAngle - wind.supplyTurn - windDegrees(g, g.tapeLength * beats.unthread, g.supplyPack(1f)) + rolled
+    }
+    // Interrupted on its way in: from the angle it had there, taking its loose tape back.
+    return old.supplyAngle + windDegrees(g, g.tapeLength * (1f - start.threadLeft(beats)), g.supplyPack(wind.progress)) +
+        rollDegrees(newSupplyAway(g), g.radius) * start.away + rolled
+}
 
 /** The outgoing take-up reel's angle at [beats]: winding the tail on, then rolling away. */
-private fun oldTakeUpAngle(g: ReelsGeometry, beats: ReloadBeats, old: ReelState, wind: WindOn): Float =
-    old.takeUpAngle - wind.takeUpTurn - windDegrees(g, g.tapeLength * beats.unthread, g.takeUpPack(1f)) + rollDegrees(oldTakeUpAway(g), g.radius) * beats.out
+private fun oldTakeUpAngle(g: ReelsGeometry, beats: ReloadBeats, old: ReelState, wind: WindOn, start: ReloadStart): Float {
+    val rolled = rollDegrees(oldTakeUpAway(g), g.radius) * beats.out
+    if (start.threaded) {
+        return old.takeUpAngle - wind.takeUpTurn - windDegrees(g, g.tapeLength * beats.unthread, g.takeUpPack(1f)) + rolled
+    }
+    return old.takeUpAngle + rollDegrees(newTakeUpAway(g), g.radius) * start.away + rolled
+}
 
 /** Extra turn of the incoming supply reel at [beats]: rolling in, then paying out the tape as it is threaded. */
 private fun newSupplyTurn(g: ReelsGeometry, beats: ReloadBeats, progress: Float): Float =
@@ -1558,16 +1706,16 @@ internal fun CassetteTape(
     val cover = look.cover
     val previousPalette = remember(trackKey, activeDeck) { CassetteDeckMemory.palette }
     val previousReels = remember(trackKey, activeDeck) { CassetteDeckMemory.reels ?: ReelState() }
-    val windFrom = remember(trackKey, activeDeck) { previousReels.progress }
+    val start = remember(trackKey, activeDeck) { ReloadStart.after(CassetteDeckMemory.running, previousReels.progress) }
     // 1 while a reload is still to play, running down to 0 as it plays; 0 when the reels are seated.
     // Decided again when this pair becomes the current one, so it never shows seated before its reload.
     val reload = remember(trackKey, activeDeck) {
         val starting = activeDeck && !reduceAnimation && foreground && dropElevation() > 0.3f
-        Animatable(if (starting) 1f else 0f)
+        Animatable(if (starting) 1f - start.t else 0f)
     }
     val spinRate = remember(trackKey) { Animatable(if (spin && reload.value <= 0f) 1f else 0f) }
     // How much of the old song's remaining tape has been wound on, which happens before the reload's beats.
-    val windOn = remember(trackKey, activeDeck) { mutableFloatStateOf(0f) }
+    val windOn = remember(trackKey, activeDeck) { mutableFloatStateOf(start.wound) }
     var reloadedKey by remember { mutableStateOf<String?>(null) }
     val latestSeeking by rememberUpdatedState(seeking)
     val latestShown by rememberUpdatedState(shown)
@@ -1578,24 +1726,28 @@ internal fun CassetteTape(
     val scrubbing by remember { derivedStateOf { latestSeeking() } }
     LaunchedEffect(activeDeck, trackKey, foreground, reduceAnimation) {
         if (!activeDeck) {
+            // Skipped away from but still mounted: coming straight back is a change of song like any other.
+            reloadedKey = null
             reload.snapTo(0f)
             return@LaunchedEffect
         }
         if (reduceAnimation || !foreground) {
             if (reload.value > 0f) reload.snapTo(0f)
             reloadedKey = trackKey
-            CassetteDeckMemory.artwork = latestArtwork
-            CassetteDeckMemory.palette = latestPalette
-            CassetteDeckMemory.reels = reels
+            CassetteDeckMemory.seat(latestArtwork, latestPalette, reels)
             CassetteReloadBackdrop.seat(trackKey, latestSong)
             return@LaunchedEffect
         }
         if (reloadedKey != trackKey && (reload.value > 0f || latestElevation() > 0.3f)) {
             reloadedKey = trackKey
-            val token = CassetteReloadBackdrop.begin(trackKey)
+            val token = CassetteReloadBackdrop.begin(trackKey, start.t)
+            var finished = false
+            fun record(t: Float) {
+                CassetteDeckMemory.running = ReloadStart(t, start.windFrom, windOn.floatValue, start.arrival)
+            }
             try {
-                windOn.floatValue = 0f
-                reload.snapTo(1f)
+                windOn.floatValue = start.wound
+                reload.snapTo(1f - start.t)
                 var promoted = false
                 // A song change can stall the first frames while the new track loads; start the clock
                 // once frames flow again, bounded to at most 6 frames / 180 ms so <20fps devices never hang.
@@ -1611,19 +1763,17 @@ internal fun CassetteTape(
                 }
                 // Step the reload frame by frame with a cap on each step, so a stalled frame slows it
                 // down rather than skipping a beat (such as the old reels lifting off) entirely.
-                var t = 0f
+                var t = start.t
                 var previous = withFrameNanos { it }
-                val windMs = WindOn.millis(windFrom)
+                val windMs = start.windMillis
                 while (windMs > 0f && windOn.floatValue < 1f) {
                     val now = withFrameNanos { it }
                     val stepMs = ((now - previous) / 1_000_000f).coerceIn(0f, MAX_RELOAD_STEP_MS)
                     previous = now
-                    val nextWound = (windOn.floatValue + stepMs / windMs).coerceAtMost(1f)
-                    windOn.floatValue = nextWound
-                    previousReels.progress = WindOn(windFrom, nextWound).progress
+                    windOn.floatValue = (windOn.floatValue + stepMs / windMs).coerceAtMost(1f)
+                    record(t)
                 }
-                windOn.floatValue = 1f
-                previousReels.progress = 1f
+                if (start.threaded) windOn.floatValue = 1f
                 while (t < 1f) {
                     val now = withFrameNanos { it }
                     val stepMs = ((now - previous) / 1_000_000f).coerceIn(0f, MAX_RELOAD_STEP_MS)
@@ -1637,19 +1787,22 @@ internal fun CassetteTape(
                         // so a rapid skip during the second half of the reload never flashes back.
                         promoted = true
                         reels.progress = latestShown()
-                        CassetteDeckMemory.artwork = latestArtwork
-                        CassetteDeckMemory.palette = latestPalette
-                        CassetteDeckMemory.reels = reels
+                        CassetteDeckMemory.hold(latestArtwork, latestPalette, reels)
                         CassetteReloadBackdrop.seat(trackKey, latestSong)
                     }
+                    record(t)
                 }
+                CassetteDeckMemory.running = null
                 // Seat the new song before the reload ends, so its title shows without a frame of the old one.
                 CassetteReloadBackdrop.seat(trackKey, latestSong)
+                finished = true
             } finally {
-                CassetteReloadBackdrop.end(token)
+                if (finished) CassetteReloadBackdrop.end(token) else CassetteReloadBackdrop.cancel(token)
             }
         } else {
             reloadedKey = trackKey
+            // Nothing to play, so never leave the reels waiting part way through a reload.
+            if (reload.value > 0f) reload.snapTo(0f)
         }
     }
     DisposableEffect(activeDeck) {
@@ -1658,9 +1811,7 @@ internal fun CassetteTape(
     }
     val seated by remember(reload) { derivedStateOf { reload.value <= 0f } }
     if (activeDeck && seated) SideEffect {
-        CassetteDeckMemory.artwork = artwork
-        CassetteDeckMemory.palette = palette
-        CassetteDeckMemory.reels = reels
+        CassetteDeckMemory.seat(artwork, palette, reels)
         CassetteReloadBackdrop.seat(trackKey, song)
     }
     LaunchedEffect(spin, coastOnPause, foreground, trackKey, seated) {
@@ -1726,36 +1877,44 @@ internal fun CassetteTape(
                 val reloading = reload.value > 0f
                 if (activeDeck && !reloading) reels.progress = progress
                 // While threading, the tape moves by however much has been drawn off or onto a reel.
-                val threaded = g.tapeLength * if (!reloading) 0f else if (beats.into > 0f) beats.thread - 1f else beats.unthread
-                val wind = WindOn(windFrom, windOn.floatValue)
+                val threadLeft = if (start.threaded) 1f else start.threadLeft(beats)
+                val threaded = g.tapeLength * when {
+                    !reloading -> 0f
+                    beats.into > 0f -> beats.thread - 1f
+                    start.threaded -> beats.unthread
+                    else -> threadLeft - 1f
+                }
+                val wind = WindOn(start.windFrom, windOn.floatValue)
                 val travel = reels.travel + threaded + if (reloading && beats.into <= 0f) wind.length else 0f
                 val tapeInSensor = when {
                     !reloading -> true
                     beats.into > 0f -> beats.thread > g.sensorShare
-                    else -> beats.unthread < g.sensorShare
+                    start.threaded -> beats.unthread < g.sensorShare
+                    else -> threadLeft > g.sensorShare
                 }
                 drawDeck(deck, travel, tapeInSensor)
                 if (reloading && beats.oldVisible) {
                     // The old song's reels, from how they were last seen: the rest of the tape winds on, then they leave.
-                    val o = beats.out
-                    val shrink = 1f - 0.08f * o
+                    val shrink = start.scale(beats)
+                    val supplyAt = start.place(supplyAway, oldSupplyAway, beats)
+                    val takeUpAt = start.place(takeUpAway, oldTakeUpAway, beats)
                     // Each reel is drawn in two halves with the loose tape between them, so the tape is seen
                     // joining the pack inside the reel instead of stopping at its rim.
                     fun supplyMoved(block: DrawScope.() -> Unit) = withTransform({
-                        translate(oldSupplyAway.x * o, oldSupplyAway.y * o)
+                        translate(supplyAt.x, supplyAt.y)
                         scale(shrink, shrink, g.supply)
                     }) { block() }
                     fun takeUpMoved(block: DrawScope.() -> Unit) = withTransform({
-                        translate(oldTakeUpAway.x * o, oldTakeUpAway.y * o)
+                        translate(takeUpAt.x, takeUpAt.y)
                         scale(shrink, shrink, g.takeUp)
                     }) { block() }
-                    val supplyPack = g.supplyPack(wind.progress) * (1f - BARE_REEL * beats.unthread)
-                    val takeUpPack = g.takeUpPack(wind.progress)
-                    val supplyAngle = oldSupplyAngle(g, beats, previousReels, wind)
-                    val takeUpAngle = oldTakeUpAngle(g, beats, previousReels, wind)
+                    val supplyPack = g.supplyPack(wind.progress) * if (start.threaded) 1f - BARE_REEL * beats.unthread else 1f
+                    val takeUpPack = g.takeUpPack(wind.progress) * (1f - BARE_REEL * (1f - threadLeft))
+                    val supplyAngle = oldSupplyAngle(g, beats, previousReels, wind, start)
+                    val takeUpAngle = oldTakeUpAngle(g, beats, previousReels, wind, start)
                     supplyMoved { drawReelBase(oldSupplyArt, supplyPack, supplyAngle, onto = false) }
                     takeUpMoved { drawReelBase(oldTakeUpArt, takeUpPack, takeUpAngle, onto = true) }
-                    drawTape(deck, supplyPack, takeUpPack, beats.unthread, 1f, travel, oldColors)
+                    drawTape(deck, supplyPack, takeUpPack, if (start.threaded) beats.unthread else 0f, threadLeft, travel, oldColors)
                     supplyMoved { drawReelFront(oldSupplyArt, supplyAngle, blankHub = previousArtwork == null, cover) }
                     takeUpMoved { drawReelFront(oldTakeUpArt, takeUpAngle, blankHub = cover == ReelCover.CENTER || previousArtwork == null, cover) }
                 }
@@ -1786,20 +1945,20 @@ internal fun CassetteTape(
         val coverRadius = geometry.coverRadius(cover)
         if (showOutgoingArt) {
             // The outgoing reels' album art, lifting off with its reels.
-            fun GraphicsLayerScope.leave(away: Offset, angle: (ReloadBeats) -> Float) {
+            fun GraphicsLayerScope.leave(from: Offset, away: Offset, angle: (ReloadBeats) -> Float) {
                 val beats = ReloadBeats(1f - reload.value)
-                val o = beats.out
-                translationX = away.x * o
-                translationY = away.y * o
-                scaleX = 1f - 0.08f * o
-                scaleY = 1f - 0.08f * o
+                val at = start.place(from, away, beats)
+                translationX = at.x
+                translationY = at.y
+                scaleX = start.scale(beats)
+                scaleY = start.scale(beats)
                 rotationZ = angle(beats)
             }
             ReelCoverArt(previousArtwork, geometry.supply, coverRadius, cover, oldColors.coverInk) {
-                leave(oldSupplyAway(geometry)) { oldSupplyAngle(geometry, it, previousReels, WindOn(windFrom, windOn.floatValue)) }
+                leave(newSupplyAway(geometry), oldSupplyAway(geometry)) { oldSupplyAngle(geometry, it, previousReels, WindOn(start.windFrom, windOn.floatValue), start) }
             }
             if (cover != ReelCover.CENTER) ReelCoverArt(previousArtwork, geometry.takeUp, coverRadius, cover, oldColors.coverInk) {
-                leave(oldTakeUpAway(geometry)) { oldTakeUpAngle(geometry, it, previousReels, WindOn(windFrom, windOn.floatValue)) }
+                leave(newTakeUpAway(geometry), oldTakeUpAway(geometry)) { oldTakeUpAngle(geometry, it, previousReels, WindOn(start.windFrom, windOn.floatValue), start) }
             }
         }
         fun GraphicsLayerScope.arrive(from: Offset, angle: (ReloadBeats, Float) -> Float) {
@@ -1841,16 +2000,18 @@ internal fun CassetteTape(
                 if (g.radius <= 1f) return@onDrawBehind
                 val beats = ReloadBeats(1f - reload.value)
                 if (reload.value > 0f && beats.oldVisible && previousArtwork != null) {
-                    val wind = WindOn(windFrom, windOn.floatValue)
-                    val o = beats.out
+                    val wind = WindOn(start.windFrom, windOn.floatValue)
+                    val shrink = start.scale(beats)
+                    val supplyAt = start.place(supplyAway, oldAway, beats)
+                    val takeUpAt = start.place(takeUpAway, oldTakeUpAway, beats)
                     withTransform({
-                        translate(oldAway.x * o, oldAway.y * o)
-                        scale(1f - 0.08f * o, 1f - 0.08f * o, g.supply)
-                    }) { drawHubFittings(oldSupplyArt, oldSupplyAngle(g, beats, previousReels, wind), cover) }
+                        translate(supplyAt.x, supplyAt.y)
+                        scale(shrink, shrink, g.supply)
+                    }) { drawHubFittings(oldSupplyArt, oldSupplyAngle(g, beats, previousReels, wind, start), cover) }
                     if (cover != ReelCover.CENTER) withTransform({
-                        translate(oldTakeUpAway.x * o, oldTakeUpAway.y * o)
-                        scale(1f - 0.08f * o, 1f - 0.08f * o, g.takeUp)
-                    }) { drawHubFittings(oldTakeUpArt, oldTakeUpAngle(g, beats, previousReels, wind), cover) }
+                        translate(takeUpAt.x, takeUpAt.y)
+                        scale(shrink, shrink, g.takeUp)
+                    }) { drawHubFittings(oldTakeUpArt, oldTakeUpAngle(g, beats, previousReels, wind, start), cover) }
                 }
                 val k = if (reload.value <= 0f) 1f else beats.into
                 if (k <= 0f) return@onDrawBehind
@@ -1870,6 +2031,18 @@ internal fun CassetteTape(
             }
         })
     }
+}
+
+/**
+ * Whether a drag of [delta] from a touch [radial] away from a reel's centre turns the reel. Above and below
+ * the hub a sideways drag runs along the reel too, so one that is mostly sideways is left to skip the track.
+ */
+internal fun turnsReel(radial: Offset, delta: Offset): Boolean {
+    if (abs(delta.x) > abs(delta.y) * SWIPE_SLOPE) return false
+    val length = radial.getDistance().coerceAtLeast(1f)
+    val out = (delta.x * radial.x + delta.y * radial.y) / length
+    val around = (delta.y * radial.x - delta.x * radial.y) / length
+    return abs(around) > abs(out) * 1.15f
 }
 
 /**
@@ -1956,13 +2129,7 @@ internal fun CassetteScrubber(
         // track swipes and stationary long-presses pass through unconsumed.
         along = { bounds, down, delta ->
             val c = ReelsGeometry(bounds, landscape, maxDiscBottom, whole, level).reelAt(down, 0f)
-            if (c == null) false else {
-                val radial = down - c
-                val length = radial.getDistance().coerceAtLeast(1f)
-                val out = (delta.x * radial.x + delta.y * radial.y) / length
-                val around = (delta.y * radial.x - delta.x * radial.y) / length
-                abs(around) > abs(out) * 1.15f
-            }
+            c != null && turnsReel(down - c, delta)
         },
         fraction = { _, _, current, _ -> scrubState.update(current) },
         onDragging = { seeking = it; onSeeking(it) },
