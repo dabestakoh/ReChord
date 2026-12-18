@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -76,6 +77,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -1336,10 +1338,16 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                     }
                                                 }
                                             } else {
+                                                val cassettePhysicalRow = layout == NowPlayingLayout.CASSETTE
                                                 Row(
-                                                    Modifier.fillMaxWidth().height(controlsHeight).padding(start = 20.dp, end = 14.dp),
+                                                    Modifier.fillMaxWidth().height(controlsHeight).then(
+                                                        if (cassettePhysicalRow) Modifier.absolutePadding(left = 20.dp, right = 14.dp)
+                                                        else Modifier.padding(start = 20.dp, end = 14.dp),
+                                                    ),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                    horizontalArrangement = if (cassettePhysicalRow) {
+                                                        Arrangement.Absolute.spacedBy(10.dp)
+                                                    } else Arrangement.spacedBy(10.dp),
                                                 ) {
                                                     Column(
                                                         Modifier
@@ -1437,8 +1445,8 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                 } else if (vinyl && !compact && rotatePill != null && pane == PlayerPane.Main && queuePreview == null && (deckVisible || reveal.value > 0f)) {
                                     Box(
                                         Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(end = 14.dp)
+                                            .align(if (layout == NowPlayingLayout.CASSETTE) AbsoluteAlignment.BottomRight else Alignment.BottomEnd)
+                                            .then(if (layout == NowPlayingLayout.CASSETTE) Modifier.absolutePadding(right = 14.dp) else Modifier.padding(end = 14.dp))
                                             .offset { IntOffset(0, -(footerHeight + controlsHeight.roundToPx())) }
                                             .graphicsLayer {
                                                 alpha = reveal.value
