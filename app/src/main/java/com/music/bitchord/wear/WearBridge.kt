@@ -39,6 +39,8 @@ import com.music.bitchord.playback.ACTION_TOGGLE_FAVORITE
 import com.music.bitchord.playback.ACTION_TOGGLE_SHUFFLE
 import com.music.bitchord.playback.PlaybackService
 import com.music.bitchord.ui.player.artworkMeshColors
+import com.music.bitchord.ui.theme.ARTWORK_ACCENT_PX
+import com.music.bitchord.ui.theme.artworkPlayerAccent
 import com.music.bitchord.widget.MediaWidgetSnapshot
 import android.net.Uri
 import androidx.media3.common.C
@@ -118,7 +120,7 @@ object WearBridge {
         val repeatMode: Int,
     )
 
-    private class Art(val url: String, val asset: Asset, val colors: ArrayList<Int>)
+    private class Art(val url: String, val asset: Asset, val colors: ArrayList<Int>, val accent: Int?)
 
     /** One row of Up Next, read off the session by [WearCommandService]. */
     internal class QueueRow(val index: Int, val title: String, val artist: String, val artworkUrl: String?)
@@ -502,6 +504,10 @@ object WearBridge {
                 map.putAsset(P.KEY_ART, cover.asset)
                 map.putString(P.KEY_ART_ID, cover.url)
                 map.putIntegerArrayList(P.KEY_COLORS, cover.colors)
+                // The phone's player goes back to plain white ink with this on.
+                if (!AppSettings.disableBlendEffects.value) {
+                    cover.accent?.let { map.putInt(P.KEY_ACCENT, it) }
+                }
             }
         }
         map.putBoolean(P.KEY_WATCH_SPEAKER, speaker?.active == true)
@@ -529,7 +535,10 @@ object WearBridge {
         art?.takeIf { it.url == url }?.let { return it }
         val bitmap = loadBitmap(app, url, NOTIFICATION_ART_PX, P.ART_PX) ?: return null
         val colors = artworkMeshColors(bitmap.asImageBitmap()).mapTo(ArrayList()) { it.toArgb() }
-        return Art(url, Asset.createFromBytes(bitmap.jpeg(85)), colors).also { art = it }
+        // Read at the size the phone's player reads it, so both land on the same ink.
+        val small = Bitmap.createScaledBitmap(bitmap, ARTWORK_ACCENT_PX, ARTWORK_ACCENT_PX, true)
+        val accent = artworkPlayerAccent(small.asImageBitmap())?.toArgb()
+        return Art(url, Asset.createFromBytes(bitmap.jpeg(85)), colors, accent).also { art = it }
     }
 
     /**

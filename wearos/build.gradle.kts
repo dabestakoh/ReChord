@@ -63,6 +63,17 @@ android {
     }
 
     signingConfigs {
+        // The phone's persistent Preview certificate, under the same switch: the
+        // watch build inside a Preview APK has to be signed as the phone's is.
+        if (providers.gradleProperty("bitchordArm64Only").orNull == "true") {
+            getByName("debug") {
+                storeFile = rootProject.file("ci-debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+
         // The phone's keystore, found the same way app/build.gradle.kts finds it.
         val store = signing.getProperty("storeFile")?.let { rootProject.file(it) }
         if (store != null && store.exists()) {
@@ -103,8 +114,14 @@ android {
                 "proguard-rules.pro",
             )
             // Null without a keystore, like the phone: an unsigned APK rather
-            // than a build failure.
+            // than a build failure. And like the phone, a Preview build falls
+            // back to the Preview certificate.
             signingConfig = signingConfigs.findByName("release")
+                ?: if (providers.gradleProperty("bitchordArm64Only").orNull == "true") {
+                    signingConfigs.getByName("debug")
+                } else {
+                    null
+                }
         }
     }
 

@@ -1,7 +1,7 @@
-# BitChord for Wear OS
+# ReChord for Wear OS
 
-A watch remote for the BitChord phone app: now playing over the player's mesh
-backdrop, play/pause on the cover with a progress ring (hold it to seek), skip,
+A watch remote for the ReChord phone app: now playing over the player's mesh
+backdrop, drawn in the colour the phone's player takes from the cover, play/pause on the cover with a progress ring (hold it to seek), skip,
 Love where the phone offers it, Up Next, shuffle, repeat, the phone's volume on
 the crown or bezel, an always-on player, and an Output picker covering the
 phone's outputs and **this watch**.
@@ -34,14 +34,14 @@ the same signing key. So the watch app takes the phone app's ids:
 
 | Watch build | Package | Pairs with |
 | --- | --- | --- |
-| `devDebug` | `com.dev.bitchord` | the phone's `devDebug` (debug key) |
-| `prodRelease` | `com.music.bitchord` | the phone's `prodRelease` (release key) |
+| `devDebug` | `com.rechord.preview` | the phone's `devDebug` (debug key) |
+| `prodRelease` | `com.music.rechord` | the phone's `prodRelease` (release key) |
 
 A watch build only finds a phone build of the same flavor **and** signed with
-the same key. Published phone APKs are signed in CI with the key from
-`secrets.KEYSTORE_BASE64`, which is not the keystore in a local checkout, so
-the prod watch APK for those phones has to come from CI too. `android.yml`
-uploads it as `bitchord-wear-prod-release-signed`.
+the same key. CI signs its phone APKs with keys a local checkout does not have,
+so the watch app for those phones has to come from CI too. Preview APKs carry
+theirs: install it from the phone app's Wear OS settings. Release APKs are built
+without one (`-Pbitchord.bundleWear=false`).
 
 ## Build and install
 
@@ -59,11 +59,22 @@ adb connect <watch-ip>:<port>
 adb -s <watch-ip>:<port> install -r wearos/build/outputs/apk/dev/debug/BitChordWear-dev-debug.apk
 ```
 
-The phone needs a BitChord build that includes `WearBridge` (anything from this
+The phone needs a ReChord build that includes `WearBridge` (anything from this
 change on), from the same flavor and signed with the same key.
 
 Debug builds are shrunk and non-debuggable, because an un-R8'd, debuggable
 Compose app is noticeably slower on a watch CPU. To get a debugger back, pass
 `-Pbitchord.wearDebuggable=true`.
+
+## Checking the look without a phone
+
+Debug builds carry a gallery of every screen on made-up data:
+
+```bash
+adb -s <watch-ip>:<port> shell am start -n com.rechord.preview/com.music.bitchord.wear.preview.DesignPreviewActivity --es screen player --es cover teal
+```
+
+`screen` is `player`, `queue`, `more`, `output`, `empty`, `nophone` or `ambient`;
+`cover` is `teal`, `bright`, `dark`, `grey` or `none`.
 
 > Part of the ReChord docs: see the [Documentation Map](../AGENTS.md#documentation-map).

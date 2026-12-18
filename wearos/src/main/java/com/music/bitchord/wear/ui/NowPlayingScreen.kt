@@ -112,6 +112,7 @@ fun NowPlayingScreen(
     actions: PlayerActions,
 ) {
     val view = LocalView.current
+    val ink = LocalInk.current
     var rotary by remember { mutableFloatStateOf(0f) }
     // Bumped on every crown step; the readout shows while it keeps changing.
     var volumeNudge by remember { mutableIntStateOf(0) }
@@ -188,7 +189,7 @@ fun NowPlayingScreen(
                 Text(
                     text = np.title,
                     style = WearType.title,
-                    color = Color.White,
+                    color = ink,
                     maxLines = 1,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
@@ -201,7 +202,7 @@ fun NowPlayingScreen(
             Text(
                 text = np.artist,
                 style = WearType.subtitle,
-                color = Color.White.copy(alpha = 0.66f),
+                color = ink.copy(alpha = InkAlpha.SECONDARY),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -259,8 +260,7 @@ fun NowPlayingScreen(
                     description = stringResource(if (np.liked) R.string.loved else R.string.love),
                     size = chip,
                     iconSize = glyph,
-                    tint = if (np.liked) AccentRed else Color.White,
-                    background = Color.White.copy(alpha = 0.14f),
+                    filled = true,
                     onClick = actions.toggleLike,
                 )
                 GlyphButton(
@@ -268,7 +268,7 @@ fun NowPlayingScreen(
                     description = stringResource(R.string.up_next),
                     size = chip,
                     iconSize = glyph,
-                    background = Color.White.copy(alpha = 0.14f),
+                    filled = true,
                     onClick = actions.openQueue,
                 )
                 GlyphButton(
@@ -276,7 +276,7 @@ fun NowPlayingScreen(
                     description = stringResource(R.string.more),
                     size = chip,
                     iconSize = glyph,
-                    background = Color.White.copy(alpha = 0.14f),
+                    filled = true,
                     onClick = actions.openMore,
                 )
             }
@@ -293,8 +293,8 @@ fun NowPlayingScreen(
  * "working" rather than as a tap that didn't land.
  *
  * Held, it becomes a scrubber, as on Spotify's watch player: drag sideways
- * through the song, or turn the bezel. The ring turns red at the target
- * ([scrubMs]) and the centre reads it out; the caller commits it.
+ * through the song, or turn the bezel. The ring thickens and follows the
+ * target ([scrubMs]) and the centre reads it out; the caller commits it.
  */
 @Composable
 private fun PlayDisc(
@@ -310,6 +310,7 @@ private fun PlayDisc(
 ) {
     val view = LocalView.current
     val density = LocalDensity.current
+    val ink = LocalInk.current
     val progress = rememberProgress(np)
     val ambient = LocalAmbient.current.active
     val scrubbing = scrubMs != null
@@ -351,7 +352,7 @@ private fun PlayDisc(
                 val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
                 val topLeft = Offset(inset, inset)
                 drawArc(
-                    color = Color.White.copy(alpha = 0.22f),
+                    color = ink.copy(alpha = InkAlpha.TRACK),
                     startAngle = 0f,
                     sweepAngle = 360f,
                     useCenter = false,
@@ -367,7 +368,7 @@ private fun PlayDisc(
                 }
                 if (turning != null) {
                     drawArc(
-                        color = Color.White,
+                        color = ink,
                         startAngle = turning - 90f,
                         sweepAngle = 70f,
                         useCenter = false,
@@ -377,7 +378,7 @@ private fun PlayDisc(
                     )
                 } else if (fraction * 360f > 0.5f) {
                     drawArc(
-                        color = if (scrubMs != null) AccentRed else Color.White,
+                        color = ink,
                         startAngle = -90f,
                         sweepAngle = 360f * fraction.coerceIn(0f, 1f),
                         useCenter = false,
@@ -437,7 +438,7 @@ private fun PlayDisc(
                 .padding(size * 0.065f)
                 .fillMaxSize()
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.12f)),
+                .background(ink.copy(alpha = InkAlpha.FILL)),
             contentAlignment = Alignment.Center,
         ) {
             if (artwork != null) {
@@ -455,7 +456,7 @@ private fun PlayDisc(
                         Color.Black.copy(
                             alpha = when {
                                 scrubbing -> 0.62f
-                                artwork != null -> 0.30f
+                                artwork != null -> 0.12f
                                 else -> 0f
                             },
                         ),
@@ -467,19 +468,29 @@ private fun PlayDisc(
                     Text(
                         text = formatTime(scrubMs),
                         style = WearType.title.copy(fontFeatureSettings = "tnum"),
-                        color = Color.White,
+                        color = ink,
                     )
                     Text(
                         text = formatDelta(scrubMs - from),
                         style = WearType.caption.copy(fontFeatureSettings = "tnum"),
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = ink.copy(alpha = InkAlpha.SECONDARY),
                     )
                 }
             } else {
+                // Behind the glyph alone, so it reads on a bright cover without
+                // the whole cover being darkened for it.
+                if (artwork != null) {
+                    Spacer(
+                        Modifier
+                            .size(size * 0.52f)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.5f)),
+                    )
+                }
                 Icon(
                     painter = painterResource(if (np.playing) R.drawable.ic_pause else R.drawable.ic_play),
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = ink,
                     modifier = Modifier.size(size * 0.38f),
                 )
             }
@@ -522,7 +533,7 @@ private fun rememberProgress(np: NowPlaying): State<Float> {
     return progress
 }
 
-/** A round glyph button that dips when pressed instead of rippling. */
+/** A round glyph button that dips when pressed instead of rippling; [filled], the phone's playback pill. */
 @Composable
 fun GlyphButton(
     @DrawableRes icon: Int,
@@ -532,9 +543,9 @@ fun GlyphButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    tint: Color = Color.White,
-    background: Color = Color.Transparent,
+    filled: Boolean = false,
 ) {
+    val ink = LocalInk.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.88f else 1f, label = "glyphPress")
@@ -546,7 +557,13 @@ fun GlyphButton(
                 scaleY = scale
             }
             .clip(CircleShape)
-            .background(if (pressed) background.copy(alpha = (background.alpha + 0.12f).coerceAtMost(1f)) else background)
+            .background(
+                when {
+                    !filled -> Color.Transparent
+                    pressed -> ink.copy(alpha = InkAlpha.FILL_PRESSED)
+                    else -> ink.copy(alpha = InkAlpha.FILL)
+                },
+            )
             .clickable(
                 enabled = enabled,
                 interactionSource = interaction,
@@ -560,7 +577,7 @@ fun GlyphButton(
         Icon(
             painter = painterResource(icon),
             contentDescription = description,
-            tint = if (enabled) tint else tint.copy(alpha = 0.35f),
+            tint = if (enabled) ink else ink.copy(alpha = InkAlpha.DISABLED),
             modifier = Modifier.size(iconSize),
         )
     }
@@ -582,6 +599,7 @@ private fun BoxScope.VolumeReadout(volume: Volume?, nudge: Int, edgeInset: Dp) {
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(if (visible) 120 else 400), label = "volumeAlpha")
     val fraction by animateFloatAsState(volume?.fraction ?: 0f, tween(120), label = "volumeLevel")
     if (alpha == 0f || volume == null) return
+    val ink = LocalInk.current
 
     Canvas(
         Modifier
@@ -594,7 +612,7 @@ private fun BoxScope.VolumeReadout(volume: Volume?, nudge: Int, edgeInset: Dp) {
         val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
         // 0° is three o'clock; the arc is centred on it and fills upwards.
         drawArc(
-            color = Color.White.copy(alpha = 0.25f),
+            color = ink.copy(alpha = InkAlpha.TRACK),
             startAngle = VOLUME_ARC / 2f,
             sweepAngle = -VOLUME_ARC,
             useCenter = false,
@@ -604,7 +622,7 @@ private fun BoxScope.VolumeReadout(volume: Volume?, nudge: Int, edgeInset: Dp) {
         )
         if (fraction > 0f) {
             drawArc(
-                color = Color.White,
+                color = ink,
                 startAngle = VOLUME_ARC / 2f,
                 sweepAngle = -VOLUME_ARC * fraction,
                 useCenter = false,
@@ -627,14 +645,14 @@ private fun BoxScope.VolumeReadout(volume: Volume?, nudge: Int, edgeInset: Dp) {
         Icon(
             painter = painterResource(R.drawable.ic_volume),
             contentDescription = stringResource(R.string.volume),
-            tint = Color.White,
+            tint = ink,
             modifier = Modifier.size(14.dp),
         )
         Spacer(Modifier.width(3.dp))
         Text(
             text = (fraction * 100).roundToInt().toString(),
             style = WearType.caption,
-            color = Color.White,
+            color = ink,
         )
     }
 }

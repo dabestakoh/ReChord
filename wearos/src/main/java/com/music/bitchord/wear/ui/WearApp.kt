@@ -1,5 +1,7 @@
 package com.music.bitchord.wear.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -22,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -46,6 +50,9 @@ private const val QUEUE = "queue"
 private const val MORE = "more"
 private const val OUTPUT = "output"
 
+/** The phone's: one cover's ink into the next. */
+private const val INK_FADE_MS = 240
+
 /** Player at the root; Up Next and More swipe away back to it, as every watch app does. */
 @Composable
 fun WearApp(link: PhoneLink) {
@@ -53,6 +60,8 @@ fun WearApp(link: PhoneLink) {
     val ambient = LocalAmbient.current
     val np by link.nowPlaying.collectAsStateWithLifecycle()
     val showAmbient = ambient.active && np != null
+    val ink by animateColorAsState(np?.accent ?: Color.White, tween(INK_FADE_MS), label = "ink")
+    CompositionLocalProvider(LocalInk provides ink) {
     // No pill behind the clock: the mesh runs right up to the bezel.
     AppScaffold(timeText = { TimeText(backgroundColor = Color.Transparent) }) {
         // Kept composed under the ambient player so waking up lands exactly
@@ -72,6 +81,7 @@ fun WearApp(link: PhoneLink) {
                 QueueScreen(
                     queue = queue,
                     playingId = np?.mediaId,
+                    colors = np?.colors.orEmpty(),
                     onRequest = link::requestQueue,
                     onPlay = { index ->
                         link.skipTo(index)
@@ -80,15 +90,41 @@ fun WearApp(link: PhoneLink) {
                 )
             }
             composable(MORE) {
-                MoreScreen(np = np, link = link, onOpenOutput = { nav.navigate(OUTPUT) })
+                val onWatch by link.watchSpeaker.collectAsStateWithLifecycle()
+                MoreScreen(
+                    np = np,
+                    onWatch = onWatch,
+                    onOpenOutput = { nav.navigate(OUTPUT) },
+                    onShuffle = link::toggleShuffle,
+                    onRepeat = link::cycleRepeat,
+                    onLike = link::toggleLike,
+                )
             }
             composable(OUTPUT) {
                 // Straight back to the player once a choice is made.
-                OutputScreen(link = link, onDone = { nav.popBackStack(PLAYER, inclusive = false) })
+                val done = { nav.popBackStack(PLAYER, inclusive = false) }
+                val context = LocalContext.current
+                val outputs by link.outputs.collectAsStateWithLifecycle()
+                val onWatch by link.watchSpeaker.collectAsStateWithLifecycle()
+                OutputScreen(
+                    outputs = outputs,
+                    onWatch = onWatch,
+                    colors = np?.colors.orEmpty(),
+                    onRequest = link::requestOutputs,
+                    onPlayOnWatch = {
+                        link.playOnWatch(context)
+                        done()
+                    },
+                    onPlayOnPhone = { output ->
+                        link.playOnPhone(output)
+                        done()
+                    },
+                )
             }
         }
         }
         np?.takeIf { showAmbient }?.let { AmbientPlayer(it, ambient) }
+    }
     }
 }
 
@@ -137,7 +173,7 @@ private fun Connecting() {
 }
 
 @Composable
-private fun NoPhone(onRetry: () -> Unit) {
+internal fun NoPhone(onRetry: () -> Unit) {
     Message(
         title = stringResource(R.string.no_phone_title),
         body = stringResource(R.string.no_phone_body),
@@ -148,7 +184,7 @@ private fun NoPhone(onRetry: () -> Unit) {
 }
 
 @Composable
-private fun NothingPlaying(onResume: () -> Unit) {
+internal fun NothingPlaying(onResume: () -> Unit) {
     Message(
         title = stringResource(R.string.nothing_playing),
         body = stringResource(R.string.nothing_playing_body),
@@ -161,7 +197,7 @@ private fun NothingPlaying(onResume: () -> Unit) {
 @Composable
 private fun Message(title: String, body: String, action: String, onAction: () -> Unit, mesh: Boolean) {
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        if (mesh) MeshBackground(emptyList())
+        if (mesh) MeshBackground(emptyList(), fallback = BrandMesh)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
