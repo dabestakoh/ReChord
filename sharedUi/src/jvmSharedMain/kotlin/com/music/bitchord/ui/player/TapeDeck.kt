@@ -643,6 +643,7 @@ internal object TapeDeckReloadBackdrop {
     fun seat(key: String, song: Song) {
         if (seatedKey != key) seatedKey = key
         if (seatedSong != song) seatedSong = song
+        if (!active) captionRest = 1f
     }
 
     /** True once the running reload shows [key]'s own title; a song that interrupts it has yet to get there. */
@@ -1688,19 +1689,24 @@ internal fun TapeDeck(
     dropElevation: () -> Float,
     wholeTape: Boolean,
     current: Boolean,
-    /** A look to show instead of the saved one (the appearance editor's preview). */
+    /** A look to show instead of the saved one (the appearance editor's preview or TV). */
     appearance: TapeDeckAppearance? = null,
-    /** Whole reels instead of the saved "Show whole reels" choice (the appearance editor's preview). */
+    /** Whole reels instead of the saved "Show whole reels" choice (the appearance editor's preview or TV). */
     wholeOverride: Boolean? = null,
+    /** Level reels instead of the saved "Reels level" choice (TV). */
+    levelOverride: Boolean? = null,
+    /** Explicitly enable/disable live reload memory (defaults to `current && appearance == null`). */
+    activeDeckOverride: Boolean? = null,
 ) {
     val savedLook by PlayerSettings.tapeDeckAppearance.collectAsStateWithLifecycle()
     val savedWhole by PlayerSettings.tapeDeckWholeReels.collectAsStateWithLifecycle()
-    val level by PlayerSettings.tapeDeckReelsLevel.collectAsStateWithLifecycle()
+    val savedLevel by PlayerSettings.tapeDeckReelsLevel.collectAsStateWithLifecycle()
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val look = appearance ?: savedLook
     val whole = wholeOverride ?: savedWhole
+    val level = levelOverride ?: savedLevel
     val foreground = com.music.bitchord.ui.rememberIsForeground()
-    val activeDeck = current && appearance == null
+    val activeDeck = activeDeckOverride ?: (current && appearance == null)
     val reels = remember(trackKey) { ReelState() }
     val previousArtwork = remember(trackKey, activeDeck) { TapeDeckMemory.artwork }
     val cover = look.cover

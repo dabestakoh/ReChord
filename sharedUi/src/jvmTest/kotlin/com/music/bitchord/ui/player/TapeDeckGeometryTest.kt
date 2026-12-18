@@ -527,6 +527,34 @@ class TapeDeckGeometryTest {
     }
 
     @Test
+    fun settlingAfterCancelledReloadResetsCaptionOpacityForNextSkip() {
+        val deck = TapeDeckReloadBackdrop
+        val a = Song(videoId = "seat-a", title = "A", artist = "A", thumbnailUrl = null)
+        val b = Song(videoId = "seat-b", title = "B", artist = "B", thumbnailUrl = null)
+        val c = Song(videoId = "seat-c", title = "C", artist = "C", thumbnailUrl = null)
+        deck.reelsShown()
+        try {
+            deck.end()
+            deck.seat(a.swipeIdentity, a)
+            val tokenB = deck.begin(b.swipeIdentity)
+            // Interrupt mid-fade-out (around t = 0.35f, where caption opacity is near 0).
+            deck.update(0.35f, ReloadBeats(0.35f).into, tokenB)
+            val midAlpha = deck.captionAlpha(b.swipeIdentity, tapeDeck = true)
+            assertTrue("Mid-reload opacity should be dimmed", midAlpha < 0.5f)
+            deck.cancel(tokenB)
+            // Track B settles while inactive (e.g. sheet dismissed / backgrounded / reduce animation).
+            deck.seat(b.swipeIdentity, b)
+            // Next skip B -> C must fade out from full 1f, never from stale midAlpha.
+            val tokenC = deck.begin(c.swipeIdentity, 0f)
+            assertEquals(1f, deck.captionAlpha(c.swipeIdentity, tapeDeck = true), 1e-4f)
+            deck.end(tokenC)
+        } finally {
+            deck.end()
+            deck.reelsHidden()
+        }
+    }
+
+    @Test
     fun zeroSizedStageHasFiniteGeometry() {
         val g = ReelsGeometry(Size.Zero, landscape = true)
         assertEquals(0f, g.radius, 0f)

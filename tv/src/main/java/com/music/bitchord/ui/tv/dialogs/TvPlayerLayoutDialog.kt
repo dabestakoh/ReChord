@@ -55,6 +55,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.NowPlayingLayout
+import com.music.bitchord.data.settings.ReelColorMode
+import com.music.bitchord.data.settings.ReelCover
+import com.music.bitchord.data.settings.ReelFinish
+import com.music.bitchord.data.settings.TapeColor
 import com.music.bitchord.data.settings.TvLyricsMode
 import com.music.bitchord.data.settings.TvPlayerStyle
 import com.music.bitchord.data.settings.TvSettings
@@ -62,6 +66,10 @@ import com.music.bitchord.data.settings.VinylColorMode
 import com.music.bitchord.data.settings.VinylFinish
 import com.music.bitchord.data.settings.effectiveTvLyricsMode
 import com.music.bitchord.data.settings.nextTvLyricsStyle
+import com.music.bitchord.data.settings.reelColorModeLabel
+import com.music.bitchord.data.settings.reelCoverLabel
+import com.music.bitchord.data.settings.reelFinishLabel
+import com.music.bitchord.data.settings.tapeColorLabel
 import com.music.bitchord.data.settings.tvLyricsStyleLabel
 import com.music.bitchord.data.settings.vinylFinishLabel
 import com.music.bitchord.ui.tv.components.TvDialog
@@ -91,6 +99,12 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
     val vinylFinish by TvSettings.tvVinylFinish.collectAsState()
     val posterVisualizer by TvSettings.tvPosterVisualizer.collectAsState()
     val posterAnimatedArtwork by TvSettings.tvPosterAnimatedArtwork.collectAsState()
+    val tapeDeckWholeReels by TvSettings.tvTapeDeckWholeReels.collectAsState()
+    val tapeDeckReelsLevel by TvSettings.tvTapeDeckReelsLevel.collectAsState()
+    val tapeDeckReelFinish by TvSettings.tvTapeDeckReelFinish.collectAsState()
+    val tapeDeckColorMode by TvSettings.tvTapeDeckColorMode.collectAsState()
+    val tapeDeckTapeColor by TvSettings.tvTapeDeckTapeColor.collectAsState()
+    val tapeDeckReelCover by TvSettings.tvTapeDeckReelCover.collectAsState()
 
     val effectiveLyrics = effectiveTvLyricsMode(layout, explicitLyricsMode)
     val toggleLyricsStyle: () -> Unit = {
@@ -103,22 +117,34 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
         val nextIndex = (vinylFinish.ordinal + delta + entries.size) % entries.size
         TvSettings.setTvVinylFinish(entries[nextIndex])
     }
+    val stepReelFinish: (Int) -> Unit = { delta ->
+        val entries = ReelFinish.entries
+        val nextIndex = (tapeDeckReelFinish.ordinal + delta + entries.size) % entries.size
+        TvSettings.setTvTapeDeckReelFinish(entries[nextIndex])
+    }
+    val stepReelCover: (Int) -> Unit = { delta ->
+        val entries = ReelCover.entries
+        val nextIndex = (tapeDeckReelCover.ordinal + delta + entries.size) % entries.size
+        TvSettings.setTvTapeDeckReelCover(entries[nextIndex])
+    }
 
     TvDialog(
         title = "Player Layout",
         message = "Choose a Now Playing layout and tune its style for this TV.",
-        width = 620.dp,
+        width = 680.dp,
         onDismissRequest = onDismiss,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             LayoutPreviewCard(
                 option = NowPlayingLayout.DEFAULT,
                 label = "Default",
                 selected = layout == NowPlayingLayout.DEFAULT,
                 vinylFullDisc = vinylFullDisc,
+                tapeDeckWholeReels = tapeDeckWholeReels,
+                tapeDeckReelsLevel = tapeDeckReelsLevel,
                 onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.DEFAULT) },
                 modifier = Modifier
                     .weight(1f)
@@ -129,6 +155,8 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                 label = "Vinyl",
                 selected = layout == NowPlayingLayout.VINYL,
                 vinylFullDisc = vinylFullDisc,
+                tapeDeckWholeReels = tapeDeckWholeReels,
+                tapeDeckReelsLevel = tapeDeckReelsLevel,
                 onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.VINYL) },
                 modifier = Modifier
                     .weight(1f)
@@ -139,10 +167,24 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                 label = "Poster",
                 selected = layout == NowPlayingLayout.POSTER,
                 vinylFullDisc = vinylFullDisc,
+                tapeDeckWholeReels = tapeDeckWholeReels,
+                tapeDeckReelsLevel = tapeDeckReelsLevel,
                 onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.POSTER) },
                 modifier = Modifier
                     .weight(1f)
                     .then(if (layout == NowPlayingLayout.POSTER) Modifier.tvInitialFocus() else Modifier),
+            )
+            LayoutPreviewCard(
+                option = NowPlayingLayout.TAPE_DECK,
+                label = "Tape deck",
+                selected = layout == NowPlayingLayout.TAPE_DECK,
+                vinylFullDisc = vinylFullDisc,
+                tapeDeckWholeReels = tapeDeckWholeReels,
+                tapeDeckReelsLevel = tapeDeckReelsLevel,
+                onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.TAPE_DECK) },
+                modifier = Modifier
+                    .weight(1f)
+                    .then(if (layout == NowPlayingLayout.TAPE_DECK) Modifier.tvInitialFocus() else Modifier),
             )
         }
 
@@ -156,7 +198,7 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false)
-                .heightIn(max = 260.dp)
+                .heightIn(max = 285.dp)
                 .graphicsLayer {
                     compositingStrategy = if (fadeTop || fadeBottom) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 }
@@ -164,8 +206,8 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                     drawContent()
                     if (fadeTop || fadeBottom) {
                         val h = size.height.coerceAtLeast(1f)
-                        val topFrac = if (fadeTop) (18.dp.toPx() / h).coerceAtMost(0.20f) else 0f
-                        val bottomFrac = if (fadeBottom) (26.dp.toPx() / h).coerceAtMost(0.28f) else 0f
+                        val topFrac = if (fadeTop) (14.dp.toPx() / h).coerceAtMost(0.16f) else 0f
+                        val bottomFrac = if (fadeBottom) (16.dp.toPx() / h).coerceAtMost(0.16f) else 0f
                         drawRect(
                             brush = Brush.verticalGradient(
                                 0f to if (fadeTop) Color.Transparent else Color.Black,
@@ -330,6 +372,99 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                         )
                     }
                 }
+
+                NowPlayingLayout.TAPE_DECK -> {
+                    item(key = "tape_framing") {
+                        TvListRow(
+                            title = "Reel Framing",
+                            subtitle = "Show both complete reels or a close-up cropped tape deck.",
+                            value = if (tapeDeckWholeReels) "Whole" else "Cropped",
+                            modifier = Modifier.onLeftRightKey { TvSettings.setTvTapeDeckWholeReels(!tapeDeckWholeReels) },
+                            onClick = { TvSettings.setTvTapeDeckWholeReels(!tapeDeckWholeReels) },
+                        )
+                    }
+                    if (tapeDeckWholeReels) {
+                        item(key = "tape_level") {
+                            TvListRow(
+                                title = "Reel Layout",
+                                subtitle = "Place both reels side by side or staggered vertically.",
+                                value = if (tapeDeckReelsLevel) "Level" else "Staggered",
+                                modifier = Modifier.onLeftRightKey { TvSettings.setTvTapeDeckReelsLevel(!tapeDeckReelsLevel) },
+                                onClick = { TvSettings.setTvTapeDeckReelsLevel(!tapeDeckReelsLevel) },
+                            )
+                        }
+                    }
+                    item(key = "tape_finish") {
+                        TvListRow(
+                            title = "Reel Finish",
+                            subtitle = "Press Left or Right to cycle metallic reel finishes.",
+                            value = reelFinishLabel(tapeDeckReelFinish),
+                            modifier = Modifier.onKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                when (event.nativeKeyEvent.keyCode) {
+                                    KeyEvent.KEYCODE_DPAD_LEFT -> { stepReelFinish(-1); true }
+                                    KeyEvent.KEYCODE_DPAD_RIGHT -> { stepReelFinish(1); true }
+                                    else -> false
+                                }
+                            },
+                            onClick = { stepReelFinish(1) },
+                        )
+                    }
+                    item(key = "tape_color_mode") {
+                        val toggleColor: () -> Unit = {
+                            val next = if (tapeDeckColorMode == ReelColorMode.ALBUM) ReelColorMode.NATURAL else ReelColorMode.ALBUM
+                            TvSettings.setTvTapeDeckColorMode(next)
+                        }
+                        TvListRow(
+                            title = "Reel Color",
+                            value = reelColorModeLabel(tapeDeckColorMode),
+                            modifier = Modifier.onLeftRightKey(toggleColor),
+                            onClick = toggleColor,
+                        )
+                    }
+                    item(key = "tape_cover") {
+                        TvListRow(
+                            title = "Album Cover",
+                            subtitle = "Choose how album art wraps on the reels.",
+                            value = reelCoverLabel(tapeDeckReelCover),
+                            modifier = Modifier.onKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                when (event.nativeKeyEvent.keyCode) {
+                                    KeyEvent.KEYCODE_DPAD_LEFT -> { stepReelCover(-1); true }
+                                    KeyEvent.KEYCODE_DPAD_RIGHT -> { stepReelCover(1); true }
+                                    else -> false
+                                }
+                            },
+                            onClick = { stepReelCover(1) },
+                        )
+                    }
+                    item(key = "tape_color") {
+                        val toggleTape: () -> Unit = {
+                            val next = if (tapeDeckTapeColor == TapeColor.BROWN) TapeColor.BLACK else TapeColor.BROWN
+                            TvSettings.setTvTapeDeckTapeColor(next)
+                        }
+                        TvListRow(
+                            title = "Tape Color",
+                            value = tapeColorLabel(tapeDeckTapeColor),
+                            modifier = Modifier.onLeftRightKey(toggleTape),
+                            onClick = toggleTape,
+                        )
+                    }
+                    item(key = "tape_bg") {
+                        TvListRow(
+                            title = "Player Background",
+                            value = playerStyle.label,
+                            modifier = Modifier.onLeftRightKey {
+                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                TvSettings.setTvPlayerStyle(next)
+                            },
+                            onClick = {
+                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                TvSettings.setTvPlayerStyle(next)
+                            },
+                        )
+                    }
+                }
             }
         }
 
@@ -355,6 +490,8 @@ private fun LayoutPreviewCard(
     label: String,
     selected: Boolean,
     vinylFullDisc: Boolean,
+    tapeDeckWholeReels: Boolean,
+    tapeDeckReelsLevel: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -486,6 +623,52 @@ private fun LayoutPreviewCard(
                             size = Size(w * 0.28f, h * 0.14f),
                             cornerRadius = CornerRadius(4.dp.toPx()),
                         )
+                    }
+
+                    NowPlayingLayout.TAPE_DECK -> {
+                        val reelR = when {
+                            !tapeDeckWholeReels -> h * 0.30f
+                            tapeDeckReelsLevel -> h * 0.24f
+                            else -> h * 0.26f
+                        }
+                        val leftCenter = when {
+                            !tapeDeckWholeReels -> Offset(w * 0.08f, h * 0.34f)
+                            tapeDeckReelsLevel -> Offset(w * 0.16f, h * 0.50f)
+                            else -> Offset(w * 0.18f, h * 0.35f)
+                        }
+                        val rightCenter = when {
+                            !tapeDeckWholeReels -> Offset(w * 0.33f, h * 0.72f)
+                            tapeDeckReelsLevel -> Offset(w * 0.39f, h * 0.50f)
+                            else -> Offset(w * 0.36f, h * 0.68f)
+                        }
+                        // Tape path connecting the twin reels
+                        drawLine(
+                            color = Color(0xFF9C7250).copy(alpha = 0.9f),
+                            start = Offset(leftCenter.x, leftCenter.y + reelR * 0.82f),
+                            end = Offset(rightCenter.x, rightCenter.y + reelR * 0.82f),
+                            strokeWidth = 1.6.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                        for (c in listOf(leftCenter, rightCenter)) {
+                            drawCircle(Color(0xFFC8CCD4), radius = reelR, center = c)
+                            drawCircle(
+                                Color(0xFF2B2D36),
+                                radius = reelR * 0.72f,
+                                center = c,
+                                style = Stroke(1.5.dp.toPx()),
+                            )
+                            drawCircle(Color.White.copy(alpha = 0.88f), radius = reelR * 0.36f, center = c)
+                            drawCircle(Color(0xFF181920), radius = reelR * 0.12f, center = c)
+                        }
+                        val rx = w * 0.56f
+                        for (row in 0..2) {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = if (row == 1) 0.88f else 0.34f),
+                                topLeft = Offset(rx, h * (0.29f + row * 0.17f)),
+                                size = Size(w * (0.32f - row * 0.03f), h * 0.09f),
+                                cornerRadius = CornerRadius(4.dp.toPx()),
+                            )
+                        }
                     }
                 }
             }

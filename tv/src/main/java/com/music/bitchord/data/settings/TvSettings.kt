@@ -59,10 +59,54 @@ fun vinylFinishLabel(finish: VinylFinish): String = when (finish) {
     VinylFinish.GOLD_RECORD -> "Gold Record"
 }
 
-fun tvPlayerLayoutSummary(layout: NowPlayingLayout, fullDisc: Boolean): String = when (layout) {
+fun tvTapeDeckAppearance(
+    finish: ReelFinish,
+    colorMode: ReelColorMode,
+    tape: TapeColor,
+    cover: ReelCover,
+): TapeDeckAppearance = TapeDeckAppearance(
+    finish = finish,
+    colorMode = if (colorMode == ReelColorMode.ALBUM) ReelColorMode.ALBUM else ReelColorMode.NATURAL,
+    tape = tape,
+    cover = cover,
+)
+
+fun reelFinishLabel(finish: ReelFinish): String = when (finish) {
+    ReelFinish.ALUMINUM -> "Aluminum"
+    ReelFinish.BLACK -> "Black"
+    ReelFinish.GOLD -> "Gold"
+    ReelFinish.CHROME -> "Chrome"
+    ReelFinish.SMOKED -> "Smoked"
+}
+
+fun reelColorModeLabel(mode: ReelColorMode): String =
+    if (mode == ReelColorMode.ALBUM) "Album Color" else "Natural"
+
+fun tapeColorLabel(tape: TapeColor): String = when (tape) {
+    TapeColor.BROWN -> "Brown"
+    TapeColor.BLACK -> "Black"
+}
+
+fun reelCoverLabel(cover: ReelCover): String = when (cover) {
+    ReelCover.CENTER -> "Center"
+    ReelCover.WHOLE_REEL -> "Whole Reel"
+    ReelCover.FULL -> "Full"
+}
+
+fun tvPlayerLayoutSummary(
+    layout: NowPlayingLayout,
+    fullDisc: Boolean,
+    tapeDeckWholeReels: Boolean = true,
+    tapeDeckReelsLevel: Boolean = false,
+): String = when (layout) {
     NowPlayingLayout.DEFAULT -> "Default"
     NowPlayingLayout.VINYL -> if (fullDisc) "Vinyl · Full Disc" else "Vinyl · Cropped"
     NowPlayingLayout.POSTER -> "Poster"
+    NowPlayingLayout.TAPE_DECK -> when {
+        !tapeDeckWholeReels -> "Tape deck · Cropped"
+        tapeDeckReelsLevel -> "Tape deck · Level"
+        else -> "Tape deck · Whole"
+    }
 }
 
 val TvSelectableLyricsStyles: List<LyricsStyle> = listOf(
@@ -116,6 +160,12 @@ object TvSettings {
     val tvVinylFinish = MutableStateFlow(VinylFinish.PLAIN)
     val tvPosterVisualizer = MutableStateFlow(true)
     val tvPosterAnimatedArtwork = MutableStateFlow(true)
+    val tvTapeDeckWholeReels = MutableStateFlow(true)
+    val tvTapeDeckReelsLevel = MutableStateFlow(false)
+    val tvTapeDeckReelFinish = MutableStateFlow(ReelFinish.ALUMINUM)
+    val tvTapeDeckColorMode = MutableStateFlow(ReelColorMode.NATURAL)
+    val tvTapeDeckTapeColor = MutableStateFlow(TapeColor.BROWN)
+    val tvTapeDeckReelCover = MutableStateFlow(ReelCover.CENTER)
 
     /** UI density/scale multiplier for the TV layout: 0.8 (Small) → 1.0 (Normal) → 1.2 (Large) → 1.4 (XL). */
     val tvUiScale = MutableStateFlow(1.0f)
@@ -158,6 +208,23 @@ object TvSettings {
         }.getOrDefault(VinylFinish.PLAIN)
         tvPosterVisualizer.value = prefs.getBoolean(KEY_TV_POSTER_VISUALIZER, true)
         tvPosterAnimatedArtwork.value = prefs.getBoolean(KEY_TV_POSTER_ANIMATED_ARTWORK, true)
+        tvTapeDeckWholeReels.value = prefs.getBoolean(KEY_TV_TAPE_DECK_WHOLE_REELS, true)
+        tvTapeDeckReelsLevel.value = prefs.getBoolean(KEY_TV_TAPE_DECK_REELS_LEVEL, false)
+        tvTapeDeckReelFinish.value = runCatching {
+            ReelFinish.valueOf(prefs.getString(KEY_TV_TAPE_DECK_REEL_FINISH, null) ?: ReelFinish.ALUMINUM.name)
+        }.getOrDefault(ReelFinish.ALUMINUM)
+        tvTapeDeckColorMode.value = runCatching {
+            when (ReelColorMode.valueOf(prefs.getString(KEY_TV_TAPE_DECK_COLOR_MODE, null) ?: ReelColorMode.NATURAL.name)) {
+                ReelColorMode.ALBUM -> ReelColorMode.ALBUM
+                else -> ReelColorMode.NATURAL
+            }
+        }.getOrDefault(ReelColorMode.NATURAL)
+        tvTapeDeckTapeColor.value = runCatching {
+            TapeColor.valueOf(prefs.getString(KEY_TV_TAPE_DECK_TAPE_COLOR, null) ?: TapeColor.BROWN.name)
+        }.getOrDefault(TapeColor.BROWN)
+        tvTapeDeckReelCover.value = runCatching {
+            ReelCover.valueOf(prefs.getString(KEY_TV_TAPE_DECK_REEL_COVER, null) ?: ReelCover.CENTER.name)
+        }.getOrDefault(ReelCover.CENTER)
     }
 
     fun init(context: Context) {
@@ -287,6 +354,37 @@ object TvSettings {
     fun setTvPosterAnimatedArtwork(enabled: Boolean) {
         tvPosterAnimatedArtwork.value = enabled
         save { putBoolean(KEY_TV_POSTER_ANIMATED_ARTWORK, enabled) }
+    }
+
+    fun setTvTapeDeckWholeReels(wholeReels: Boolean) {
+        tvTapeDeckWholeReels.value = wholeReels
+        save { putBoolean(KEY_TV_TAPE_DECK_WHOLE_REELS, wholeReels) }
+    }
+
+    fun setTvTapeDeckReelsLevel(level: Boolean) {
+        tvTapeDeckReelsLevel.value = level
+        save { putBoolean(KEY_TV_TAPE_DECK_REELS_LEVEL, level) }
+    }
+
+    fun setTvTapeDeckReelFinish(finish: ReelFinish) {
+        tvTapeDeckReelFinish.value = finish
+        save { putString(KEY_TV_TAPE_DECK_REEL_FINISH, finish.name) }
+    }
+
+    fun setTvTapeDeckColorMode(mode: ReelColorMode) {
+        val normalized = if (mode == ReelColorMode.ALBUM) ReelColorMode.ALBUM else ReelColorMode.NATURAL
+        tvTapeDeckColorMode.value = normalized
+        save { putString(KEY_TV_TAPE_DECK_COLOR_MODE, normalized.name) }
+    }
+
+    fun setTvTapeDeckTapeColor(tape: TapeColor) {
+        tvTapeDeckTapeColor.value = tape
+        save { putString(KEY_TV_TAPE_DECK_TAPE_COLOR, tape.name) }
+    }
+
+    fun setTvTapeDeckReelCover(cover: ReelCover) {
+        tvTapeDeckReelCover.value = cover
+        save { putString(KEY_TV_TAPE_DECK_REEL_COVER, cover.name) }
     }
 
     /**
@@ -432,4 +530,10 @@ object TvSettings {
     private const val KEY_TV_VINYL_FINISH = "tv_vinyl_finish"
     private const val KEY_TV_POSTER_VISUALIZER = "tv_poster_visualizer"
     private const val KEY_TV_POSTER_ANIMATED_ARTWORK = "tv_poster_animated_artwork"
+    private const val KEY_TV_TAPE_DECK_WHOLE_REELS = "tv_tape_deck_whole_reels"
+    private const val KEY_TV_TAPE_DECK_REELS_LEVEL = "tv_tape_deck_reels_level"
+    private const val KEY_TV_TAPE_DECK_REEL_FINISH = "tv_tape_deck_reel_finish"
+    private const val KEY_TV_TAPE_DECK_COLOR_MODE = "tv_tape_deck_color_mode"
+    private const val KEY_TV_TAPE_DECK_TAPE_COLOR = "tv_tape_deck_tape_color"
+    private const val KEY_TV_TAPE_DECK_REEL_COVER = "tv_tape_deck_reel_cover"
 }

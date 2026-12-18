@@ -21,7 +21,9 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.crossfade
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.lyrics.LyricLine
+import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.settings.TapeDeckAppearance
 import com.music.bitchord.data.settings.VinylAppearance
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -116,6 +118,82 @@ fun TvVinylTurntableStage(
             modifier = Modifier.fillMaxSize(),
         )
     }
+}
+
+/**
+ * Reel-to-reel Tape Deck stage for Android TV landscape Now Playing.
+ * Supports Whole (Staggered or Level) and Cropped framings, metallic finishes,
+ * album cover modes, and tape colors, while keeping scrubbing on the native TV transport.
+ */
+@Composable
+fun TvTapeDeckStage(
+    song: Song,
+    artworkUrl: String?,
+    style: TapeDeckAppearance,
+    palette: Color,
+    isPlaying: Boolean,
+    position: PlaybackPosition,
+    durationMs: Long,
+    scrubTargetMs: Long?,
+    wholeReels: Boolean,
+    reelsLevel: Boolean,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
+    trackKey: String = song.swipeIdentity,
+) {
+    val platformContext = LocalPlatformContext.current
+    val coverModel = remember(platformContext, artworkUrl) {
+        val sized = artworkUrl?.artworkAt(720)
+        if (sized != null) {
+            playerCoverRequest(platformContext, sized, 720).crossfade(false).build()
+        } else {
+            null
+        }
+    }
+    val frame = remember { mutableLongStateOf(0L) }
+    val foreground = rememberIsForeground()
+    var readyForReload by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        readyForReload = true
+    }
+    LaunchedEffect(isPlaying, foreground, reduceMotion, durationMs) {
+        if (isPlaying && foreground && !reduceMotion && durationMs > 0L) {
+            while (true) withFrameNanos { frame.longValue = it }
+        }
+    }
+    val shown: () -> Float = {
+        if (durationMs <= 0L) {
+            0f
+        } else {
+            val ms = scrubTargetMs ?: carriedPlaybackMs(position, isPlaying, frame.longValue, durationMs)
+            (ms.toFloat() / durationMs).coerceIn(0f, 1f)
+        }
+    }
+
+    TapeDeck(
+        song = song,
+        artwork = coverModel,
+        trackKey = trackKey,
+        palette = palette,
+        spin = isPlaying && !reduceMotion,
+        shown = shown,
+        seeking = { false },
+        modifier = modifier.clipLandscapeReels(),
+        labelPlacement = null,
+        coastOnPause = !reduceMotion,
+        coverAlpha = { 1f },
+        mountTopInset = 0,
+        maxDiscBottom = null,
+        landscape = true,
+        dropElevation = { if (readyForReload) 1f else 0f },
+        wholeTape = wholeReels,
+        current = true,
+        appearance = style,
+        wholeOverride = wholeReels,
+        levelOverride = reelsLevel,
+        activeDeckOverride = true,
+    )
 }
 
 /**

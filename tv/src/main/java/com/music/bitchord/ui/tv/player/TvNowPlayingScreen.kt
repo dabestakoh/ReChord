@@ -48,6 +48,7 @@ import com.music.bitchord.data.settings.TvLyricsMode
 import com.music.bitchord.data.settings.TvSettings
 import com.music.bitchord.data.settings.effectiveTvLyricsMode
 import com.music.bitchord.data.settings.tvPlayerLayoutSummary
+import com.music.bitchord.data.settings.tvTapeDeckAppearance
 import com.music.bitchord.data.settings.tvVinylAppearance
 import com.music.bitchord.playback.PlayerState
 import com.music.bitchord.playback.refreshAutoplayMode
@@ -143,6 +144,12 @@ fun TvNowPlayingScreen(
     val vinylFinish by TvSettings.tvVinylFinish.collectAsState()
     val posterVisualizer by TvSettings.tvPosterVisualizer.collectAsState()
     val posterAnimatedArtwork by TvSettings.tvPosterAnimatedArtwork.collectAsState()
+    val tapeDeckWholeReels by TvSettings.tvTapeDeckWholeReels.collectAsState()
+    val tapeDeckReelsLevel by TvSettings.tvTapeDeckReelsLevel.collectAsState()
+    val tapeDeckReelFinish by TvSettings.tvTapeDeckReelFinish.collectAsState()
+    val tapeDeckColorMode by TvSettings.tvTapeDeckColorMode.collectAsState()
+    val tapeDeckTapeColor by TvSettings.tvTapeDeckTapeColor.collectAsState()
+    val tapeDeckReelCover by TvSettings.tvTapeDeckReelCover.collectAsState()
     val reduceMotion by AppSettings.reduceAnimation.collectAsState()
     val reduceBlur by AppSettings.reduceDynamicBlur.collectAsState()
     val interactiveLyrics = effectiveTvLyricsMode(playerLayout, explicitLyricsMode) == TvLyricsMode.INTERACTIVE
@@ -357,6 +364,32 @@ fun TvNowPlayingScreen(
                 onSeek = { mediaController?.seekTo(it) },
                 modifier = Modifier.graphicsLayer { alpha = dim },
             )
+            NowPlayingLayout.TAPE_DECK -> TvTapeDeckNowPlayingStage(
+                song = song,
+                isPlaying = isPlaying,
+                position = position,
+                durationMs = durationMs,
+                scrubTargetMs = scrubTarget,
+                lyrics = lyricsTranslation.primaryLines,
+                subLines = lyricsTranslation.subLines,
+                subAlpha = lyricsSubAlpha,
+                showLyrics = showLyrics,
+                lyricsLoading = !lyricsChecked && lyrics == null && !lyricsHidden,
+                interactiveLyrics = interactiveLyrics,
+                wholeReels = tapeDeckWholeReels,
+                reelsLevel = tapeDeckReelsLevel,
+                tapeDeckAppearance = tvTapeDeckAppearance(
+                    finish = tapeDeckReelFinish,
+                    colorMode = tapeDeckColorMode,
+                    tape = tapeDeckTapeColor,
+                    cover = tapeDeckReelCover,
+                ),
+                accent = accent,
+                reduceMotion = reduceMotion,
+                controlsVisible = controlsVisible,
+                onSeek = { mediaController?.seekTo(it) },
+                modifier = Modifier.graphicsLayer { alpha = dim },
+            )
         }
 
         AnimatedVisibility(
@@ -442,7 +475,12 @@ fun TvNowPlayingScreen(
             mediaController = mediaController,
             onToggleLike = toggleLike,
             onOpenPlayerLayout = { sheet = PlayerSheet.Layout },
-            playerLayoutSummary = tvPlayerLayoutSummary(playerLayout, vinylFullDisc),
+            playerLayoutSummary = tvPlayerLayoutSummary(
+                playerLayout,
+                vinylFullDisc,
+                tapeDeckWholeReels,
+                tapeDeckReelsLevel,
+            ),
             onToggleTranslation = if (hasLyrics) ({ lyricsTranslation.toggleTranslation(); sheet = null }) else null,
             showingTranslation = lyricsTranslation.showingTranslation,
             onToggleRomanization = if (hasLyrics) ({ lyricsTranslation.toggleRomanization(); sheet = null }) else null,

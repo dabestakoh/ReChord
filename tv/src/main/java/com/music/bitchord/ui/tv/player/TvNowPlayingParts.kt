@@ -94,6 +94,7 @@ import com.music.bitchord.data.model.AutoplayMode
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.NowPlayingLayout
+import com.music.bitchord.data.settings.TapeDeckAppearance
 import com.music.bitchord.data.settings.TvSettings
 import com.music.bitchord.data.settings.VinylAppearance
 import com.music.bitchord.playback.PlaybackPosition
@@ -110,6 +111,7 @@ import com.music.bitchord.ui.player.CanvasArtworkPlayer
 import com.music.bitchord.ui.player.SyncedLyricsPanel
 import com.music.bitchord.ui.player.TvPosterArtworkPanel
 import com.music.bitchord.ui.player.TvPosterInteractiveLyricsPanel
+import com.music.bitchord.ui.player.TvTapeDeckStage
 import com.music.bitchord.ui.player.TvVinylTurntableStage
 import com.music.bitchord.ui.player.rememberArtworkMesh
 import com.music.bitchord.ui.tv.components.TvActivityIndicator
@@ -286,7 +288,7 @@ private fun TvStageTitleColumn(
     controlsVisible: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val captionAlpha by animateFloatAsState(if (controlsVisible) 0.25f else 1f, tween(280), label = "skinCaption")
+    val captionAlpha by animateFloatAsState(if (controlsVisible) 0f else 1f, tween(280), label = "skinCaption")
     Column(
         modifier = modifier.graphicsLayer { alpha = captionAlpha },
         verticalArrangement = Arrangement.Center,
@@ -555,6 +557,127 @@ internal fun TvVinylNowPlayingStage(
                     modifier = Modifier.fillMaxWidth().padding(end = 16.dp),
                 )
             }
+        }
+    }
+}
+
+/**
+ * Reel-to-reel Tape Deck stage for TV landscape Now Playing.
+ * Supports Whole (Staggered or Level) and Cropped framings plus Normal or Interactive lyrics on the right.
+ */
+@Composable
+internal fun TvTapeDeckNowPlayingStage(
+    song: Song,
+    isPlaying: Boolean,
+    position: PlaybackPosition,
+    durationMs: Long,
+    scrubTargetMs: Long?,
+    lyrics: List<LyricLine>,
+    subLines: List<LyricLine>?,
+    subAlpha: Float,
+    showLyrics: Boolean,
+    lyricsLoading: Boolean,
+    interactiveLyrics: Boolean,
+    wholeReels: Boolean,
+    reelsLevel: Boolean,
+    tapeDeckAppearance: TapeDeckAppearance,
+    accent: Color,
+    reduceMotion: Boolean,
+    controlsVisible: Boolean,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val underControls by animateFloatAsState(if (controlsVisible) 1f else 0f, tween(320), label = "tapeDeckLyricsFade")
+    Box(modifier = modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = if (wholeReels) 24.dp else 0.dp,
+                    end = 44.dp,
+                    top = if (wholeReels) 20.dp else 0.dp,
+                    bottom = if (wholeReels) 20.dp else 0.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TvTapeDeckStage(
+                song = song,
+                artworkUrl = song.thumbnailUrl,
+                style = tapeDeckAppearance,
+                palette = accent,
+                isPlaying = isPlaying,
+                position = position,
+                durationMs = durationMs,
+                scrubTargetMs = scrubTargetMs,
+                wholeReels = wholeReels,
+                reelsLevel = reelsLevel,
+                reduceMotion = reduceMotion,
+                modifier = Modifier
+                    .weight(0.50f)
+                    .fillMaxHeight(),
+            )
+            Box(
+                modifier = Modifier
+                    .weight(0.50f)
+                    .fillMaxHeight()
+                    .padding(
+                        start = 24.dp,
+                        top = when {
+                            !wholeReels && interactiveLyrics -> 36.dp
+                            !wholeReels -> 28.dp
+                            interactiveLyrics -> 16.dp
+                            else -> 8.dp
+                        },
+                        bottom = when {
+                            !wholeReels && interactiveLyrics -> 44.dp
+                            !wholeReels -> 28.dp
+                            interactiveLyrics -> 24.dp
+                            else -> 8.dp
+                        },
+                    ),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (showLyrics) {
+                    TvLyricsPane(
+                        song = song,
+                        lyrics = lyrics,
+                        subLines = subLines,
+                        subAlpha = subAlpha,
+                        position = position,
+                        lyricsLoading = lyricsLoading,
+                        isPlaying = isPlaying,
+                        interactiveLyrics = interactiveLyrics,
+                        accent = accent,
+                        underControls = underControls,
+                        onSeek = onSeek,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    TvStageTitleColumn(
+                        song = song,
+                        controlsVisible = controlsVisible,
+                        modifier = Modifier.fillMaxWidth().padding(end = 16.dp),
+                    )
+                }
+            }
+        }
+        // Subtle bottom contrast scrim only while TvTransport is visible so title, artist,
+        // codec info, and seekbar stay legible over bright metallic reels without dimming
+        // the deck when controls auto-hide.
+        if (underControls > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0.50f to Color.Transparent,
+                                0.76f to Color.Black.copy(alpha = 0.58f * underControls),
+                                1f to Color.Black.copy(alpha = 0.86f * underControls),
+                            ),
+                        )
+                    },
+            )
         }
     }
 }
