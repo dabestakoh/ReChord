@@ -1952,4 +1952,9 @@
     <string name="drive_over_cellular_subtitle">關閉時，自動同步會等待 Wi-Fi</string>
     <string name="radio">電台</string>
     <string name="remove_from_queue">從播放佇列中移除</string>
+    <string name="tape_deck_appearance">磁帶機外觀</string>
+    <string name="tape_deck_whole_reels">橫向時顯示完整捲盤</string>
+    <string name="tape_deck_whole_reels_subtitle">橫向時顯示兩個完整捲盤，而不是被螢幕邊緣裁切</string>
+    <string name="tape_deck_reels_level">捲盤並排對齊</string>
+    <string name="tape_deck_reels_level_subtitle">讓完整捲盤水平並排，而不是錯開擺放</string>
 </resources>

@@ -183,6 +183,7 @@
     <string name="layout_default">По умолчанию</string>
     <string name="layout_vinyl">Винил</string>
     <string name="layout_poster">Постер</string>
+    <string name="layout_tape_deck">Магнитофон</string>
     <string name="apply_layout">Применить</string>
     <string name="video_mode">Режим видео</string>
     <string name="video_searching">Поиск клипа…</string>
@@ -249,4 +250,19 @@
     <string name="autoplay_mode_discovery">Открытия</string>
     <string name="mixes_yours">Ваши миксы</string>
     <string name="mixes_none">Миксов пока нет. Продолжайте слушать, и YouTube Music создаст их для вас.</string>
+    <string name="tape_deck_reel_finish">Отделка катушек</string>
+    <string name="tape_deck_finish_aluminum">Шлифованный алюминий</string>
+    <string name="tape_deck_finish_black">Чёрный анодированный</string>
+    <string name="tape_deck_finish_gold">Золото шампань</string>
+    <string name="tape_deck_finish_chrome">Полированный хром</string>
+    <string name="tape_deck_finish_smoked">Дымчатый прозрачный</string>
+    <string name="tape_deck_reel_color">Цвет катушек</string>
+    <string name="tape_deck_color_natural">Натуральный</string>
+    <string name="tape_deck_album_cover">Обложка альбома</string>
+    <string name="tape_deck_cover_center">В центре</string>
+    <string name="tape_deck_cover_whole_reel">Вся катушка</string>
+    <string name="tape_deck_cover_full">Целиком</string>
+    <string name="tape_deck_tape_color">Цвет ленты</string>
+    <string name="tape_deck_tape_brown">Классический коричневый</string>
+    <string name="tape_deck_tape_black">Угольно-чёрный</string>
 </resources>

@@ -1990,4 +1990,9 @@
     <string name="drive_over_cellular_subtitle">बंद होने पर, ऑटो सिंक Wi-Fi का इंतज़ार करते हैं</string>
     <string name="radio">रेडियो</string>
     <string name="remove_from_queue">कतार से हटाएं</string>
+    <string name="tape_deck_appearance">टेप डेक का रूप</string>
+    <string name="tape_deck_whole_reels">लैंडस्केप में पूरी रीलें</string>
+    <string name="tape_deck_whole_reels_subtitle">लैंडस्केप में स्क्रीन के किनारों से कटी रीलों के बजाय दोनों पूरी रीलें दिखाएँ</string>
+    <string name="tape_deck_reels_level">रीलें एक सीध में रखें</string>
+    <string name="tape_deck_reels_level_subtitle">पूरी रीलों को ऊपर-नीचे के बजाय एक ही ऊँचाई पर साथ-साथ रखें</string>
 </resources>

@@ -183,6 +183,7 @@
     <string name="layout_default">Varsayılan</string>
     <string name="layout_vinyl">Plak</string>
     <string name="layout_poster">Poster</string>
+    <string name="layout_tape_deck">Teyp</string>
     <string name="apply_layout">Uygula</string>
     <string name="video_mode">Video modu</string>
     <string name="video_searching">Müzik videosu aranıyor…</string>
@@ -249,4 +250,19 @@
     <string name="autoplay_mode_discovery">Keşif</string>
     <string name="mixes_yours">Mikslerin</string>
     <string name="mixes_none">Henüz miks yok. Dinlemeye devam et, YouTube Music senin için miksler oluşturacak.</string>
+    <string name="tape_deck_reel_finish">Makara kaplaması</string>
+    <string name="tape_deck_finish_aluminum">Fırçalanmış alüminyum</string>
+    <string name="tape_deck_finish_black">Siyah eloksal</string>
+    <string name="tape_deck_finish_gold">Şampanya altın</string>
+    <string name="tape_deck_finish_chrome">Parlak krom</string>
+    <string name="tape_deck_finish_smoked">Füme şeffaf</string>
+    <string name="tape_deck_reel_color">Makara rengi</string>
+    <string name="tape_deck_color_natural">Doğal</string>
+    <string name="tape_deck_album_cover">Albüm kapağı</string>
+    <string name="tape_deck_cover_center">Orta</string>
+    <string name="tape_deck_cover_whole_reel">Tüm makara</string>
+    <string name="tape_deck_cover_full">Tam kapak</string>
+    <string name="tape_deck_tape_color">Bant rengi</string>
+    <string name="tape_deck_tape_brown">Klasik kahverengi</string>
+    <string name="tape_deck_tape_black">Simsiyah</string>
 </resources>

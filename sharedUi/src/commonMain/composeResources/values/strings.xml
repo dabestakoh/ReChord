@@ -272,6 +272,7 @@
     <string name="layout_default">Default</string>
     <string name="layout_vinyl">Vinyl</string>
     <string name="layout_poster">Poster</string>
+    <string name="layout_tape_deck">Tape deck</string>
     <string name="apply_layout">Apply</string>
     <string name="video_mode">Video mode</string>
     <string name="video_searching">Looking for a music video…</string>
@@ -338,4 +339,19 @@
     <string name="autoplay_mode_discovery">Discovery</string>
     <string name="mixes_yours">Your Mixes</string>
     <string name="mixes_none">No mixes yet. Keep listening and YouTube Music will make some for you.</string>
+    <string name="tape_deck_reel_finish">Reel finish</string>
+    <string name="tape_deck_finish_aluminum">Brushed aluminum</string>
+    <string name="tape_deck_finish_black">Black anodized</string>
+    <string name="tape_deck_finish_gold">Champagne gold</string>
+    <string name="tape_deck_finish_chrome">Polished chrome</string>
+    <string name="tape_deck_finish_smoked">Smoked clear</string>
+    <string name="tape_deck_reel_color">Reel color</string>
+    <string name="tape_deck_color_natural">Natural</string>
+    <string name="tape_deck_album_cover">Album cover</string>
+    <string name="tape_deck_cover_center">Center</string>
+    <string name="tape_deck_cover_whole_reel">Whole reel</string>
+    <string name="tape_deck_cover_full">Full cover</string>
+    <string name="tape_deck_tape_color">Tape color</string>
+    <string name="tape_deck_tape_brown">Classic brown</string>
+    <string name="tape_deck_tape_black">Jet black</string>
 </resources>

@@ -433,7 +433,7 @@ internal fun SettingsAppearanceSection(
                     }
                 }
                 val layoutTitle = stringResource(R.string.now_playing_layout)
-                row(layoutTitle, "player", "skin", "vinyl", "poster", "default") {
+                row(layoutTitle, "player", "skin", "vinyl", "poster", "tape deck", "tape", "reel", "default") {
                     SettingsRow(
                         icon = SfIcons.Appearance,
                         title = layoutTitle,
@@ -496,6 +496,7 @@ internal fun SettingsAppearanceSection(
                             onClick = { onOpenChoice(SettingsChoiceKind.POSTER_LAYOUT_SETTINGS) },
                         )
                     }
+                    TapeDeckSearchRows(onOpenChoice)
                     val posterInteractiveLyricsTitle = stringResource(R.string.poster_interactive_lyrics)
                     row(posterInteractiveLyricsTitle, "poster", "interactive", "lyrics", "animated", "spotlight") {
                         SettingsRow(
@@ -520,6 +521,7 @@ internal fun SettingsAppearanceSection(
                         NowPlayingLayout.DEFAULT to SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
                         NowPlayingLayout.VINYL to SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
                         NowPlayingLayout.POSTER to SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
+                        NowPlayingLayout.TAPE_DECK to SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS,
                     )) {
                         val label = stringResource(R.string.hide_volume_bar)
                         val skin = nowPlayingLayoutLabel(layout)
@@ -774,6 +776,28 @@ internal fun SettingsAppearanceSection(
                 }
             }
 
+    }
+}
+
+@Composable
+private fun SettingsGroupScope.TapeDeckSearchRows(onOpenChoice: (SettingsChoiceKind) -> Unit) {
+    val wholeReels by AppSettings.tapeDeckWholeReels.collectAsStateWithLifecycle()
+    val items = buildList {
+        add(stringResource(R.string.tape_deck_appearance) to SettingsChoiceKind.TAPE_DECK_APPEARANCE)
+        add(stringResource(R.string.tape_deck_whole_reels) to SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS)
+        if (wholeReels) {
+            add(stringResource(R.string.tape_deck_reels_level) to SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS)
+        }
+    }
+    for ((title, page) in items) {
+        row(title, "tape deck", "tape", "reel", "reels", "finish", "whole", "cover") {
+            SettingsRow(
+                icon = SfIcons.Appearance,
+                title = title,
+                subtitle = nowPlayingLayoutLabel(NowPlayingLayout.TAPE_DECK),
+                onClick = { onOpenChoice(page) },
+            )
+        }
     }
 }
 

@@ -696,10 +696,13 @@ object AppSettings {
     val hideVolumeBar = MutableStateFlow(false)
     val hideVinylVolumeBar = MutableStateFlow(false)
     val hidePosterVolumeBar = MutableStateFlow(false)
+    val hideTapeDeckVolumeBar = MutableStateFlow(false)
     val posterVisualizer = MutableStateFlow(false)
     val posterInteractiveLyrics = MutableStateFlow(true)
     val posterAnimatedArtwork = MutableStateFlow(true)
     val vinylLandscapeFullDisc = MutableStateFlow(false)
+    val tapeDeckWholeReels = MutableStateFlow(true)
+    val tapeDeckReelsLevel = MutableStateFlow(false)
     /** Per-song lyrics timing offsets in milliseconds, keyed by song videoId. */
     val perSongLyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
 
@@ -890,6 +893,12 @@ object AppSettings {
     val nowPlayingLayout = MutableStateFlow(NowPlayingLayout.DEFAULT)
     val lyricsStyle = MutableStateFlow(LyricsStyle.MOTION)
     val vinylAppearance = MutableStateFlow(VinylAppearance())
+    val tapeDeckAppearance = MutableStateFlow(TapeDeckAppearance())
+    private const val TAPE_DECK_REEL_FINISH = "tape_deck_reel_finish"
+    private const val TAPE_DECK_COLOR_MODE = "tape_deck_color_mode"
+    private const val TAPE_DECK_CUSTOM_COLOR = "tape_deck_custom_color"
+    private const val TAPE_DECK_TAPE_COLOR = "tape_deck_tape_color"
+    private const val TAPE_DECK_ALBUM_COVER = "tape_deck_album_cover"
     private const val VINYL_COLOR_MODE = "vinyl_color_mode"
     private const val VINYL_FINISH = "vinyl_finish"
     private const val VINYL_CUSTOM_COLOR = "vinyl_custom_color"
@@ -1438,10 +1447,13 @@ object AppSettings {
         hideVolumeBar.value = prefs.getBoolean(KEY_HIDE_VOLUME_BAR, false)
         hideVinylVolumeBar.value = prefs.getBoolean(KEY_HIDE_VINYL_VOLUME_BAR, false)
         hidePosterVolumeBar.value = prefs.getBoolean(KEY_HIDE_POSTER_VOLUME_BAR, false)
+        hideTapeDeckVolumeBar.value = prefs.getBoolean(KEY_HIDE_TAPE_DECK_VOLUME_BAR, false)
         posterVisualizer.value = prefs.getBoolean(KEY_POSTER_VISUALIZER, false)
         posterInteractiveLyrics.value = prefs.getBoolean(KEY_POSTER_INTERACTIVE_LYRICS, true)
         posterAnimatedArtwork.value = prefs.getBoolean(KEY_POSTER_ANIMATED_ARTWORK, true)
         vinylLandscapeFullDisc.value = prefs.getBoolean(KEY_VINYL_LANDSCAPE_FULL_DISC, false)
+        tapeDeckWholeReels.value = prefs.getBoolean(KEY_TAPE_DECK_WHOLE_REELS, true)
+        tapeDeckReelsLevel.value = prefs.getBoolean(KEY_TAPE_DECK_REELS_LEVEL, false)
         perSongLyricsOffsets.value = parsePerSongOffsets(prefs.getString(KEY_PER_SONG_LYRICS_OFFSETS, null))
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
@@ -1525,6 +1537,18 @@ object AppSettings {
             finish = VinylFinish.entries.firstOrNull { it.name == vinylFinish } ?: defaultVinyl.finish,
             customColor = prefs.getInt(VINYL_CUSTOM_COLOR, defaultVinyl.customColor),
             secondaryColor = if (prefs.contains(VINYL_SECONDARY_COLOR)) prefs.getInt(VINYL_SECONDARY_COLOR, 0) else null,
+        )
+        val defaultTapeDeck = TapeDeckAppearance()
+        val reelFinish = prefs.getString(TAPE_DECK_REEL_FINISH, null)
+        val reelColor = prefs.getString(TAPE_DECK_COLOR_MODE, null)
+        val tapeColor = prefs.getString(TAPE_DECK_TAPE_COLOR, null)
+        val reelCover = prefs.getString(TAPE_DECK_ALBUM_COVER, null)
+        tapeDeckAppearance.value = TapeDeckAppearance(
+            finish = ReelFinish.entries.firstOrNull { it.name == reelFinish } ?: defaultTapeDeck.finish,
+            colorMode = ReelColorMode.entries.firstOrNull { it.name == reelColor } ?: defaultTapeDeck.colorMode,
+            customColor = prefs.getInt(TAPE_DECK_CUSTOM_COLOR, defaultTapeDeck.customColor),
+            tape = TapeColor.entries.firstOrNull { it.name == tapeColor } ?: defaultTapeDeck.tape,
+            cover = ReelCover.entries.firstOrNull { it.name == reelCover } ?: defaultTapeDeck.cover,
         )
         val savedLyricsStyle = prefs.getString(KEY_LYRICS_STYLE, null)
         lyricsStyle.value = LyricsStyle.entries.firstOrNull { it.name == savedLyricsStyle && it != LyricsStyle.DEFAULT }
@@ -2425,12 +2449,14 @@ object AppSettings {
         theme: PlayerTheme,
         coverOverCellular: Boolean,
         canvasAutoHide: Boolean,
+        tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value,
     ) {
         prefs.edit()
             .putString(KEY_NOW_PLAYING_LAYOUT, layout.name)
             .putBoolean(KEY_HIDE_VOLUME_BAR, defaultHideVolume)
             .putBoolean(KEY_HIDE_VINYL_VOLUME_BAR, vinylHideVolume)
             .putBoolean(KEY_HIDE_POSTER_VOLUME_BAR, posterHideVolume)
+            .putBoolean(KEY_HIDE_TAPE_DECK_VOLUME_BAR, tapeDeckHideVolume)
             .putBoolean(KEY_FULL_BLEED_ARTWORK, fullBleed)
             .putString(KEY_PLAYER_THEME, theme.name)
             .putBoolean(KEY_CANVAS_OVER_CELLULAR, coverOverCellular)
@@ -2439,6 +2465,7 @@ object AppSettings {
         hideVolumeBar.value = defaultHideVolume
         hideVinylVolumeBar.value = vinylHideVolume
         hidePosterVolumeBar.value = posterHideVolume
+        hideTapeDeckVolumeBar.value = tapeDeckHideVolume
         fullBleedArtwork.value = fullBleed
         playerTheme.value = theme
         canvasOverCellular.value = coverOverCellular
@@ -2469,6 +2496,30 @@ object AppSettings {
         if (posterAnimatedArtwork.value == enabled) return
         posterAnimatedArtwork.value = enabled
         prefs.edit().putBoolean(KEY_POSTER_ANIMATED_ARTWORK, enabled).apply()
+    }
+
+    fun setTapeDeckWholeReels(enabled: Boolean) {
+        if (tapeDeckWholeReels.value == enabled) return
+        tapeDeckWholeReels.value = enabled
+        prefs.edit().putBoolean(KEY_TAPE_DECK_WHOLE_REELS, enabled).apply()
+    }
+
+    fun setTapeDeckReelsLevel(enabled: Boolean) {
+        if (tapeDeckReelsLevel.value == enabled) return
+        tapeDeckReelsLevel.value = enabled
+        prefs.edit().putBoolean(KEY_TAPE_DECK_REELS_LEVEL, enabled).apply()
+    }
+
+    fun setTapeDeckAppearance(value: TapeDeckAppearance) {
+        if (tapeDeckAppearance.value == value) return
+        tapeDeckAppearance.value = value
+        prefs.edit()
+            .putString(TAPE_DECK_REEL_FINISH, value.finish.name)
+            .putString(TAPE_DECK_COLOR_MODE, value.colorMode.name)
+            .putInt(TAPE_DECK_CUSTOM_COLOR, value.customColor)
+            .putString(TAPE_DECK_TAPE_COLOR, value.tape.name)
+            .putString(TAPE_DECK_ALBUM_COVER, value.cover.name)
+            .apply()
     }
 
     fun setVinylLandscapeFullDisc(enabled: Boolean) {
@@ -3550,10 +3601,13 @@ object AppSettings {
     private const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
     private const val KEY_HIDE_VINYL_VOLUME_BAR = "hide_vinyl_volume_bar"
     private const val KEY_HIDE_POSTER_VOLUME_BAR = "hide_poster_volume_bar"
+    private const val KEY_HIDE_TAPE_DECK_VOLUME_BAR = "hide_tape_deck_volume_bar"
     private const val KEY_POSTER_VISUALIZER = "poster_visualizer"
     private const val KEY_POSTER_INTERACTIVE_LYRICS = "poster_interactive_lyrics"
     private const val KEY_POSTER_ANIMATED_ARTWORK = "poster_animated_artwork"
     private const val KEY_VINYL_LANDSCAPE_FULL_DISC = "vinyl_landscape_full_disc"
+    private const val KEY_TAPE_DECK_WHOLE_REELS = "tape_deck_whole_reels"
+    private const val KEY_TAPE_DECK_REELS_LEVEL = "tape_deck_reels_level"
     private const val KEY_PER_SONG_LYRICS_OFFSETS = "per_song_lyrics_offsets"
     private const val KEY_HIDE_STATUS_BAR_IN_PLAYER = "hide_status_bar_in_player"
     private const val KEY_HIDE_SONG_STATUS = "hide_song_status"

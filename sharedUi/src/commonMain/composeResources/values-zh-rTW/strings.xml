@@ -183,6 +183,7 @@
     <string name="layout_default">預設</string>
     <string name="layout_vinyl">黑膠</string>
     <string name="layout_poster">海報</string>
+    <string name="layout_tape_deck">磁帶機</string>
     <string name="apply_layout">套用</string>
     <string name="video_mode">影片模式</string>
     <string name="video_searching">正在尋找音樂影片…</string>
@@ -249,4 +250,19 @@
     <string name="autoplay_mode_discovery">探索</string>
     <string name="mixes_yours">你的混音</string>
     <string name="mixes_none">暫無混音。繼續收聽，YouTube Music 會為你生成混音。</string>
+    <string name="tape_deck_reel_finish">捲盤質感</string>
+    <string name="tape_deck_finish_aluminum">拉絲鋁</string>
+    <string name="tape_deck_finish_black">黑色陽極氧化</string>
+    <string name="tape_deck_finish_gold">香檳金</string>
+    <string name="tape_deck_finish_chrome">拋光鉻</string>
+    <string name="tape_deck_finish_smoked">煙燻透明</string>
+    <string name="tape_deck_reel_color">捲盤顏色</string>
+    <string name="tape_deck_color_natural">原色</string>
+    <string name="tape_deck_album_cover">專輯封面</string>
+    <string name="tape_deck_cover_center">中央</string>
+    <string name="tape_deck_cover_whole_reel">整個捲盤</string>
+    <string name="tape_deck_cover_full">完整封面</string>
+    <string name="tape_deck_tape_color">磁帶顏色</string>
+    <string name="tape_deck_tape_brown">經典棕</string>
+    <string name="tape_deck_tape_black">烏黑</string>
 </resources>
