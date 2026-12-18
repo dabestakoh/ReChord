@@ -1941,9 +1941,9 @@
     <string name="drive_over_cellular_subtitle">Kapalıyken otomatik eşitlemeler Wi-Fi\'ı bekler</string>
     <string name="radio">Radyo</string>
     <string name="remove_from_queue">Sıradan kaldır</string>
-    <string name="cassette_appearance">Kaset görünümü</string>
-    <string name="cassette_whole_reels">Yatayda makaraları tam göster</string>
-    <string name="cassette_whole_reels_subtitle">Yatay modda iki makarayı ekran kenarlarında kesilmeden tam gösterir</string>
-    <string name="cassette_reels_level">Makaraları yan yana hizala</string>
-    <string name="cassette_reels_level_subtitle">Tam makaraları kademeli yerine aynı hizada yerleştirir</string>
+    <string name="tape_deck_appearance">Teyp görünümü</string>
+    <string name="tape_deck_whole_reels">Yatayda makaraları tam göster</string>
+    <string name="tape_deck_whole_reels_subtitle">Yatay modda iki makarayı ekran kenarlarında kesilmeden tam gösterir</string>
+    <string name="tape_deck_reels_level">Makaraları yan yana hizala</string>
+    <string name="tape_deck_reels_level_subtitle">Tam makaraları kademeli yerine aynı hizada yerleştirir</string>
 </resources>

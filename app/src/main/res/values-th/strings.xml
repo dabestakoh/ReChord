@@ -1957,9 +1957,9 @@
     <string name="drive_over_cellular_subtitle">เมื่อปิด การซิงค์อัตโนมัติจะรอ Wi-Fi</string>
     <string name="radio">วิทยุ</string>
     <string name="remove_from_queue">นำออกจากคิว</string>
-    <string name="cassette_appearance">รูปลักษณ์ของเทป</string>
-    <string name="cassette_whole_reels">แสดงม้วนเต็มในแนวนอน</string>
-    <string name="cassette_whole_reels_subtitle">ในแนวนอน แสดงม้วนทั้งสองแบบเต็มแทนการถูกตัดที่ขอบจอ</string>
-    <string name="cassette_reels_level">จัดม้วนให้อยู่แนวเดียวกัน</string>
-    <string name="cassette_reels_level_subtitle">วางม้วนเต็มให้อยู่ระดับเดียวกันแทนการวางเยื้องกัน</string>
+    <string name="tape_deck_appearance">รูปลักษณ์เครื่องเล่นเทป</string>
+    <string name="tape_deck_whole_reels">แสดงม้วนเต็มในแนวนอน</string>
+    <string name="tape_deck_whole_reels_subtitle">ในแนวนอน แสดงม้วนทั้งสองแบบเต็มแทนการถูกตัดที่ขอบจอ</string>
+    <string name="tape_deck_reels_level">จัดม้วนให้อยู่แนวเดียวกัน</string>
+    <string name="tape_deck_reels_level_subtitle">วางม้วนเต็มให้อยู่ระดับเดียวกันแทนการวางเยื้องกัน</string>
 </resources>

@@ -315,16 +315,16 @@ internal fun VinylDisc(
     landscape: Boolean = false,
     dropElevation: () -> Float = { 0f },
     wholeDisc: Boolean = false,
-    /** Set in the Cassette layout: draw this song's tape instead of a record. */
-    cassette: com.music.bitchord.data.model.Song? = null,
-    /** In the Cassette layout: whether this is the playing song's reel set (it plays the reload). */
-    cassetteCurrent: Boolean = false,
+    /** Set in the Tape Deck layout: draw this song's tape instead of a record. */
+    tapeDeck: com.music.bitchord.data.model.Song? = null,
+    /** In the Tape Deck layout: whether this is the playing song's reel set (it plays the reload). */
+    tapeDeckCurrent: Boolean = false,
 ) {
-    if (cassette != null) {
-        CassetteTape(
-            cassette, artwork, trackKey, palette, spin, shown, seeking, modifier, labelPlacement,
+    if (tapeDeck != null) {
+        TapeDeck(
+            tapeDeck, artwork, trackKey, palette, spin, shown, seeking, modifier, labelPlacement,
             coastOnPause, coverAlpha, mountTopInset, maxDiscBottom, landscape, dropElevation, wholeDisc,
-            cassetteCurrent,
+            tapeDeckCurrent,
         )
         return
     }
@@ -999,11 +999,11 @@ internal fun VinylTonearm(
     recordLanded: Boolean = true,
     onNeedleSeated: (Boolean) -> Unit = {},
     wholeDisc: Boolean = false,
-    /** Set in the Cassette layout: scrub across the tape window instead of drawing an arm. */
-    cassette: Boolean = false,
+    /** Set in the Tape Deck layout: scrub across the tape window instead of drawing an arm. */
+    tapeDeck: Boolean = false,
 ) {
-    if (cassette) {
-        CassetteScrubber(
+    if (tapeDeck) {
+        TapeDeckScrubber(
             shown, onScrub, onFinish, onCancel, onSeeking, reduced, modifier, durationMs, mountTopInset, maxDiscBottom,
             landscape, recordLanded, onNeedleSeated, wholeDisc,
         )

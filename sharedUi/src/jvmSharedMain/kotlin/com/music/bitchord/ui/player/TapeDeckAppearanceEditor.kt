@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.settings.CassetteAppearance
+import com.music.bitchord.data.settings.TapeDeckAppearance
 import com.music.bitchord.data.settings.ReelColorMode
 import com.music.bitchord.data.settings.ReelCover
 import com.music.bitchord.data.settings.ReelFinish
@@ -53,14 +53,14 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * The Cassette layout's appearance page: a live pair of reels on top, then the reel finish, what colours
+ * The Tape Deck layout's appearance page: a live pair of reels on top, then the reel finish, what colours
  * the reels, and the tape colour. Laid out like [VinylAppearanceEditor].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CassetteAppearanceEditor(
-    value: CassetteAppearance,
-    onChange: (CassetteAppearance) -> Unit,
+fun TapeDeckAppearanceEditor(
+    value: TapeDeckAppearance,
+    onChange: (TapeDeckAppearance) -> Unit,
     artwork: String?,
     modifier: Modifier = Modifier,
     availableHeight: Dp? = null,
@@ -71,7 +71,7 @@ fun CassetteAppearanceEditor(
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val backdropBase = Color(0xFF141417)
     val backdropTint = lerp(backdropBase, activePalette, 0.34f)
-    val sample = remember(artwork) { Song("cassette-appearance-preview", "", "", artwork) }
+    val sample = remember(artwork) { Song("tape-deck-appearance-preview", "", "", artwork) }
 
     val showcase: @Composable (Modifier) -> Unit = { cardModifier ->
         Box(
@@ -80,7 +80,7 @@ fun CassetteAppearanceEditor(
                 .background(Brush.verticalGradient(listOf(backdropTint, backdropBase)))
                 .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(22.dp)),
         ) {
-            CassetteTape(
+            TapeDeck(
                 song = sample, artwork = artwork, trackKey = sample.videoId, palette = activePalette,
                 spin = !reduceAnimation, shown = { 0.36f }, seeking = { false },
                 modifier = Modifier.fillMaxSize().padding(10.dp), labelPlacement = null,
@@ -105,7 +105,7 @@ fun CassetteAppearanceEditor(
 
     val controls: @Composable (Int) -> Unit = { columns ->
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            section(Res.string.cassette_reel_finish) {
+            section(Res.string.tape_deck_reel_finish) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ReelFinish.entries.chunked(columns).forEach { rowItems ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -124,14 +124,14 @@ fun CassetteAppearanceEditor(
                     }
                 }
             }
-            section(Res.string.cassette_album_cover) {
+            section(Res.string.tape_deck_album_cover) {
                 VinylSegmentedBar(
                     options = ReelCover.entries.map { cover ->
                         stringResource(
                             when (cover) {
-                                ReelCover.CENTER -> Res.string.cassette_cover_center
-                                ReelCover.WHOLE_REEL -> Res.string.cassette_cover_whole_reel
-                                ReelCover.FULL -> Res.string.cassette_cover_full
+                                ReelCover.CENTER -> Res.string.tape_deck_cover_center
+                                ReelCover.WHOLE_REEL -> Res.string.tape_deck_cover_whole_reel
+                                ReelCover.FULL -> Res.string.tape_deck_cover_full
                             },
                         )
                     },
@@ -139,12 +139,12 @@ fun CassetteAppearanceEditor(
                     onSelect = { onChange(value.copy(cover = ReelCover.entries[it])) },
                 )
             }
-            section(Res.string.cassette_reel_color) {
+            section(Res.string.tape_deck_reel_color) {
                 VinylSegmentedBar(
                     options = ReelColorMode.entries.map { mode ->
                         stringResource(
                             when (mode) {
-                                ReelColorMode.NATURAL -> Res.string.cassette_color_natural
+                                ReelColorMode.NATURAL -> Res.string.tape_deck_color_natural
                                 ReelColorMode.ALBUM -> Res.string.vinyl_album
                                 ReelColorMode.CUSTOM -> Res.string.vinyl_custom
                             },
@@ -176,13 +176,13 @@ fun CassetteAppearanceEditor(
                     }
                 }
             }
-            section(Res.string.cassette_tape_color) {
+            section(Res.string.tape_deck_tape_color) {
                 VinylSegmentedBar(
                     options = TapeColor.entries.map { tape ->
                         stringResource(
                             when (tape) {
-                                TapeColor.BROWN -> Res.string.cassette_tape_brown
-                                TapeColor.BLACK -> Res.string.cassette_tape_black
+                                TapeColor.BROWN -> Res.string.tape_deck_tape_brown
+                                TapeColor.BLACK -> Res.string.tape_deck_tape_black
                             },
                         )
                     },
@@ -260,9 +260,9 @@ private fun FinishTile(
 }
 
 private fun reelFinishLabel(finish: ReelFinish): StringResource = when (finish) {
-    ReelFinish.ALUMINUM -> Res.string.cassette_finish_aluminum
-    ReelFinish.BLACK -> Res.string.cassette_finish_black
-    ReelFinish.GOLD -> Res.string.cassette_finish_gold
-    ReelFinish.CHROME -> Res.string.cassette_finish_chrome
-    ReelFinish.SMOKED -> Res.string.cassette_finish_smoked
+    ReelFinish.ALUMINUM -> Res.string.tape_deck_finish_aluminum
+    ReelFinish.BLACK -> Res.string.tape_deck_finish_black
+    ReelFinish.GOLD -> Res.string.tape_deck_finish_gold
+    ReelFinish.CHROME -> Res.string.tape_deck_finish_chrome
+    ReelFinish.SMOKED -> Res.string.tape_deck_finish_smoked
 }

@@ -76,7 +76,7 @@ fun trimSharedUiPlayerCaches() {
     CanvasStills.current = null
     CanvasStills.fresh = false
     AutoMixPreparedCover.clear()
-    trimCassetteCaches()
+    trimTapeDeckCaches()
 }
 
 internal fun coverOccurrence(song: Song, queue: List<Song>, index: Int): QueueEntryIdentity? {

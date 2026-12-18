@@ -2042,9 +2042,9 @@
     <string name="drive_over_cellular_subtitle">Gdy wyłączone, automatyczne synchronizacje czekają na Wi-Fi</string>
     <string name="radio">Radio</string>
     <string name="remove_from_queue">Usuń z kolejki</string>
-    <string name="cassette_appearance">Wygląd kasety</string>
-    <string name="cassette_whole_reels">Całe szpule w poziomie</string>
-    <string name="cassette_whole_reels_subtitle">W poziomie pokazuje obie szpule w całości zamiast przyciętych przez krawędzie ekranu</string>
-    <string name="cassette_reels_level">Ustaw szpule obok siebie</string>
-    <string name="cassette_reels_level_subtitle">Ustawia całe szpule na tej samej wysokości zamiast przesuniętych</string>
+    <string name="tape_deck_appearance">Wygląd magnetofonu</string>
+    <string name="tape_deck_whole_reels">Całe szpule w poziomie</string>
+    <string name="tape_deck_whole_reels_subtitle">W poziomie pokazuje obie szpule w całości zamiast przyciętych przez krawędzie ekranu</string>
+    <string name="tape_deck_reels_level">Ustaw szpule obok siebie</string>
+    <string name="tape_deck_reels_level_subtitle">Ustawia całe szpule na tej samej wysokości zamiast przesuniętych</string>
 </resources>

@@ -80,7 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.settings.CassetteAppearance
+import com.music.bitchord.data.settings.TapeDeckAppearance
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.ReelColorMode
 import com.music.bitchord.data.settings.ReelCover
@@ -146,7 +146,7 @@ private const val CAPTION_SWAP = 0.40f
 private const val CAPTION_FADE_IN = 0.3f
 private const val NEW_FROM_Y = 0.08f
 
-/** How the Cassette layout's two reels are placed. */
+/** How the Tape Deck layout's two reels are placed. */
 internal enum class ReelLayout {
     /** Portrait: big reels on a diagonal, cropped by the screen edges. */
     PORTRAIT,
@@ -175,7 +175,7 @@ internal class DeckRun(val from: Offset, val to: Offset, val padSide: Float) {
 }
 
 /**
- * Pure layout of the Cassette layout's two tape reels and the deck parts the tape runs through. In
+ * Pure layout of the Tape Deck layout's two tape reels and the deck parts the tape runs through. In
  * portrait the supply reel (album art hub) sits top right and the take-up reel lower left, cropped by
  * the screen edges and clear of the player's side buttons, and the tape runs over two rollers in the
  * open corner with a guide roller tensioning it between them; the whole-reels choices apply only in
@@ -589,11 +589,11 @@ private fun easeOutBack(x: Float): Float {
 }
 
 /**
- * Keeps the player's background, its ink and the song title in step with the Cassette reload: the old song's colour
+ * Keeps the player's background, its ink and the song title in step with the Tape Deck reload: the old song's colour
  * and title stay while the old reels are on the deck (including while the new song loads), the title
  * fades as those reels leave, and the new colour and title come in as the new reels slide in.
  */
-internal object CassetteReloadBackdrop {
+internal object TapeDeckReloadBackdrop {
     private var lastTone: Color = Color.Unspecified
     private var fromTone: Color = Color.Unspecified
     private var lastTargetTone: Color = Color.Unspecified
@@ -649,7 +649,7 @@ internal object CassetteReloadBackdrop {
     private fun swappedTo(key: String): Boolean = captionSwapped && (activeKey == null || activeKey == key)
 
     /** True while the title on screen is still the previous song's, not that of the current song [key]. */
-    fun captionHeld(key: String, cassette: Boolean): Boolean = cassette && !settled(key) && !swappedTo(key)
+    fun captionHeld(key: String, tapeDeck: Boolean): Boolean = tapeDeck && !settled(key) && !swappedTo(key)
 
     /** The background colour on screen now. */
     internal fun displayedTone(): Color = when {
@@ -719,8 +719,8 @@ internal object CassetteReloadBackdrop {
     }
 
     /** The song whose title and artist to show for [current]: the seated one until the reload swaps them. */
-    fun captionSong(current: Song, cassette: Boolean): Song {
-        if (!cassette) return current
+    fun captionSong(current: Song, tapeDeck: Boolean): Song {
+        if (!tapeDeck) return current
         val held = seatedSong ?: return current
         if (settled(current.swipeIdentity) || swappedTo(current.swipeIdentity)) return current
         return held
@@ -730,22 +730,22 @@ internal object CassetteReloadBackdrop {
      * Opacity of the line under the title (the lyrics preview), which always belongs to the current
      * song [key]: hidden while the seated song's title is still held, so the two never mismatch.
      */
-    fun lineAlpha(key: String, cassette: Boolean): Float =
-        if (captionHeld(key, cassette)) 0f else 1f
+    fun lineAlpha(key: String, tapeDeck: Boolean): Float =
+        if (captionHeld(key, tapeDeck)) 0f else 1f
 
     /**
      * Opacity of the title for [key] (the current song): the held title fades as the old reels leave,
      * and the new one fades in as the new reels arrive.
      */
-    fun captionAlpha(key: String, cassette: Boolean): Float =
-        if (!cassette || settled(key)) 1f else displayedCaption()
+    fun captionAlpha(key: String, tapeDeck: Boolean): Float =
+        if (!tapeDeck || settled(key)) 1f else displayedCaption()
 
     /**
      * The colour of the buttons and text for [target], the ink of song [key]: the seated song's is held
      * until the title swaps, when nothing is left on the deck to mismatch.
      */
-    fun accent(target: Color, key: String, cassette: Boolean): Color {
-        if (captionHeld(key, cassette) && heldAccent != Color.Unspecified) return heldAccent
+    fun accent(target: Color, key: String, tapeDeck: Boolean): Color {
+        if (captionHeld(key, tapeDeck) && heldAccent != Color.Unspecified) return heldAccent
         heldAccent = target
         return target
     }
@@ -799,9 +799,9 @@ internal object CassetteReloadBackdrop {
  * never describes a song other than the one named next to it.
  */
 @Composable
-internal fun rememberTitledLike(liked: Boolean, key: String, cassette: Boolean): Boolean {
+internal fun rememberTitledLike(liked: Boolean, key: String, tapeDeck: Boolean): Boolean {
     val titled = remember { mutableStateOf(liked) }
-    if (CassetteReloadBackdrop.captionHeld(key, cassette)) return titled.value
+    if (TapeDeckReloadBackdrop.captionHeld(key, tapeDeck)) return titled.value
     SideEffect { titled.value = liked }
     return liked
 }
@@ -828,7 +828,7 @@ internal fun Modifier.clipLandscapeReels(): Modifier {
 }
 
 /** The reel set last seen playing, so the next reload can lift it off the deck looking just as it did. */
-private object CassetteDeckMemory {
+private object TapeDeckMemory {
     var artwork: Any? = null
     var palette: Color = Color.Unspecified
     var reels: ReelState? = null
@@ -889,7 +889,7 @@ internal fun dyed(finish: Color, tint: Color): Color {
 }
 
 /** The colours for [appearance], tinted by the album's [palette] when it asks for that. */
-internal fun reelColors(appearance: CassetteAppearance, palette: Color): ReelColors {
+internal fun reelColors(appearance: TapeDeckAppearance, palette: Color): ReelColors {
     val (light, mid, dark) = when (appearance.finish) {
         ReelFinish.ALUMINUM -> Triple(metalLight, metalMid, metalDark)
         ReelFinish.BLACK -> Triple(Color(0xFF6A6E75), Color(0xFF2C2E33), Color(0xFF0F1012))
@@ -1159,10 +1159,10 @@ private object WoundTapeCache {
     }
 }
 
-internal fun trimCassetteCaches() {
+internal fun trimTapeDeckCaches() {
     WoundTapeCache.clear()
-    CassetteReloadBackdrop.trimMemory()
-    if (!CassetteReloadBackdrop.hasVisibleReels()) CassetteDeckMemory.artwork = null
+    TapeDeckReloadBackdrop.trimMemory()
+    if (!TapeDeckReloadBackdrop.hasVisibleReels()) TapeDeckMemory.artwork = null
 }
 
 /** The wound-tape picture for [colors], painted off the main thread; null for the moment before it is ready. */
@@ -1177,7 +1177,7 @@ private fun rememberWoundTape(colors: ReelColors): ImageBitmap? {
 
 /** A small still reel in [appearance], for the appearance page's finish tiles. */
 @Composable
-internal fun ReelFinishSwatch(appearance: CassetteAppearance, palette: Color, modifier: Modifier) {
+internal fun ReelFinishSwatch(appearance: TapeDeckAppearance, palette: Color, modifier: Modifier) {
     val density = LocalDensity.current
     val colors = remember(appearance, palette) { reelColors(appearance, palette) }
     val wound = rememberWoundTape(colors)
@@ -1573,11 +1573,11 @@ private object FlangeCoverShape : Shape {
  * buffering and once the last song has ended.
  */
 internal fun deckTurns(layout: NowPlayingLayout, wantsPlayback: Boolean, isPlaying: Boolean): Boolean =
-    if (layout == NowPlayingLayout.CASSETTE) isPlaying else wantsPlayback
+    if (layout == NowPlayingLayout.TAPE_DECK) isPlaying else wantsPlayback
 
 /** Whether [layout] is showing a cover that fills its reels, rather than just the middle of one. */
 internal fun fillsReels(layout: NowPlayingLayout): Boolean =
-    layout == NowPlayingLayout.CASSETTE && PlayerSettings.cassetteAppearance.value.cover != ReelCover.CENTER
+    layout == NowPlayingLayout.TAPE_DECK && PlayerSettings.tapeDeckAppearance.value.cover != ReelCover.CENTER
 
 /**
  * How far open the player is when a reel-filling cover flying between it and the mini player lands on its
@@ -1598,7 +1598,7 @@ internal fun flyingReelCoverHoles(landed: Float): Float = ((landed - 0.65f) / 0.
  * leaves cut like the cover on the reel, with holes for the windows and the spindle, and closes to a plain cover.
  */
 internal fun flyingReelCover(landed: Float, miniCorner: Dp): Shape =
-    FlyingReelCoverShape(landed, miniCorner, PlayerSettings.cassetteAppearance.value.cover)
+    FlyingReelCoverShape(landed, miniCorner, PlayerSettings.tapeDeckAppearance.value.cover)
 
 /** Lets what lies under this show through it, [ink] (0 to 1) covering it, and fades it out toward its round edge. */
 private fun Modifier.printed(ink: Float): Modifier = this
@@ -1664,13 +1664,13 @@ private fun ReelCoverArt(
 }
 
 /**
- * The Cassette layout's pair of tape reels, drawn in place of [VinylDisc] with the same contract:
+ * The Tape Deck layout's pair of tape reels, drawn in place of [VinylDisc] with the same contract:
  * [spin] turns them, [coastOnPause] lets them run down on pause, and [labelPlacement] reports the
  * album-art hub for the player's cover moves. When [current] turns true during a track change
  * ([dropElevation] raised), the rest of the old tape winds on and runs off, its reels leave, the new ones go on, and their tape is threaded over the rollers.
  */
 @Composable
-internal fun CassetteTape(
+internal fun TapeDeck(
     song: Song,
     artwork: Any?,
     trackKey: String,
@@ -1689,24 +1689,24 @@ internal fun CassetteTape(
     wholeTape: Boolean,
     current: Boolean,
     /** A look to show instead of the saved one (the appearance editor's preview). */
-    appearance: CassetteAppearance? = null,
+    appearance: TapeDeckAppearance? = null,
     /** Whole reels instead of the saved "Show whole reels" choice (the appearance editor's preview). */
     wholeOverride: Boolean? = null,
 ) {
-    val savedLook by PlayerSettings.cassetteAppearance.collectAsStateWithLifecycle()
-    val savedWhole by PlayerSettings.cassetteWholeReels.collectAsStateWithLifecycle()
-    val level by PlayerSettings.cassetteReelsLevel.collectAsStateWithLifecycle()
+    val savedLook by PlayerSettings.tapeDeckAppearance.collectAsStateWithLifecycle()
+    val savedWhole by PlayerSettings.tapeDeckWholeReels.collectAsStateWithLifecycle()
+    val level by PlayerSettings.tapeDeckReelsLevel.collectAsStateWithLifecycle()
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val look = appearance ?: savedLook
     val whole = wholeOverride ?: savedWhole
     val foreground = com.music.bitchord.ui.rememberIsForeground()
     val activeDeck = current && appearance == null
     val reels = remember(trackKey) { ReelState() }
-    val previousArtwork = remember(trackKey, activeDeck) { CassetteDeckMemory.artwork }
+    val previousArtwork = remember(trackKey, activeDeck) { TapeDeckMemory.artwork }
     val cover = look.cover
-    val previousPalette = remember(trackKey, activeDeck) { CassetteDeckMemory.palette }
-    val previousReels = remember(trackKey, activeDeck) { CassetteDeckMemory.reels ?: ReelState() }
-    val start = remember(trackKey, activeDeck) { ReloadStart.after(CassetteDeckMemory.running, previousReels.progress) }
+    val previousPalette = remember(trackKey, activeDeck) { TapeDeckMemory.palette }
+    val previousReels = remember(trackKey, activeDeck) { TapeDeckMemory.reels ?: ReelState() }
+    val start = remember(trackKey, activeDeck) { ReloadStart.after(TapeDeckMemory.running, previousReels.progress) }
     // 1 while a reload is still to play, running down to 0 as it plays; 0 when the reels are seated.
     // Decided again when this pair becomes the current one, so it never shows seated before its reload.
     val reload = remember(trackKey, activeDeck) {
@@ -1734,16 +1734,16 @@ internal fun CassetteTape(
         if (reduceAnimation || !foreground) {
             if (reload.value > 0f) reload.snapTo(0f)
             reloadedKey = trackKey
-            CassetteDeckMemory.seat(latestArtwork, latestPalette, reels)
-            CassetteReloadBackdrop.seat(trackKey, latestSong)
+            TapeDeckMemory.seat(latestArtwork, latestPalette, reels)
+            TapeDeckReloadBackdrop.seat(trackKey, latestSong)
             return@LaunchedEffect
         }
         if (reloadedKey != trackKey && (reload.value > 0f || latestElevation() > 0.3f)) {
             reloadedKey = trackKey
-            val token = CassetteReloadBackdrop.begin(trackKey, start.t)
+            val token = TapeDeckReloadBackdrop.begin(trackKey, start.t)
             var finished = false
             fun record(t: Float) {
-                CassetteDeckMemory.running = ReloadStart(t, start.windFrom, windOn.floatValue, start.arrival)
+                TapeDeckMemory.running = ReloadStart(t, start.windFrom, windOn.floatValue, start.arrival)
             }
             try {
                 windOn.floatValue = start.wound
@@ -1781,23 +1781,23 @@ internal fun CassetteTape(
                     t = (t + stepMs / RELOAD_MS).coerceAtMost(1f)
                     reload.snapTo(1f - t)
                     val beats = ReloadBeats(t)
-                    CassetteReloadBackdrop.update(t, beats.into, token)
+                    TapeDeckReloadBackdrop.update(t, beats.into, token)
                     if (!promoted && t >= CAPTION_SWAP) {
                         // Old reels have left and the new title is now on screen: promote this song
                         // so a rapid skip during the second half of the reload never flashes back.
                         promoted = true
                         reels.progress = latestShown()
-                        CassetteDeckMemory.hold(latestArtwork, latestPalette, reels)
-                        CassetteReloadBackdrop.seat(trackKey, latestSong)
+                        TapeDeckMemory.hold(latestArtwork, latestPalette, reels)
+                        TapeDeckReloadBackdrop.seat(trackKey, latestSong)
                     }
                     record(t)
                 }
-                CassetteDeckMemory.running = null
+                TapeDeckMemory.running = null
                 // Seat the new song before the reload ends, so its title shows without a frame of the old one.
-                CassetteReloadBackdrop.seat(trackKey, latestSong)
+                TapeDeckReloadBackdrop.seat(trackKey, latestSong)
                 finished = true
             } finally {
-                if (finished) CassetteReloadBackdrop.end(token) else CassetteReloadBackdrop.cancel(token)
+                if (finished) TapeDeckReloadBackdrop.end(token) else TapeDeckReloadBackdrop.cancel(token)
             }
         } else {
             reloadedKey = trackKey
@@ -1806,13 +1806,13 @@ internal fun CassetteTape(
         }
     }
     DisposableEffect(activeDeck) {
-        if (activeDeck) CassetteReloadBackdrop.reelsShown()
-        onDispose { if (activeDeck) CassetteReloadBackdrop.reelsHidden() }
+        if (activeDeck) TapeDeckReloadBackdrop.reelsShown()
+        onDispose { if (activeDeck) TapeDeckReloadBackdrop.reelsHidden() }
     }
     val seated by remember(reload) { derivedStateOf { reload.value <= 0f } }
     if (activeDeck && seated) SideEffect {
-        CassetteDeckMemory.seat(artwork, palette, reels)
-        CassetteReloadBackdrop.seat(trackKey, song)
+        TapeDeckMemory.seat(artwork, palette, reels)
+        TapeDeckReloadBackdrop.seat(trackKey, song)
     }
     LaunchedEffect(spin, coastOnPause, foreground, trackKey, seated) {
         when {
@@ -2076,12 +2076,12 @@ internal class ReelScrubState {
 }
 
 /**
- * The Cassette layout's stand-in for [VinylTonearm]: grab either reel and turn it to wind the tape
+ * The Tape Deck layout's stand-in for [VinylTonearm]: grab either reel and turn it to wind the tape
  * forward (counter-clockwise, the way the reels play) or back, with the time shown under the album art. The reels count as "seated" (so they may
  * turn) once the track-change animation has landed them.
  */
 @Composable
-internal fun CassetteScrubber(
+internal fun TapeDeckScrubber(
     shown: () -> Float,
     onScrub: ((Float) -> Unit)?,
     onFinish: () -> Unit,
@@ -2097,8 +2097,8 @@ internal fun CassetteScrubber(
     onNeedleSeated: (Boolean) -> Unit,
     wholeTape: Boolean,
 ) {
-    val whole by PlayerSettings.cassetteWholeReels.collectAsStateWithLifecycle()
-    val level by PlayerSettings.cassetteReelsLevel.collectAsStateWithLifecycle()
+    val whole by PlayerSettings.tapeDeckWholeReels.collectAsStateWithLifecycle()
+    val level by PlayerSettings.tapeDeckReelsLevel.collectAsStateWithLifecycle()
     val reportSeated by rememberUpdatedState(onNeedleSeated)
     LaunchedEffect(recordLanded, reduced) { reportSeated(recordLanded || reduced) }
     var seeking by remember { mutableStateOf(false) }

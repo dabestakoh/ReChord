@@ -205,7 +205,7 @@ import com.music.bitchord.ui.player.NowPlayingLayoutPicker
 import com.music.bitchord.ui.player.lyricsStyleLabel
 import com.music.bitchord.ui.player.nowPlayingLayoutLabel
 import com.music.bitchord.ui.player.VinylAppearanceEditor
-import com.music.bitchord.ui.player.CassetteAppearanceEditor
+import com.music.bitchord.ui.player.TapeDeckAppearanceEditor
 import com.music.bitchord.ui.player.fullBleedArtworkAvailable
 import com.music.bitchord.data.AppDiagnostics
 import kotlinx.coroutines.Dispatchers
@@ -479,19 +479,19 @@ fun SettingsChoicePage(
     val appMode by AppSettings.appMode.collectAsStateWithLifecycle()
     val localOnly = appMode == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY
     val landscapeWindow = windowWidth > windowHeight && windowWidth >= 560.dp
-    val fixedPage = choice == SettingsChoiceKind.VINYL_APPEARANCE || choice == SettingsChoiceKind.CASSETTE_APPEARANCE || (
+    val fixedPage = choice == SettingsChoiceKind.VINYL_APPEARANCE || choice == SettingsChoiceKind.TAPE_DECK_APPEARANCE || (
         landscapeWindow && choice in listOf(
             SettingsChoiceKind.NOW_PLAYING_LAYOUT,
             SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
             SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
             SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
-            SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS,
+            SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS,
         )
         )
     val pageScroll = rememberScrollState()
     // In landscape the tabs and mini player share one row, so a fixed page
     // reserves only that much instead of the scrolling pages' deeper clearance.
-    val pagePadding = if ((choice == SettingsChoiceKind.VINYL_APPEARANCE || choice == SettingsChoiceKind.CASSETTE_APPEARANCE) && !landscapeWindow) {
+    val pagePadding = if ((choice == SettingsChoiceKind.VINYL_APPEARANCE || choice == SettingsChoiceKind.TAPE_DECK_APPEARANCE) && !landscapeWindow) {
         val direction = LocalLayoutDirection.current
         PaddingValues(
             start = contentPadding.calculateStartPadding(direction),
@@ -614,7 +614,7 @@ fun SettingsChoicePage(
             SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
             SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
             SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
-            SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS -> NowPlayingLayoutChoiceSection(
+            SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS -> NowPlayingLayoutChoiceSection(
                 choice = choice,
                 fixedPage = fixedPage,
                 localOnly = localOnly,
@@ -635,7 +635,7 @@ fun SettingsChoicePage(
                     bottomContentPadding = bottomClearance,
                 )
             }
-            SettingsChoiceKind.CASSETTE_APPEARANCE -> CassetteAppearancePage(
+            SettingsChoiceKind.TAPE_DECK_APPEARANCE -> TapeDeckAppearancePage(
                 currentArtwork, windowHeight, if (landscapeWindow) 0.dp else contentPadding.calculateBottomPadding(),
             )
             SettingsChoiceKind.LYRICS_STYLE -> {
@@ -683,7 +683,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
     var defaultHide by rememberSaveable { mutableStateOf(AppSettings.hideVolumeBar.value) }
     var vinylHide by rememberSaveable { mutableStateOf(AppSettings.hideVinylVolumeBar.value) }
     var posterHide by rememberSaveable { mutableStateOf(AppSettings.hidePosterVolumeBar.value) }
-    var cassetteHide by rememberSaveable { mutableStateOf(AppSettings.hideCassetteVolumeBar.value) }
+    var tapeDeckHide by rememberSaveable { mutableStateOf(AppSettings.hideTapeDeckVolumeBar.value) }
     var fullBleed by rememberSaveable { mutableStateOf(AppSettings.fullBleedArtwork.value) }
     var theme by rememberSaveable { mutableStateOf(AppSettings.playerTheme.value) }
     var cellular by rememberSaveable { mutableStateOf(AppSettings.canvasOverCellular.value) }
@@ -698,7 +698,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
             NowPlayingLayout.DEFAULT -> defaultHide
             NowPlayingLayout.VINYL -> vinylHide
             NowPlayingLayout.POSTER -> posterHide
-            NowPlayingLayout.CASSETTE -> cassetteHide
+            NowPlayingLayout.TAPE_DECK -> tapeDeckHide
         }
     }
     NowPlayingLayoutPicker(
@@ -707,12 +707,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
             SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS -> NowPlayingLayout.DEFAULT
             SettingsChoiceKind.VINYL_LAYOUT_SETTINGS -> NowPlayingLayout.VINYL
             SettingsChoiceKind.POSTER_LAYOUT_SETTINGS -> NowPlayingLayout.POSTER
-            SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS -> NowPlayingLayout.CASSETTE
+            SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS -> NowPlayingLayout.TAPE_DECK
             else -> layout
         },
         onApply = {
             AppSettings.applyNowPlayingLayoutSettings(
-                it, defaultHide, vinylHide, posterHide, fullBleed, theme, cellular, autoHide, cassetteHide,
+                it, defaultHide, vinylHide, posterHide, fullBleed, theme, cellular, autoHide, tapeDeckHide,
             )
             onChosen()
         },
@@ -734,8 +734,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                         onClick = { onOpenChoice(SettingsChoiceKind.VINYL_APPEARANCE) },
                     )
                 }
-                if (skin == NowPlayingLayout.CASSETTE) {
-                    CassetteAppearanceRow { onOpenChoice(SettingsChoiceKind.CASSETTE_APPEARANCE) }
+                if (skin == NowPlayingLayout.TAPE_DECK) {
+                    TapeDeckAppearanceRow { onOpenChoice(SettingsChoiceKind.TAPE_DECK_APPEARANCE) }
                 }
                 val volumeHidden = hideVolume(skin)
                 val setVolumeHidden: (Boolean) -> Unit = { hidden ->
@@ -743,7 +743,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                         NowPlayingLayout.DEFAULT -> defaultHide = hidden
                         NowPlayingLayout.VINYL -> vinylHide = hidden
                         NowPlayingLayout.POSTER -> posterHide = hidden
-                        NowPlayingLayout.CASSETTE -> cassetteHide = hidden
+                        NowPlayingLayout.TAPE_DECK -> tapeDeckHide = hidden
                     }
                 }
                 SettingsRow(
@@ -761,7 +761,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                         onClick = { AppSettings.setVinylLandscapeFullDisc(!vinylLandscapeFullDisc) },
                     )
                 }
-                if (skin == NowPlayingLayout.CASSETTE) CassetteWholeReelsRow()
+                if (skin == NowPlayingLayout.TAPE_DECK) TapeDeckWholeReelsRow()
                 if (skin == NowPlayingLayout.POSTER) {
                     SettingsRow(
                         icon = SfIcons.GraphicEq,
@@ -855,54 +855,54 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
     )
 }
 
-/** Cassette layout options: opens the Cassette appearance page. */
+/** Tape Deck layout options: opens the Tape Deck appearance page. */
 @Composable
-private fun CassetteAppearanceRow(onOpen: () -> Unit) {
+private fun TapeDeckAppearanceRow(onOpen: () -> Unit) {
     SettingsRow(
         icon = SfIcons.Appearance,
-        title = stringResource(R.string.cassette_appearance),
+        title = stringResource(R.string.tape_deck_appearance),
         trailing = { Chevron() },
         onClick = onOpen,
     )
 }
 
 /**
- * Cassette layout options for landscape: whole reels instead of cropped by the screen edges and, with
+ * Tape Deck layout options for landscape: whole reels instead of cropped by the screen edges and, with
  * whole reels, whether they sit level with each other instead of staggered. Portrait always keeps the
  * original cropped reels.
  */
 @Composable
-private fun CassetteWholeReelsRow() {
-    val whole by AppSettings.cassetteWholeReels.collectAsStateWithLifecycle()
-    val level by AppSettings.cassetteReelsLevel.collectAsStateWithLifecycle()
+private fun TapeDeckWholeReelsRow() {
+    val whole by AppSettings.tapeDeckWholeReels.collectAsStateWithLifecycle()
+    val level by AppSettings.tapeDeckReelsLevel.collectAsStateWithLifecycle()
     SettingsRow(
         icon = SfIcons.Album,
-        title = stringResource(R.string.cassette_whole_reels),
-        subtitle = stringResource(R.string.cassette_whole_reels_subtitle),
-        trailing = { IosSwitch(checked = whole, onCheckedChange = AppSettings::setCassetteWholeReels) },
-        onClick = { AppSettings.setCassetteWholeReels(!whole) },
+        title = stringResource(R.string.tape_deck_whole_reels),
+        subtitle = stringResource(R.string.tape_deck_whole_reels_subtitle),
+        trailing = { IosSwitch(checked = whole, onCheckedChange = AppSettings::setTapeDeckWholeReels) },
+        onClick = { AppSettings.setTapeDeckWholeReels(!whole) },
     )
     if (whole) {
         SettingsRow(
             icon = SfIcons.Album,
-            title = stringResource(R.string.cassette_reels_level),
-            subtitle = stringResource(R.string.cassette_reels_level_subtitle),
-            trailing = { IosSwitch(checked = level, onCheckedChange = AppSettings::setCassetteReelsLevel) },
-            onClick = { AppSettings.setCassetteReelsLevel(!level) },
+            title = stringResource(R.string.tape_deck_reels_level),
+            subtitle = stringResource(R.string.tape_deck_reels_level_subtitle),
+            trailing = { IosSwitch(checked = level, onCheckedChange = AppSettings::setTapeDeckReelsLevel) },
+            onClick = { AppSettings.setTapeDeckReelsLevel(!level) },
         )
     }
 }
 
-/** The Cassette appearance page, laid out as the Vinyl one is. */
+/** The Tape Deck appearance page, laid out as the Vinyl one is. */
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.CassetteAppearancePage(
+private fun androidx.compose.foundation.layout.ColumnScope.TapeDeckAppearancePage(
     artwork: String?,
     windowHeight: androidx.compose.ui.unit.Dp,
     bottomClearance: androidx.compose.ui.unit.Dp,
 ) {
-    val appearance by AppSettings.cassetteAppearance.collectAsStateWithLifecycle()
-    CassetteAppearanceEditor(
-        appearance, AppSettings::setCassetteAppearance, artwork,
+    val appearance by AppSettings.tapeDeckAppearance.collectAsStateWithLifecycle()
+    TapeDeckAppearanceEditor(
+        appearance, AppSettings::setTapeDeckAppearance, artwork,
         Modifier.fillMaxWidth().weight(1f).padding(horizontal = ROW_INSET),
         availableHeight = windowHeight,
         bottomContentPadding = bottomClearance,

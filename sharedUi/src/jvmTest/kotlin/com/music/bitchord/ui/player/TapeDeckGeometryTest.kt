@@ -4,7 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.settings.CassetteAppearance
+import com.music.bitchord.data.settings.TapeDeckAppearance
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.ReelColorMode
 import com.music.bitchord.data.settings.ReelCover
@@ -19,7 +19,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-class CassetteGeometryTest {
+class TapeDeckGeometryTest {
 
     @Test
     fun supplyReelUnwindsOntoTheTakeUpReel() {
@@ -180,13 +180,13 @@ class CassetteGeometryTest {
 
     @Test
     fun everyFinishAndTapeHasItsOwnLook() {
-        val looks = ReelFinish.entries.map { reelColors(CassetteAppearance(finish = it), Color.Red).mid }
+        val looks = ReelFinish.entries.map { reelColors(TapeDeckAppearance(finish = it), Color.Red).mid }
         assertEquals(looks.size, looks.distinct().size)
-        val brown = reelColors(CassetteAppearance(tape = TapeColor.BROWN), Color.Red).tapeMid
-        val black = reelColors(CassetteAppearance(tape = TapeColor.BLACK), Color.Red).tapeMid
+        val brown = reelColors(TapeDeckAppearance(tape = TapeColor.BROWN), Color.Red).tapeMid
+        val black = reelColors(TapeDeckAppearance(tape = TapeColor.BLACK), Color.Red).tapeMid
         assertTrue(brown != black)
-        val natural = reelColors(CassetteAppearance(), Color.Red).mid
-        val album = reelColors(CassetteAppearance(colorMode = ReelColorMode.ALBUM), Color.Red).mid
+        val natural = reelColors(TapeDeckAppearance(), Color.Red).mid
+        val album = reelColors(TapeDeckAppearance(colorMode = ReelColorMode.ALBUM), Color.Red).mid
         assertTrue("Album colour tints the reels", natural != album)
     }
 
@@ -256,7 +256,7 @@ class CassetteGeometryTest {
     @Test
     fun bigCoversFillTheReelButLeaveItsRim() {
         val g = ReelsGeometry(Size(393f, 851f), maxBottom = 560f)
-        assertEquals("The default is still the centre", ReelCover.CENTER, CassetteAppearance().cover)
+        assertEquals("The default is still the centre", ReelCover.CENTER, TapeDeckAppearance().cover)
         assertEquals(g.hubRadius, g.coverRadius(ReelCover.CENTER), 0f)
         for (cover in listOf(ReelCover.WHOLE_REEL, ReelCover.FULL)) {
             assertTrue("Covers a full pack of tape", g.coverRadius(cover) > g.supplyPack(0f))
@@ -269,8 +269,8 @@ class CassetteGeometryTest {
         fun Color.brightness() = 0.299f * red + 0.587f * green + 0.114f * blue
         val tint = Color(0xFF8A2F55)
         for (finish in ReelFinish.entries) {
-            val plain = reelColors(CassetteAppearance(finish = finish), tint)
-            val dyed = reelColors(CassetteAppearance(finish = finish, colorMode = ReelColorMode.ALBUM), tint)
+            val plain = reelColors(TapeDeckAppearance(finish = finish), tint)
+            val dyed = reelColors(TapeDeckAppearance(finish = finish, colorMode = ReelColorMode.ALBUM), tint)
             assertTrue("$finish takes the colour", dyed.mid != plain.mid)
             assertEquals("$finish keeps its sheen", plain.mid.alpha, dyed.mid.alpha, 0.01f)
             assertTrue("$finish keeps its light and shade", dyed.light.brightness() > dyed.mid.brightness() && dyed.mid.brightness() > dyed.dark.brightness())
@@ -281,23 +281,23 @@ class CassetteGeometryTest {
 
     @Test
     fun buttonsKeepTheOldInkUntilTheTitleSwaps() {
-        val deck = CassetteReloadBackdrop
+        val deck = TapeDeckReloadBackdrop
         val old = Song(videoId = "old", title = "Old", artist = "A", thumbnailUrl = null)
         val new = Song(videoId = "new", title = "New", artist = "B", thumbnailUrl = null)
         deck.reelsShown()
         try {
             deck.seat("old", old)
-            assertEquals(Color.Red, deck.accent(Color.Red, "old", cassette = true))
-            assertEquals("Held while the new song loads", Color.Red, deck.accent(Color.Blue, "new", cassette = true))
+            assertEquals(Color.Red, deck.accent(Color.Red, "old", tapeDeck = true))
+            assertEquals("Held while the new song loads", Color.Red, deck.accent(Color.Blue, "new", tapeDeck = true))
             deck.begin()
             deck.update(0.2f, 0f)
-            assertEquals("Held while the old reels are there", Color.Red, deck.accent(Color.Blue, "new", cassette = true))
+            assertEquals("Held while the old reels are there", Color.Red, deck.accent(Color.Blue, "new", tapeDeck = true))
             deck.update(0.5f, 0.5f)
-            assertEquals("Changed with the title", Color.Blue, deck.accent(Color.Blue, "new", cassette = true))
+            assertEquals("Changed with the title", Color.Blue, deck.accent(Color.Blue, "new", tapeDeck = true))
             deck.seat("new", new)
             deck.end()
-            assertEquals(Color.Blue, deck.accent(Color.Blue, "new", cassette = true))
-            assertEquals("Other layouts never wait", Color.Green, deck.accent(Color.Green, "third", cassette = false))
+            assertEquals(Color.Blue, deck.accent(Color.Blue, "new", tapeDeck = true))
+            assertEquals("Other layouts never wait", Color.Green, deck.accent(Color.Green, "third", tapeDeck = false))
         } finally {
             deck.end()
             deck.reelsHidden()
@@ -344,8 +344,8 @@ class CassetteGeometryTest {
 
     @Test
     fun theReelsOnlyTurnWhileTheSongIsHeard() {
-        assertTrue(deckTurns(NowPlayingLayout.CASSETTE, wantsPlayback = true, isPlaying = true))
-        assertFalse("Buffering, or past the last song", deckTurns(NowPlayingLayout.CASSETTE, wantsPlayback = true, isPlaying = false))
+        assertTrue(deckTurns(NowPlayingLayout.TAPE_DECK, wantsPlayback = true, isPlaying = true))
+        assertFalse("Buffering, or past the last song", deckTurns(NowPlayingLayout.TAPE_DECK, wantsPlayback = true, isPlaying = false))
         assertTrue("A record keeps turning", deckTurns(NowPlayingLayout.VINYL, wantsPlayback = true, isPlaying = false))
     }
 
@@ -381,27 +381,27 @@ class CassetteGeometryTest {
 
     @Test
     fun aSupersededReloadCannotDismissTheNewSong() {
-        val deck = CassetteReloadBackdrop
-        val a = Song(videoId = "cassette-a", title = "A", artist = "A", thumbnailUrl = null)
-        val b = Song(videoId = "cassette-b", title = "B", artist = "B", thumbnailUrl = null)
-        val c = Song(videoId = "cassette-c", title = "C", artist = "C", thumbnailUrl = null)
+        val deck = TapeDeckReloadBackdrop
+        val a = Song(videoId = "tape-deck-a", title = "A", artist = "A", thumbnailUrl = null)
+        val b = Song(videoId = "tape-deck-b", title = "B", artist = "B", thumbnailUrl = null)
+        val c = Song(videoId = "tape-deck-c", title = "C", artist = "C", thumbnailUrl = null)
         deck.reelsShown()
         try {
             deck.seat(a.swipeIdentity, a)
             val tokenB = deck.begin(b.swipeIdentity)
             deck.update(0.39f, 0f, tokenB)
-            assertEquals(a, deck.captionSong(b, cassette = true))
+            assertEquals(a, deck.captionSong(b, tapeDeck = true))
             deck.update(0.41f, 0f, tokenB)
-            assertEquals(b, deck.captionSong(b, cassette = true))
+            assertEquals(b, deck.captionSong(b, tapeDeck = true))
             deck.seat(b.swipeIdentity, b)
 
             val tokenC = deck.begin(c.swipeIdentity)
             deck.end(tokenB)
             deck.update(1f, 1f, tokenB)
-            assertEquals("The promoted song stays on deck during a second skip", b, deck.captionSong(c, cassette = true))
-            assertEquals(0f, deck.lineAlpha(c.swipeIdentity, cassette = true), 0f)
+            assertEquals("The promoted song stays on deck during a second skip", b, deck.captionSong(c, tapeDeck = true))
+            assertEquals(0f, deck.lineAlpha(c.swipeIdentity, tapeDeck = true), 0f)
             deck.update(0.41f, 0f, tokenC)
-            assertEquals(c, deck.captionSong(c, cassette = true))
+            assertEquals(c, deck.captionSong(c, tapeDeck = true))
             deck.seat(c.swipeIdentity, c)
             deck.end(tokenC)
         } finally {
@@ -455,7 +455,7 @@ class CassetteGeometryTest {
 
     @Test
     fun aSecondSkipKeepsTheColourTitleAndButtonsOnScreen() {
-        val deck = CassetteReloadBackdrop
+        val deck = TapeDeckReloadBackdrop
         val a = Song(videoId = "skip-a", title = "A", artist = "A", thumbnailUrl = null)
         val b = Song(videoId = "skip-b", title = "B", artist = "B", thumbnailUrl = null)
         val c = Song(videoId = "skip-c", title = "C", artist = "C", thumbnailUrl = null)
@@ -469,27 +469,27 @@ class CassetteGeometryTest {
                 deck.aim(Color.Green, b.swipeIdentity)
                 deck.update(cut, ReloadBeats(cut).into, tokenB)
                 val tone = deck.displayedTone()
-                val alpha = deck.captionAlpha(b.swipeIdentity, cassette = true)
+                val alpha = deck.captionAlpha(b.swipeIdentity, tapeDeck = true)
                 // C is drawn once before B's reload is cancelled, and cancelled before C's begins.
                 deck.aim(Color.Blue, c.swipeIdentity)
                 assertEquals(tone, deck.displayedTone())
                 deck.cancel(tokenB)
                 assertEquals("Colour held at $cut", tone, deck.displayedTone())
-                assertEquals(alpha, deck.captionAlpha(c.swipeIdentity, cassette = true), 1e-4f)
+                assertEquals(alpha, deck.captionAlpha(c.swipeIdentity, tapeDeck = true), 1e-4f)
                 val tokenC = deck.begin(c.swipeIdentity, cut)
                 deck.aim(Color.Blue, c.swipeIdentity)
                 deck.update(cut, ReloadBeats(cut).into, tokenC)
                 assertEquals("Colour carried on at $cut", tone, deck.displayedTone())
-                assertEquals(alpha, deck.captionAlpha(c.swipeIdentity, cassette = true), 1e-4f)
-                assertEquals(a, deck.captionSong(c, cassette = true))
-                assertTrue("The buttons wait for C's title", deck.captionHeld(c.swipeIdentity, cassette = true))
+                assertEquals(alpha, deck.captionAlpha(c.swipeIdentity, tapeDeck = true), 1e-4f)
+                assertEquals(a, deck.captionSong(c, tapeDeck = true))
+                assertTrue("The buttons wait for C's title", deck.captionHeld(c.swipeIdentity, tapeDeck = true))
                 deck.update(0.41f, 0.7f, tokenC)
-                assertFalse(deck.captionHeld(c.swipeIdentity, cassette = true))
+                assertFalse(deck.captionHeld(c.swipeIdentity, tapeDeck = true))
                 deck.seat(c.swipeIdentity, c)
                 deck.update(1f, 1f, tokenC)
                 deck.end(tokenC)
                 assertEquals(Color.Blue, deck.displayedTone())
-                assertEquals(1f, deck.captionAlpha(c.swipeIdentity, cassette = true), 0f)
+                assertEquals(1f, deck.captionAlpha(c.swipeIdentity, tapeDeck = true), 0f)
             }
 
             // Interrupted after B's title came in: B's title is held, at the opacity it had reached.
@@ -497,15 +497,15 @@ class CassetteGeometryTest {
             val tokenB = deck.begin(b.swipeIdentity)
             deck.update(0.55f, 0.9f, tokenB)
             deck.seat(b.swipeIdentity, b)
-            val alpha = deck.captionAlpha(b.swipeIdentity, cassette = true)
+            val alpha = deck.captionAlpha(b.swipeIdentity, tapeDeck = true)
             assertTrue(alpha in 0.1f..0.9f)
-            assertEquals("C never shows under B's alpha", b, deck.captionSong(c, cassette = true))
+            assertEquals("C never shows under B's alpha", b, deck.captionSong(c, tapeDeck = true))
             deck.cancel(tokenB)
             val tokenC = deck.begin(c.swipeIdentity)
-            assertEquals(alpha, deck.captionAlpha(c.swipeIdentity, cassette = true), 1e-4f)
-            assertEquals(b, deck.captionSong(c, cassette = true))
+            assertEquals(alpha, deck.captionAlpha(c.swipeIdentity, tapeDeck = true), 1e-4f)
+            assertEquals(b, deck.captionSong(c, tapeDeck = true))
             deck.end(tokenC)
-            assertFalse("Other layouts never wait", deck.captionHeld(c.swipeIdentity, cassette = false))
+            assertFalse("Other layouts never wait", deck.captionHeld(c.swipeIdentity, tapeDeck = false))
         } finally {
             deck.end()
             deck.reelsHidden()
