@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.AppIcon
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.wear.WatchInstaller
 import android.content.Context
@@ -22,6 +23,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -44,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -141,6 +144,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
 import kotlin.math.abs
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -639,6 +643,92 @@ internal fun SettingsAppearanceSection(
                             },
                             onClick = { AppSettings.setAutoRomanizeLyrics(!autoRomanizeLyrics) },
                         )
+                    }
+                }
+                val appIconTitle = stringResource(R.string.app_icon)
+                row(appIconTitle, "icon", "launcher", "logo") {
+                    val context = LocalContext.current
+                    var selectedIcon by remember { mutableStateOf(AppIcon.current(context)) }
+                    SettingsRow(icon = SfIcons.Apps, title = appIconTitle)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        AppIcon.entries.forEach { option ->
+                            val selected = option == selectedIcon
+                            Column(
+                                modifier = Modifier
+                                    .width(84.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .then(
+                                        if (selected) {
+                                            Modifier
+                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                                .border(
+                                                    1.5.dp,
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                                    RoundedCornerShape(16.dp),
+                                                )
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .clickable {
+                                        if (selectedIcon != option) {
+                                            selectedIcon = option
+                                            AppIcon.apply(context, option)
+                                        }
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                // A glass/neon foreground holds the finished icon in its own shape on the
+                                // central 72 of 108 dp: drawing natively at 96 dp inside a clipped 64 dp box
+                                // keeps full bitmap sharpness without downscaling then stretching 1.5x.
+                                val preview = option.previewRes
+                                if (preview == null) {
+                                    AndroidView(
+                                        factory = { ctx ->
+                                            android.widget.ImageView(ctx).apply {
+                                                setImageResource(option.iconRes)
+                                            }
+                                        },
+                                        update = { it.setImageResource(option.iconRes) },
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .clip(RoundedCornerShape(18.dp)),
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .clipToBounds(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Image(
+                                            painter = painterResource(preview),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.requiredSize(96.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = stringResource(option.labelRes),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
