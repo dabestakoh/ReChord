@@ -433,7 +433,7 @@ internal fun SettingsAppearanceSection(
                     }
                 }
                 val layoutTitle = stringResource(R.string.now_playing_layout)
-                row(layoutTitle, "player", "skin", "vinyl", "poster", "default") {
+                row(layoutTitle, "player", "skin", "vinyl", "poster", "cassette", "tape", "reel", "default") {
                     SettingsRow(
                         icon = SfIcons.Appearance,
                         title = layoutTitle,
@@ -496,20 +496,7 @@ internal fun SettingsAppearanceSection(
                             onClick = { onOpenChoice(SettingsChoiceKind.POSTER_LAYOUT_SETTINGS) },
                         )
                     }
-                    for ((title, page) in listOf(
-                        stringResource(R.string.cassette_appearance) to SettingsChoiceKind.CASSETTE_APPEARANCE,
-                        stringResource(R.string.cassette_whole_reels) to SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS,
-                        stringResource(R.string.cassette_reels_level) to SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS,
-                    )) {
-                        row(title, "cassette", "tape", "reel", "reels", "finish", "whole", "cover") {
-                            SettingsRow(
-                                icon = SfIcons.Appearance,
-                                title = title,
-                                subtitle = nowPlayingLayoutLabel(NowPlayingLayout.CASSETTE),
-                                onClick = { onOpenChoice(page) },
-                            )
-                        }
-                    }
+                    CassetteSearchRows(onOpenChoice)
                     val posterInteractiveLyricsTitle = stringResource(R.string.poster_interactive_lyrics)
                     row(posterInteractiveLyricsTitle, "poster", "interactive", "lyrics", "animated", "spotlight") {
                         SettingsRow(
@@ -748,6 +735,28 @@ internal fun SettingsAppearanceSection(
                 }
             }
 
+    }
+}
+
+@Composable
+private fun SettingsGroupScope.CassetteSearchRows(onOpenChoice: (SettingsChoiceKind) -> Unit) {
+    val wholeReels by AppSettings.cassetteWholeReels.collectAsStateWithLifecycle()
+    val items = buildList {
+        add(stringResource(R.string.cassette_appearance) to SettingsChoiceKind.CASSETTE_APPEARANCE)
+        add(stringResource(R.string.cassette_whole_reels) to SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS)
+        if (wholeReels) {
+            add(stringResource(R.string.cassette_reels_level) to SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS)
+        }
+    }
+    for ((title, page) in items) {
+        row(title, "cassette", "tape", "reel", "reels", "finish", "whole", "cover") {
+            SettingsRow(
+                icon = SfIcons.Appearance,
+                title = title,
+                subtitle = nowPlayingLayoutLabel(NowPlayingLayout.CASSETTE),
+                onClick = { onOpenChoice(page) },
+            )
+        }
     }
 }
 

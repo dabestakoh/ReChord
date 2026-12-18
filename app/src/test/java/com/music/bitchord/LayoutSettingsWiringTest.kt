@@ -95,4 +95,65 @@ class LayoutSettingsWiringTest {
             AppSettings.canvasOverCellular.value = prevCellular
         }
     }
+
+    @Test
+    fun `cassette volume preference persists independently of vinyl`() {
+        val prefsField = AppSettings::class.java.getDeclaredField("prefs").apply { isAccessible = true }
+        val previousPrefs = runCatching { prefsField.get(AppSettings) }.getOrNull()
+        val previousCassette = AppSettings.hideCassetteVolumeBar.value
+        val previousVinyl = AppSettings.hideVinylVolumeBar.value
+        val previousLayout = AppSettings.nowPlayingLayout.value
+        val previousDefault = AppSettings.hideVolumeBar.value
+        val previousPoster = AppSettings.hidePosterVolumeBar.value
+        val previousFullBleed = AppSettings.fullBleedArtwork.value
+        val previousTheme = AppSettings.playerTheme.value
+        val previousCellular = AppSettings.canvasOverCellular.value
+        val previousAutoHide = AppSettings.spotifyCanvasAutoHide.value
+        val previousEffectiveAutoHide = AppSettings.effectiveSpotifyCanvasAutoHide.value
+        val prefs = MemoryPrefs()
+        try {
+            prefsField.set(AppSettings, prefs)
+            AppSettings.applyNowPlayingLayoutSettings(
+                layout = NowPlayingLayout.CASSETTE,
+                defaultHideVolume = false,
+                vinylHideVolume = false,
+                posterHideVolume = false,
+                fullBleed = false,
+                theme = PlayerTheme.DEFAULT,
+                coverOverCellular = false,
+                canvasAutoHide = false,
+                cassetteHideVolume = true,
+            )
+            assertTrue(AppSettings.hideCassetteVolumeBar.value)
+            assertFalse(AppSettings.hideVinylVolumeBar.value)
+            assertTrue(prefs.getBoolean("hide_cassette_volume_bar", false))
+            assertFalse(prefs.getBoolean("hide_vinyl_volume_bar", true))
+
+            AppSettings.applyNowPlayingLayoutSettings(
+                layout = NowPlayingLayout.VINYL,
+                defaultHideVolume = false,
+                vinylHideVolume = true,
+                posterHideVolume = false,
+                fullBleed = false,
+                theme = PlayerTheme.DEFAULT,
+                coverOverCellular = false,
+                canvasAutoHide = false,
+            )
+            assertTrue(AppSettings.hideCassetteVolumeBar.value)
+            assertTrue(AppSettings.hideVinylVolumeBar.value)
+            assertTrue(prefs.getBoolean("hide_cassette_volume_bar", false))
+        } finally {
+            if (previousPrefs != null) prefsField.set(AppSettings, previousPrefs)
+            AppSettings.hideCassetteVolumeBar.value = previousCassette
+            AppSettings.hideVinylVolumeBar.value = previousVinyl
+            AppSettings.nowPlayingLayout.value = previousLayout
+            AppSettings.hideVolumeBar.value = previousDefault
+            AppSettings.hidePosterVolumeBar.value = previousPoster
+            AppSettings.fullBleedArtwork.value = previousFullBleed
+            AppSettings.playerTheme.value = previousTheme
+            AppSettings.canvasOverCellular.value = previousCellular
+            AppSettings.spotifyCanvasAutoHide.value = previousAutoHide
+            AppSettings.effectiveSpotifyCanvasAutoHide.value = previousEffectiveAutoHide
+        }
+    }
 }

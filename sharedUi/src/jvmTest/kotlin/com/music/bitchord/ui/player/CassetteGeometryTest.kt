@@ -16,6 +16,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 class CassetteGeometryTest {
 
@@ -70,6 +72,17 @@ class CassetteGeometryTest {
     }
 
     @Test
+    fun shortPortraitStageKeepsReelsAboveCredits() {
+        val bottom = 180f
+        val g = ReelsGeometry(Size(360f, 360f), maxBottom = bottom)
+        for (center in listOf(g.supply, g.takeUp)) {
+            assertTrue(center.y - g.radius >= 0f)
+            assertTrue(center.y + g.radius <= bottom)
+        }
+        assertTrue((g.takeUp - g.supply).getDistance() >= g.radius * 2f)
+    }
+
+    @Test
     fun wholeReelsApplyOnlyInLandscape() {
         val portrait = ReelsGeometry(Size(393f, 851f), maxBottom = 560f, wholeReels = true, levelReels = true)
         assertEquals(ReelLayout.PORTRAIT, portrait.layout)
@@ -82,7 +95,7 @@ class CassetteGeometryTest {
 
     @Test
     fun wholeLandscapeReelsFitTheirStage() {
-        for (stage in listOf(Size(900f, 520f), Size(714f, 640f), Size(340f, 170f), Size(600f, 360f))) {
+        for (stage in listOf(Size(900f, 520f), Size(714f, 640f), Size(340f, 170f), Size(600f, 360f), Size(230f, 336f), Size(252f, 360f), Size(270f, 360f), Size(288f, 360f))) {
             for (level in listOf(false, true)) {
                 val g = ReelsGeometry(stage, landscape = true, wholeReels = true, levelReels = level)
                 assertTrue("Clear gap between the reels", (g.takeUp - g.supply).getDistance() >= g.radius * 2.3f)
@@ -97,7 +110,7 @@ class CassetteGeometryTest {
 
     @Test
     fun landscapeTransportClearsTheReelsAndStaysOnStage() {
-        for (stage in listOf(Size(900f, 520f), Size(714f, 640f), Size(600f, 360f))) {
+        for (stage in listOf(Size(900f, 520f), Size(714f, 640f), Size(600f, 360f), Size(230f, 336f), Size(252f, 360f), Size(270f, 360f), Size(288f, 360f))) {
             for ((whole, level) in listOf(false to false, true to false, true to true)) {
                 val g = ReelsGeometry(stage, landscape = true, wholeReels = whole, levelReels = level)
                 assertTrue(g.hasTransport)
@@ -118,7 +131,7 @@ class CassetteGeometryTest {
     fun headPadShieldAndSensorFitOnTheTapesRun() {
         val layouts = listOf(Size(393f, 851f) to 560f, Size(360f, 640f) to 380f, Size(393f, 851f) to null)
             .map { (size, bottom) -> size to ReelsGeometry(size, maxBottom = bottom) } +
-            listOf(Size(900f, 520f), Size(714f, 640f), Size(600f, 360f)).flatMap { stage ->
+            listOf(Size(900f, 520f), Size(714f, 640f), Size(600f, 360f), Size(230f, 336f), Size(252f, 360f), Size(270f, 360f), Size(288f, 360f)).flatMap { stage ->
                 listOf(false to false, true to false, true to true).map { (whole, level) ->
                     stage to ReelsGeometry(stage, landscape = true, wholeReels = whole, levelReels = level)
                 }
@@ -157,7 +170,7 @@ class CassetteGeometryTest {
 
     @Test
     fun croppedLandscapeReelsStayOutOfTheControls() {
-        for (stage in listOf(Size(714f, 640f), Size(600f, 360f), Size(900f, 420f))) {
+        for (stage in listOf(Size(714f, 640f), Size(600f, 360f), Size(900f, 420f), Size(230f, 336f), Size(252f, 360f), Size(270f, 360f), Size(288f, 360f))) {
             val g = ReelsGeometry(stage, landscape = true)
             assertTrue("Reels must not overlap", (g.takeUp - g.supply).getDistance() >= g.radius * 2f)
             assertTrue("Supply reel runs off the left edge", g.supply.x - g.radius < 0f)
@@ -340,5 +353,69 @@ class CassetteGeometryTest {
     fun turningTakesTheShortWayRound() {
         assertEquals(20f, shortestTurn(170f, -170f), 0.001f)
         assertEquals(-20f, shortestTurn(-170f, 170f), 0.001f)
+    }
+
+    @Test
+    fun reelScrubAccumulatesMultipleTurnsAndReversesAtTheStops() {
+        val center = Offset(100f, 100f)
+        fun point(degrees: Int): Offset {
+            val angle = Math.toRadians(degrees.toDouble())
+            return center + Offset(cos(angle).toFloat(), sin(angle).toFloat()) * 40f
+        }
+        val scrub = ReelScrubState()
+        scrub.start(center, point(0), 0.5f)
+        var previous = scrub.progress
+        for (degrees in 1..720 step 30) {
+            val current = scrub.update(point(-degrees))
+            assertTrue("Clockwise turns never seek backward at a wrap", current >= previous)
+            previous = current
+        }
+        assertEquals(1f, scrub.progress, 0.0001f)
+        val reverse = scrub.update(point(-690))
+        assertTrue("Reversal works immediately at the end", reverse < 1f)
+
+        scrub.start(center, point(0), 0f)
+        assertEquals(0f, scrub.update(point(30)), 0.0001f)
+        assertTrue("Reversal works immediately at the start", scrub.update(point(0)) > 0f)
+    }
+
+    @Test
+    fun aSupersededReloadCannotDismissTheNewSong() {
+        val deck = CassetteReloadBackdrop
+        val a = Song(videoId = "cassette-a", title = "A", artist = "A", thumbnailUrl = null)
+        val b = Song(videoId = "cassette-b", title = "B", artist = "B", thumbnailUrl = null)
+        val c = Song(videoId = "cassette-c", title = "C", artist = "C", thumbnailUrl = null)
+        deck.reelsShown()
+        try {
+            deck.seat(a.swipeIdentity, a)
+            val tokenB = deck.begin(b.swipeIdentity)
+            deck.update(0.39f, 0f, tokenB)
+            assertEquals(a, deck.captionSong(b, cassette = true))
+            deck.update(0.41f, 0f, tokenB)
+            assertEquals(b, deck.captionSong(b, cassette = true))
+            deck.seat(b.swipeIdentity, b)
+
+            val tokenC = deck.begin(c.swipeIdentity)
+            deck.end(tokenB)
+            deck.update(1f, 1f, tokenB)
+            assertEquals("The promoted song stays on deck during a second skip", b, deck.captionSong(c, cassette = true))
+            assertEquals(0f, deck.lineAlpha(c.swipeIdentity, cassette = true), 0f)
+            deck.update(0.41f, 0f, tokenC)
+            assertEquals(c, deck.captionSong(c, cassette = true))
+            deck.seat(c.swipeIdentity, c)
+            deck.end(tokenC)
+        } finally {
+            deck.end()
+            deck.reelsHidden()
+        }
+    }
+
+    @Test
+    fun zeroSizedStageHasFiniteGeometry() {
+        val g = ReelsGeometry(Size.Zero, landscape = true)
+        assertEquals(0f, g.radius, 0f)
+        assertTrue(g.tapeLength.isFinite())
+        assertTrue(g.run.from.x.isFinite() && g.run.to.y.isFinite())
+        assertNull(g.reelAt(Offset.Zero, 0f))
     }
 }

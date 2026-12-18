@@ -380,7 +380,9 @@ private class AlternateNowPlayingArgs(
     val video: (@Composable () -> Unit)?,
     val videoAspect: Float,
     val artPx: Int,
-)
+) {
+    val liveCassette: Boolean get() = layout == NowPlayingLayout.CASSETTE && !preview
+}
 
 @Composable
 private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(args) {
@@ -396,7 +398,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
     val swipe = rememberAlternateTrackSwipe(
         song, previousSong, nextSong,
         // Cassette's reels stay in view beside the landscape queue and lyrics, so they reload there too.
-        (pane == PlayerPane.Main || layout == NowPlayingLayout.CASSETTE) && !reduceAnimation, record = vinyl,
+        (pane == PlayerPane.Main || (landscape && layout == NowPlayingLayout.CASSETTE)) && !reduceAnimation, record = vinyl,
     )
     val prevArt = rememberRemoteArtworkUrl(previousSong)
     val nextArt = rememberRemoteArtworkUrl(nextSong)
@@ -531,7 +533,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
     )
     val textOpacity: () -> Float = {
         // Cassette's reels don't slide with a swipe, so its text follows the reel reload instead.
-        if (layout == NowPlayingLayout.CASSETTE) CassetteReloadBackdrop.captionAlpha(song.swipeIdentity, cassette = true)
+        if (liveCassette) CassetteReloadBackdrop.captionAlpha(song.swipeIdentity, cassette = true)
         else (1f - abs(swipe.artworkOffset(song)) * 3.5f).coerceIn(0f, 1f)
     }
     val tracks = remember(song, previousSong, nextSong) {
@@ -589,9 +591,9 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
             val previous = colors(if (prevColor == Color.Unspecified && !prevAnalysis.unavailable) currentTone else prevColor)
             val next = colors(if (nextColor == Color.Unspecified && !nextAnalysis.unavailable) currentTone else nextColor)
             onDrawBehind {
-                if (layout == NowPlayingLayout.CASSETTE) {
+                if (liveCassette) {
                     // The Cassette reload decides when the new song's colour comes in.
-                    with(CassetteReloadBackdrop) { draw(currentTone, song.swipeIdentity) { colors(it) } }
+                    with(CassetteReloadBackdrop) { draw(currentTone, song.swipeIdentity, current) { colors(it) } }
                     return@onDrawBehind
                 }
                 drawRect(current)
@@ -771,7 +773,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                     Modifier
                                         .width(leftWidth)
                                         .fillMaxHeight()
-                                        .then(if (videoActive) Modifier.clipToBounds() else Modifier)
+                                        .then(if (videoActive || layout == NowPlayingLayout.CASSETTE) Modifier.clipToBounds() else Modifier)
                                         .onGloballyPositioned { if (pane == PlayerPane.Main) onArtworkBand(it.boundsInRoot()) },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -829,7 +831,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                             { swipe.neighborDropElevation(song) }
                                                         },
                                                         cassette = if (layout == NowPlayingLayout.CASSETTE) track else null,
-                                                        cassetteCurrent = current,
+                                                        cassetteCurrent = current && !preview,
                                                     )
                                                 }
                                             }
@@ -944,7 +946,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                     .onGloballyPositioned { creditsTitleCoords = it }
                                                                     .graphicsLayer { alpha = textOpacity() },
                                                             ) {
-                                                                PlayerLayoutCredits(CassetteReloadBackdrop.captionSong(song, layout == NowPlayingLayout.CASSETTE), onOpenAlbum, onOpenArtist)
+                                                                PlayerLayoutCredits(CassetteReloadBackdrop.captionSong(song, liveCassette), onOpenAlbum, onOpenArtist)
                                                             }
                                                             if (playbackOrigin != null) {
                                                                 PlaybackOriginCaption(
@@ -986,7 +988,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                 Box(
                                                                     Modifier
                                                                         .fillMaxWidth()
-                                                                        .graphicsLayer { alpha = textOpacity() * CassetteReloadBackdrop.lineAlpha(song.swipeIdentity, layout == NowPlayingLayout.CASSETTE) },
+                                                                        .graphicsLayer { alpha = textOpacity() * CassetteReloadBackdrop.lineAlpha(song.swipeIdentity, liveCassette) },
                                                                     contentAlignment = Alignment.CenterStart,
                                                                 ) {
                                                                     if (active) key(song.swipeIdentity) { lyrics() }
@@ -1006,7 +1008,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                     .weight(1f)
                                                                     .clipToBounds()
                                                                     .graphicsLayer {
-                                                                        alpha = textOpacity() * CassetteReloadBackdrop.lineAlpha(song.swipeIdentity, layout == NowPlayingLayout.CASSETTE)
+                                                                        alpha = textOpacity() * CassetteReloadBackdrop.lineAlpha(song.swipeIdentity, liveCassette)
                                                                         val maxShift = if (narrowLandscape) 6.dp else 10.dp
                                                                         translationX = posterSidewaysSeekExpand * maxShift.toPx()
                                                                     },
@@ -1105,7 +1107,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                         { swipe.neighborDropElevation(song) }
                                                     },
                                                     cassette = if (layout == NowPlayingLayout.CASSETTE) track else null,
-                                                    cassetteCurrent = current,
+                                                    cassetteCurrent = current && !preview,
                                                 )
                                             }
                                         }
@@ -1323,7 +1325,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                             .fillMaxWidth()
                                                             .onGloballyPositioned { creditsTitleCoords = it },
                                                     ) {
-                                                        PlayerLayoutCredits(CassetteReloadBackdrop.captionSong(song, layout == NowPlayingLayout.CASSETTE), onOpenAlbum, onOpenArtist)
+                                                        PlayerLayoutCredits(CassetteReloadBackdrop.captionSong(song, liveCassette), onOpenAlbum, onOpenArtist)
                                                     }
                                                     Row(
                                                         Modifier.fillMaxWidth(),
@@ -1366,7 +1368,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                     alpha = if (pane == PlayerPane.Main) textOpacity() else 1f
                                                                 },
                                                         ) {
-                                                            PlayerLayoutCredits(CassetteReloadBackdrop.captionSong(song, layout == NowPlayingLayout.CASSETTE), onOpenAlbum, onOpenArtist)
+                                                            PlayerLayoutCredits(CassetteReloadBackdrop.captionSong(song, liveCassette), onOpenAlbum, onOpenArtist)
                                                         }
                                                         if (playbackOrigin != null && pane == PlayerPane.Main) {
                                                             PlaybackOriginCaption(
@@ -1377,7 +1379,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                             // Reserve the same placement for the credits across all three panes.
                                                             Box(
                                                                 Modifier.fillMaxWidth().height(32.dp).clipToBounds().graphicsLayer {
-                                                                    alpha = textOpacity() * CassetteReloadBackdrop.lineAlpha(song.swipeIdentity, layout == NowPlayingLayout.CASSETTE)
+                                                                    alpha = textOpacity() * CassetteReloadBackdrop.lineAlpha(song.swipeIdentity, liveCassette)
                                                                 },
                                                                 contentAlignment = Alignment.CenterStart,
                                                             ) {

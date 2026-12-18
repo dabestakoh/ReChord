@@ -197,17 +197,17 @@ fun CassetteAppearanceEditor(
         val bounded = maxHeight != Dp.Infinity
         val height = if (bounded) maxHeight else availableHeight ?: 520.dp
         val width = maxWidth
-        if (width >= 520.dp && width > height) {
+        if (width >= 440.dp && width > height) {
             // Wide landscape: the preview stays put on the left; only the options scroll.
             Row(Modifier.fillMaxWidth().height(height), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 showcase(Modifier.weight(0.44f).fillMaxHeight())
                 Column(Modifier.weight(0.56f).fillMaxHeight().verticalScroll(rememberScrollState())) {
-                    controls(((width * 0.56f) / 98.dp).toInt().coerceIn(3, 5))
+                    controls(((width * 0.56f) / 98.dp).toInt().coerceIn(2, 5))
                     if (bottomContentPadding > 0.dp) Spacer(Modifier.height(bottomContentPadding))
                 }
             }
         } else {
-            val previewHeight = minOf(200.dp, (height * 0.34f).coerceAtLeast(130.dp))
+            val previewHeight = minOf(200.dp, (height * 0.34f).coerceAtLeast(130.dp), (height - 110.dp).coerceAtLeast(0.dp))
             Column(Modifier.fillMaxWidth().height(height), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 showcase(Modifier.fillMaxWidth().height(previewHeight))
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {

@@ -8,8 +8,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -192,15 +193,43 @@ internal class ReelsGeometry(
     val radius: Float
     val supply: Offset
     val takeUp: Offset
+    val hubRadius: Float
+    /** Which way the supply reel sits from the take-up reel: 1 to the right (portrait), -1 to the left. */
+    val supplySide: Float
+    /** True when the tape runs through the landscape transport (rollers, head and capstan). */
+    val hasTransport: Boolean = layout != ReelLayout.PORTRAIT
+    /** Portrait's guide roller, which presses the tape in between the two outer [rollers]. */
+    val guide: Offset
+    val guideRadius: Float
+    /** The transport's guide rollers' radius. */
+    val rollerRadius: Float
+    val capstanRadius: Float
+    val pinchRadius: Float
+    /** What the head, pad, shield and sensor are measured in; smaller in portrait or compact stages. */
+    val partUnit: Float
+    /** The rollers where the tape turns: portrait's outer pair, or where it enters and leaves the level run. */
+    val rollers: List<Offset>
+    /** Where the tape passes between the capstan (on the reels' side) and the pinch roller. */
+    val capstanGap: Offset?
+    val capstan: Offset?
+    val pinch: Offset?
+    /** The straight run of tape the sensor and the head sit on. */
+    val run: DeckRun
+    /** Where the sensor and the head sit, as shares of [run]. */
+    val sensorAlong: Float = if (hasTransport) 0.26f else 0.2f
+    val headAlong: Float = 0.62f
+    /** The stops on the tape's path, from the supply reel to the take-up reel. */
+    val tapeNodes: List<TapeNode>
 
     init {
-        val w = size.width
-        val bottom = if (landscape) size.height
-        else (maxBottom?.takeIf { it > 0f } ?: (size.height * 0.62f)).coerceAtMost(size.height)
+        val w = size.width.coerceAtLeast(0f)
+        val h = size.height.coerceAtLeast(0f)
+        val bottom = if (landscape) h
+        else (maxBottom?.takeIf { it > 0f } ?: (h * 0.62f)).coerceAtMost(h)
         when (layout) {
             ReelLayout.LEVEL -> {
                 // Side by side with a clear gap; the transport runs underneath them.
-                val r = minOf(bottom * 0.33f, w * 0.195f)
+                val r = minOf(bottom * 0.33f, w * 0.195f).coerceAtLeast(0f)
                 radius = r
                 val y = bottom / 2f - r * 0.24f
                 supply = Offset(w / 2f - r * 1.24f, y)
@@ -209,7 +238,7 @@ internal class ReelsGeometry(
             ReelLayout.STAGGERED -> {
                 // Whole, on a gentle diagonal like the cropped look, with room for the transport below
                 // the supply reel.
-                val r = minOf(bottom * 0.29f, w * 0.225f)
+                val r = minOf(bottom * 0.29f, w * 0.225f).coerceAtLeast(0f)
                 radius = r
                 supply = Offset(w / 2f - r, bottom / 2f - r * 0.65f)
                 takeUp = Offset(w / 2f + r, bottom / 2f + r * 0.65f)
@@ -219,12 +248,12 @@ internal class ReelsGeometry(
                 // reel off the bottom, and neither past the stage's right edge into the controls.
                 val s = Offset(w * 0.18f, bottom * 0.30f)
                 val t = Offset(w * 0.62f, bottom * 0.72f)
-                radius = minOf((t - s).getDistance() / 2.04f, w - t.x - w * 0.02f)
+                radius = minOf((t - s).getDistance() / 2.04f, w - t.x - w * 0.02f).coerceAtLeast(0f)
                 supply = s
                 takeUp = t
             }
             ReelLayout.PORTRAIT -> {
-                var r = w * 0.40f
+                var r = minOf(w * 0.40f, bottom * 0.5f)
                 var s: Offset
                 var t: Offset
                 while (true) {
@@ -233,20 +262,106 @@ internal class ReelsGeometry(
                     if ((t - s).getDistance() >= r * 2.04f || r <= w * 0.18f) break
                     r *= 0.97f
                 }
-                radius = r
+                radius = r.coerceAtLeast(0f)
                 supply = s
                 takeUp = t
             }
         }
+        hubRadius = radius * REEL_HUB_FRACTION
+        supplySide = if (supply.x > takeUp.x) 1f else -1f
+
+        when (layout) {
+            ReelLayout.PORTRAIT -> {
+                partUnit = radius * 0.72f
+                rollerRadius = radius * 0.06f
+                guideRadius = radius * 0.055f
+                capstanRadius = 0f
+                pinchRadius = 0f
+                guide = beside(0f, 0.78f)
+                rollers = listOf(beside(-0.75f, 1.07f), beside(0.5f, 0.95f))
+                capstanGap = null
+                capstan = null
+                pinch = null
+                // Portrait: the tape crosses from the first roller's corner side to the guide's reel side.
+                val d = guide - rollers[0]
+                val len = d.getDistance().coerceAtLeast(1f)
+                val u = d / len
+                val corner = Offset(-u.y, u.x) * supplySide
+                val lean = ((rollerRadius + guideRadius) / len).coerceIn(0f, 1f)
+                val v = u * lean + corner * sqrt((1f - lean * lean).coerceAtLeast(0f))
+                run = DeckRun(rollers[0] + v * rollerRadius, guide - v * guideRadius, -supplySide)
+                tapeNodes = listOf(
+                    TapeNode(rollers[0], rollerRadius),
+                    TapeNode(guide, guideRadius),
+                    TapeNode(rollers[1], rollerRadius),
+                )
+            }
+            ReelLayout.LEVEL -> {
+                partUnit = radius
+                rollerRadius = radius * 0.06f
+                guideRadius = radius * 0.055f
+                capstanRadius = radius * 0.032f
+                pinchRadius = radius * 0.075f
+                guide = Offset.Zero
+                val runY = supply.y + radius * 1.3f + rollerRadius
+                rollers = listOf(Offset(supply.x, runY - rollerRadius), Offset(takeUp.x, runY - rollerRadius))
+                val gap = Offset((supply.x + takeUp.x) / 2f + radius * 0.4f, runY)
+                capstanGap = gap
+                capstan = gap - Offset(0f, capstanRadius)
+                pinch = gap + Offset(0f, pinchRadius)
+                run = DeckRun(Offset(supply.x, runY), gap, 1f)
+                tapeNodes = listOf(
+                    TapeNode(rollers[0], rollerRadius),
+                    TapeNode(gap, 0f),
+                    TapeNode(rollers[1], rollerRadius),
+                )
+            }
+            ReelLayout.STAGGERED -> {
+                partUnit = radius
+                rollerRadius = radius * 0.06f
+                guideRadius = radius * 0.055f
+                capstanRadius = radius * 0.032f
+                pinchRadius = radius * 0.075f
+                guide = Offset.Zero
+                val cornerY = maxOf(takeUp.y, supply.y + radius * 1.2f + rollerRadius)
+                val runY = cornerY + rollerRadius
+                val firstRoller = Offset(supply.x - radius * 0.5f, cornerY)
+                rollers = listOf(firstRoller)
+                val gap = Offset(takeUp.x - radius * 1.12f, runY)
+                capstanGap = gap
+                capstan = gap - Offset(0f, capstanRadius)
+                pinch = gap + Offset(0f, pinchRadius)
+                run = DeckRun(firstRoller + Offset(0f, rollerRadius), gap, 1f)
+                tapeNodes = listOf(TapeNode(firstRoller, rollerRadius), TapeNode(gap, 0f))
+            }
+            ReelLayout.CROPPED -> {
+                // Keep the left roller inside x >= 0 on narrow 45%-width landscape stages (560-640dp DAPs/phones)
+                // and scale the transport unit when the run between the left margin and take-up reel is compact.
+                val leftRollerX = maxOf(supply.x - radius * 0.5f, radius * 0.08f)
+                val capstanGapX = takeUp.x - radius * 1.12f
+                val runLen = (capstanGapX - leftRollerX).coerceAtLeast(0f)
+                val verticalSupplyRoom = (bottom - supply.y - radius).coerceAtLeast(0f) / 0.44f
+                val verticalTakeUpRoom = (bottom - takeUp.y).coerceAtLeast(0f) / 0.22f
+                val u = minOf(radius, runLen * 0.95f, verticalSupplyRoom, verticalTakeUpRoom).coerceAtLeast(0f)
+                partUnit = u
+                rollerRadius = u * 0.06f
+                guideRadius = radius * 0.055f
+                capstanRadius = u * 0.032f
+                pinchRadius = u * 0.075f
+                guide = Offset.Zero
+                val cornerY = maxOf(takeUp.y, supply.y + radius + u * 0.22f)
+                val runY = cornerY + rollerRadius
+                val firstRoller = Offset(leftRollerX, cornerY)
+                rollers = listOf(firstRoller)
+                val gap = Offset(capstanGapX, runY)
+                capstanGap = gap
+                capstan = gap - Offset(0f, capstanRadius)
+                pinch = gap + Offset(0f, pinchRadius)
+                run = DeckRun(Offset(leftRollerX, runY), gap, 1f)
+                tapeNodes = listOf(TapeNode(firstRoller, rollerRadius), TapeNode(gap, 0f))
+            }
+        }
     }
-
-    val hubRadius: Float get() = radius * REEL_HUB_FRACTION
-
-    /** Which way the supply reel sits from the take-up reel: 1 to the right (portrait), -1 to the left. */
-    val supplySide: Float get() = if (supply.x > takeUp.x) 1f else -1f
-
-    /** True when the tape runs through the landscape transport (rollers, head and capstan). */
-    val hasTransport: Boolean get() = layout != ReelLayout.PORTRAIT
 
     /** A point [along] the line joining the reels and [out] from it toward the open corner, in radii from its middle. */
     private fun beside(along: Float, out: Float): Offset {
@@ -254,75 +369,6 @@ internal class ReelsGeometry(
         val len = d.getDistance().coerceAtLeast(1f)
         return (supply + takeUp) / 2f + d * (along * radius / len) +
             Offset(-d.y / len, d.x / len) * (supplySide * out * radius)
-    }
-
-    /** Portrait's guide roller, which presses the tape in between the two outer [rollers]. */
-    val guide: Offset get() = beside(0f, 0.78f)
-    val guideRadius: Float get() = radius * 0.055f
-
-    /** The transport's guide rollers' radius. */
-    val rollerRadius: Float get() = radius * 0.06f
-    val capstanRadius: Float get() = radius * 0.032f
-    val pinchRadius: Float get() = radius * 0.075f
-
-    /** Height of the level run of tape through the transport, below the reels. */
-    private val runY: Float get() = when (layout) {
-        ReelLayout.LEVEL -> supply.y + radius * 1.3f + rollerRadius
-        else -> cornerY + rollerRadius
-    }
-
-    /** On a diagonal, the corner roller's height: level with the take-up reel, but always clear below the supply reel. */
-    private val cornerY: Float get() = maxOf(takeUp.y, supply.y + radius * 1.2f + rollerRadius)
-
-    /** The rollers where the tape turns: portrait's outer pair, or where it enters and leaves the level run. */
-    val rollers: List<Offset> get() = when (layout) {
-        ReelLayout.PORTRAIT -> listOf(beside(-0.75f, 1.07f), beside(0.5f, 0.95f))
-        ReelLayout.LEVEL -> listOf(Offset(supply.x, runY - rollerRadius), Offset(takeUp.x, runY - rollerRadius))
-        else -> listOf(Offset(supply.x - radius * 0.5f, cornerY))
-    }
-
-    /** Where the tape passes between the capstan (on the reels' side) and the pinch roller. */
-    val capstanGap: Offset? get() = when (layout) {
-        ReelLayout.PORTRAIT -> null
-        ReelLayout.LEVEL -> Offset((supply.x + takeUp.x) / 2f + radius * 0.4f, runY)
-        else -> Offset(takeUp.x - radius * 1.12f, runY)
-    }
-    val capstan: Offset? get() = capstanGap?.let { it - Offset(0f, capstanRadius) }
-    val pinch: Offset? get() = capstanGap?.let { it + Offset(0f, pinchRadius) }
-
-    /** The straight run of tape the sensor and the head sit on. */
-    val run: DeckRun get() {
-        capstanGap?.let { return DeckRun(rollers[0] + Offset(0f, rollerRadius), it, 1f) }
-        // Portrait: the tape crosses from the first roller's corner side to the guide's reel side.
-        val d = guide - rollers[0]
-        val len = d.getDistance().coerceAtLeast(1f)
-        val u = d / len
-        val corner = Offset(-u.y, u.x) * supplySide
-        val lean = ((rollerRadius + guideRadius) / len).coerceIn(0f, 1f)
-        val v = u * lean + corner * sqrt(1f - lean * lean)
-        return DeckRun(rollers[0] + v * rollerRadius, guide - v * guideRadius, -supplySide)
-    }
-
-    /** What the head, pad, shield and sensor are measured in; smaller in portrait, where the reels are big. */
-    val partUnit: Float get() = if (hasTransport) radius else radius * 0.72f
-
-    /** Where the sensor and the head sit, as shares of [run]. */
-    val sensorAlong: Float get() = if (hasTransport) 0.26f else 0.2f
-    val headAlong: Float get() = 0.62f
-
-    /** The stops on the tape's path, from the supply reel to the take-up reel. */
-    val tapeNodes: List<TapeNode> get() = when (layout) {
-        ReelLayout.PORTRAIT -> listOf(
-            TapeNode(rollers[0], rollerRadius),
-            TapeNode(guide, guideRadius),
-            TapeNode(rollers[1], rollerRadius),
-        )
-        ReelLayout.LEVEL -> listOf(
-            TapeNode(rollers[0], rollerRadius),
-            TapeNode(capstanGap!!, 0f),
-            TapeNode(rollers[1], rollerRadius),
-        )
-        else -> listOf(TapeNode(rollers[0], rollerRadius), TapeNode(capstanGap!!, 0f))
     }
 
     /** About how much tape lies between the reels, in radii; used to turn the reels as it winds on or off. */
@@ -349,7 +395,7 @@ internal class ReelsGeometry(
     val timeAnchor: Offset get() = supply + Offset(0f, hubRadius * 1.42f)
 
     /** The reel whose turning ring [point] lands on, if any: the nearer one when [tolerance] takes in both. */
-    fun reelAt(point: Offset, tolerance: Float): Offset? = listOf(supply, takeUp).filter {
+    fun reelAt(point: Offset, tolerance: Float): Offset? = if (radius <= 0f) null else listOf(supply, takeUp).filter {
         val d = (point - it).getDistance()
         d >= hubRadius * 0.9f && d <= radius + tolerance
     }.minByOrNull { (point - it).getDistance() }
@@ -507,9 +553,14 @@ private fun easeOutBack(x: Float): Float {
 internal object CassetteReloadBackdrop {
     private var lastTone: Color = Color.Unspecified
     private var fromTone: Color = Color.Unspecified
+    private var lastTargetTone: Color = Color.Unspecified
     private var heldAccent: Color = Color.Unspecified
     private var active = false
+    private var activeToken: Long = 0L
+    private var activeKey by mutableStateOf<String?>(null)
     private var blend by mutableFloatStateOf(1f)
+    private var cachedHeldTone: Color = Color.Unspecified
+    private var cachedHeldBrush: Brush? = null
 
     /** How far the running reload has got (0 to 1); -1 when none is playing. */
     private var reloadT by mutableFloatStateOf(-1f)
@@ -526,10 +577,15 @@ internal object CassetteReloadBackdrop {
     private var reelsInView by mutableIntStateOf(0)
 
     fun reelsShown() { reelsInView++ }
-    fun reelsHidden() { reelsInView-- }
+    fun reelsHidden() { reelsInView = (reelsInView - 1).coerceAtLeast(0) }
+    fun hasVisibleReels(): Boolean = reelsInView > 0
 
     /** True when the title and colour for [key] have no reload to wait for. */
-    private fun settled(key: String): Boolean = reelsInView <= 0 || seatedSong == null || key == seatedKey
+    private fun settled(key: String): Boolean {
+        if (reelsInView <= 0 || seatedSong == null) return true
+        if (active && key == activeKey) return false
+        return key == seatedKey
+    }
 
     /** Records [song] (keyed [key]) as the one whose reels now sit on the deck. */
     fun seat(key: String, song: Song) {
@@ -537,23 +593,38 @@ internal object CassetteReloadBackdrop {
         if (seatedSong != song) seatedSong = song
     }
 
-    fun begin() {
+    fun begin(forKey: String? = null): Long {
+        val token = ++activeToken
+        activeKey = forKey
         reloadT = 0f
         captionSwapped = false
-        if (active || lastTone == Color.Unspecified) return
-        fromTone = lastTone
-        active = true
-        blend = 0f
+        val currentDisplayed = when {
+            active && fromTone != Color.Unspecified && lastTargetTone != Color.Unspecified ->
+                lerp(fromTone, lastTargetTone, blend.coerceIn(0f, 1f))
+            active && fromTone != Color.Unspecified -> fromTone
+            else -> lastTone
+        }
+        if (currentDisplayed != Color.Unspecified) {
+            fromTone = currentDisplayed
+            lastTone = currentDisplayed
+            active = true
+            blend = 0f
+        }
+        return token
     }
 
-    fun update(t: Float, into: Float) {
+    fun update(t: Float, into: Float, token: Long = activeToken) {
+        if (token != activeToken) return
         reloadT = t
         if (t >= CAPTION_SWAP && !captionSwapped) captionSwapped = true
         if (active) blend = into.coerceIn(0f, 1f)
     }
 
-    fun end() {
+    fun end(token: Long = activeToken) {
+        if (token != activeToken) return
+        if (active && lastTargetTone != Color.Unspecified) lastTone = lastTargetTone
         active = false
+        activeKey = null
         blend = 1f
         reloadT = -1f
         captionSwapped = false
@@ -598,24 +669,39 @@ internal object CassetteReloadBackdrop {
         return target
     }
 
+    private fun heldBrush(tone: Color, build: (Color) -> Brush): Brush {
+        val existing = cachedHeldBrush
+        if (existing != null && cachedHeldTone == tone) return existing
+        return build(tone).also {
+            cachedHeldTone = tone
+            cachedHeldBrush = it
+        }
+    }
+
     /**
      * Draws the background for [tone] (the colour of song [key]), held at the outgoing song's colour
      * until the new song's reels arrive.
      */
-    fun DrawScope.draw(tone: Color, key: String, brush: (Color) -> Brush) {
+    fun DrawScope.draw(tone: Color, key: String, currentBrush: Brush? = null, brush: (Color) -> Brush) {
         val b = blend
+        if (!active || key == activeKey) lastTargetTone = tone
         if (!active) {
             if (settled(key) || lastTone == Color.Unspecified) {
                 lastTone = tone
-                drawRect(brush(tone))
+                drawRect(currentBrush ?: heldBrush(tone, brush))
             } else {
                 // The song changed but its reels are not on the deck yet: keep the old colour.
-                drawRect(brush(lastTone))
+                drawRect(heldBrush(lastTone, brush))
             }
             return
         }
-        drawRect(brush(fromTone))
-        if (b > 0f) drawRect(brush(tone), alpha = b)
+        drawRect(heldBrush(fromTone, brush))
+        if (b > 0f) drawRect(currentBrush ?: brush(tone), alpha = b)
+    }
+
+    internal fun trimMemory() {
+        cachedHeldBrush = null
+        cachedHeldTone = Color.Unspecified
     }
 }
 
@@ -787,8 +873,10 @@ private fun woundTape(colors: ReelColors): ImageBitmap {
 /** Everything one reel needs to draw, built once per size and colour; [wound] is the picture from [woundTape]. */
 private class ReelArt(center: Offset, val radius: Float, val colors: ReelColors, density: Float, wound: ImageBitmap?) {
     val c = center
-    val flange = flangePath(center, radius, radius * WINDOW_INNER_FRACTION, radius * WINDOW_OUTER_FRACTION)
-    val windows = Path.combine(PathOperation.Difference, Path().apply { addOval(Rect(center, radius)) }, flange)
+    private val safeR = radius.coerceAtLeast(1f)
+    private val safeHub = (safeR * REEL_HUB_FRACTION).coerceAtLeast(1f)
+    val flange = if (radius <= 0f) Path() else flangePath(center, radius, radius * WINDOW_INNER_FRACTION, radius * WINDOW_OUTER_FRACTION)
+    val windows = if (radius <= 0f) Path() else Path.combine(PathOperation.Difference, Path().apply { addOval(Rect(center, radius)) }, flange)
     val brushed = colors.let { k ->
         val hi = lerp(k.mid, k.light, k.grain.coerceAtMost(1f))
         val lo = lerp(k.mid, k.dark, (k.grain * 0.9f).coerceAtMost(1f))
@@ -802,7 +890,7 @@ private class ReelArt(center: Offset, val radius: Float, val colors: ReelColors,
     }
     val dome = Brush.radialGradient(
         0f to Color.White.copy(alpha = 0.18f), 0.6f to Color.Transparent,
-        center = center + Offset(-radius * 0.35f, -radius * 0.45f), radius = radius * 1.3f,
+        center = center + Offset(-safeR * 0.35f, -safeR * 0.45f), radius = (safeR * 1.3f).coerceAtLeast(1f),
     )
     val tapeSheen = Brush.sweepGradient(
         0f to Color.Transparent, 0.10f to Color(0x40FFE2C4), 0.17f to Color.Transparent,
@@ -813,12 +901,20 @@ private class ReelArt(center: Offset, val radius: Float, val colors: ReelColors,
     val tape = if (wound == null) SolidColor(colors.tapeMid) else ShaderBrush(ImageShader(wound))
     val shadow = Brush.radialGradient(
         0.80f to Color.Black.copy(alpha = 0.55f), 1f to Color.Transparent,
-        center = center + Offset(0f, radius * 0.04f), radius = radius * 1.10f,
+        center = center + Offset(0f, safeR * 0.04f), radius = (safeR * 1.10f).coerceAtLeast(1f),
     )
     val hubRing = Brush.sweepGradient(
         0f to colors.mid.copy(alpha = 1f), 0.15f to colors.light.copy(alpha = 1f), 0.35f to colors.dark.copy(alpha = 1f),
         0.6f to colors.light.copy(alpha = 1f), 0.85f to colors.dark.copy(alpha = 1f), 1f to colors.mid.copy(alpha = 1f),
         center = center,
+    )
+    val hubGloss = Brush.linearGradient(
+        0f to Color.White.copy(alpha = 0.22f), 0.45f to Color.Transparent,
+        start = center + Offset(-safeHub, -safeHub), end = center + Offset(safeHub, safeHub),
+    )
+    val spindleBrush = Brush.radialGradient(
+        0f to metalLight, 0.7f to metalMid, 1f to metalDark,
+        center = center + Offset(-safeHub * 0.04f, -safeHub * 0.04f), radius = (safeHub * 0.2f).coerceAtLeast(1f),
     )
     // The finish's own highlights and shadows, where [brushed] has them, to fall across a cover as well.
     val coverLight = colors.let { k ->
@@ -839,11 +935,11 @@ private class ReelArt(center: Offset, val radius: Float, val colors: ReelColors,
             val strength = (0.05f + 0.05f * ((i * 7) % 5) / 4f) * colors.grain
             i / (TURNED_RINGS * 2f - 1f) to (if (i % 2 == 0) Color.White else Color.Black).copy(alpha = strength)
         },
-        center = center, radius = radius,
+        center = center, radius = safeR,
     )
     val coverGloss = Brush.linearGradient(
         0f to Color.White.copy(alpha = 0.20f), 0.42f to Color.Transparent, 0.72f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.22f),
-        start = center - Offset(radius, radius) * 0.7f, end = center + Offset(radius, radius) * 0.7f,
+        start = center - Offset(safeR, safeR) * 0.7f, end = center + Offset(safeR, safeR) * 0.7f,
     )
     val ring = 0.6f * density
     val rim = 1.2f * density
@@ -857,6 +953,7 @@ private class ReelArt(center: Offset, val radius: Float, val colors: ReelColors,
 private fun DrawScope.drawReelBase(art: ReelArt, pack: Float, angle: Float, onto: Boolean) {
     val c = art.c
     val r = art.radius
+    if (r <= 0f || pack <= 0f) return
     drawCircle(art.shadow, r * 1.10f, c + Offset(0f, r * 0.04f))
     drawCircle(Color(0xFF0B0B0D), r, c)
     // The pack throws a soft shadow on the reel's back, so it reads as a thick roll.
@@ -883,6 +980,7 @@ private fun DrawScope.drawReelBase(art: ReelArt, pack: Float, angle: Float, onto
 private fun DrawScope.drawReelFront(art: ReelArt, angle: Float, blankHub: Boolean, cover: ReelCover = ReelCover.CENTER) {
     val c = art.c
     val r = art.radius
+    if (r <= 0f) return
     val hub = r * REEL_HUB_FRACTION
     if (cover == ReelCover.FULL) {
         drawCircle(Color(0xFF0B0B0D), r, c)
@@ -917,6 +1015,18 @@ private object WoundTapeCache {
     @Synchronized
     fun get(colors: ReelColors): ImageBitmap =
         ready(colors) ?: woundTape(colors).also { key = colors.tapeMid; image = WeakReference(it) }
+
+    @Synchronized
+    fun clear() {
+        key = null
+        image = WeakReference(null)
+    }
+}
+
+internal fun trimCassetteCaches() {
+    WoundTapeCache.clear()
+    CassetteReloadBackdrop.trimMemory()
+    if (!CassetteReloadBackdrop.hasVisibleReels()) CassetteDeckMemory.artwork = null
 }
 
 /** The wound-tape picture for [colors], painted off the main thread; null for the moment before it is ready. */
@@ -939,6 +1049,7 @@ internal fun ReelFinishSwatch(appearance: CassetteAppearance, palette: Color, mo
         val r = size.minDimension / 2f
         val art = ReelArt(Offset(size.width / 2f, size.height / 2f), r, colors, density.density, wound)
         onDrawBehind {
+            if (r <= 0f) return@onDrawBehind
             drawReelBase(art, r * 0.62f, 0f, onto = false)
             drawReelFront(art, 0f, blankHub = true)
         }
@@ -947,6 +1058,7 @@ internal fun ReelFinishSwatch(appearance: CassetteAppearance, palette: Color, mo
 
 /** The metal ring and turning spindle over a hub (drawn above the album art on the supply reel). */
 private fun DrawScope.drawHubFittings(art: ReelArt, angle: Float, cover: ReelCover) {
+    if (art.radius <= 0f) return
     if (cover != ReelCover.CENTER) {
         drawCoverFinish(art, angle, cover)
         drawSpindle(art, angle)
@@ -954,13 +1066,7 @@ private fun DrawScope.drawHubFittings(art: ReelArt, angle: Float, cover: ReelCov
     }
     val c = art.c
     val hub = art.radius * REEL_HUB_FRACTION
-    drawCircle(
-        Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0.22f), 0.45f to Color.Transparent,
-            start = c + Offset(-hub, -hub), end = c + Offset(hub, hub),
-        ),
-        hub, c,
-    )
+    drawCircle(art.hubGloss, hub, c)
     drawCircle(art.hubRing, hub * 1.03f, c, style = Stroke(hub * 0.09f))
     drawSpindle(art, angle)
 }
@@ -988,11 +1094,9 @@ private fun DrawScope.drawCoverFinish(art: ReelArt, angle: Float, cover: ReelCov
 private fun DrawScope.drawSpindle(art: ReelArt, angle: Float) {
     val c = art.c
     val hub = art.radius * REEL_HUB_FRACTION
+    if (hub <= 0f) return
     drawCircle(Color.Black.copy(alpha = 0.5f), hub * 0.2f, c)
-    drawCircle(
-        Brush.radialGradient(0f to metalLight, 0.7f to metalMid, 1f to metalDark, center = c + Offset(-hub * 0.04f, -hub * 0.04f), radius = hub * 0.2f),
-        hub * 0.17f, c,
-    )
+    drawCircle(art.spindleBrush, hub * 0.17f, c)
     rotate(angle, c) {
         for (i in 0 until 3) {
             rotate(i * 120f, c) {
@@ -1006,25 +1110,110 @@ private fun DrawScope.drawSpindle(art: ReelArt, angle: Float) {
 // Just short of a full turn, which an arc would treat as none at all.
 private const val WRAP_DEGREES = 359f
 
+/** Cached brushes, paths, and scratch buffers for the fixed deck parts and tape strip at one size. */
+private class RollerArt(val center: Offset, val radius: Float) {
+    val brush: Brush = Brush.radialGradient(
+        0f to metalLight, 0.6f to metalMid, 1f to metalDark,
+        center = center + Offset(-radius * 0.3f, -radius * 0.3f),
+        radius = (radius * 1.2f).coerceAtLeast(1f),
+    )
+}
+
+private class DeckArt(val g: ReelsGeometry) {
+    private val u = g.partUnit.coerceAtLeast(1f)
+    val headSteel: Brush = Brush.horizontalGradient(
+        0f to metalMid, 0.35f to metalLight, 0.7f to metalMid, 1f to metalDark,
+        startX = -0.17f * u, endX = 0.17f * u,
+    )
+    val shade: Brush = SolidColor(Color.Black.copy(alpha = 0.4f))
+    val shieldPlate: Brush = Brush.verticalGradient(
+        0f to Color(0xFF17181B), 1f to Color(0xFF2A2C31),
+        startY = 0f, endY = (0.12f * u).coerceAtLeast(1f),
+    )
+    val foamPad: Brush = Brush.verticalGradient(
+        0f to Color(0xFFE9DDBF), 1f to Color(0xFFB9A67F),
+        startY = 0f, endY = (0.07f * u).coerceAtLeast(1f),
+    )
+    val headCan: Brush = Brush.verticalGradient(
+        0f to metalMid, 0.6f to metalDark, 1f to Color(0xFF26272B),
+        startY = -0.17f * u, endY = -0.02f * u,
+    )
+    val headFace: Brush = Brush.horizontalGradient(
+        0f to metalMid, 0.5f to Color.White, 1f to metalMid,
+        startX = -0.1f * u, endX = 0.1f * u,
+    )
+    val spring: Path = Path().apply {
+        moveTo(-0.145f * u, 0.095f * u)
+        quadraticTo(0f, 0.055f * u, 0.145f * u, 0.095f * u)
+    }
+    val springStroke: Stroke = Stroke(0.016f * u, cap = StrokeCap.Round)
+
+    val sensorBody: Brush = Brush.verticalGradient(
+        0f to Color(0xFF45474E), 1f to Color(0xFF17181B),
+        startY = -0.14f * u, endY = 0.09f * u,
+    )
+    val sensorLamp: Offset = Offset(0f, -0.095f * u)
+    val sensorGlow: Brush = Brush.radialGradient(
+        0f to Color(0x9959F08A), 1f to Color.Transparent,
+        center = sensorLamp, radius = (0.07f * u).coerceAtLeast(1f),
+    )
+
+    val rollers: List<RollerArt> = g.rollers.map { RollerArt(it, g.rollerRadius) }
+    val guide: RollerArt? = if (!g.hasTransport) RollerArt(g.guide, g.guideRadius) else null
+    val pinchRubber: Brush? = g.pinch?.let { p ->
+        val r = g.pinchRadius
+        Brush.radialGradient(
+            0f to Color(0xFF3A3B40), 0.7f to Color(0xFF18181B), 1f to Color(0xFF0B0B0D),
+            center = p + Offset(-r * 0.3f, -r * 0.3f), radius = (r * 1.2f).coerceAtLeast(1f),
+        )
+    }
+    val pinchHub: RollerArt? = g.pinch?.let { RollerArt(it, g.pinchRadius * 0.38f) }
+    val capstan: RollerArt? = g.capstan?.let { RollerArt(it, g.capstanRadius) }
+
+    val wholeTapePath: Path = Path()
+    val segmentTapePath: Path = Path()
+    val tapeMeasure: PathMeasure = PathMeasure()
+    val tapeWidth: Float = g.radius * TAPE_THICKNESS
+    val tapeShadowStroke: Stroke = Stroke(tapeWidth * 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val tapeMainStroke: Stroke = Stroke(tapeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val glint: Float = g.radius * 0.22f
+    val gap: Float = g.radius * 0.33f
+    private val dashIntervals: FloatArray = floatArrayOf(glint.coerceAtLeast(1f), gap.coerceAtLeast(1f))
+    private val glintStrokes = arrayOfNulls<Stroke>(64)
+
+    fun glintStroke(phase: Float): Stroke {
+        val slot = ((phase / (glint + gap) * glintStrokes.size).toInt()).coerceIn(0, glintStrokes.lastIndex)
+        glintStrokes[slot]?.let { return it }
+        return Stroke(
+            tapeWidth * 0.4f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            pathEffect = PathEffect.dashPathEffect(dashIntervals, (slot + 0.5f) * (glint + gap) / glintStrokes.size),
+        ).also {
+            glintStrokes[slot] = it
+        }
+    }
+}
+
 /**
- * The seated tape as one unbroken line: the outermost turn of the supply pack, over the deck's rollers
- * (and through the landscape transport), and on round the outermost turn of the take-up pack. The packs
- * are the radii of the middle of that outermost turn.
+ * Populates [out] with the seated tape as one unbroken line: the outermost turn of the supply pack,
+ * over the deck's rollers (and through the landscape transport), and on round the outermost turn of
+ * the take-up pack.
  */
-private fun tapePath(g: ReelsGeometry, supplyPack: Float, takeUpPack: Float): Path {
+private fun fillTapePath(out: Path, g: ReelsGeometry, supplyPack: Float, takeUpPack: Float) {
+    out.reset()
     val nodes = g.tapeNodes
     val start = packTangent(g.supply, supplyPack, nodes.first().center, leaving = true)
     val end = packTangent(g.takeUp, takeUpPack, nodes.last().center, leaving = false)
-    val path = Path().apply {
-        arcTo(Rect(g.supply, supplyPack), angleAround(g.supply, start) + WRAP_DEGREES, -WRAP_DEGREES, forceMoveTo = true)
-        lineTo(start.x, start.y)
-    }
+    out.arcTo(Rect(g.supply, supplyPack), angleAround(g.supply, start) + WRAP_DEGREES, -WRAP_DEGREES, forceMoveTo = true)
+    out.lineTo(start.x, start.y)
     var previous = start
-    for ((i, node) in nodes.withIndex()) {
+    for (i in nodes.indices) {
+        val node = nodes[i]
         val next = nodes.getOrNull(i + 1)?.center ?: end
         val c = node.center
         if (node.radius < 0.5f) {
-            path.lineTo(c.x, c.y)
+            out.lineTo(c.x, c.y)
             previous = c
             continue
         }
@@ -1034,24 +1223,22 @@ private fun tapePath(g: ReelsGeometry, supplyPack: Float, takeUpPack: Float): Pa
         val inside = c + (toPrevious + toNext) * (g.radius * 4f)
         val entry = tangentPoint(c, node.radius, previous, inside)
         val exit = tangentPoint(c, node.radius, next, inside)
-        path.lineTo(entry.x, entry.y)
+        out.lineTo(entry.x, entry.y)
         val from = angleAround(c, entry)
-        path.arcTo(Rect(c, node.radius), from, shortestTurn(from, angleAround(c, exit)), false)
+        out.arcTo(Rect(c, node.radius), from, shortestTurn(from, angleAround(c, exit)), false)
         previous = exit
     }
-    path.lineTo(end.x, end.y)
-    path.arcTo(Rect(g.takeUp, takeUpPack), angleAround(g.takeUp, end), -WRAP_DEGREES, forceMoveTo = false)
-    return path
+    out.lineTo(end.x, end.y)
+    out.arcTo(Rect(g.takeUp, takeUpPack), angleAround(g.takeUp, end), -WRAP_DEGREES, forceMoveTo = false)
 }
 
 /**
  * Draws the tape between [from] and [to] (shares of the way from the supply reel to the take-up reel), so
  * it can be drawn off one reel and onto the other; its turns round the packs go with whichever end is
- * still joined. [travel] is how far it has run, in reel radii: soft
- * glints on the tape move with it.
+ * still joined. [travel] is how far it has run, in reel radii: soft glints on the tape move with it.
  */
 private fun DrawScope.drawTape(
-    g: ReelsGeometry,
+    deck: DeckArt,
     supplyPack: Float,
     takeUpPack: Float,
     from: Float,
@@ -1059,41 +1246,44 @@ private fun DrawScope.drawTape(
     travel: Float,
     colors: ReelColors,
 ) {
-    if (to - from <= 0.001f) return
-    val width = g.radius * TAPE_THICKNESS
-    val supplyTurn = supplyPack - width / 2f
-    val takeUpTurn = takeUpPack - width / 2f
-    val whole = tapePath(g, supplyTurn, takeUpTurn)
+    val g = deck.g
+    if (g.radius <= 1f || to - from <= 0.001f) return
+    val width = deck.tapeWidth
+    val supplyTurn = (supplyPack - width / 2f).coerceAtLeast(0.5f)
+    val takeUpTurn = (takeUpPack - width / 2f).coerceAtLeast(0.5f)
+    fillTapePath(deck.wholeTapePath, g, supplyTurn, takeUpTurn)
     val path: Path
     val startAt: Float
     if (from <= 0f && to >= 1f) {
-        path = whole
+        path = deck.wholeTapePath
         startAt = 0f
     } else {
-        val measure = PathMeasure().apply { setPath(whole, false) }
+        val measure = deck.tapeMeasure
+        measure.setPath(deck.wholeTapePath, false)
         val supplyWrap = supplyTurn * WRAP_DEGREES / DEGREES
-        val between = measure.length - supplyWrap - takeUpTurn * WRAP_DEGREES / DEGREES
+        val between = (measure.length - supplyWrap - takeUpTurn * WRAP_DEGREES / DEGREES).coerceAtLeast(0f)
         startAt = if (from <= 0f) 0f else supplyWrap + between * from
-        path = Path().also { measure.getSegment(startAt, if (to >= 1f) measure.length else supplyWrap + between * to, it, true) }
+        val endAt = if (to >= 1f) measure.length else supplyWrap + between * to
+        deck.segmentTapePath.reset()
+        measure.getSegment(startAt, endAt.coerceAtLeast(startAt), deck.segmentTapePath, true)
+        path = deck.segmentTapePath
     }
-    drawPath(path, Color.Black.copy(alpha = 0.45f), style = Stroke(width * 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawPath(path, colors.tapeLight, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    val glint = g.radius * 0.22f
-    val gap = g.radius * 0.33f
-    val phase = (startAt - travel * g.radius).mod(glint + gap)
-    drawPath(
-        path, Color(0x66FFE2C4),
-        style = Stroke(width * 0.4f, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(glint, gap), phase)),
-    )
+    drawPath(path, Color.Black.copy(alpha = 0.45f), style = deck.tapeShadowStroke)
+    drawPath(path, colors.tapeLight, style = deck.tapeMainStroke)
+    val period = deck.glint + deck.gap
+    if (period > 0.5f && deck.glint >= 1f && deck.gap >= 1f) {
+        val phase = (startAt - travel * g.radius).mod(period)
+        drawPath(path, Color(0x66FFE2C4), style = deck.glintStroke(phase))
+    }
 }
 
-/** A polished steel roller of radius [r] at [c], turned by [angle] degrees, with a dark axle and three marks. */
-private fun DrawScope.drawSteelRoller(c: Offset, r: Float, angle: Float = 0f) {
+/** A polished steel roller turned by [angle] degrees, with a dark axle and three marks. */
+private fun DrawScope.drawSteelRoller(roller: RollerArt, angle: Float = 0f) {
+    val c = roller.center
+    val r = roller.radius
+    if (r <= 0f) return
     drawCircle(Color.Black.copy(alpha = 0.4f), r * 1.25f, c + Offset(0f, r * 0.3f))
-    drawCircle(
-        Brush.radialGradient(0f to metalLight, 0.6f to metalMid, 1f to metalDark, center = c + Offset(-r * 0.3f, -r * 0.3f), radius = r * 1.2f),
-        r, c,
-    )
+    drawCircle(roller.brush, r, c)
     for (i in 0 until 3) {
         val a = (angle + i * 120f) / DEGREES
         drawCircle(metalDark, r * 0.13f, c + Offset(cos(a), sin(a)) * (r * 0.64f))
@@ -1114,30 +1304,26 @@ private inline fun DrawScope.onRun(g: ReelsGeometry, along: Float, crossinline b
 
 /**
  * The tape head with, across the tape from it, the foam pad that presses the tape on: a pale felt block on
- * a bronze leaf spring, inside the magnetic shield's bent metal plate. Sizes are in shares of [u].
+ * a bronze leaf spring, inside the magnetic shield's bent metal plate.
  */
-private fun DrawScope.drawHeadAndPad(u: Float) {
+private fun DrawScope.drawHeadAndPad(deck: DeckArt) {
+    val u = deck.g.partUnit
+    if (u <= 0f) return
     fun box(l: Float, t: Float, w: Float, h: Float, brush: Brush, corner: Float) =
         drawRoundRect(brush, Offset(l * u, t * u), Size(w * u, h * u), CornerRadius(corner * u))
-    val steel = Brush.horizontalGradient(0f to metalMid, 0.35f to metalLight, 0.7f to metalMid, 1f to metalDark, startX = -0.17f * u, endX = 0.17f * u)
-    val shade = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.4f), Color.Black.copy(alpha = 0.4f)))
 
     // The shield: a plate along the back with an arm up each side of the pad.
-    box(-0.175f, 0.03f, 0.35f, 0.115f, shade, 0.02f)
-    box(-0.17f, 0.035f, 0.34f, 0.09f, Brush.verticalGradient(0f to Color(0xFF17181B), 1f to Color(0xFF2A2C31), startY = 0f, endY = 0.12f * u), 0.015f)
-    box(-0.17f, 0.105f, 0.34f, 0.025f, steel, 0.01f)
-    box(-0.17f, 0.03f, 0.022f, 0.1f, steel, 0.008f)
-    box(0.148f, 0.03f, 0.022f, 0.1f, steel, 0.008f)
+    box(-0.175f, 0.03f, 0.35f, 0.115f, deck.shade, 0.02f)
+    box(-0.17f, 0.035f, 0.34f, 0.09f, deck.shieldPlate, 0.015f)
+    box(-0.17f, 0.105f, 0.34f, 0.025f, deck.headSteel, 0.01f)
+    box(-0.17f, 0.03f, 0.022f, 0.1f, deck.headSteel, 0.008f)
+    box(0.148f, 0.03f, 0.022f, 0.1f, deck.headSteel, 0.008f)
 
     // The leaf spring, bowed toward the tape under the pad.
-    val spring = Path().apply {
-        moveTo(-0.145f * u, 0.095f * u)
-        quadraticTo(0f, 0.055f * u, 0.145f * u, 0.095f * u)
-    }
-    drawPath(spring, Color(0xFFC98B4A), style = Stroke(0.016f * u, cap = StrokeCap.Round))
+    drawPath(deck.spring, Color(0xFFC98B4A), style = deck.springStroke)
 
     // The foam pad, with its open pores.
-    box(-0.075f, 0f, 0.15f, 0.07f, Brush.verticalGradient(0f to Color(0xFFE9DDBF), 1f to Color(0xFFB9A67F), startY = 0f, endY = 0.07f * u), 0.014f)
+    box(-0.075f, 0f, 0.15f, 0.07f, deck.foamPad, 0.014f)
     for (i in 0 until 12) {
         val x = -0.062f + (i % 6) * 0.025f + (i / 6) * 0.008f
         val y = 0.03f + (i / 6) * 0.02f + (i % 2) * 0.006f
@@ -1145,32 +1331,30 @@ private fun DrawScope.drawHeadAndPad(u: Float) {
     }
 
     // The head: its can, polished face, and the gap that reads the tape.
-    box(-0.135f, -0.165f, 0.27f, 0.17f, shade, 0.03f)
-    box(-0.13f, -0.17f, 0.26f, 0.15f, Brush.verticalGradient(0f to metalMid, 0.6f to metalDark, 1f to Color(0xFF26272B), startY = -0.17f * u, endY = -0.02f * u), 0.025f)
-    box(-0.1f, -0.055f, 0.2f, 0.055f, Brush.horizontalGradient(0f to metalMid, 0.5f to Color.White, 1f to metalMid, startX = -0.1f * u, endX = 0.1f * u), 0.02f)
+    box(-0.135f, -0.165f, 0.27f, 0.17f, deck.shade, 0.03f)
+    box(-0.13f, -0.17f, 0.26f, 0.15f, deck.headCan, 0.025f)
+    box(-0.1f, -0.055f, 0.2f, 0.055f, deck.headFace, 0.02f)
     drawLine(Color(0xFF1A1B1F), Offset(0f, -0.055f * u), Offset.Zero, strokeWidth = (0.01f * u).coerceAtLeast(1f))
-    for (side in listOf(-1f, 1f)) {
-        drawCircle(metalLight, 0.016f * u, Offset(side * 0.085f * u, -0.125f * u))
-        drawCircle(Color(0xFF3A3C42), 0.007f * u, Offset(side * 0.085f * u, -0.125f * u))
-    }
+    drawCircle(metalLight, 0.016f * u, Offset(-0.085f * u, -0.125f * u))
+    drawCircle(Color(0xFF3A3C42), 0.007f * u, Offset(-0.085f * u, -0.125f * u))
+    drawCircle(metalLight, 0.016f * u, Offset(0.085f * u, -0.125f * u))
+    drawCircle(Color(0xFF3A3C42), 0.007f * u, Offset(0.085f * u, -0.125f * u))
 }
 
 /** The optical tape sensor: a dark fork round the tape, its lamp on one side and its eye on the other. */
-private fun DrawScope.drawTapeSensor(u: Float, tape: Boolean) {
+private fun DrawScope.drawTapeSensor(deck: DeckArt, tape: Boolean) {
+    val u = deck.g.partUnit
+    if (u <= 0f) return
     val w = 0.13f * u
     val corner = CornerRadius(0.018f * u)
-    val body = Brush.verticalGradient(0f to Color(0xFF45474E), 1f to Color(0xFF17181B), startY = -0.14f * u, endY = 0.09f * u)
     drawRoundRect(Color.Black.copy(alpha = 0.4f), Offset(-w * 0.54f, -0.135f * u), Size(w * 1.08f, 0.235f * u), corner)
-    drawRoundRect(body, Offset(-w / 2f, -0.14f * u), Size(w, 0.11f * u), corner)
-    drawRoundRect(body, Offset(-w / 2f, 0.03f * u), Size(w, 0.06f * u), corner)
+    drawRoundRect(deck.sensorBody, Offset(-w / 2f, -0.14f * u), Size(w, 0.11f * u), corner)
+    drawRoundRect(deck.sensorBody, Offset(-w / 2f, 0.03f * u), Size(w, 0.06f * u), corner)
     // The beam's lens on each side of the tape.
-    for (y in listOf(-0.036f, 0.036f)) drawCircle(Color(0xFF7A2B2B), 0.014f * u, Offset(0f, y * u))
-    val lamp = Offset(0f, -0.095f * u)
-    if (tape) drawCircle(
-        Brush.radialGradient(0f to Color(0x9959F08A), 1f to Color.Transparent, center = lamp, radius = 0.07f * u),
-        0.07f * u, lamp,
-    )
-    drawCircle(if (tape) Color(0xFF7CF7A3) else Color(0xFF2B4A35), 0.02f * u, lamp)
+    drawCircle(Color(0xFF7A2B2B), 0.014f * u, Offset(0f, -0.036f * u))
+    drawCircle(Color(0xFF7A2B2B), 0.014f * u, Offset(0f, 0.036f * u))
+    if (tape) drawCircle(deck.sensorGlow, 0.07f * u, deck.sensorLamp)
+    drawCircle(if (tape) Color(0xFF7CF7A3) else Color(0xFF2B4A35), 0.02f * u, deck.sensorLamp)
 }
 
 /**
@@ -1179,26 +1363,29 @@ private fun DrawScope.drawTapeSensor(u: Float, tape: Boolean) {
  * pad and magnetic shield. The rollers turn with the tape that has run over them ([travel], in reel
  * radii), and the sensor's light is on while there is tape in it ([tapeInSensor]).
  */
-private fun DrawScope.drawDeck(g: ReelsGeometry, travel: Float, tapeInSensor: Boolean) {
-    fun turned(r: Float) = (travel * g.radius / r * DEGREES) % 360f
-    onRun(g, g.headAlong) { drawHeadAndPad(g.partUnit) }
-    onRun(g, g.sensorAlong) { drawTapeSensor(g.partUnit, tapeInSensor) }
-    for (c in g.rollers) drawSteelRoller(c, g.rollerRadius, -turned(g.rollerRadius))
+private fun DrawScope.drawDeck(deck: DeckArt, travel: Float, tapeInSensor: Boolean) {
+    val g = deck.g
+    if (g.radius <= 1f) return
+    fun turned(r: Float) = (travel * g.radius / r.coerceAtLeast(0.5f) * DEGREES) % 360f
+    onRun(g, g.headAlong) { drawHeadAndPad(deck) }
+    onRun(g, g.sensorAlong) { drawTapeSensor(deck, tapeInSensor) }
+    val rollerAngle = -turned(g.rollerRadius)
+    for (i in deck.rollers.indices) drawSteelRoller(deck.rollers[i], rollerAngle)
     if (!g.hasTransport) {
         // The tape runs over its other side, so it turns the other way.
-        drawSteelRoller(g.guide, g.guideRadius, turned(g.guideRadius))
+        deck.guide?.let { drawSteelRoller(it, turned(g.guideRadius)) }
         return
     }
-    g.pinch?.let { p ->
+    val pinchCenter = g.pinch
+    val pinchRubber = deck.pinchRubber
+    val pinchHub = deck.pinchHub
+    if (pinchCenter != null && pinchRubber != null && pinchHub != null && g.pinchRadius > 0f) {
         val r = g.pinchRadius
-        drawCircle(Color.Black.copy(alpha = 0.4f), r * 1.15f, p + Offset(0f, r * 0.25f))
-        drawCircle(
-            Brush.radialGradient(0f to Color(0xFF3A3B40), 0.7f to Color(0xFF18181B), 1f to Color(0xFF0B0B0D), center = p + Offset(-r * 0.3f, -r * 0.3f), radius = r * 1.2f),
-            r, p,
-        )
-        drawSteelRoller(p, r * 0.38f, turned(r))
+        drawCircle(Color.Black.copy(alpha = 0.4f), r * 1.15f, pinchCenter + Offset(0f, r * 0.25f))
+        drawCircle(pinchRubber, r, pinchCenter)
+        drawSteelRoller(pinchHub, turned(r))
     }
-    g.capstan?.let { drawSteelRoller(it, g.capstanRadius) }
+    deck.capstan?.let { drawSteelRoller(it) }
 }
 
 /** How far a reel of [radius] turns, in degrees, rolling along [travel]. */
@@ -1225,6 +1412,7 @@ private fun newSupplyTurn(g: ReelsGeometry, beats: ReloadBeats, progress: Float)
 private object FlangeCoverShape : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val r = size.minDimension / 2f
+        if (r <= 0f) return Outline.Rectangle(Rect.Zero)
         val full = r / WINDOW_OUTER_FRACTION
         // The windows reach a little past the disc, so no sliver of cover is left along the rim.
         return Outline.Generic(flangePath(Offset(r, r), r, full * WINDOW_INNER_FRACTION, r * 1.01f))
@@ -1268,12 +1456,14 @@ internal fun flyingReelCover(landed: Float, miniCorner: Dp): Shape =
 private fun Modifier.printed(ink: Float): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithCache {
+        val r = (size.minDimension / 2f).coerceAtLeast(1f)
         val mask = Brush.radialGradient(
             0f to Color.Black.copy(alpha = ink), 0.84f to Color.Black.copy(alpha = ink),
             0.93f to Color.Black.copy(alpha = ink * 0.6f), 1f to Color.Transparent,
-            center = Offset(size.width / 2f, size.height / 2f), radius = size.minDimension / 2f,
+            center = Offset(size.width / 2f, size.height / 2f), radius = r,
         )
         onDrawWithContent {
+            if (size.minDimension <= 0f) return@onDrawWithContent
             drawContent()
             drawRect(mask, blendMode = BlendMode.DstIn)
         }
@@ -1282,6 +1472,7 @@ private fun Modifier.printed(ink: Float): Modifier = this
 private data class FlyingReelCoverShape(val landed: Float, val miniCorner: Dp, val cover: ReelCover) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val r = size.minDimension / 2f
+        if (r <= 0f) return Outline.Rectangle(Rect.Zero)
         val corner = with(density) { miniCorner.toPx() }.let { it + (r - it) * landed }
         val whole = RoundRect(Rect(Offset.Zero, size), CornerRadius(corner))
         val holes = flyingReelCoverHoles(landed)
@@ -1311,8 +1502,8 @@ private fun ReelCoverArt(
     with(LocalDensity.current) {
         Box(
             Modifier
-                .offset(x = (center.x - radius).toDp(), y = (center.y - radius).toDp())
-                .wrapContentSize(Alignment.TopStart, unbounded = true)
+                .absoluteOffset(x = (center.x - radius).toDp(), y = (center.y - radius).toDp())
+                .wrapContentSize(AbsoluteAlignment.TopLeft, unbounded = true)
                 .requiredSize((radius * 2f).toDp())
                 .then(modifier)
                 .graphicsLayer(place)
@@ -1357,78 +1548,116 @@ internal fun CassetteTape(
     val savedLook by PlayerSettings.cassetteAppearance.collectAsStateWithLifecycle()
     val savedWhole by PlayerSettings.cassetteWholeReels.collectAsStateWithLifecycle()
     val level by PlayerSettings.cassetteReelsLevel.collectAsStateWithLifecycle()
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val look = appearance ?: savedLook
     val whole = wholeOverride ?: savedWhole
     val foreground = com.music.bitchord.ui.rememberIsForeground()
+    val activeDeck = current && appearance == null
     val reels = remember(trackKey) { ReelState() }
-    val previousArtwork = remember(trackKey, current) { CassetteDeckMemory.artwork }
+    val previousArtwork = remember(trackKey, activeDeck) { CassetteDeckMemory.artwork }
     val cover = look.cover
-    val previousPalette = remember(trackKey, current) { CassetteDeckMemory.palette }
-    val previousReels = remember(trackKey, current) { CassetteDeckMemory.reels ?: ReelState() }
-    val spinRate = remember(trackKey) { Animatable(if (spin) 1f else 0f) }
+    val previousPalette = remember(trackKey, activeDeck) { CassetteDeckMemory.palette }
+    val previousReels = remember(trackKey, activeDeck) { CassetteDeckMemory.reels ?: ReelState() }
+    val windFrom = remember(trackKey, activeDeck) { previousReels.progress }
     // 1 while a reload is still to play, running down to 0 as it plays; 0 when the reels are seated.
     // Decided again when this pair becomes the current one, so it never shows seated before its reload.
-    val reload = remember(trackKey, current) {
-        val starting = current && dropElevation() > 0.3f
-        if (starting) CassetteReloadBackdrop.begin()
+    val reload = remember(trackKey, activeDeck) {
+        val starting = activeDeck && !reduceAnimation && foreground && dropElevation() > 0.3f
         Animatable(if (starting) 1f else 0f)
     }
+    val spinRate = remember(trackKey) { Animatable(if (spin && reload.value <= 0f) 1f else 0f) }
     // How much of the old song's remaining tape has been wound on, which happens before the reload's beats.
-    val windOn = remember(trackKey, current) { mutableFloatStateOf(0f) }
+    val windOn = remember(trackKey, activeDeck) { mutableFloatStateOf(0f) }
+    var reloadedKey by remember { mutableStateOf<String?>(null) }
     val latestSeeking by rememberUpdatedState(seeking)
     val latestShown by rememberUpdatedState(shown)
     val latestElevation by rememberUpdatedState(dropElevation)
+    val latestArtwork by rememberUpdatedState(artwork)
+    val latestPalette by rememberUpdatedState(palette)
+    val latestSong by rememberUpdatedState(song)
     val scrubbing by remember { derivedStateOf { latestSeeking() } }
-    LaunchedEffect(current, trackKey) {
-        if (current && (reload.value > 0f || latestElevation() > 0.3f)) {
-            CassetteReloadBackdrop.begin()
-            windOn.floatValue = 0f
-            reload.snapTo(1f)
-            // A song change can stall the first frames while the new track loads; start the clock
-            // only once frames flow again, so the whole reload is seen instead of jumping to its end.
-            var last = withFrameNanos { it }
-            var smooth = 0
-            while (smooth < 3) {
-                val now = withFrameNanos { it }
-                smooth = if (now - last < 50_000_000L) smooth + 1 else 0
-                last = now
-            }
+    LaunchedEffect(activeDeck, trackKey, foreground, reduceAnimation) {
+        if (!activeDeck) {
+            reload.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (reduceAnimation || !foreground) {
+            if (reload.value > 0f) reload.snapTo(0f)
+            reloadedKey = trackKey
+            CassetteDeckMemory.artwork = latestArtwork
+            CassetteDeckMemory.palette = latestPalette
+            CassetteDeckMemory.reels = reels
+            CassetteReloadBackdrop.seat(trackKey, latestSong)
+            return@LaunchedEffect
+        }
+        if (reloadedKey != trackKey && (reload.value > 0f || latestElevation() > 0.3f)) {
+            reloadedKey = trackKey
+            val token = CassetteReloadBackdrop.begin(trackKey)
             try {
+                windOn.floatValue = 0f
+                reload.snapTo(1f)
+                var promoted = false
+                // A song change can stall the first frames while the new track loads; start the clock
+                // once frames flow again, bounded to at most 6 frames / 180 ms so <20fps devices never hang.
+                var last = withFrameNanos { it }
+                val settleDeadlineNs = last + 180_000_000L
+                var smooth = 0
+                var waited = 0
+                while (smooth < 2 && waited < 6 && last < settleDeadlineNs) {
+                    val now = withFrameNanos { it }
+                    smooth = if (now - last < 50_000_000L) smooth + 1 else 0
+                    last = now
+                    waited++
+                }
                 // Step the reload frame by frame with a cap on each step, so a stalled frame slows it
                 // down rather than skipping a beat (such as the old reels lifting off) entirely.
                 var t = 0f
                 var previous = withFrameNanos { it }
-                val windMs = WindOn.millis(previousReels.progress)
+                val windMs = WindOn.millis(windFrom)
                 while (windMs > 0f && windOn.floatValue < 1f) {
                     val now = withFrameNanos { it }
                     val stepMs = ((now - previous) / 1_000_000f).coerceIn(0f, MAX_RELOAD_STEP_MS)
                     previous = now
-                    windOn.floatValue = (windOn.floatValue + stepMs / windMs).coerceAtMost(1f)
+                    val nextWound = (windOn.floatValue + stepMs / windMs).coerceAtMost(1f)
+                    windOn.floatValue = nextWound
+                    previousReels.progress = WindOn(windFrom, nextWound).progress
                 }
                 windOn.floatValue = 1f
+                previousReels.progress = 1f
                 while (t < 1f) {
                     val now = withFrameNanos { it }
                     val stepMs = ((now - previous) / 1_000_000f).coerceIn(0f, MAX_RELOAD_STEP_MS)
                     previous = now
                     t = (t + stepMs / RELOAD_MS).coerceAtMost(1f)
                     reload.snapTo(1f - t)
-                    CassetteReloadBackdrop.update(t, ReloadBeats(t).into)
+                    val beats = ReloadBeats(t)
+                    CassetteReloadBackdrop.update(t, beats.into, token)
+                    if (!promoted && t >= CAPTION_SWAP) {
+                        // Old reels have left and the new title is now on screen: promote this song
+                        // so a rapid skip during the second half of the reload never flashes back.
+                        promoted = true
+                        reels.progress = latestShown()
+                        CassetteDeckMemory.artwork = latestArtwork
+                        CassetteDeckMemory.palette = latestPalette
+                        CassetteDeckMemory.reels = reels
+                        CassetteReloadBackdrop.seat(trackKey, latestSong)
+                    }
                 }
                 // Seat the new song before the reload ends, so its title shows without a frame of the old one.
-                CassetteReloadBackdrop.seat(trackKey, song)
+                CassetteReloadBackdrop.seat(trackKey, latestSong)
             } finally {
-                CassetteReloadBackdrop.end()
+                CassetteReloadBackdrop.end(token)
             }
-        } else if (!current) {
-            reload.snapTo(0f)
+        } else {
+            reloadedKey = trackKey
         }
     }
-    DisposableEffect(current) {
-        if (current) CassetteReloadBackdrop.reelsShown()
-        onDispose { if (current) CassetteReloadBackdrop.reelsHidden() }
+    DisposableEffect(activeDeck) {
+        if (activeDeck) CassetteReloadBackdrop.reelsShown()
+        onDispose { if (activeDeck) CassetteReloadBackdrop.reelsHidden() }
     }
-    val seated = reload.value <= 0f
-    if (current && seated) SideEffect {
+    val seated by remember(reload) { derivedStateOf { reload.value <= 0f } }
+    if (activeDeck && seated) SideEffect {
         CassetteDeckMemory.artwork = artwork
         CassetteDeckMemory.palette = palette
         CassetteDeckMemory.reels = reels
@@ -1436,8 +1665,9 @@ internal fun CassetteTape(
     }
     LaunchedEffect(spin, coastOnPause, foreground, trackKey, seated) {
         when {
-            spin && seated && foreground -> spinRate.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
-            spin && seated -> spinRate.snapTo(1f)
+            !seated -> spinRate.snapTo(0f)
+            spin && foreground -> spinRate.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
+            spin -> spinRate.snapTo(1f)
             foreground && coastOnPause -> spinRate.animateTo(0f, tween(900, easing = FastOutSlowInEasing))
             else -> spinRate.snapTo(0f)
         }
@@ -1470,12 +1700,17 @@ internal fun CassetteTape(
     val density = LocalDensity.current
     val artAngle = remember(reels) { { reels.supplyAngle } }
 
-    BoxWithConstraints(modifier) {
+    val showOutgoingArt by remember(reload, previousArtwork) {
+        derivedStateOf { previousArtwork != null && reload.value > 0f && ReloadBeats(1f - reload.value).oldVisible }
+    }
+
+    BoxWithConstraints(modifier, contentAlignment = AbsoluteAlignment.TopLeft) {
         val geometry = with(density) {
             ReelsGeometry(Size(maxWidth.toPx(), maxHeight.toPx()), landscape, maxDiscBottom, whole, level)
         }
         Box(Modifier.fillMaxSize().drawWithCache {
             val g = ReelsGeometry(size, landscape, maxDiscBottom, whole, level)
+            val deck = DeckArt(g)
             val supplyArt = ReelArt(g.supply, g.radius, colors, density.density, wound)
             val takeUpArt = ReelArt(g.takeUp, g.radius, colors, density.density, wound)
             val oldSupplyArt = ReelArt(g.supply, g.radius, oldColors, density.density, wound)
@@ -1485,20 +1720,21 @@ internal fun CassetteTape(
             val supplyAway = newSupplyAway(g)
             val takeUpAway = newTakeUpAway(g)
             onDrawBehind {
+                if (g.radius <= 1f) return@onDrawBehind
                 val beats = ReloadBeats(1f - reload.value)
                 val progress = shown()
                 val reloading = reload.value > 0f
-                if (current && !reloading) reels.progress = progress
+                if (activeDeck && !reloading) reels.progress = progress
                 // While threading, the tape moves by however much has been drawn off or onto a reel.
                 val threaded = g.tapeLength * if (!reloading) 0f else if (beats.into > 0f) beats.thread - 1f else beats.unthread
-                val wind = WindOn(previousReels.progress, windOn.floatValue)
+                val wind = WindOn(windFrom, windOn.floatValue)
                 val travel = reels.travel + threaded + if (reloading && beats.into <= 0f) wind.length else 0f
                 val tapeInSensor = when {
                     !reloading -> true
                     beats.into > 0f -> beats.thread > g.sensorShare
                     else -> beats.unthread < g.sensorShare
                 }
-                drawDeck(g, travel, tapeInSensor)
+                drawDeck(deck, travel, tapeInSensor)
                 if (reloading && beats.oldVisible) {
                     // The old song's reels, from how they were last seen: the rest of the tape winds on, then they leave.
                     val o = beats.out
@@ -1519,7 +1755,7 @@ internal fun CassetteTape(
                     val takeUpAngle = oldTakeUpAngle(g, beats, previousReels, wind)
                     supplyMoved { drawReelBase(oldSupplyArt, supplyPack, supplyAngle, onto = false) }
                     takeUpMoved { drawReelBase(oldTakeUpArt, takeUpPack, takeUpAngle, onto = true) }
-                    drawTape(g, supplyPack, takeUpPack, beats.unthread, 1f, travel, oldColors)
+                    drawTape(deck, supplyPack, takeUpPack, beats.unthread, 1f, travel, oldColors)
                     supplyMoved { drawReelFront(oldSupplyArt, supplyAngle, blankHub = previousArtwork == null, cover) }
                     takeUpMoved { drawReelFront(oldTakeUpArt, takeUpAngle, blankHub = cover == ReelCover.CENTER || previousArtwork == null, cover) }
                 }
@@ -1541,14 +1777,14 @@ internal fun CassetteTape(
                     val takeUpAngle = reels.takeUpAngle + rollDegrees(takeUpAway, g.radius) * away
                     takeUpMoved { drawReelBase(takeUpArt, takeUpPack, takeUpAngle, onto = true) }
                     supplyMoved { drawReelBase(supplyArt, g.supplyPack(progress), supplyAngle, onto = false) }
-                    drawTape(g, g.supplyPack(progress), takeUpPack, 0f, if (reloading) beats.thread else 1f, travel, colors)
+                    drawTape(deck, g.supplyPack(progress), takeUpPack, 0f, if (reloading) beats.thread else 1f, travel, colors)
                     takeUpMoved { drawReelFront(takeUpArt, takeUpAngle, blankHub = cover == ReelCover.CENTER, cover) }
                     supplyMoved { drawReelFront(supplyArt, supplyAngle, blankHub = false, cover) }
                 }
             }
         })
         val coverRadius = geometry.coverRadius(cover)
-        if (previousArtwork != null && reload.value > 0f && ReloadBeats(1f - reload.value).oldVisible) {
+        if (showOutgoingArt) {
             // The outgoing reels' album art, lifting off with its reels.
             fun GraphicsLayerScope.leave(away: Offset, angle: (ReloadBeats) -> Float) {
                 val beats = ReloadBeats(1f - reload.value)
@@ -1559,11 +1795,11 @@ internal fun CassetteTape(
                 scaleY = 1f - 0.08f * o
                 rotationZ = angle(beats)
             }
-            ReelCoverArt(previousArtwork, geometry.supply, coverRadius, cover, colors.coverInk) {
-                leave(oldSupplyAway(geometry)) { oldSupplyAngle(geometry, it, previousReels, WindOn(previousReels.progress, windOn.floatValue)) }
+            ReelCoverArt(previousArtwork, geometry.supply, coverRadius, cover, oldColors.coverInk) {
+                leave(oldSupplyAway(geometry)) { oldSupplyAngle(geometry, it, previousReels, WindOn(windFrom, windOn.floatValue)) }
             }
-            if (cover != ReelCover.CENTER) ReelCoverArt(previousArtwork, geometry.takeUp, coverRadius, cover, colors.coverInk) {
-                leave(oldTakeUpAway(geometry)) { oldTakeUpAngle(geometry, it, previousReels, WindOn(previousReels.progress, windOn.floatValue)) }
+            if (cover != ReelCover.CENTER) ReelCoverArt(previousArtwork, geometry.takeUp, coverRadius, cover, oldColors.coverInk) {
+                leave(oldTakeUpAway(geometry)) { oldTakeUpAngle(geometry, it, previousReels, WindOn(windFrom, windOn.floatValue)) }
             }
         }
         fun GraphicsLayerScope.arrive(from: Offset, angle: (ReloadBeats, Float) -> Float) {
@@ -1602,9 +1838,10 @@ internal fun CassetteTape(
             val oldAway = oldSupplyAway(g)
             val oldTakeUpAway = oldTakeUpAway(g)
             onDrawBehind {
+                if (g.radius <= 1f) return@onDrawBehind
                 val beats = ReloadBeats(1f - reload.value)
                 if (reload.value > 0f && beats.oldVisible && previousArtwork != null) {
-                    val wind = WindOn(previousReels.progress, windOn.floatValue)
+                    val wind = WindOn(windFrom, windOn.floatValue)
                     val o = beats.out
                     withTransform({
                         translate(oldAway.x * o, oldAway.y * o)
@@ -1636,6 +1873,36 @@ internal fun CassetteTape(
 }
 
 /**
+ * Tracks continuous multi-revolution reel scrubbing by accumulating incremental frame-to-frame
+ * angular deltas instead of comparing against the initial touch angle (which wraps at 180 degrees).
+ */
+internal class ReelScrubState {
+    private var active = false
+    private var centerX = 0f
+    private var centerY = 0f
+    private var previousAngle = 0f
+    var progress: Float = 0f
+        private set
+
+    fun start(reelCenter: Offset, down: Offset, initialProgress: Float) {
+        active = true
+        centerX = reelCenter.x
+        centerY = reelCenter.y
+        previousAngle = angleAround(reelCenter, down)
+        progress = initialProgress.coerceIn(0f, 1f)
+    }
+
+    fun update(current: Offset): Float {
+        if (!active) return progress
+        val angle = angleAround(Offset(centerX, centerY), current)
+        val delta = shortestTurn(previousAngle, angle)
+        previousAngle = angle
+        progress = (progress - delta / 360f * REEL_SEEK_PER_TURN).coerceIn(0f, 1f)
+        return progress
+    }
+}
+
+/**
  * The Cassette layout's stand-in for [VinylTonearm]: grab either reel and turn it to wind the tape
  * forward (counter-clockwise, the way the reels play) or back, with the time shown under the album art. The reels count as "seated" (so they may
  * turn) once the track-change animation has landed them.
@@ -1659,10 +1926,10 @@ internal fun CassetteScrubber(
 ) {
     val whole by PlayerSettings.cassetteWholeReels.collectAsStateWithLifecycle()
     val level by PlayerSettings.cassetteReelsLevel.collectAsStateWithLifecycle()
-    val look by PlayerSettings.cassetteAppearance.collectAsStateWithLifecycle()
     val reportSeated by rememberUpdatedState(onNeedleSeated)
     LaunchedEffect(recordLanded, reduced) { reportSeated(recordLanded || reduced) }
     var seeking by remember { mutableStateOf(false) }
+    val scrubState = remember { ReelScrubState() }
     val timeAlpha by animateFloatAsState(
         if (seeking) 1f else 0f,
         animationSpec = if (reduced) snap() else tween(200),
@@ -1675,41 +1942,53 @@ internal fun CassetteScrubber(
         shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 8f),
     )
     val gesture = Modifier.seekArtwork(
-        shown, onScrub, onFinish, onCancel, claimDown = true,
-        accepts = { bounds, down, tolerance, _ ->
-            ReelsGeometry(bounds, landscape, maxDiscBottom, whole, level).reelAt(down, tolerance) != null
+        shown, onScrub, onFinish, onCancel, claimDown = false,
+        accepts = { bounds, down, _, initial ->
+            val reel = ReelsGeometry(bounds, landscape, maxDiscBottom, whole, level).reelAt(down, 0f)
+            if (reel != null) {
+                scrubState.start(reel, down, initial)
+                true
+            } else {
+                false
+            }
         },
-        // Turning a reel: the finger moves around its centre rather than toward or away from it.
+        // Turning a reel: the finger moves tangentially around its centre, letting radial/horizontal
+        // track swipes and stationary long-presses pass through unconsumed.
         along = { bounds, down, delta ->
-            val c = ReelsGeometry(bounds, landscape, maxDiscBottom, whole, level).reelAt(down, Float.MAX_VALUE)
+            val c = ReelsGeometry(bounds, landscape, maxDiscBottom, whole, level).reelAt(down, 0f)
             if (c == null) false else {
                 val radial = down - c
                 val length = radial.getDistance().coerceAtLeast(1f)
                 val out = (delta.x * radial.x + delta.y * radial.y) / length
                 val around = (delta.y * radial.x - delta.x * radial.y) / length
-                abs(around) >= abs(out)
+                abs(around) > abs(out) * 1.15f
             }
         },
-        fraction = { bounds, down, current, initial ->
-            val c = ReelsGeometry(bounds, landscape, maxDiscBottom, whole, level).reelAt(down, Float.MAX_VALUE)
-            if (c == null) initial
-            else initial - shortestTurn(angleAround(c, down), angleAround(c, current)) / 360f * REEL_SEEK_PER_TURN
-        },
+        fraction = { _, _, current, _ -> scrubState.update(current) },
         onDragging = { seeking = it; onSeeking(it) },
     )
-    Box(modifier.then(gesture).drawWithCache {
-        val g = ReelsGeometry(size, landscape, maxDiscBottom, whole, level)
-        onDrawBehind {
-            if (timeAlpha <= 0.01f || durationMs <= 0L) return@onDrawBehind
-            val label = measurer.measure(formatTime((durationMs * shown()).toLong()), timeStyle)
-            val at = g.timeAnchor - Offset(label.size.width / 2f, label.size.height / 2f)
-            if (look.cover != ReelCover.CENTER) {
-                // Over a cover, which can be any colour, the time sits on a dark pill.
-                val pad = Offset(10.dp.toPx(), 4.dp.toPx())
-                val pill = Size(label.size.width + pad.x * 2f, label.size.height + pad.y * 2f)
-                drawRoundRect(Color.Black.copy(alpha = 0.6f * timeAlpha), at - pad, pill, CornerRadius(pill.height / 2f))
-            }
-            drawText(label, Color.White.copy(alpha = timeAlpha), topLeft = at)
-        }
-    })
+    Box(
+        modifier
+            .then(gesture)
+            .artworkSeekControls(shown, durationMs, onScrub, onFinish)
+            .drawWithCache {
+                val g = ReelsGeometry(size, landscape, maxDiscBottom, whole, level)
+                onDrawBehind {
+                    if (g.radius <= 1f || timeAlpha <= 0.01f || durationMs <= 0L) return@onDrawBehind
+                    val label = measurer.measure(formatTime((durationMs * shown().coerceIn(0f, 1f)).toLong()), timeStyle)
+                    val pad = Offset(10.dp.toPx(), 4.dp.toPx())
+                    val margin = 6.dp.toPx()
+                    val minX = pad.x + margin
+                    val maxX = (size.width - label.size.width - pad.x - margin).coerceAtLeast(minX)
+                    val minY = mountTopInset + pad.y + margin
+                    val bottomLimit = (maxDiscBottom?.takeIf { it > 0f } ?: size.height).coerceAtMost(size.height)
+                    val maxY = (bottomLimit - label.size.height - pad.y - margin).coerceAtLeast(minY)
+                    val raw = g.timeAnchor - Offset(label.size.width / 2f, label.size.height / 2f)
+                    val at = Offset(raw.x.coerceIn(minX, maxX), raw.y.coerceIn(minY, maxY))
+                    val pill = Size(label.size.width + pad.x * 2f, label.size.height + pad.y * 2f)
+                    drawRoundRect(Color.Black.copy(alpha = 0.68f * timeAlpha), at - pad, pill, CornerRadius(pill.height / 2f))
+                    drawText(label, Color.White.copy(alpha = timeAlpha), topLeft = at)
+                }
+            },
+    )
 }

@@ -130,8 +130,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
             NowPlayingLayout.DEFAULT -> AppSettings.hideVolumeBar
             NowPlayingLayout.VINYL -> AppSettings.hideVinylVolumeBar
             NowPlayingLayout.POSTER -> AppSettings.hidePosterVolumeBar
-            // Cassette is built on the Vinyl layout and shares its volume-bar choice.
-            NowPlayingLayout.CASSETTE -> AppSettings.hideVinylVolumeBar
+            NowPlayingLayout.CASSETTE -> AppSettings.hideCassetteVolumeBar
         }
         override val hideStatusBar get() = AppSettings.hideStatusBarInPlayer
         override val lastPlayerScreen get() = AppSettings.lastPlayerScreen

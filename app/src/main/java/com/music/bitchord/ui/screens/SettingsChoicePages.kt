@@ -614,181 +614,17 @@ fun SettingsChoicePage(
             SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
             SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
             SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
-            SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS -> {
-                val layout by AppSettings.nowPlayingLayout.collectAsStateWithLifecycle()
-                var defaultHide by rememberSaveable { mutableStateOf(AppSettings.hideVolumeBar.value) }
-                var vinylHide by rememberSaveable { mutableStateOf(AppSettings.hideVinylVolumeBar.value) }
-                var posterHide by rememberSaveable { mutableStateOf(AppSettings.hidePosterVolumeBar.value) }
-                var fullBleed by rememberSaveable { mutableStateOf(AppSettings.fullBleedArtwork.value) }
-                var theme by rememberSaveable { mutableStateOf(AppSettings.playerTheme.value) }
-                var cellular by rememberSaveable { mutableStateOf(AppSettings.canvasOverCellular.value) }
-                var autoHide by rememberSaveable { mutableStateOf(AppSettings.spotifyCanvasAutoHide.value) }
-                val coversEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
-                val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
-                val posterVisualizer by AppSettings.posterVisualizer.collectAsStateWithLifecycle()
-                val posterInteractiveLyrics by AppSettings.posterInteractiveLyrics.collectAsStateWithLifecycle()
-                val vinylLandscapeFullDisc by AppSettings.vinylLandscapeFullDisc.collectAsStateWithLifecycle()
-                val hideVolume: (NowPlayingLayout) -> Boolean = { skin ->
-                    when (skin) {
-                        NowPlayingLayout.DEFAULT -> defaultHide
-                        NowPlayingLayout.VINYL -> vinylHide
-                        NowPlayingLayout.POSTER -> posterHide
-                        NowPlayingLayout.CASSETTE -> vinylHide
-                    }
-                }
-                NowPlayingLayoutPicker(
-                    selected = layout,
-                    initialPage = when (choice) {
-                        SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS -> NowPlayingLayout.DEFAULT
-                        SettingsChoiceKind.VINYL_LAYOUT_SETTINGS -> NowPlayingLayout.VINYL
-                        SettingsChoiceKind.POSTER_LAYOUT_SETTINGS -> NowPlayingLayout.POSTER
-                        SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS -> NowPlayingLayout.CASSETTE
-                        else -> layout
-                    },
-                    onApply = {
-                        AppSettings.applyNowPlayingLayoutSettings(
-                            it, defaultHide, vinylHide, posterHide, fullBleed, theme, cellular, autoHide,
-                        )
-                        onChosen()
-                    },
-                    onDismiss = onChosen,
-                    modifier = if (fixedPage) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
-                    showTitle = false,
-                    artwork = currentArtwork,
-                    hideVolumeFor = hideVolume,
-                    defaultArtworkFullBleed = fullBleed,
-                    defaultPlayerTheme = theme,
-                    availableHeight = windowHeight,
-                    options = { skin ->
-                        Column(Modifier.fillMaxWidth()) {
-                            if (skin == NowPlayingLayout.VINYL) {
-                                SettingsRow(
-                                    icon = SfIcons.Appearance,
-                                    title = stringResource(R.string.vinyl_appearance),
-                                    trailing = { Chevron() },
-                                    onClick = { onOpenChoice(SettingsChoiceKind.VINYL_APPEARANCE) },
-                                )
-                            }
-                            if (skin == NowPlayingLayout.CASSETTE) {
-                                CassetteAppearanceRow { onOpenChoice(SettingsChoiceKind.CASSETTE_APPEARANCE) }
-                            }
-                            val volumeHidden = hideVolume(skin)
-                            val setVolumeHidden: (Boolean) -> Unit = { hidden ->
-                                when (skin) {
-                                    NowPlayingLayout.DEFAULT -> defaultHide = hidden
-                                    NowPlayingLayout.VINYL -> vinylHide = hidden
-                                    NowPlayingLayout.POSTER -> posterHide = hidden
-                                    NowPlayingLayout.CASSETTE -> vinylHide = hidden
-                                }
-                            }
-                            SettingsRow(
-                                icon = SfIcons.VolumeOff,
-                                title = stringResource(R.string.hide_volume_bar),
-                                trailing = { IosSwitch(checked = volumeHidden, onCheckedChange = setVolumeHidden) },
-                                onClick = { setVolumeHidden(!volumeHidden) },
-                            )
-                            if (skin == NowPlayingLayout.VINYL) {
-                                SettingsRow(
-                                    icon = SfIcons.Album,
-                                    title = stringResource(R.string.vinyl_landscape_full_disc),
-                                    subtitle = stringResource(R.string.vinyl_landscape_full_disc_subtitle),
-                                    trailing = { IosSwitch(checked = vinylLandscapeFullDisc, onCheckedChange = AppSettings::setVinylLandscapeFullDisc) },
-                                    onClick = { AppSettings.setVinylLandscapeFullDisc(!vinylLandscapeFullDisc) },
-                                )
-                            }
-                            if (skin == NowPlayingLayout.CASSETTE) CassetteWholeReelsRow()
-                            if (skin == NowPlayingLayout.POSTER) {
-                                SettingsRow(
-                                    icon = SfIcons.GraphicEq,
-                                    title = stringResource(R.string.poster_visualizer),
-                                    subtitle = stringResource(R.string.poster_visualizer_subtitle),
-                                    trailing = { IosSwitch(checked = posterVisualizer, onCheckedChange = AppSettings::setPosterVisualizer) },
-                                    onClick = { AppSettings.setPosterVisualizer(!posterVisualizer) },
-                                )
-                                SettingsRow(
-                                    icon = SfIcons.Notes,
-                                    title = stringResource(R.string.synced_lyrics),
-                                    subtitle = stringResource(R.string.poster_live_lyrics_subtitle),
-                                    trailing = { IosSwitch(checked = syncedLyrics, onCheckedChange = AppSettings::setSyncedLyrics) },
-                                    onClick = { AppSettings.setSyncedLyrics(!syncedLyrics) },
-                                )
-                                SettingsRow(
-                                    icon = SfIcons.AutoAwesome,
-                                    title = stringResource(R.string.poster_interactive_lyrics),
-                                    subtitle = stringResource(R.string.poster_interactive_lyrics_subtitle),
-                                    titleMaxLines = 2,
-                                    trailing = { IosSwitch(checked = posterInteractiveLyrics, onCheckedChange = AppSettings::setPosterInteractiveLyrics) },
-                                    onClick = { AppSettings.setPosterInteractiveLyrics(!posterInteractiveLyrics) },
-                                )
-                            }
-                            if (skin == NowPlayingLayout.DEFAULT) {
-                                if (fullBleedArtworkAvailable(windowWidth)) {
-                                    SettingsRow(
-                                        icon = SfIcons.Fullscreen,
-                                        title = stringResource(R.string.full_screen_cover_art),
-                                        subtitle = stringResource(R.string.full_screen_cover_art_subtitle),
-                                        trailing = { IosSwitch(checked = fullBleed, onCheckedChange = { fullBleed = it }) },
-                                        onClick = { fullBleed = !fullBleed },
-                                    )
-                                }
-                                SettingsRow(
-                                    icon = SfIcons.Gradient,
-                                    title = stringResource(R.string.player_theme),
-                                    subtitle = theme.description(),
-                                )
-                                SegmentedControl(
-                                    options = PlayerTheme.entries.map { it.localizedLabel() },
-                                    selectedIndex = theme.ordinal,
-                                    onSelect = { theme = PlayerTheme.entries[it] },
-                                    modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 8.dp),
-                                )
-                                if (!localOnly) {
-                                    SettingsRow(
-                                        icon = SfIcons.AutoAwesome,
-                                        title = stringResource(R.string.animated_cover_art),
-                                        subtitle = stringResource(R.string.animated_cover_art_subtitle),
-                                        trailing = { IosSwitch(checked = coversEnabled, onCheckedChange = AppSettings::setAnimatedCanvas) },
-                                        onClick = { AppSettings.setAnimatedCanvas(!coversEnabled) },
-                                    )
-                                    if (coversEnabled) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable(onClick = onSpotifyCanvasAuth)
-                                                .padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.integrate_spotify_canvas),
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                color = MaterialTheme.colorScheme.onBackground,
-                                                modifier = Modifier.weight(1f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Spacer(Modifier.width(16.dp))
-                                            Chevron()
-                                        }
-                                        SettingsSubRow(
-                                            stringResource(R.string.animated_cover_cellular),
-                                            checked = cellular,
-                                            onCheckedChange = { cellular = it },
-                                            icon = SfIcons.SignalCellularAlt,
-                                        )
-                                        SettingsSubRow(
-                                            stringResource(R.string.spotify_canvas_auto_hide),
-                                            checked = autoHide,
-                                            onCheckedChange = { autoHide = it },
-                                            subtitle = stringResource(R.string.spotify_canvas_auto_hide_subtitle),
-                                            icon = SfIcons.VisibilityOff,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    },
-                )
-            }
+            SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS -> NowPlayingLayoutChoiceSection(
+                choice = choice,
+                fixedPage = fixedPage,
+                localOnly = localOnly,
+                currentArtwork = currentArtwork,
+                windowWidth = windowWidth,
+                windowHeight = windowHeight,
+                onChosen = onChosen,
+                onOpenChoice = onOpenChoice,
+                onSpotifyCanvasAuth = onSpotifyCanvasAuth,
+            )
             SettingsChoiceKind.VINYL_APPEARANCE -> {
                 val appearance by AppSettings.vinylAppearance.collectAsStateWithLifecycle()
                 val bottomClearance = if (landscapeWindow) 0.dp else contentPadding.calculateBottomPadding()
@@ -829,6 +665,194 @@ fun SettingsChoicePage(
         }
         if (!fixedPage) Spacer(Modifier.height(32.dp))
     }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoiceSection(
+    choice: SettingsChoiceKind,
+    fixedPage: Boolean,
+    localOnly: Boolean,
+    currentArtwork: String?,
+    windowWidth: Dp,
+    windowHeight: Dp,
+    onChosen: () -> Unit,
+    onOpenChoice: (SettingsChoiceKind) -> Unit,
+    onSpotifyCanvasAuth: () -> Unit,
+) {
+    val layout by AppSettings.nowPlayingLayout.collectAsStateWithLifecycle()
+    var defaultHide by rememberSaveable { mutableStateOf(AppSettings.hideVolumeBar.value) }
+    var vinylHide by rememberSaveable { mutableStateOf(AppSettings.hideVinylVolumeBar.value) }
+    var posterHide by rememberSaveable { mutableStateOf(AppSettings.hidePosterVolumeBar.value) }
+    var cassetteHide by rememberSaveable { mutableStateOf(AppSettings.hideCassetteVolumeBar.value) }
+    var fullBleed by rememberSaveable { mutableStateOf(AppSettings.fullBleedArtwork.value) }
+    var theme by rememberSaveable { mutableStateOf(AppSettings.playerTheme.value) }
+    var cellular by rememberSaveable { mutableStateOf(AppSettings.canvasOverCellular.value) }
+    var autoHide by rememberSaveable { mutableStateOf(AppSettings.spotifyCanvasAutoHide.value) }
+    val coversEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
+    val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
+    val posterVisualizer by AppSettings.posterVisualizer.collectAsStateWithLifecycle()
+    val posterInteractiveLyrics by AppSettings.posterInteractiveLyrics.collectAsStateWithLifecycle()
+    val vinylLandscapeFullDisc by AppSettings.vinylLandscapeFullDisc.collectAsStateWithLifecycle()
+    val hideVolume: (NowPlayingLayout) -> Boolean = { skin ->
+        when (skin) {
+            NowPlayingLayout.DEFAULT -> defaultHide
+            NowPlayingLayout.VINYL -> vinylHide
+            NowPlayingLayout.POSTER -> posterHide
+            NowPlayingLayout.CASSETTE -> cassetteHide
+        }
+    }
+    NowPlayingLayoutPicker(
+        selected = layout,
+        initialPage = when (choice) {
+            SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS -> NowPlayingLayout.DEFAULT
+            SettingsChoiceKind.VINYL_LAYOUT_SETTINGS -> NowPlayingLayout.VINYL
+            SettingsChoiceKind.POSTER_LAYOUT_SETTINGS -> NowPlayingLayout.POSTER
+            SettingsChoiceKind.CASSETTE_LAYOUT_SETTINGS -> NowPlayingLayout.CASSETTE
+            else -> layout
+        },
+        onApply = {
+            AppSettings.applyNowPlayingLayoutSettings(
+                it, defaultHide, vinylHide, posterHide, fullBleed, theme, cellular, autoHide, cassetteHide,
+            )
+            onChosen()
+        },
+        onDismiss = onChosen,
+        modifier = if (fixedPage) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
+        showTitle = false,
+        artwork = currentArtwork,
+        hideVolumeFor = hideVolume,
+        defaultArtworkFullBleed = fullBleed,
+        defaultPlayerTheme = theme,
+        availableHeight = windowHeight,
+        options = { skin ->
+            Column(Modifier.fillMaxWidth()) {
+                if (skin == NowPlayingLayout.VINYL) {
+                    SettingsRow(
+                        icon = SfIcons.Appearance,
+                        title = stringResource(R.string.vinyl_appearance),
+                        trailing = { Chevron() },
+                        onClick = { onOpenChoice(SettingsChoiceKind.VINYL_APPEARANCE) },
+                    )
+                }
+                if (skin == NowPlayingLayout.CASSETTE) {
+                    CassetteAppearanceRow { onOpenChoice(SettingsChoiceKind.CASSETTE_APPEARANCE) }
+                }
+                val volumeHidden = hideVolume(skin)
+                val setVolumeHidden: (Boolean) -> Unit = { hidden ->
+                    when (skin) {
+                        NowPlayingLayout.DEFAULT -> defaultHide = hidden
+                        NowPlayingLayout.VINYL -> vinylHide = hidden
+                        NowPlayingLayout.POSTER -> posterHide = hidden
+                        NowPlayingLayout.CASSETTE -> cassetteHide = hidden
+                    }
+                }
+                SettingsRow(
+                    icon = SfIcons.VolumeOff,
+                    title = stringResource(R.string.hide_volume_bar),
+                    trailing = { IosSwitch(checked = volumeHidden, onCheckedChange = setVolumeHidden) },
+                    onClick = { setVolumeHidden(!volumeHidden) },
+                )
+                if (skin == NowPlayingLayout.VINYL) {
+                    SettingsRow(
+                        icon = SfIcons.Album,
+                        title = stringResource(R.string.vinyl_landscape_full_disc),
+                        subtitle = stringResource(R.string.vinyl_landscape_full_disc_subtitle),
+                        trailing = { IosSwitch(checked = vinylLandscapeFullDisc, onCheckedChange = AppSettings::setVinylLandscapeFullDisc) },
+                        onClick = { AppSettings.setVinylLandscapeFullDisc(!vinylLandscapeFullDisc) },
+                    )
+                }
+                if (skin == NowPlayingLayout.CASSETTE) CassetteWholeReelsRow()
+                if (skin == NowPlayingLayout.POSTER) {
+                    SettingsRow(
+                        icon = SfIcons.GraphicEq,
+                        title = stringResource(R.string.poster_visualizer),
+                        subtitle = stringResource(R.string.poster_visualizer_subtitle),
+                        trailing = { IosSwitch(checked = posterVisualizer, onCheckedChange = AppSettings::setPosterVisualizer) },
+                        onClick = { AppSettings.setPosterVisualizer(!posterVisualizer) },
+                    )
+                    SettingsRow(
+                        icon = SfIcons.Notes,
+                        title = stringResource(R.string.synced_lyrics),
+                        subtitle = stringResource(R.string.poster_live_lyrics_subtitle),
+                        trailing = { IosSwitch(checked = syncedLyrics, onCheckedChange = AppSettings::setSyncedLyrics) },
+                        onClick = { AppSettings.setSyncedLyrics(!syncedLyrics) },
+                    )
+                    SettingsRow(
+                        icon = SfIcons.AutoAwesome,
+                        title = stringResource(R.string.poster_interactive_lyrics),
+                        subtitle = stringResource(R.string.poster_interactive_lyrics_subtitle),
+                        titleMaxLines = 2,
+                        trailing = { IosSwitch(checked = posterInteractiveLyrics, onCheckedChange = AppSettings::setPosterInteractiveLyrics) },
+                        onClick = { AppSettings.setPosterInteractiveLyrics(!posterInteractiveLyrics) },
+                    )
+                }
+                if (skin == NowPlayingLayout.DEFAULT) {
+                    if (fullBleedArtworkAvailable(windowWidth)) {
+                        SettingsRow(
+                            icon = SfIcons.Fullscreen,
+                            title = stringResource(R.string.full_screen_cover_art),
+                            subtitle = stringResource(R.string.full_screen_cover_art_subtitle),
+                            trailing = { IosSwitch(checked = fullBleed, onCheckedChange = { fullBleed = it }) },
+                            onClick = { fullBleed = !fullBleed },
+                        )
+                    }
+                    SettingsRow(
+                        icon = SfIcons.Gradient,
+                        title = stringResource(R.string.player_theme),
+                        subtitle = theme.description(),
+                    )
+                    SegmentedControl(
+                        options = PlayerTheme.entries.map { it.localizedLabel() },
+                        selectedIndex = theme.ordinal,
+                        onSelect = { theme = PlayerTheme.entries[it] },
+                        modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 8.dp),
+                    )
+                    if (!localOnly) {
+                        SettingsRow(
+                            icon = SfIcons.AutoAwesome,
+                            title = stringResource(R.string.animated_cover_art),
+                            subtitle = stringResource(R.string.animated_cover_art_subtitle),
+                            trailing = { IosSwitch(checked = coversEnabled, onCheckedChange = AppSettings::setAnimatedCanvas) },
+                            onClick = { AppSettings.setAnimatedCanvas(!coversEnabled) },
+                        )
+                        if (coversEnabled) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onSpotifyCanvasAuth)
+                                    .padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.integrate_spotify_canvas),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.width(16.dp))
+                                Chevron()
+                            }
+                            SettingsSubRow(
+                                stringResource(R.string.animated_cover_cellular),
+                                checked = cellular,
+                                onCheckedChange = { cellular = it },
+                                icon = SfIcons.SignalCellularAlt,
+                            )
+                            SettingsSubRow(
+                                stringResource(R.string.spotify_canvas_auto_hide),
+                                checked = autoHide,
+                                onCheckedChange = { autoHide = it },
+                                subtitle = stringResource(R.string.spotify_canvas_auto_hide_subtitle),
+                                icon = SfIcons.VisibilityOff,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    )
 }
 
 /** Cassette layout options: opens the Cassette appearance page. */
