@@ -86,6 +86,7 @@ import com.music.bitchord.data.canvas.CanvasSource
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.TvSettings
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.ic_dolby_atmos
@@ -170,11 +171,13 @@ internal fun TvNowPlayingStage(
     // While the transport is up the lyrics fade out above it rather than run under it.
     val underControls by animateFloatAsState(if (controlsVisible) 1f else 0f, tween(320), label = "lyricsFade")
     val canvasEnabled by AppSettings.animatedCanvas.collectAsState()
+    val lyricsCanvasEnabled by TvSettings.tvLyricsCanvasEnabled.collectAsState()
     val disableSpotifyCanvas by AppSettings.disableSpotifyCanvas.collectAsState()
+    val allowCanvas = canvasEnabled && (!showLyrics || lyricsCanvasEnabled)
     var canvas by remember(song.videoId) { mutableStateOf<CanvasArtwork?>(null) }
-    LaunchedEffect(song.videoId, canvasEnabled, disableSpotifyCanvas) {
+    LaunchedEffect(song.videoId, allowCanvas, disableSpotifyCanvas) {
         canvas = null
-        canvas = if (canvasEnabled) CanvasRepository.canvasFor(song) else null
+        canvas = if (allowCanvas) CanvasRepository.canvasFor(song) else null
     }
     val side by animateFloatAsState(if (showLyrics) 1f else 0f, tween(520), label = "artToSide")
 
@@ -205,8 +208,10 @@ internal fun TvNowPlayingStage(
                 },
         ) {
             TvArtwork(url = song.thumbnailUrl, px = 720, shape = RectangleShape, modifier = Modifier.fillMaxSize())
-            canvas?.takeIf { !disableSpotifyCanvas || it.source != CanvasSource.SPOTIFY }?.let {
-                CanvasArtworkPlayer(canvas = it, isPlaying = isPlaying, modifier = Modifier.fillMaxSize())
+            if (allowCanvas) {
+                canvas?.takeIf { !disableSpotifyCanvas || it.source != CanvasSource.SPOTIFY }?.let {
+                    CanvasArtworkPlayer(canvas = it, isPlaying = isPlaying, modifier = Modifier.fillMaxSize())
+                }
             }
         }
 
@@ -365,7 +370,11 @@ internal fun TvTransport(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                TvQualityLine(showStats = showStats, modifier = Modifier.padding(top = 6.dp))
+                TvQualityLine(
+                    songVideoId = song.videoId,
+                    showStats = showStats,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                 TvTransportButton(
@@ -594,10 +603,15 @@ internal fun formatClock(ms: Long): String {
  * Apple Music's quality badge — Dolby Atmos, Hi-Res Lossless or Lossless — read
  * from what's actually decoding, and with Stats for Nerds on, the stream itself.
  */
+internal fun matchingTvNerdStats(
+    snapshot: NerdStats.Snapshot?,
+    songVideoId: String,
+): NerdStats.Snapshot? = snapshot?.takeIf { it.mediaId == null || it.mediaId == songVideoId }
+
 @Composable
-private fun TvQualityLine(showStats: Boolean, modifier: Modifier = Modifier) {
+private fun TvQualityLine(songVideoId: String, showStats: Boolean, modifier: Modifier = Modifier) {
     val snapshot by NerdStats.current.collectAsState()
-    val stats = snapshot ?: return
+    val stats = matchingTvNerdStats(snapshot, songVideoId) ?: return
     val label = when {
         stats.isDolbyAtmos -> "Dolby Atmos"
         stats.isHiRes -> "Hi-Res Lossless"
@@ -641,11 +655,13 @@ private fun TvQualityLine(showStats: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-private fun streamDetail(s: NerdStats.Snapshot): String {
+internal fun streamDetail(s: NerdStats.Snapshot): String {
     val codec = when (val mime = s.mimeType?.lowercase()) {
         null -> null
         "audio/flac" -> "FLAC"
         "audio/alac" -> "ALAC"
+        "audio/aiff", "audio/x-aiff" -> "AIFF"
+        "audio/x-matroska" -> "MKA"
         "audio/mp4a-latm", "audio/aac" -> "AAC"
         "audio/opus" -> "Opus"
         "audio/vorbis" -> "Vorbis"

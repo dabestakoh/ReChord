@@ -29,10 +29,10 @@ import androidx.compose.ui.unit.dp
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.ReplayGainMode
 import com.music.bitchord.data.settings.TvSettings
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.tv.TvAppMark
-import com.music.bitchord.ui.tv.audio.TvSpatialAudioEngine
 import com.music.bitchord.ui.tv.components.TvChromePinned
 import com.music.bitchord.ui.tv.components.TvListHeader
 import com.music.bitchord.ui.tv.components.TvListRow
@@ -40,7 +40,10 @@ import com.music.bitchord.ui.tv.dialogs.TvAboutDialog
 import com.music.bitchord.ui.tv.dialogs.TvEqualizerDialog
 import com.music.bitchord.ui.tv.dialogs.TvLyricsSourcesDialog
 import com.music.bitchord.ui.tv.dialogs.TvRefreshRateDialog
+import com.music.bitchord.ui.tv.dialogs.TvReplayGainDialog
 import com.music.bitchord.ui.tv.dialogs.TvScrobbleDialog
+import com.music.bitchord.ui.tv.dialogs.buildVersionLabel
+import com.music.bitchord.ui.tv.dialogs.replayGainSummary
 import com.music.bitchord.data.settings.TvPlayerStyle
 import com.music.bitchord.ui.tv.dialogs.TvThemeDialog
 import com.music.bitchord.ui.tv.dialogs.TvUpdateDialog
@@ -51,7 +54,7 @@ import com.music.bitchord.ui.tv.theme.TvGlass
 import com.music.bitchord.ui.tv.theme.TvType
 
 // Discord Rich Presence is hidden on TV for now; TvDiscordDialog is kept for when it returns.
-private enum class SettingsSheet { Theme, RefreshRate, Equalizer, Scrobbling, LyricsSources, Update, About }
+private enum class SettingsSheet { Theme, RefreshRate, Equalizer, ReplayGain, Scrobbling, LyricsSources, Update, About }
 
 private const val DefaultBlurb = "Playback, sound and display preferences for ReChord on this TV."
 
@@ -76,8 +79,10 @@ fun TvSettingsScreen(
     val autoplay by AppSettings.autoplay.collectAsState()
     val skipSilence by AppSettings.skipSilence.collectAsState()
     val eqEnabled by AppSettings.equalizerEnabled.collectAsState()
-    val spatial by TvSettings.spatialAudioEnabled.collectAsState()
+    val spatial by AppSettings.spatialAudio.collectAsState()
     val loudness by AppSettings.loudnessNormalization.collectAsState()
+    val replayGainMode by AppSettings.replayGainMode.collectAsState()
+    val replayGainPreamp by AppSettings.replayGainPreampDb.collectAsState()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsState()
     val lyricsSources by AppSettings.lyricsSources.collectAsState()
     val canvas by AppSettings.animatedCanvas.collectAsState()
@@ -197,11 +202,8 @@ fun TvSettingsScreen(
                 TvListRow(
                     title = "Spatial Audio",
                     value = onOff(spatial),
-                    onFocused = { blurb = "Widens stereo music using the TV's audio virtualizer, where it has one." },
-                    onClick = {
-                        TvSettings.setSpatialAudioEnabled(!spatial)
-                        TvSpatialAudioEngine.setEnabled(!spatial)
-                    },
+                    onFocused = { blurb = "Expands stereo music into a wider soundstage. Automatically bypassed for Dolby Atmos." },
+                    onClick = { AppSettings.setSpatialAudio(!spatial) },
                 )
             }
             item {
@@ -210,6 +212,14 @@ fun TvSettingsScreen(
                     value = onOff(loudness),
                     onFocused = { blurb = "Plays every song at the same perceived loudness." },
                     onClick = { AppSettings.setLoudnessNormalization(!loudness) },
+                )
+            }
+            item {
+                TvListRow(
+                    title = "ReplayGain",
+                    value = replayGainSummary(replayGainMode, replayGainPreamp),
+                    onFocused = { blurb = "Balances track or album loudness using embedded ReplayGain tags and preamp." },
+                    onClick = { sheet = SettingsSheet.ReplayGain },
                 )
             }
 
@@ -316,7 +326,7 @@ fun TvSettingsScreen(
             item {
                 TvListRow(
                     title = "Scrobbling",
-                    onFocused = { blurb = "Last.fm and ListenBrainz." },
+                    onFocused = { blurb = "ListenBrainz." },
                     onClick = { sheet = SettingsSheet.Scrobbling },
                 )
             }
@@ -342,7 +352,7 @@ fun TvSettingsScreen(
             item {
                 TvListRow(
                     title = "About",
-                    value = BuildConfig.VERSION_NAME,
+                    value = buildVersionLabel(BuildConfig.VERSION_NAME, BuildConfig.BUILD_NUMBER),
                     onFocused = { blurb = DefaultBlurb },
                     onClick = { sheet = SettingsSheet.About },
                 )
@@ -354,6 +364,7 @@ fun TvSettingsScreen(
         SettingsSheet.Theme -> TvThemeDialog(onDismiss = { sheet = null })
         SettingsSheet.RefreshRate -> TvRefreshRateDialog(onDismiss = { sheet = null })
         SettingsSheet.Equalizer -> TvEqualizerDialog(onDismiss = { sheet = null })
+        SettingsSheet.ReplayGain -> TvReplayGainDialog(onDismiss = { sheet = null })
         SettingsSheet.Scrobbling -> TvScrobbleDialog(onDismiss = { sheet = null })
         SettingsSheet.LyricsSources -> TvLyricsSourcesDialog(onDismiss = { sheet = null })
         SettingsSheet.Update -> update?.let { TvUpdateDialog(update = it, onDismiss = { sheet = null }) }

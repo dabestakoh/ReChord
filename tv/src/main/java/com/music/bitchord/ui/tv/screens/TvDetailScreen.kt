@@ -300,7 +300,7 @@ private fun TvReleaseContent(
                     itemsIndexed(songs, key = { index, song -> "${song.videoId}#$index" }) { index, song ->
                         TvTrackLine(
                             song = song,
-                            number = if (numbered) index + 1 else null,
+                            number = if (numbered) (song.trackNumber?.takeIf { it > 0 } ?: (index + 1)) else null,
                             isCurrent = song.videoId == playingId,
                             isPlaying = isPlaying,
                             divider = index < songs.lastIndex,
