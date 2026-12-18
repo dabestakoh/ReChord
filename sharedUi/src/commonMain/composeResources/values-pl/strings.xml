@@ -178,6 +178,7 @@
     <string name="search_library_no_results">NIC w muzyce lokalnej nie pasuje do „%1$s”.</string>
     <string name="listen_together_subtitle">Podziel się kodem i słuchajcie tej samej muzyki, równocześnie</string>
     <string name="now_playing_layout">Układ odtwarzacza</string>
+    <string name="now_playing_layout_settings_hint">Pełne ustawienia wyglądu znajdziesz w Ustawienia &gt; Wygląd &gt; Układ odtwarzacza</string>
     <string name="lyrics_style">Styl tekstu piosenki</string>
     <string name="layout_default">Domyślny</string>
     <string name="layout_vinyl">Winyl</string>

@@ -624,6 +624,7 @@ fun SettingsChoicePage(
                 val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
                 val posterVisualizer by AppSettings.posterVisualizer.collectAsStateWithLifecycle()
                 val posterInteractiveLyrics by AppSettings.posterInteractiveLyrics.collectAsStateWithLifecycle()
+                val posterAnimatedArtwork by AppSettings.posterAnimatedArtwork.collectAsStateWithLifecycle()
                 val vinylLandscapeFullDisc by AppSettings.vinylLandscapeFullDisc.collectAsStateWithLifecycle()
                 val hideVolume: (NowPlayingLayout) -> Boolean = { skin ->
                     when (skin) {
@@ -710,6 +711,16 @@ fun SettingsChoicePage(
                                     trailing = { IosSwitch(checked = posterInteractiveLyrics, onCheckedChange = AppSettings::setPosterInteractiveLyrics) },
                                     onClick = { AppSettings.setPosterInteractiveLyrics(!posterInteractiveLyrics) },
                                 )
+                                if (!localOnly) {
+                                    SettingsRow(
+                                        icon = SfIcons.AutoAwesome,
+                                        title = stringResource(R.string.poster_animated_artwork),
+                                        subtitle = stringResource(R.string.poster_animated_artwork_subtitle),
+                                        titleMaxLines = 2,
+                                        trailing = { IosSwitch(checked = posterAnimatedArtwork, onCheckedChange = AppSettings::setPosterAnimatedArtwork) },
+                                        onClick = { AppSettings.setPosterAnimatedArtwork(!posterAnimatedArtwork) },
+                                    )
+                                }
                             }
                             if (skin == NowPlayingLayout.DEFAULT) {
                                 if (fullBleedArtworkAvailable(windowWidth)) {

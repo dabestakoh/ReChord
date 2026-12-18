@@ -137,6 +137,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val vinylAppearance get() = AppSettings.vinylAppearance
         override val posterVisualizer get() = AppSettings.posterVisualizer
         override val posterInteractiveLyrics get() = AppSettings.posterInteractiveLyrics
+        override val posterAnimatedArtwork get() = AppSettings.posterAnimatedArtwork
         override val vinylLandscapeFullDisc get() = AppSettings.vinylLandscapeFullDisc
         override val playerTheme get() = AppSettings.playerTheme
         override val lyricsBlur get() = AppSettings.lyricsBlur
@@ -165,7 +166,9 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val smartTransitionWindow get() = AppSettings.smartTransitionWindow
         override val spotifyCanvasAutoHide get() = AppSettings.effectiveSpotifyCanvasAutoHide
         override val syncedLyrics get() = AppSettings.syncedLyrics
+        override val autoTranslateLyrics get() = AppSettings.autoTranslateLyrics
         override val autoRomanizeLyrics get() = AppSettings.autoRomanizeLyrics
+        override val swapTranslatedLyrics get() = AppSettings.swapTranslatedLyrics
         override val translationLanguage get() = AppSettings.translationLanguage
         override val versionAlignmentInProgress get() = AppSettings.versionAlignmentInProgress
 

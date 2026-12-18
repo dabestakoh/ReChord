@@ -178,6 +178,7 @@
     <string name="search_library_no_results">Nulla in Musica locale corrisponde a «%1$s».</string>
     <string name="listen_together_subtitle">Condividi un codice e ascoltate la stessa musica, in sincrono</string>
     <string name="now_playing_layout">Layout del lettore</string>
+    <string name="now_playing_layout_settings_hint">Per tutte le impostazioni dello stile, vai in Impostazioni &gt; Aspetto &gt; Layout del lettore</string>
     <string name="lyrics_style">Stile del testo</string>
     <string name="layout_default">Predefinito</string>
     <string name="layout_vinyl">Vinile</string>

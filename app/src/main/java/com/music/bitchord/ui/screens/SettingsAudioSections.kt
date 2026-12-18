@@ -320,6 +320,21 @@ internal fun SettingsPlaybackSection(
                 header = stringResource(R.string.playback),
                 footer = stringResource(R.string.bit_perfect_bypassed_footer).takeIf { bitPerfectReady },
             ) {
+                // The system panel is not listed here as well. A device with a
+                // Dolby or Dirac panel has something BitChord cannot reproduce and
+                // keeps its row — but one level in, at the foot of the equaliser
+                // screen, rather than as a second equaliser entry alongside ours.
+                val equalizerTitle = stringResource(R.string.equalizer)
+                row(equalizerTitle, "eq", "bass", "treble") {
+                    BypassedByBitPerfect(bitPerfectReady) {
+                        SettingsRow(
+                            icon = SfIcons.Tune,
+                            title = equalizerTitle,
+                            subtitle = stringResource(R.string.equalizer_subtitle),
+                            onClick = onEqualizer,
+                        )
+                    }
+                }
                 val bitPerfectEnabled = bitPerfectMode != BitPerfectMode.OFF
                 val bitPerfectTitle = stringResource(R.string.bit_perfect_output)
                 row(bitPerfectTitle, "usb", "dac", "exclusive", "hi-res", "bitperfect") {
@@ -812,21 +827,6 @@ internal fun SettingsPlaybackSection(
                             )
                         },
                         onClick = { AppSettings.setSpatialAudio(!spatialAudio) },
-                    )
-                }
-            }
-            // The system panel is not listed here as well. A device with a
-            // Dolby or Dirac panel has something BitChord cannot reproduce and
-            // keeps its row — but one level in, at the foot of the equaliser
-            // screen, rather than as a second equaliser entry alongside ours.
-            val equalizerTitle = stringResource(R.string.equalizer)
-            row(equalizerTitle, "eq", "bass", "treble") {
-                BypassedByBitPerfect(bitPerfectReady) {
-                    SettingsRow(
-                        icon = SfIcons.Tune,
-                        title = equalizerTitle,
-                        subtitle = stringResource(R.string.equalizer_subtitle),
-                        onClick = onEqualizer,
                     )
                 }
             }

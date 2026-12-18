@@ -178,6 +178,7 @@
     <string name="search_library_no_results">Yerel Müzik’te “%1$s” ile eşleşen bir şey yok.</string>
     <string name="listen_together_subtitle">Bir kod paylaş, aynı müziği aynı anda dinleyin</string>
     <string name="now_playing_layout">Şimdi çalıyor düzeni</string>
+    <string name="now_playing_layout_settings_hint">Tüm tema ayarları için Ayarlar &gt; Görünüm &gt; Şimdi çalıyor düzeni bölümüne gidin</string>
     <string name="lyrics_style">Şarkı sözü biçimi</string>
     <string name="layout_default">Varsayılan</string>
     <string name="layout_vinyl">Plak</string>

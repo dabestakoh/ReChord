@@ -418,6 +418,7 @@ private fun BitChordApp(
             controlsLocked = partyState.controlsLocked,
             webdavUrl = webdavUrl,
             localPlaylists = localPlaylists,
+            onOpenEqualizer = { navigator.push(AppRoute.Equalizer) },
         )
     }
 

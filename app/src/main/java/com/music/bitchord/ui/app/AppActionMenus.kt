@@ -18,6 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.session.MediaController
@@ -41,6 +42,7 @@ import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.hasYouTubeIdentity
 import com.music.bitchord.data.model.resolveMutationTarget
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.EqualizerMode
 import com.music.bitchord.data.settings.LocalScanFolder
 import com.music.bitchord.data.spotify.LocalPlaylist
 import com.music.bitchord.data.spotify.LocalPlaylistStore
@@ -79,6 +81,7 @@ import com.music.bitchord.ui.player.MusicVideoEngine
 import com.music.bitchord.ui.player.QueueSongPreview
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
 import com.music.bitchord.ui.screens.LocalMusicDialogRequests
+import com.music.bitchord.ui.screens.localizedLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -120,6 +123,7 @@ internal fun AppSongMenuBody(
     controlsLocked: Boolean,
     webdavUrl: String,
     localPlaylists: List<LocalPlaylist>,
+    onOpenEqualizer: () -> Unit,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -312,6 +316,14 @@ internal fun AppSongMenuBody(
                 shell.fullVideoMode = true
             }
         } else null,
+        onEqualizer = if (fromPlayer && !fromQueue) {
+            {
+                modals.songActions = null
+                actions.dismissPlayer()
+                onOpenEqualizer()
+            }
+        } else null,
+        equalizerValue = if (fromPlayer && !fromQueue) rememberEqualizerMenuStatus() else null,
         isAudioVersion = menuIsAudioVersion,
         audioVersionMissing = song.videoId in shell.missingVersions,
         onShare = if (song.videoId.isNotBlank()) {
@@ -346,6 +358,22 @@ internal fun AppSongMenuBody(
             { modals.songActions = null; MixViewRequest.open = true }
         } else null,
     )
+}
+
+@Composable
+private fun rememberEqualizerMenuStatus(): String {
+    val enabled by AppSettings.equalizerEnabled.collectAsStateWithLifecycle()
+    if (!enabled) return stringResource(R.string.off)
+    val mode by AppSettings.equalizerMode.collectAsStateWithLifecycle()
+    if (mode == EqualizerMode.DYNAMIC) return mode.localizedLabel()
+    val bands by AppSettings.equalizerBands.collectAsStateWithLifecycle()
+    val preampDb by AppSettings.equalizerPreampDb.collectAsStateWithLifecycle()
+    val customPresets by AppSettings.equalizerCustomPresets.collectAsStateWithLifecycle()
+    val preset by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
+    val matchingCustomPreset = remember(customPresets, bands, preampDb) {
+        customPresets.firstOrNull { it.matches(bands, preampDb) }
+    }
+    return matchingCustomPreset?.name ?: preset.localizedLabel()
 }
 
 private fun handleSongVersionToggle(

@@ -204,6 +204,8 @@ fun SongActionsMenu(
     resolvingLinks: Boolean = false,
     onNowPlayingLayout: (() -> Unit)? = null,
     onVideoMode: (() -> Unit)? = null,
+    onEqualizer: (() -> Unit)? = null,
+    equalizerValue: String? = null,
     /** Queue rows already belong to the queue, so hide its insertion actions. */
     fromQueue: Boolean = false,
     /** Enters multi-select mode in the queue with this row checked. */
@@ -255,13 +257,22 @@ fun SongActionsMenu(
             }
         }
 
-        if (onNowPlayingLayout != null || onVideoMode != null) {
+        if (onNowPlayingLayout != null || onVideoMode != null || onEqualizer != null) {
             if (startsGroup()) IosMenuSeparator()
             onNowPlayingLayout?.let {
                 ActionRow(SfIcons.Appearance, stringResource(R.string.now_playing_layout), accent = palette.accent, onClick = it)
             }
             onVideoMode?.let {
                 ActionRow(SfIcons.Video, stringResource(R.string.video_mode), accent = palette.accent, onClick = it)
+            }
+            onEqualizer?.let {
+                ActionRow(
+                    SfIcons.Tune,
+                    stringResource(R.string.equalizer),
+                    value = equalizerValue,
+                    accent = palette.accent,
+                    onClick = it,
+                )
             }
         }
 

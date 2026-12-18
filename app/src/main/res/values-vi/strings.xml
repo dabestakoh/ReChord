@@ -1450,6 +1450,8 @@
     <string name="poster_visualizer_subtitle">Show live audio bars along the curved Poster edge</string>
     <string name="poster_interactive_lyrics">Lời bài hát tương tác</string>
     <string name="poster_interactive_lyrics_subtitle">Hiển thị lời bài hát động sinh động trên màn hình Poster</string>
+    <string name="poster_animated_artwork">Ảnh bìa động</string>
+    <string name="poster_animated_artwork_subtitle">Phát ảnh bìa động và Spotify Canvas bên trong ảnh bìa Poster</string>
     <string name="find_a_playlist">Tìm danh sách phát</string>
     <string name="no_playlists_match">Không có danh sách phát nào khớp với “%1$s”</string>
     <string name="hide_lyrics_preview">Ẩn lời bài hát</string>
@@ -1542,6 +1544,10 @@
     <string name="spatial_audio_on_subtitle">Âm thanh không gian đang BẬT</string>
     <string name="auto_romanize_lyrics">Tự động phiên âm Latinh lời bài hát</string>
     <string name="auto_romanize_lyrics_subtitle">Tự động hiển thị cách phát âm Latinh cho lời bài hát không phải chữ Latinh</string>
+    <string name="auto_translate_lyrics">Tự động dịch lời bài hát</string>
+    <string name="auto_translate_lyrics_subtitle">Tự động dịch lời bài hát tiếng nước ngoài khi tải</string>
+    <string name="swap_translated_lyrics">Hoán đổi lời bài hát đã dịch</string>
+    <string name="swap_translated_lyrics_subtitle">Hiển thị lời dịch hoặc phiên âm làm chữ chính và lời gốc ở bên dưới</string>
     <string name="local_setup_title">Quét nhạc trên thiết bị</string>
     <string name="local_setup_subtitle">Chọn quét tất cả thư mục âm thanh hoặc chỉ định các thư mục cụ thể.</string>
     <string name="local_search_all_folders">Tìm trong tất cả thư mục</string>

@@ -308,6 +308,7 @@ interface PlayerSettingsSource {
     val vinylAppearance: StateFlow<VinylAppearance> get() = DefaultVinylAppearance
     val posterVisualizer: StateFlow<Boolean> get() = DefaultPosterVisualizer
     val posterInteractiveLyrics: StateFlow<Boolean> get() = DefaultTrue
+    val posterAnimatedArtwork: StateFlow<Boolean> get() = DefaultTrue
     val vinylLandscapeFullDisc: StateFlow<Boolean> get() = DefaultVinylLandscapeFullDisc
     val playerTheme: StateFlow<PlayerTheme>
     val lyricsBlur: StateFlow<Boolean>
@@ -350,7 +351,9 @@ interface PlayerSettingsSource {
     val smartTransitionWindow: StateFlow<TransitionWindow?>
     val spotifyCanvasAutoHide: StateFlow<Boolean>
     val syncedLyrics: StateFlow<Boolean>
+    val autoTranslateLyrics: StateFlow<Boolean> get() = DefaultFalse
     val autoRomanizeLyrics: StateFlow<Boolean> get() = DefaultFalse
+    val swapTranslatedLyrics: StateFlow<Boolean> get() = DefaultFalse
     val translationLanguage: StateFlow<String>
     val versionAlignmentInProgress: StateFlow<Boolean>
 

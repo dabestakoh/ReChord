@@ -248,7 +248,9 @@ internal class SettingsPrefs(
     val hideLyricsPreview: Boolean,
     val lyricsSources: Set<com.music.bitchord.data.lyrics.LyricsSource>,
     val translationLanguage: String,
+    val autoTranslateLyrics: Boolean,
     val autoRomanizeLyrics: Boolean,
+    val swapTranslatedLyrics: Boolean,
     val theme: ThemeMode,
     val appFont: AppFont,
     val sessionId: Int,
@@ -350,7 +352,9 @@ internal fun rememberSettingsPrefs(): SettingsPrefs {
     val hideLyricsPreview by AppSettings.hideLyricsPreview.collectAsStateWithLifecycle()
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
+    val autoTranslateLyrics by AppSettings.autoTranslateLyrics.collectAsStateWithLifecycle()
     val autoRomanizeLyrics by AppSettings.autoRomanizeLyrics.collectAsStateWithLifecycle()
+    val swapTranslatedLyrics by AppSettings.swapTranslatedLyrics.collectAsStateWithLifecycle()
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
     val sessionId by AppSettings.audioSessionId.collectAsStateWithLifecycle()
@@ -442,7 +446,9 @@ internal fun rememberSettingsPrefs(): SettingsPrefs {
         hideLyricsPreview = hideLyricsPreview,
         lyricsSources = lyricsSources,
         translationLanguage = translationLanguage,
+        autoTranslateLyrics = autoTranslateLyrics,
         autoRomanizeLyrics = autoRomanizeLyrics,
+        swapTranslatedLyrics = swapTranslatedLyrics,
         theme = theme,
         appFont = appFont,
         sessionId = sessionId,

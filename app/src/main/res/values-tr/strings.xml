@@ -1494,6 +1494,8 @@
     <string name="poster_visualizer_subtitle">Show live audio bars along the curved Poster edge</string>
     <string name="poster_interactive_lyrics">Etkileşimli şarkı sözleri</string>
     <string name="poster_interactive_lyrics_subtitle">Poster ekranında etkileyici animasyonlu şarkı sözlerini göster</string>
+    <string name="poster_animated_artwork">Hareketli kapak</string>
+    <string name="poster_animated_artwork_subtitle">Poster kapağının içinde hareketli kapak ve Spotify Canvas oynat</string>
     <string name="find_a_playlist">Çalma listesi bul</string>
     <string name="no_playlists_match">“%1$s” ile eşleşen çalma listesi yok</string>
     <string name="hide_lyrics_preview">Şarkı sözlerini gizle</string>
@@ -1592,6 +1594,10 @@
     <string name="spatial_audio_on_subtitle">Uzamsal Ses AÇIK</string>
     <string name="auto_romanize_lyrics">Şarkı sözlerini otomatik romanize et</string>
     <string name="auto_romanize_lyrics_subtitle">Latin alfabesi dışındaki şarkı sözleri için okunuşu otomatik olarak göster</string>
+    <string name="auto_translate_lyrics">Şarkı sözlerini otomatik çevir</string>
+    <string name="auto_translate_lyrics_subtitle">Yabancı dildeki şarkı sözlerini yüklendiğinde otomatik çevir</string>
+    <string name="swap_translated_lyrics">Çevrilen sözlerin yerini değiştir</string>
+    <string name="swap_translated_lyrics_subtitle">Çevrilmiş veya okunuş sözlerini ana metin olarak, orijinalini altta göster</string>
     <string name="local_setup_title">Yerel müziğinizi tarayın</string>
     <string name="local_setup_subtitle">Tüm ses klasörlerini tarayın veya belirli klasörleri seçin.</string>
     <string name="local_search_all_folders">Tüm klasörlerde ara</string>

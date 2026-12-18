@@ -26,6 +26,8 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -130,6 +132,12 @@ fun TvSongActionMenuDialog(
     onToggleLike: () -> Unit,
     onOpenAlbum: ((String) -> Unit)? = null,
     onOpenArtist: ((String) -> Unit)? = null,
+    onOpenPlayerLayout: (() -> Unit)? = null,
+    playerLayoutSummary: String? = null,
+    onToggleTranslation: (() -> Unit)? = null,
+    showingTranslation: Boolean = false,
+    onToggleRomanization: (() -> Unit)? = null,
+    showingRomanization: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -169,6 +177,7 @@ fun TvSongActionMenuDialog(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
+                .weight(1f, fill = false)
                 .heightIn(max = 288.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -292,6 +301,36 @@ fun TvSongActionMenuDialog(
                             onDismiss()
                             onOpenArtist(song.artistId.orEmpty())
                         },
+                    )
+                }
+            }
+            if (onOpenPlayerLayout != null) {
+                item {
+                    TvListRow(
+                        title = "Player Layout",
+                        value = playerLayoutSummary,
+                        trailingIcon = Icons.Rounded.Tv,
+                        onClick = onOpenPlayerLayout,
+                    )
+                }
+            }
+            if (onToggleTranslation != null) {
+                item {
+                    TvListRow(
+                        title = if (showingTranslation) "Show Original Lyrics" else "Translate Lyrics",
+                        value = if (showingTranslation) "On" else null,
+                        trailingIcon = Icons.Rounded.Translate,
+                        onClick = onToggleTranslation,
+                    )
+                }
+            }
+            if (onToggleRomanization != null) {
+                item {
+                    TvListRow(
+                        title = if (showingRomanization) "Hide Romanization" else "Romanize Lyrics",
+                        value = if (showingRomanization) "On" else null,
+                        trailingIcon = Icons.Rounded.Translate,
+                        onClick = onToggleRomanization,
                     )
                 }
             }

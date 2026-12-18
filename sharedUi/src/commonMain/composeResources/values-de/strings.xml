@@ -178,6 +178,7 @@
     <string name="search_library_no_results">Nichts in der lokalen Musik passt zu „%1$s“.</string>
     <string name="listen_together_subtitle">Teile einen Code und hört dieselbe Musik, synchron</string>
     <string name="now_playing_layout">Wiedergabelayout</string>
+    <string name="now_playing_layout_settings_hint">Alle Design-Einstellungen findest du unter Einstellungen &gt; Erscheinungsbild &gt; Wiedergabelayout</string>
     <string name="lyrics_style">Liedtextstil</string>
     <string name="layout_default">Standard</string>
     <string name="layout_vinyl">Vinyl</string>

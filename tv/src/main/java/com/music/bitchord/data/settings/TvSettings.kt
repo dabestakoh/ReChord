@@ -17,6 +17,75 @@ enum class TvPlayerStyle(val label: String) {
     AMOLED("AMOLED"),
 }
 
+/** Which lyrics presentation is shown on the right side of TV Now Playing. */
+enum class TvLyricsMode(val label: String) {
+    /** Classic scrolling synced lyrics. */
+    NORMAL("Normal"),
+
+    /** Large expressive interactive lyrics scaled to fit each verse line. */
+    INTERACTIVE("Interactive"),
+}
+
+/**
+ * Resolves the active TV lyrics mode for [layout].
+ * When [explicitMode] is null (unset), Poster defaults to [TvLyricsMode.INTERACTIVE]
+ * while Default and Vinyl default to [TvLyricsMode.NORMAL]. An explicit selection applies to all skins.
+ */
+fun effectiveTvLyricsMode(layout: NowPlayingLayout, explicitMode: TvLyricsMode?): TvLyricsMode =
+    explicitMode ?: if (layout == NowPlayingLayout.POSTER) TvLyricsMode.INTERACTIVE else TvLyricsMode.NORMAL
+
+fun tvVinylAppearance(colorMode: VinylColorMode, finish: VinylFinish): VinylAppearance =
+    VinylAppearance(
+        colorMode = if (colorMode == VinylColorMode.ALBUM) VinylColorMode.ALBUM else VinylColorMode.BLACK,
+        finish = finish,
+    )
+
+fun vinylFinishLabel(finish: VinylFinish): String = when (finish) {
+    VinylFinish.PLAIN -> "Plain"
+    VinylFinish.TRANSLUCENT -> "Translucent"
+    VinylFinish.SMOKED -> "Smoked"
+    VinylFinish.MARBLED -> "Marbled"
+    VinylFinish.SWIRL -> "Swirl"
+    VinylFinish.GALAXY -> "Galaxy"
+    VinylFinish.SPLATTER -> "Splatter"
+    VinylFinish.SPLIT -> "Split"
+    VinylFinish.COLOR_IN_COLOR -> "Color-in-Color"
+    VinylFinish.SHIMMER -> "Shimmer"
+    VinylFinish.METALLIC -> "Metallic"
+    VinylFinish.GLITTER -> "Glitter"
+    VinylFinish.PICTURE_DISC -> "Picture Disc"
+    VinylFinish.PINWHEEL -> "Pinwheel"
+    VinylFinish.TRI_COLOR -> "Tri-Color"
+    VinylFinish.GOLD_RECORD -> "Gold Record"
+}
+
+fun tvPlayerLayoutSummary(layout: NowPlayingLayout, fullDisc: Boolean): String = when (layout) {
+    NowPlayingLayout.DEFAULT -> "Default"
+    NowPlayingLayout.VINYL -> if (fullDisc) "Vinyl · Full Disc" else "Vinyl · Cropped"
+    NowPlayingLayout.POSTER -> "Poster"
+}
+
+val TvSelectableLyricsStyles: List<LyricsStyle> = listOf(
+    LyricsStyle.MOTION,
+    LyricsStyle.WAVE,
+    LyricsStyle.LIFT,
+    LyricsStyle.PLAIN,
+)
+
+fun tvLyricsStyleLabel(style: LyricsStyle): String = when (style) {
+    LyricsStyle.DEFAULT, LyricsStyle.MOTION -> "Rise & Glow"
+    LyricsStyle.WAVE -> "Wave"
+    LyricsStyle.LIFT -> "Word Lift"
+    LyricsStyle.PLAIN -> "Plain"
+}
+
+fun nextTvLyricsStyle(current: LyricsStyle, delta: Int = 1): LyricsStyle {
+    val normalized = if (current == LyricsStyle.DEFAULT) LyricsStyle.MOTION else current
+    val idx = TvSelectableLyricsStyles.indexOf(normalized).coerceAtLeast(0)
+    val next = (idx + delta + TvSelectableLyricsStyles.size) % TvSelectableLyricsStyles.size
+    return TvSelectableLyricsStyles[next]
+}
+
 /**
  * The Android TV app's own preferences. They live in the same preferences file
  * as [AppSettings] — `bitchord_settings` — under `tv_`-prefixed keys, so the
@@ -40,6 +109,13 @@ object TvSettings {
     val tvVideoAuto1080p = MutableStateFlow(true)
     val tvNavLayout = MutableStateFlow("left_rail")
     val tvPlayerStyle = MutableStateFlow(TvPlayerStyle.DEFAULT)
+    val tvPlayerLayout = MutableStateFlow(NowPlayingLayout.DEFAULT)
+    val tvLyricsMode = MutableStateFlow<TvLyricsMode?>(null)
+    val tvVinylFullDisc = MutableStateFlow(true)
+    val tvVinylColorMode = MutableStateFlow(VinylColorMode.BLACK)
+    val tvVinylFinish = MutableStateFlow(VinylFinish.PLAIN)
+    val tvPosterVisualizer = MutableStateFlow(true)
+    val tvPosterAnimatedArtwork = MutableStateFlow(true)
 
     /** UI density/scale multiplier for the TV layout: 0.8 (Small) → 1.0 (Normal) → 1.2 (Large) → 1.4 (XL). */
     val tvUiScale = MutableStateFlow(1.0f)
@@ -64,6 +140,24 @@ object TvSettings {
         tvPlayerStyle.value = runCatching {
             TvPlayerStyle.valueOf(prefs.getString(KEY_TV_PLAYER_STYLE, null) ?: TvPlayerStyle.DEFAULT.name)
         }.getOrDefault(TvPlayerStyle.DEFAULT)
+        tvPlayerLayout.value = runCatching {
+            NowPlayingLayout.valueOf(prefs.getString(KEY_TV_PLAYER_LAYOUT, null) ?: NowPlayingLayout.DEFAULT.name)
+        }.getOrDefault(NowPlayingLayout.DEFAULT)
+        tvLyricsMode.value = prefs.getString(KEY_TV_LYRICS_MODE, null)?.let { raw ->
+            runCatching { TvLyricsMode.valueOf(raw) }.getOrNull()
+        }
+        tvVinylFullDisc.value = prefs.getBoolean(KEY_TV_VINYL_FULL_DISC, true)
+        tvVinylColorMode.value = runCatching {
+            when (VinylColorMode.valueOf(prefs.getString(KEY_TV_VINYL_COLOR_MODE, null) ?: VinylColorMode.BLACK.name)) {
+                VinylColorMode.ALBUM -> VinylColorMode.ALBUM
+                else -> VinylColorMode.BLACK
+            }
+        }.getOrDefault(VinylColorMode.BLACK)
+        tvVinylFinish.value = runCatching {
+            VinylFinish.valueOf(prefs.getString(KEY_TV_VINYL_FINISH, null) ?: VinylFinish.PLAIN.name)
+        }.getOrDefault(VinylFinish.PLAIN)
+        tvPosterVisualizer.value = prefs.getBoolean(KEY_TV_POSTER_VISUALIZER, true)
+        tvPosterAnimatedArtwork.value = prefs.getBoolean(KEY_TV_POSTER_ANIMATED_ARTWORK, true)
     }
 
     fun init(context: Context) {
@@ -155,6 +249,44 @@ object TvSettings {
     fun setTvPlayerStyle(style: TvPlayerStyle) {
         tvPlayerStyle.value = style
         save { putString(KEY_TV_PLAYER_STYLE, style.name) }
+    }
+
+    fun setTvPlayerLayout(layout: NowPlayingLayout) {
+        tvPlayerLayout.value = layout
+        save { putString(KEY_TV_PLAYER_LAYOUT, layout.name) }
+    }
+
+    fun setTvLyricsMode(mode: TvLyricsMode?) {
+        tvLyricsMode.value = mode
+        save {
+            if (mode == null) remove(KEY_TV_LYRICS_MODE) else putString(KEY_TV_LYRICS_MODE, mode.name)
+        }
+    }
+
+    fun setTvVinylFullDisc(fullDisc: Boolean) {
+        tvVinylFullDisc.value = fullDisc
+        save { putBoolean(KEY_TV_VINYL_FULL_DISC, fullDisc) }
+    }
+
+    fun setTvVinylColorMode(mode: VinylColorMode) {
+        val normalized = if (mode == VinylColorMode.ALBUM) VinylColorMode.ALBUM else VinylColorMode.BLACK
+        tvVinylColorMode.value = normalized
+        save { putString(KEY_TV_VINYL_COLOR_MODE, normalized.name) }
+    }
+
+    fun setTvVinylFinish(finish: VinylFinish) {
+        tvVinylFinish.value = finish
+        save { putString(KEY_TV_VINYL_FINISH, finish.name) }
+    }
+
+    fun setTvPosterVisualizer(enabled: Boolean) {
+        tvPosterVisualizer.value = enabled
+        save { putBoolean(KEY_TV_POSTER_VISUALIZER, enabled) }
+    }
+
+    fun setTvPosterAnimatedArtwork(enabled: Boolean) {
+        tvPosterAnimatedArtwork.value = enabled
+        save { putBoolean(KEY_TV_POSTER_ANIMATED_ARTWORK, enabled) }
     }
 
     /**
@@ -293,4 +425,11 @@ object TvSettings {
     private const val KEY_TV_VIDEO_AUTO_1080P = "tv_video_auto_1080p"
     private const val KEY_TV_NAV_LAYOUT = "tv_nav_layout"
     private const val KEY_TV_PLAYER_STYLE = "tv_player_style"
+    private const val KEY_TV_PLAYER_LAYOUT = "tv_player_layout"
+    private const val KEY_TV_LYRICS_MODE = "tv_lyrics_mode"
+    private const val KEY_TV_VINYL_FULL_DISC = "tv_vinyl_full_disc"
+    private const val KEY_TV_VINYL_COLOR_MODE = "tv_vinyl_color_mode"
+    private const val KEY_TV_VINYL_FINISH = "tv_vinyl_finish"
+    private const val KEY_TV_POSTER_VISUALIZER = "tv_poster_visualizer"
+    private const val KEY_TV_POSTER_ANIMATED_ARTWORK = "tv_poster_animated_artwork"
 }

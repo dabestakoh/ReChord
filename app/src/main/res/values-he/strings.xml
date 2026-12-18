@@ -1542,6 +1542,8 @@
     <string name="poster_visualizer_subtitle">Show live audio bars along the curved Poster edge</string>
     <string name="poster_interactive_lyrics">מילים אינטראקטיביות</string>
     <string name="poster_interactive_lyrics_subtitle">הצג מילים מונפשות עשירות במסך Poster</string>
+    <string name="poster_animated_artwork">עטיפה מונפשת</string>
+    <string name="poster_animated_artwork_subtitle">הפעל עטיפות מונפשות ו-Spotify Canvas בתוך עטיפת Poster</string>
     <string name="find_a_playlist">חיפוש פלייליסט</string>
     <string name="no_playlists_match">אין פלייליסטים שתואמים ל־“%1$s”</string>
     <string name="hide_lyrics_preview">הסתרת מילות השיר</string>
@@ -1640,6 +1642,10 @@
     <string name="spatial_audio_on_subtitle">שמע מרחבי פועל</string>
     <string name="auto_romanize_lyrics">רומניזציה אוטומטית של מילים</string>
     <string name="auto_romanize_lyrics_subtitle">הצג באופן אוטומטי הגייה באותיות לטיניות עבור מילים שאינן באלפבית לטיני</string>
+    <string name="auto_translate_lyrics">תרגם מילים אוטומטית</string>
+    <string name="auto_translate_lyrics_subtitle">תרגם אוטומטית מילים בשפה זרה בעת הטעינה</string>
+    <string name="swap_translated_lyrics">החלף מיקום מילים מתורגמות</string>
+    <string name="swap_translated_lyrics_subtitle">הצג מילים מתורגמות או ברומניזציה כטקסט הראשי ואת המקור מתחת</string>
     <string name="local_setup_title">סרוק את המוזיקה המקומית שלך</string>
     <string name="local_setup_subtitle">בחר אם לסרוק את כל תיקיות האודיו או לבחור תיקיות מסוימות.</string>
     <string name="local_search_all_folders">חפש בכל התיקיות</string>

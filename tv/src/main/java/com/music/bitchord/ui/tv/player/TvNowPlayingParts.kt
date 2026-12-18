@@ -21,15 +21,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -52,6 +57,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -84,9 +90,12 @@ import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasRepository
 import com.music.bitchord.data.canvas.CanvasSource
 import com.music.bitchord.data.lyrics.LyricLine
+import com.music.bitchord.data.model.AutoplayMode
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.TvSettings
+import com.music.bitchord.data.settings.VinylAppearance
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.ic_dolby_atmos
@@ -99,6 +108,9 @@ import com.music.bitchord.data.settings.TvPlayerStyle
 import com.music.bitchord.ui.player.ArtworkMeshBackdrop
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
 import com.music.bitchord.ui.player.SyncedLyricsPanel
+import com.music.bitchord.ui.player.TvPosterArtworkPanel
+import com.music.bitchord.ui.player.TvPosterInteractiveLyricsPanel
+import com.music.bitchord.ui.player.TvVinylTurntableStage
 import com.music.bitchord.ui.player.rememberArtworkMesh
 import com.music.bitchord.ui.tv.components.TvActivityIndicator
 import com.music.bitchord.ui.tv.components.TvArtwork
@@ -127,10 +139,41 @@ import java.util.Locale
 fun TvPlayerBackground(
     artworkUrl: String?,
     style: TvPlayerStyle,
+    layout: NowPlayingLayout = NowPlayingLayout.DEFAULT,
+    accent: Color = Color(0xFF424652),
     modifier: Modifier = Modifier,
 ) {
     if (style == TvPlayerStyle.AMOLED) {
         Box(modifier = modifier.fillMaxSize().background(Color.Black))
+        return
+    }
+    if (layout != NowPlayingLayout.DEFAULT) {
+        val tint = if (accent == Color.Unspecified) Color(0xFF424652) else accent
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color(0xFF141417))
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                tint.copy(alpha = 0.36f),
+                                tint.copy(alpha = 0.14f),
+                                Color.Transparent,
+                            ),
+                            center = Offset(size.width * 0.28f, size.height * 0.48f),
+                            radius = size.maxDimension * 0.85f,
+                        ),
+                    )
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.65f to Color.Black.copy(alpha = 0.16f),
+                            1f to Color.Black.copy(alpha = 0.42f),
+                        ),
+                    )
+                },
+        )
         return
     }
     val mesh = rememberArtworkMesh(imageUrl = artworkUrl)
@@ -144,6 +187,138 @@ fun TvPlayerBackground(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.22f)),
         )
+    }
+}
+
+/**
+ * Shared right-side lyrics pane usable on Default, Vinyl, and Poster TV layouts.
+ * Switches cleanly between classic scrolling lyrics and large interactive Poster lyrics.
+ */
+@Composable
+private fun TvLyricsPane(
+    song: Song,
+    lyrics: List<LyricLine>,
+    subLines: List<LyricLine>?,
+    subAlpha: Float,
+    position: PlaybackPosition,
+    lyricsLoading: Boolean,
+    isPlaying: Boolean,
+    interactiveLyrics: Boolean,
+    accent: Color,
+    underControls: Float,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (interactiveLyrics) {
+        // Keep Interactive Lyrics completely above TvTransport without slicing the bottom
+        // through a DstIn alpha fade: smoothly scale into the clear upper area when controls rise.
+        BoxWithConstraints(modifier = modifier.clipToBounds()) {
+            val clearFraction = ((maxHeight - 144.dp) / maxHeight.coerceAtLeast(1.dp)).coerceIn(0.55f, 0.82f)
+            val interactiveScale = lerp(1f, clearFraction, underControls.coerceIn(0f, 1f))
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = interactiveScale
+                        scaleY = interactiveScale
+                        transformOrigin = TransformOrigin(0f, 0f)
+                    },
+            ) {
+                TvPosterInteractiveLyricsPanel(
+                    lines = lyrics,
+                    title = song.title,
+                    trackKey = song.videoId,
+                    position = position,
+                    isPlaying = isPlaying,
+                    accent = accent,
+                    subLines = subLines,
+                    subAlpha = subAlpha,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        return
+    }
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                compositingStrategy = if (underControls > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+            }
+            .drawWithContent {
+                drawContent()
+                if (underControls > 0f) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Black,
+                            0.56f to Color.Black,
+                            0.74f to Color.Black.copy(alpha = 1f - underControls),
+                            1f to Color.Black.copy(alpha = 1f - underControls),
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            },
+    ) {
+        val density = LocalDensity.current
+        val lyricDensity = remember(density) {
+            Density(density = density.density, fontScale = density.fontScale * LYRIC_FONT_SCALE)
+        }
+        CompositionLocalProvider(LocalDensity provides lyricDensity) {
+            SyncedLyricsPanel(
+                lines = lyrics,
+                trackKey = song.videoId,
+                position = position,
+                looking = lyricsLoading,
+                isPlaying = isPlaying,
+                onSeekToLine = onSeek,
+                subLines = subLines,
+                centerFocus = true,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TvStageTitleColumn(
+    song: Song,
+    controlsVisible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val captionAlpha by animateFloatAsState(if (controlsVisible) 0.25f else 1f, tween(280), label = "skinCaption")
+    Column(
+        modifier = modifier.graphicsLayer { alpha = captionAlpha },
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = song.title,
+            style = TvType.Title.copy(fontSize = 30.sp, lineHeight = 36.sp),
+            color = TvGlass.TextPrimary,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (song.artist.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = song.artist,
+                style = TvType.Headline.copy(fontWeight = FontWeight.W500),
+                color = TvGlass.TextSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        val album = song.albumName?.takeIf { it.isNotBlank() }
+        if (album != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = album,
+                style = TvType.Body,
+                color = TvGlass.TextTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -162,8 +337,12 @@ internal fun TvNowPlayingStage(
     isPlaying: Boolean,
     position: PlaybackPosition,
     lyrics: List<LyricLine>,
+    subLines: List<LyricLine>?,
+    subAlpha: Float,
     showLyrics: Boolean,
     lyricsLoading: Boolean,
+    interactiveLyrics: Boolean,
+    accent: Color,
     controlsVisible: Boolean,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -171,9 +350,13 @@ internal fun TvNowPlayingStage(
     // While the transport is up the lyrics fade out above it rather than run under it.
     val underControls by animateFloatAsState(if (controlsVisible) 1f else 0f, tween(320), label = "lyricsFade")
     val canvasEnabled by AppSettings.animatedCanvas.collectAsState()
+    val canvasOverCellular by AppSettings.canvasOverCellular.collectAsState()
+    val meteredConnection by AppSettings.meteredConnection.collectAsState()
     val lyricsCanvasEnabled by TvSettings.tvLyricsCanvasEnabled.collectAsState()
     val disableSpotifyCanvas by AppSettings.disableSpotifyCanvas.collectAsState()
-    val allowCanvas = canvasEnabled && (!showLyrics || lyricsCanvasEnabled)
+    val allowCanvas = canvasEnabled &&
+        (meteredConnection != true || canvasOverCellular) &&
+        (!showLyrics || lyricsCanvasEnabled)
     var canvas by remember(song.videoId) { mutableStateOf<CanvasArtwork?>(null) }
     LaunchedEffect(song.videoId, allowCanvas, disableSpotifyCanvas) {
         canvas = null
@@ -258,50 +441,225 @@ internal fun TvNowPlayingStage(
         }
 
         if (showLyrics || side > 0f) {
-            Box(
+            TvLyricsPane(
+                song = song,
+                lyrics = lyrics,
+                subLines = subLines,
+                subAlpha = subAlpha,
+                position = position,
+                lyricsLoading = lyricsLoading,
+                isPlaying = isPlaying,
+                interactiveLyrics = interactiveLyrics,
+                accent = accent,
+                underControls = underControls,
+                onSeek = onSeek,
                 modifier = Modifier
-                    .padding(start = sideStart + sideSize + 51.dp, end = 38.dp)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        alpha = side
-                        // Offscreen only while the mask is in use; otherwise the
-                        // lyrics draw straight to the screen as usual.
-                        compositingStrategy = if (underControls > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-                    }
-                    .drawWithContent {
-                        drawContent()
-                        if (underControls > 0f) {
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    0f to Color.Black,
-                                    0.56f to Color.Black,
-                                    0.74f to Color.Black.copy(alpha = 1f - underControls),
-                                    1f to Color.Black.copy(alpha = 1f - underControls),
-                                ),
-                                blendMode = BlendMode.DstIn,
-                            )
-                        }
-                    },
-            ) {
-                // The shared panel's type is sized for a phone held at arm's
-                // length. Shrink only the glyphs: density stays whole, so its
-                // dp geometry still lands on pixels.
-                val density = LocalDensity.current
-                val lyricDensity = remember(density) {
-                    Density(density = density.density, fontScale = density.fontScale * LYRIC_FONT_SCALE)
-                }
-                CompositionLocalProvider(LocalDensity provides lyricDensity) {
-                    SyncedLyricsPanel(
-                        lines = lyrics,
-                        trackKey = song.videoId,
-                        position = position,
-                        looking = lyricsLoading,
-                        isPlaying = isPlaying,
-                        onSeekToLine = onSeek,
-                        centerFocus = true,
-                        modifier = Modifier.fillMaxSize(),
+                    .padding(
+                        start = sideStart + sideSize + 51.dp,
+                        end = 38.dp,
+                        top = if (interactiveLyrics) 36.dp else 0.dp,
+                        bottom = if (interactiveLyrics) 44.dp else 0.dp,
                     )
-                }
+                    .fillMaxHeight()
+                    .graphicsLayer { alpha = side },
+            )
+        }
+    }
+}
+
+/**
+ * Spinning vinyl turntable stage for TV landscape Now Playing.
+ * Supports both Full Disc and Cropped framing plus Normal or Interactive lyrics on the right.
+ */
+@Composable
+internal fun TvVinylNowPlayingStage(
+    song: Song,
+    isPlaying: Boolean,
+    position: PlaybackPosition,
+    durationMs: Long,
+    scrubTargetMs: Long?,
+    lyrics: List<LyricLine>,
+    subLines: List<LyricLine>?,
+    subAlpha: Float,
+    showLyrics: Boolean,
+    lyricsLoading: Boolean,
+    interactiveLyrics: Boolean,
+    fullDisc: Boolean,
+    vinylAppearance: VinylAppearance,
+    accent: Color,
+    reduceMotion: Boolean,
+    reduceBlur: Boolean,
+    controlsVisible: Boolean,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val underControls by animateFloatAsState(if (controlsVisible) 1f else 0f, tween(320), label = "vinylLyricsFade")
+    Row(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(
+                start = if (fullDisc) 28.dp else 0.dp,
+                end = 44.dp,
+                top = 20.dp,
+                bottom = 20.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TvVinylTurntableStage(
+            artworkUrl = song.thumbnailUrl,
+            trackKey = song.videoId,
+            albumKey = song.albumId ?: song.videoId,
+            style = vinylAppearance,
+            palette = accent,
+            isPlaying = isPlaying,
+            position = position,
+            durationMs = durationMs,
+            scrubTargetMs = scrubTargetMs,
+            fullDisc = fullDisc,
+            reduceMotion = reduceMotion,
+            reduceBlur = reduceBlur,
+            modifier = Modifier
+                .weight(0.50f)
+                .fillMaxHeight(),
+        )
+        Box(
+            modifier = Modifier
+                .weight(0.50f)
+                .fillMaxHeight()
+                .padding(
+                    start = 24.dp,
+                    top = if (interactiveLyrics) 16.dp else 8.dp,
+                    bottom = if (interactiveLyrics) 24.dp else 8.dp,
+                ),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (showLyrics) {
+                TvLyricsPane(
+                    song = song,
+                    lyrics = lyrics,
+                    subLines = subLines,
+                    subAlpha = subAlpha,
+                    position = position,
+                    lyricsLoading = lyricsLoading,
+                    isPlaying = isPlaying,
+                    interactiveLyrics = interactiveLyrics,
+                    accent = accent,
+                    underControls = underControls,
+                    onSeek = onSeek,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                TvStageTitleColumn(
+                    song = song,
+                    controlsVisible = controlsVisible,
+                    modifier = Modifier.fillMaxWidth().padding(end = 16.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Curved-edge Poster stage for TV landscape Now Playing.
+ * Renders the curved artwork (with optional Motion Artwork / Spotify Canvas clipped inside),
+ * thicker curved progress rim, live rim visualizer, and Normal or Interactive lyrics on the right.
+ */
+@Composable
+internal fun TvPosterNowPlayingStage(
+    song: Song,
+    isPlaying: Boolean,
+    position: PlaybackPosition,
+    durationMs: Long,
+    scrubTargetMs: Long?,
+    lyrics: List<LyricLine>,
+    subLines: List<LyricLine>?,
+    subAlpha: Float,
+    showLyrics: Boolean,
+    lyricsHidden: Boolean,
+    lyricsLoading: Boolean,
+    interactiveLyrics: Boolean,
+    visualizerEnabled: Boolean,
+    posterAnimatedArtwork: Boolean,
+    accent: Color,
+    reduceMotion: Boolean,
+    controlsVisible: Boolean,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val underControls by animateFloatAsState(if (controlsVisible) 1f else 0f, tween(320), label = "posterLyricsFade")
+    val canvasEnabled by AppSettings.animatedCanvas.collectAsState()
+    val canvasOverCellular by AppSettings.canvasOverCellular.collectAsState()
+    val meteredConnection by AppSettings.meteredConnection.collectAsState()
+    val lyricsCanvasEnabled by TvSettings.tvLyricsCanvasEnabled.collectAsState()
+    val disableSpotifyCanvas by AppSettings.disableSpotifyCanvas.collectAsState()
+    val lyricsPaneVisible = showLyrics || (interactiveLyrics && !lyricsHidden)
+    val allowPosterCanvas = canvasEnabled &&
+        (meteredConnection != true || canvasOverCellular) &&
+        posterAnimatedArtwork &&
+        !reduceMotion &&
+        (!lyricsPaneVisible || lyricsCanvasEnabled)
+    var canvas by remember(song.videoId) { mutableStateOf<CanvasArtwork?>(null) }
+    LaunchedEffect(song.videoId, allowPosterCanvas, disableSpotifyCanvas) {
+        canvas = null
+        canvas = if (allowPosterCanvas) CanvasRepository.canvasFor(song) else null
+    }
+    val activeCanvas = if (allowPosterCanvas) {
+        canvas?.takeIf { !disableSpotifyCanvas || it.source != CanvasSource.SPOTIFY }
+    } else null
+
+    Row(
+        modifier = modifier.fillMaxSize(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TvPosterArtworkPanel(
+            artworkUrl = song.thumbnailUrl,
+            trackKey = song.videoId,
+            posterCanvas = activeCanvas,
+            accent = accent,
+            isPlaying = isPlaying,
+            position = position,
+            durationMs = durationMs,
+            scrubTargetMs = scrubTargetMs,
+            visualizerEnabled = visualizerEnabled,
+            reduceMotion = reduceMotion,
+            modifier = Modifier
+                .weight(0.48f)
+                .fillMaxHeight(),
+        )
+        Box(
+            modifier = Modifier
+                .weight(0.52f)
+                .fillMaxHeight()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+                .padding(
+                    start = 18.dp,
+                    end = 44.dp,
+                    top = if (interactiveLyrics) 36.dp else 28.dp,
+                    bottom = if (interactiveLyrics) 44.dp else 28.dp,
+                ),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (lyricsPaneVisible) {
+                TvLyricsPane(
+                    song = song,
+                    lyrics = lyrics,
+                    subLines = subLines,
+                    subAlpha = subAlpha,
+                    position = position,
+                    lyricsLoading = lyricsLoading,
+                    isPlaying = isPlaying,
+                    interactiveLyrics = interactiveLyrics,
+                    accent = accent,
+                    underControls = underControls,
+                    onSeek = onSeek,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                TvStageTitleColumn(
+                    song = song,
+                    controlsVisible = controlsVisible,
+                    modifier = Modifier.fillMaxWidth().padding(end = 16.dp),
+                )
             }
         }
     }
@@ -352,6 +710,7 @@ internal fun TvTransport(
         modifier = Modifier
             .fillMaxWidth()
             .drawBehind { drawRect(TransportScrim) }
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .padding(start = 45.dp, end = 45.dp, top = 77.dp, bottom = 24.dp),
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
@@ -700,11 +1059,13 @@ internal fun TvUpNext(
     shuffle: Boolean,
     repeatMode: Int,
     autoplay: Boolean,
+    autoplayMode: AutoplayMode,
     firstCardFocus: FocusRequester,
     onJump: (Int) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleAutoplay: () -> Unit,
+    onToggleAutoplayMode: () -> Unit,
 ) {
     val upcoming = remember(queue, currentIndex) { queue.drop(currentIndex + 1) }
     Column {
@@ -715,7 +1076,10 @@ internal fun TvUpNext(
                 color = TvGlass.TextPrimary,
                 modifier = Modifier.weight(1f),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 TvTransportButton(
                     icon = BitChordIcons.Shuffle,
                     contentDescription = "Shuffle",
@@ -742,6 +1106,12 @@ internal fun TvUpNext(
                     size = 32.dp,
                     onClick = onToggleAutoplay,
                 )
+                if (autoplay) {
+                    TvAutoplayModePill(
+                        mode = autoplayMode,
+                        onClick = onToggleAutoplayMode,
+                    )
+                }
             }
         }
         if (upcoming.isEmpty()) {
@@ -794,6 +1164,34 @@ internal fun TvUpNext(
 // ─────────────────────────────────────────────────────────────────────────────
 
 internal enum class TvFlash { Play, Pause, Next, Previous }
+
+@Composable
+private fun TvAutoplayModePill(
+    mode: AutoplayMode,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val label = if (mode == AutoplayMode.FAMILIAR) "Familiar" else "Discovery"
+    Box(
+        modifier = Modifier
+            .height(32.dp)
+            .tvLift(interaction, CircleShape, focusedScale = 1.06f, elevation = 10.dp)
+            .tvPlatter(interaction, resting = TvGlass.FillSelected)
+            .tvClick(interaction, onClick = onClick)
+            .padding(horizontal = 13.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = TvType.Caption.copy(fontSize = 12.sp, fontWeight = FontWeight.W600),
+            color = if (focused) TvGlass.OnPlatter else TvGlass.TextPrimary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 
 /**
  * The glyph that answers a remote press while the transport is hidden — play,

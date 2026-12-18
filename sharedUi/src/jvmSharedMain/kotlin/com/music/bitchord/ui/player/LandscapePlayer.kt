@@ -159,7 +159,38 @@ private val LandscapeArtShape = RoundedCornerShape(LANDSCAPE_ART_CORNER)
 private val LANDSCAPE_HANDLE_STRIP = 24.dp
 
 /** Horizontal dissolve width on the inner edge of the left-half full-bleed artwork. */
-private const val LANDSCAPE_FULL_BLEED_RIGHT_FADE = 0.22f
+private const val LANDSCAPE_FULL_BLEED_RIGHT_FADE = 0.28f
+
+private fun Modifier.landscapeEdgeDissolve(
+    fadeEndLeft: Boolean,
+    enabled: () -> Boolean = { true },
+    layerAlpha: () -> Float = { 1f },
+): Modifier = this
+    .graphicsLayer {
+        compositingStrategy = CompositingStrategy.Offscreen
+        alpha = layerAlpha()
+    }
+    .drawWithCache {
+        val w = size.width
+        val fadeBrush = if (w > 0f) {
+            val startX = if (fadeEndLeft) w * LANDSCAPE_FULL_BLEED_RIGHT_FADE else w * (1f - LANDSCAPE_FULL_BLEED_RIGHT_FADE)
+            val endX = if (fadeEndLeft) 0f else w
+            Brush.horizontalGradient(
+                colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                    val t = i / FADE_CURVE_STOPS.toFloat()
+                    t to Color.Black.copy(alpha = 1f - smootherStep(t))
+                },
+                startX = startX,
+                endX = endX,
+            )
+        } else null
+        onDrawWithContent {
+            drawContent()
+            if (fadeBrush != null && enabled()) {
+                drawRect(brush = fadeBrush, blendMode = BlendMode.DstIn)
+            }
+        }
+    }
 
 @Composable
 private fun LandscapeRightPane(
@@ -292,11 +323,14 @@ internal fun LandscapePlayerLayout(
                         artwork(Modifier.fillMaxSize())
                         // Subtle bottom scrim so the best-part pill and
                         // lyrics / output / queue row stay legible over bright art.
+                        // Dissolve its inner edge on the same curve as the artwork so
+                        // it never leaves a hard vertical seam at the center split.
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .height(144.dp + safeBottom)
+                                .landscapeEdgeDissolve(fadeEndLeft = layoutDir == LayoutDirection.Rtl)
                                 .background(
                                     Brush.verticalGradient(
                                         0f to Color.Transparent,
@@ -564,38 +598,19 @@ internal fun LandscapeArtwork(
                     .fillMaxSize()
                     .then(
                         if (bleed) {
-                            Modifier
-                                .graphicsLayer {
-                                    compositingStrategy = CompositingStrategy.Offscreen
-                                    alpha = if (!hideCanvas && !transitionStillVisible() && canvasRendered) {
+                            Modifier.landscapeEdgeDissolve(
+                                fadeEndLeft = fadeEndLeft,
+                                // Only dissolve at rest so the miniature flying to the
+                                // square mini-player cover stays crisp and opaque.
+                                enabled = { shadowFraction() >= 0.99f },
+                                layerAlpha = {
+                                    if (!hideCanvas && !transitionStillVisible() && canvasRendered) {
                                         1f - canvasCover
                                     } else {
                                         1f
                                     }
-                                }
-                                .drawWithCache {
-                                    val w = size.width
-                                    val fadeBrush = if (w > 0f) {
-                                        val startX = if (fadeEndLeft) w * LANDSCAPE_FULL_BLEED_RIGHT_FADE else w * (1f - LANDSCAPE_FULL_BLEED_RIGHT_FADE)
-                                        val endX = if (fadeEndLeft) 0f else w
-                                        Brush.horizontalGradient(
-                                            colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
-                                                val t = i / FADE_CURVE_STOPS.toFloat()
-                                                t to Color.Black.copy(alpha = 1f - smootherStep(t))
-                                            },
-                                            startX = startX,
-                                            endX = endX,
-                                        )
-                                    } else null
-                                    onDrawWithContent {
-                                        drawContent()
-                                        // Only dissolve at rest so the miniature flying to the
-                                        // square mini-player cover stays crisp and opaque.
-                                        if (fadeBrush != null && shadowFraction() >= 0.99f) {
-                                            drawRect(brush = fadeBrush, blendMode = BlendMode.DstIn)
-                                        }
-                                    }
-                                }
+                                },
+                            )
                         } else {
                             Modifier
                         },
@@ -680,29 +695,10 @@ internal fun LandscapeArtwork(
                         .fillMaxSize()
                         .then(
                             if (bleed) {
-                                Modifier
-                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                    .drawWithCache {
-                                        val w = size.width
-                                        val fadeBrush = if (w > 0f) {
-                                            val startX = if (fadeEndLeft) w * LANDSCAPE_FULL_BLEED_RIGHT_FADE else w * (1f - LANDSCAPE_FULL_BLEED_RIGHT_FADE)
-                                            val endX = if (fadeEndLeft) 0f else w
-                                            Brush.horizontalGradient(
-                                                colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
-                                                    val t = i / FADE_CURVE_STOPS.toFloat()
-                                                    t to Color.Black.copy(alpha = 1f - smootherStep(t))
-                                                },
-                                                startX = startX,
-                                                endX = endX,
-                                            )
-                                        } else null
-                                        onDrawWithContent {
-                                            drawContent()
-                                            if (fadeBrush != null && shadowFraction() >= 0.99f) {
-                                                drawRect(brush = fadeBrush, blendMode = BlendMode.DstIn)
-                                            }
-                                        }
-                                    }
+                                Modifier.landscapeEdgeDissolve(
+                                    fadeEndLeft = fadeEndLeft,
+                                    enabled = { shadowFraction() >= 0.99f },
+                                )
                             } else {
                                 Modifier
                             },

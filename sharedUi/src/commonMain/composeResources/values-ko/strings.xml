@@ -258,6 +258,7 @@
     <string name="mix_view_bpm">%1$d bpm</string>
     <string name="listen_together_subtitle">코드를 공유하고 같은 시간에, 같은 음악을 재생합니다</string>
     <string name="now_playing_layout">재생 화면 레이아웃</string>
+    <string name="now_playing_layout_settings_hint">전체 스킨 설정은 설정 &gt; 모양 &gt; 재생 화면 레이아웃에서 변경할 수 있어요</string>
     <string name="lyrics_style">가사 스타일</string>
     <string name="layout_default">기본</string>
     <string name="layout_vinyl">바이닐</string>

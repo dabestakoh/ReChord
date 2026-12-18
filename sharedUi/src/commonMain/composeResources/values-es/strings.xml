@@ -178,6 +178,7 @@
     <string name="search_library_no_results">Nada en Música local coincide con “%1$s”.</string>
     <string name="listen_together_subtitle">Comparte un código para escuchar la misma música al mismo tiempo</string>
     <string name="now_playing_layout">Diseño del reproductor</string>
+    <string name="now_playing_layout_settings_hint">Para ver todos los ajustes de estilo, ve a Ajustes &gt; Apariencia &gt; Diseño del reproductor</string>
     <string name="lyrics_style">Estilo de letras</string>
     <string name="layout_default">Predeterminado</string>
     <string name="layout_vinyl">Vinilo</string>

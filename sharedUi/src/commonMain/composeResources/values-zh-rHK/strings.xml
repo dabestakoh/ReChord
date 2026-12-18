@@ -178,6 +178,7 @@
     <string name="search_library_no_results">本地音樂中沒有與「%1$s」匹配的內容。</string>
     <string name="listen_together_subtitle">分享一個程式碼，同步播放同一首音樂</string>
     <string name="now_playing_layout">現正播放版面</string>
+    <string name="now_playing_layout_settings_hint">如需完整外觀設定，請前往 設定 &gt; 外觀 &gt; 現正播放版面</string>
     <string name="lyrics_style">歌詞樣式</string>
     <string name="layout_default">預設</string>
     <string name="layout_vinyl">黑膠</string>

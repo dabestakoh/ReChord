@@ -1577,6 +1577,8 @@
     <string name="poster_visualizer_subtitle">Show live audio bars along the curved Poster edge</string>
     <string name="poster_interactive_lyrics">Интерактивный текст</string>
     <string name="poster_interactive_lyrics_subtitle">Показывать выразительный анимированный текст на экране Poster</string>
+    <string name="poster_animated_artwork">Анимированная обложка</string>
+    <string name="poster_animated_artwork_subtitle">Воспроизводить анимированные обложки и Spotify Canvas внутри обложки Poster</string>
     <string name="find_a_playlist">Найти плейлист</string>
     <string name="no_playlists_match">Нет плейлистов по запросу «%1$s»</string>
     <string name="hide_lyrics_preview">Скрыть текст</string>
@@ -1687,6 +1689,10 @@
     <string name="spatial_audio_on_subtitle">Пространственное аудио ВКЛЮЧЕНО</string>
     <string name="auto_romanize_lyrics">Автоматическая романизация текста</string>
     <string name="auto_romanize_lyrics_subtitle">Автоматически показывать транслитерацию латиницей для нелатинских текстов</string>
+    <string name="auto_translate_lyrics">Автоперевод текста</string>
+    <string name="auto_translate_lyrics_subtitle">Автоматически переводить иностранные тексты при загрузке</string>
+    <string name="swap_translated_lyrics">Поменять переведённый текст</string>
+    <string name="swap_translated_lyrics_subtitle">Показывать перевод или транслитерацию крупно, а оригинал снизу</string>
     <string name="local_setup_title">Сканировать локальную музыку</string>
     <string name="local_setup_subtitle">Выберите сканирование всех папок или укажите конкретные папки.</string>
     <string name="local_search_all_folders">Искать во всех папках</string>

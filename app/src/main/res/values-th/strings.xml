@@ -1516,6 +1516,8 @@
     <string name="poster_visualizer_subtitle">Show live audio bars along the curved Poster edge</string>
     <string name="poster_interactive_lyrics">เนื้อเพลงแบบโต้ตอบ</string>
     <string name="poster_interactive_lyrics_subtitle">แสดงเนื้อเพลงแบบเคลื่อนไหวที่มีชีวิตชีวาบนหน้าจอ Poster</string>
+    <string name="poster_animated_artwork">ปกเคลื่อนไหว</string>
+    <string name="poster_animated_artwork_subtitle">เล่นปกเคลื่อนไหวและ Spotify Canvas ภายในกรอบปก Poster</string>
     <string name="find_a_playlist">ค้นหาเพลย์ลิสต์</string>
     <string name="no_playlists_match">ไม่มีเพลย์ลิสต์ที่ตรงกับ “%1$s”</string>
     <string name="hide_lyrics_preview">ซ่อนเนื้อเพลง</string>
@@ -1608,6 +1610,10 @@
     <string name="spatial_audio_on_subtitle">เสียงเชิงพื้นที่เปิดอยู่</string>
     <string name="auto_romanize_lyrics">ถอดเสียงเนื้อเพลงเป็นอักษรโรมันอัตโนมัติ</string>
     <string name="auto_romanize_lyrics_subtitle">แสดงคำอ่านอักษรโรมันโดยอัตโนมัติสำหรับเนื้อเพลงที่ไม่ใช่อักษรละติน</string>
+    <string name="auto_translate_lyrics">แปลเนื้อเพลงอัตโนมัติ</string>
+    <string name="auto_translate_lyrics_subtitle">แปลเนื้อเพลงภาษาต่างประเทศโดยอัตโนมัติเมื่อโหลด</string>
+    <string name="swap_translated_lyrics">สลับตำแหน่งเนื้อเพลงที่แปล</string>
+    <string name="swap_translated_lyrics_subtitle">แสดงคำแปลหรือคำอ่านโรมันเป็นข้อความหลัก และแสดงต้นฉบับด้านล่าง</string>
     <string name="local_setup_title">สแกนเพลงในเครื่องของคุณ</string>
     <string name="local_setup_subtitle">เลือกสแกนทุกโฟลเดอร์เสียงหรือเลือกเฉพาะโฟลเดอร์ที่ต้องการ</string>
     <string name="local_search_all_folders">ค้นหาทุกโฟลเดอร์</string>

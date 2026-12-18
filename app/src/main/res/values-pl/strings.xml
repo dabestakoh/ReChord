@@ -1585,6 +1585,8 @@
     <string name="poster_visualizer_subtitle">Show live audio bars along the curved Poster edge</string>
     <string name="poster_interactive_lyrics">Interaktywne teksty</string>
     <string name="poster_interactive_lyrics_subtitle">Pokaż ekspresyjne animowane teksty na ekranie Poster</string>
+    <string name="poster_animated_artwork">Animowana okładka</string>
+    <string name="poster_animated_artwork_subtitle">Odtwarzaj animowane okładki i Spotify Canvas wewnątrz okładki Poster</string>
     <string name="find_a_playlist">Znajdź playlistę</string>
     <string name="no_playlists_match">Brak playlist pasujących do „%1$s”</string>
     <string name="hide_lyrics_preview">Ukryj tekst</string>
@@ -1693,6 +1695,10 @@
     <string name="spatial_audio_on_subtitle">Dźwięk przestrzenny jest WŁĄCZONY</string>
     <string name="auto_romanize_lyrics">Automatyczna romanizacja tekstów</string>
     <string name="auto_romanize_lyrics_subtitle">Automatycznie pokazuj wymowę w alfabecie łacińskim dla tekstów niełacińskich</string>
+    <string name="auto_translate_lyrics">Automatyczne tłumaczenie tekstów</string>
+    <string name="auto_translate_lyrics_subtitle">Automatycznie tłumacz teksty w językach obcych po wczytaniu</string>
+    <string name="swap_translated_lyrics">Zamień tłumaczone teksty</string>
+    <string name="swap_translated_lyrics_subtitle">Pokaż przetłumaczone lub zromanizowane teksty jako główne, a oryginał poniżej</string>
     <string name="local_setup_title">Skanuj lokalną muzykę</string>
     <string name="local_setup_subtitle">Wybierz skanowanie wszystkich folderów audio lub wskaż konkretne foldery.</string>
     <string name="local_search_all_folders">Szukaj we wszystkich folderach</string>

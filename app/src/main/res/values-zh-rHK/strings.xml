@@ -1505,6 +1505,8 @@
     <string name="poster_visualizer_subtitle">Show live audio bars along the curved Poster edge</string>
     <string name="poster_interactive_lyrics">互動歌詞</string>
     <string name="poster_interactive_lyrics_subtitle">喺 Poster 畫面顯示富表現力嘅動態歌詞</string>
+    <string name="poster_animated_artwork">動態封面</string>
+    <string name="poster_animated_artwork_subtitle">喺 Poster 封面入面播放動態封面同 Spotify Canvas</string>
     <string name="find_a_playlist">尋找播放列表</string>
     <string name="no_playlists_match">沒有符合「%1$s」的播放列表</string>
     <string name="hide_lyrics_preview">隱藏歌詞</string>
@@ -1597,6 +1599,10 @@
     <string name="spatial_audio_on_subtitle">空間音訊已開啟</string>
     <string name="auto_romanize_lyrics">自動羅馬化歌詞</string>
     <string name="auto_romanize_lyrics_subtitle">自動為非拉丁文字歌詞顯示羅馬拼音</string>
+    <string name="auto_translate_lyrics">自動翻譯歌詞</string>
+    <string name="auto_translate_lyrics_subtitle">載入外語歌詞時自動翻譯</string>
+    <string name="swap_translated_lyrics">互換翻譯歌詞位置</string>
+    <string name="swap_translated_lyrics_subtitle">將翻譯或羅馬拼音顯示為主要歌詞，原文顯示喺下方</string>
     <string name="local_setup_title">掃描本地音樂</string>
     <string name="local_setup_subtitle">選擇掃描裝置上的所有音訊資料夾，或指定要掃描的資料夾。</string>
     <string name="local_search_all_folders">搜尋所有資料夾</string>

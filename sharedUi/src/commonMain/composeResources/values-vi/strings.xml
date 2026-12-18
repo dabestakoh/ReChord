@@ -178,6 +178,7 @@
     <string name="search_library_no_results">Không có gì trong Nhạc cục bộ khớp với “%1$s”.</string>
     <string name="listen_together_subtitle">Share a code and play the same music, in time</string>
     <string name="now_playing_layout">Bố cục trình phát</string>
+    <string name="now_playing_layout_settings_hint">Để xem đầy đủ cài đặt giao diện, vào Cài đặt &gt; Giao diện &gt; Bố cục trình phát</string>
     <string name="lyrics_style">Kiểu lời bài hát</string>
     <string name="layout_default">Mặc định</string>
     <string name="layout_vinyl">Đĩa vinyl</string>

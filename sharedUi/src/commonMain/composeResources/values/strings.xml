@@ -267,6 +267,7 @@
     <string name="home_open_release">Open Release</string>
     <string name="home_play_picks">Play Picks</string>
     <string name="now_playing_layout">Now Playing layout</string>
+    <string name="now_playing_layout_settings_hint">For full skin settings, go to Settings &gt; Appearance &gt; Now Playing layout</string>
     <string name="lyrics_style">Lyrics style</string>
     <string name="layout_default">Default</string>
     <string name="layout_vinyl">Vinyl</string>

@@ -505,6 +505,17 @@ internal fun SettingsAppearanceSection(
                             onClick = { onOpenChoice(SettingsChoiceKind.POSTER_LAYOUT_SETTINGS) },
                         )
                     }
+                    if (!localOnly) {
+                        val posterAnimatedArtworkTitle = stringResource(R.string.poster_animated_artwork)
+                        row(posterAnimatedArtworkTitle, "poster", "animated", "motion", "artwork", "canvas", "spotify") {
+                            SettingsRow(
+                                icon = SfIcons.AutoAwesome,
+                                title = posterAnimatedArtworkTitle,
+                                subtitle = nowPlayingLayoutLabel(NowPlayingLayout.POSTER),
+                                onClick = { onOpenChoice(SettingsChoiceKind.POSTER_LAYOUT_SETTINGS) },
+                            )
+                        }
+                    }
                     for ((layout, page) in listOf(
                         NowPlayingLayout.DEFAULT to SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
                         NowPlayingLayout.VINYL to SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
@@ -629,6 +640,21 @@ internal fun SettingsAppearanceSection(
                             onClick = onTranslationLanguage,
                         )
                     }
+                    val autoTranslateTitle = stringResource(R.string.auto_translate_lyrics)
+                    row(autoTranslateTitle, "lyrics", "translate", "translation", "auto") {
+                        SettingsRow(
+                            icon = SfIcons.Language,
+                            title = autoTranslateTitle,
+                            subtitle = stringResource(R.string.auto_translate_lyrics_subtitle),
+                            trailing = {
+                                IosSwitch(
+                                    checked = autoTranslateLyrics,
+                                    onCheckedChange = AppSettings::setAutoTranslateLyrics,
+                                )
+                            },
+                            onClick = { AppSettings.setAutoTranslateLyrics(!autoTranslateLyrics) },
+                        )
+                    }
                     val autoRomanizeTitle = stringResource(R.string.auto_romanize_lyrics)
                     row(autoRomanizeTitle, "lyrics", "romanize", "pronunciation") {
                         SettingsRow(
@@ -642,6 +668,21 @@ internal fun SettingsAppearanceSection(
                                 )
                             },
                             onClick = { AppSettings.setAutoRomanizeLyrics(!autoRomanizeLyrics) },
+                        )
+                    }
+                    val swapTranslatedTitle = stringResource(R.string.swap_translated_lyrics)
+                    row(swapTranslatedTitle, "lyrics", "swap", "translated", "romanized", "original", "primary") {
+                        SettingsRow(
+                            icon = SfIcons.Language,
+                            title = swapTranslatedTitle,
+                            subtitle = stringResource(R.string.swap_translated_lyrics_subtitle),
+                            trailing = {
+                                IosSwitch(
+                                    checked = swapTranslatedLyrics,
+                                    onCheckedChange = AppSettings::setSwapTranslatedLyrics,
+                                )
+                            },
+                            onClick = { AppSettings.setSwapTranslatedLyrics(!swapTranslatedLyrics) },
                         )
                     }
                 }

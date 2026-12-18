@@ -178,6 +178,7 @@
     <string name="search_library_no_results">लोकल म्यूज़िक में “%1$s” से मेल खाता कुछ नहीं.</string>
     <string name="listen_together_subtitle">एक कोड शेयर करें और एक ही म्यूज़िक, एक साथ सुनें</string>
     <string name="now_playing_layout">प्लेयर का लेआउट</string>
+    <string name="now_playing_layout_settings_hint">पूरी स्किन सेटिंग्स के लिए सेटिंग्स &gt; दिखावट &gt; प्लेयर का लेआउट पर जाएं</string>
     <string name="lyrics_style">गीत के बोलों की शैली</string>
     <string name="layout_default">डिफ़ॉल्ट</string>
     <string name="layout_vinyl">विनाइल</string>

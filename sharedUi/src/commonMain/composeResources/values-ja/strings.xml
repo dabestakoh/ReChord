@@ -178,6 +178,7 @@
     <string name="search_library_no_results">ローカル音楽に「%1$s」に一致するものはありません。</string>
     <string name="listen_together_subtitle">コードを共有して、同じ音楽を同時に再生</string>
     <string name="now_playing_layout">再生画面のレイアウト</string>
+    <string name="now_playing_layout_settings_hint">スキンの詳細設定は 設定 &gt; 外観 &gt; 再生画面のレイアウト から変更できます</string>
     <string name="lyrics_style">歌詞のスタイル</string>
     <string name="layout_default">標準</string>
     <string name="layout_vinyl">レコード</string>

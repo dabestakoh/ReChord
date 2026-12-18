@@ -178,6 +178,7 @@
     <string name="search_library_no_results">Tidak ada di Musik Lokal yang cocok dengan “%1$s”.</string>
     <string name="listen_together_subtitle">Bagikan kode dan putar musik yang sama, serempak</string>
     <string name="now_playing_layout">Tata letak pemutar</string>
+    <string name="now_playing_layout_settings_hint">Untuk pengaturan tampilan lengkap, buka Pengaturan &gt; Tampilan &gt; Tata letak pemutar</string>
     <string name="lyrics_style">Gaya lirik</string>
     <string name="layout_default">Bawaan</string>
     <string name="layout_vinyl">Vinil</string>

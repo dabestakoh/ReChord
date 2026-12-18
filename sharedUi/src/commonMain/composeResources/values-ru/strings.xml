@@ -178,6 +178,7 @@
     <string name="search_library_no_results">В локальной музыке нет ничего, совпадающего с «%1$s».</string>
     <string name="listen_together_subtitle">Поделитесь кодом и слушайте одну музыку синхронно</string>
     <string name="now_playing_layout">Вид проигрывателя</string>
+    <string name="now_playing_layout_settings_hint">Полные настройки оформления находятся в разделе Настройки &gt; Внешний вид &gt; Вид проигрывателя</string>
     <string name="lyrics_style">Стиль текста песни</string>
     <string name="layout_default">По умолчанию</string>
     <string name="layout_vinyl">Винил</string>

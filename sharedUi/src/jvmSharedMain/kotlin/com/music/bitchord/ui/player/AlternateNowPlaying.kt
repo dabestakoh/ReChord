@@ -146,6 +146,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.crossfade
+import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.NowPlayingLayout
@@ -256,6 +257,7 @@ internal fun AlternateNowPlaying(
     video: (@Composable () -> Unit)? = null,
     videoAspect: Float = 16f / 9f,
     artPx: Int = ART_PX,
+    posterCanvas: CanvasArtwork? = null,
 ) {
     AlternateNowPlayingBody(
         AlternateNowPlayingArgs(
@@ -317,6 +319,7 @@ internal fun AlternateNowPlaying(
             video = video,
             videoAspect = videoAspect,
             artPx = artPx,
+            posterCanvas = posterCanvas,
         ),
     )
 }
@@ -380,6 +383,7 @@ private class AlternateNowPlayingArgs(
     val video: (@Composable () -> Unit)?,
     val videoAspect: Float,
     val artPx: Int,
+    val posterCanvas: CanvasArtwork?,
 )
 
 @Composable
@@ -871,10 +875,17 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                             1 -> nextCoverModel
                                                             else -> currentCoverModel
                                                         }
-                                                        LayoutArtwork(art, Modifier.fillMaxSize().graphicsLayer {
-                                                            translationX = (slot + swipe.artworkOffset(song)) * size.width
-                                                            if (slot == 0 && pane == PlayerPane.Main) alpha = liveCoverAlpha()
-                                                        }, trackId = if (slot == 0) song.videoId else null)
+                                                        PosterCoverLayer(
+                                                            art = art,
+                                                            trackId = if (slot == 0) song.videoId else null,
+                                                            canvas = posterCanvas,
+                                                            isPlaying = isPlaying,
+                                                            showCanvas = slot == 0 && !preview && pane == PlayerPane.Main && video == null && !reduceAnimation,
+                                                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                                                translationX = (slot + swipe.artworkOffset(song)) * size.width
+                                                                if (slot == 0 && pane == PlayerPane.Main) alpha = liveCoverAlpha()
+                                                            },
+                                                        )
                                                     }
                                                 }
                                             }
@@ -1237,10 +1248,17 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                                         1 -> nextCoverModel
                                                                                         else -> currentCoverModel
                                                                                     }
-                                                                                    LayoutArtwork(art, Modifier.fillMaxSize().graphicsLayer {
-                                                                                        translationX = (slot + swipe.artworkOffset(song)) * size.width
-                                                                                        if (slot == 0 && active) alpha = liveCoverAlpha()
-                                                                                    }, trackId = if (slot == 0) song.videoId else null)
+                                                                                    PosterCoverLayer(
+                                                                                        art = art,
+                                                                                        trackId = if (slot == 0) song.videoId else null,
+                                                                                        canvas = posterCanvas,
+                                                                                        isPlaying = isPlaying,
+                                                                                        showCanvas = slot == 0 && active && !preview && video == null && !reduceAnimation,
+                                                                                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                                                                                            translationX = (slot + swipe.artworkOffset(song)) * size.width
+                                                                                            if (slot == 0 && active) alpha = liveCoverAlpha()
+                                                                                        },
+                                                                                    )
                                                                                 }
                                                                             }
                                                                         }
@@ -1937,6 +1955,7 @@ internal fun PosterArtwork(
                 seekArc(size).project(current).first
             },
             onDragging = { seeking = it },
+            touchToleranceDp = POSTER_RIM_TOUCH_TOLERANCE_DP,
         )
         if (visualizer && visualizerLevels != null) {
             Box(
@@ -1945,7 +1964,7 @@ internal fun PosterArtwork(
                     val measure = PathMeasure().apply { setPath(arc.path, false) }
                     val anchors = buildRimBarAnchors(measure, visualizerLevels().size, outwardSign = 1f)
                     val maxBarPx = 18.dp.toPx()
-                    val baseOffsetPx = 5.dp.toPx()
+                    val baseOffsetPx = POSTER_RIM_VISUALIZER_OFFSET_DP.dp.toPx()
                     val barStrokePx = 3.dp.toPx()
                     onDrawBehind {
                         visualizerTick?.invoke()
@@ -1970,7 +1989,7 @@ internal fun PosterArtwork(
             onDrawBehind {
                 val amount = expanded.coerceIn(0f, 1f)
                 val progress = shown().coerceIn(0f, 1f)
-                val width = (2.1f + 2.6f * amount).dp.toPx()
+                val width = (POSTER_RIM_REST_DP + POSTER_RIM_EXPAND_DP * amount).dp.toPx()
                 drawPath(arc.path, ink.copy(alpha = 0.59f), style = Stroke(width, cap = StrokeCap.Round))
                 played.reset()
                 if (measure.getSegment(0f, measure.length * progress, played, true)) {
@@ -2052,8 +2071,38 @@ private class PosterSidewaysArc(size: Size, outward: Float, verticalInset: Float
     }
 }
 
+internal const val POSTER_RIM_REST_DP = 4.2f
+internal const val POSTER_RIM_EXPAND_DP = 2.8f
+internal const val POSTER_RIM_TOUCH_TOLERANCE_DP = 30f
+internal const val POSTER_RIM_VISUALIZER_OFFSET_DP = 6.5f
+
 @Composable
-private fun PosterArtworkSideways(
+private fun PosterCoverLayer(
+    art: Any?,
+    trackId: String?,
+    canvas: CanvasArtwork?,
+    isPlaying: Boolean,
+    showCanvas: Boolean,
+    modifier: Modifier,
+) {
+    Box(modifier) {
+        LayoutArtwork(art, Modifier.fillMaxSize(), trackId = trackId)
+        if (showCanvas && canvas != null) {
+            key(canvas.url) {
+                CanvasArtworkPlayer(
+                    canvas = canvas,
+                    isPlaying = isPlaying,
+                    contentMode = CanvasContentMode.CROP,
+                    nowPlaying = true,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PosterArtworkSideways(
     shown: () -> Float,
     modifier: Modifier,
     leftBleed: Int,
@@ -2130,6 +2179,7 @@ private fun PosterArtworkSideways(
                 seekArc(size).project(current).first
             },
             onDragging = { seeking = it },
+            touchToleranceDp = POSTER_RIM_TOUCH_TOLERANCE_DP,
         )
         if (visualizer && visualizerLevels != null) {
             Box(
@@ -2138,7 +2188,7 @@ private fun PosterArtworkSideways(
                     val measure = PathMeasure().apply { setPath(arc.path, false) }
                     val anchors = buildRimBarAnchors(measure, visualizerLevels().size, outwardSign = 1f)
                     val maxBarPx = 15.dp.toPx()
-                    val baseOffsetPx = 5.dp.toPx()
+                    val baseOffsetPx = POSTER_RIM_VISUALIZER_OFFSET_DP.dp.toPx()
                     val barStrokePx = 2.8.dp.toPx()
                     onDrawBehind {
                         visualizerTick?.invoke()
@@ -2165,7 +2215,7 @@ private fun PosterArtworkSideways(
                     onDrawBehind {
                         val amount = expanded.coerceIn(0f, 1f)
                         val progress = shown().coerceIn(0f, 1f)
-                        val width = (2.1f + 2.6f * amount).dp.toPx()
+                        val width = (POSTER_RIM_REST_DP + POSTER_RIM_EXPAND_DP * amount).dp.toPx()
                         drawPath(arc.path, ink.copy(alpha = 0.59f), style = Stroke(width, cap = StrokeCap.Round))
                         played.reset()
                         if (measure.getSegment(0f, measure.length * progress, played, true)) {
@@ -2252,6 +2302,7 @@ internal fun Modifier.seekArtwork(
     fraction: (Size, Offset, Offset, Float) -> Float,
     claimDown: Boolean = false,
     onDragging: (Boolean) -> Unit = {},
+    touchToleranceDp: Float = 23f,
 ): Modifier {
     if (onScrub == null) return this
     val currentShown by rememberUpdatedState(shown)
@@ -2262,13 +2313,14 @@ internal fun Modifier.seekArtwork(
     val currentAlong by rememberUpdatedState(along)
     val currentFraction by rememberUpdatedState(fraction)
     val reportDragging by rememberUpdatedState(onDragging)
+    val currentToleranceDp by rememberUpdatedState(touchToleranceDp)
     return pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown()
             val bounds = Size(size.width.toFloat(), size.height.toFloat())
             if (bounds.isEmpty()) return@awaitEachGesture
             val initial = currentShown()
-            if (!currentAccepts(bounds, down.position, 23.dp.toPx(), initial)) return@awaitEachGesture
+            if (!currentAccepts(bounds, down.position, currentToleranceDp.dp.toPx(), initial)) return@awaitEachGesture
             if (claimDown) down.consume()
 
             var dragging = false

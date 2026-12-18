@@ -1538,6 +1538,8 @@
     <string name="poster_visualizer_subtitle">Show live audio bars along the curved Poster edge</string>
     <string name="poster_interactive_lyrics">Paroles interactives</string>
     <string name="poster_interactive_lyrics_subtitle">Afficher des paroles animées expressives sur l\'écran Poster</string>
+    <string name="poster_animated_artwork">Pochette animée</string>
+    <string name="poster_animated_artwork_subtitle">Lire les pochettes animées et Spotify Canvas dans la pochette Poster</string>
     <string name="find_a_playlist">Rechercher une playlist</string>
     <string name="no_playlists_match">Aucune playlist ne correspond à « %1$s »</string>
     <string name="hide_lyrics_preview">Masquer les paroles</string>
@@ -1636,6 +1638,10 @@
     <string name="spatial_audio_on_subtitle">L\'audio spatial est ACTIVÉ</string>
     <string name="auto_romanize_lyrics">Romaniser automatiquement les paroles</string>
     <string name="auto_romanize_lyrics_subtitle">Afficher automatiquement la prononciation romanisée pour les paroles non latines</string>
+    <string name="auto_translate_lyrics">Traduire automatiquement les paroles</string>
+    <string name="auto_translate_lyrics_subtitle">Traduire automatiquement les paroles en langue étrangère au chargement</string>
+    <string name="swap_translated_lyrics">Inverser les paroles traduites</string>
+    <string name="swap_translated_lyrics_subtitle">Afficher les paroles traduites ou romanisées en texte principal avec l\'original dessous</string>
     <string name="local_setup_title">Analyser votre musique locale</string>
     <string name="local_setup_subtitle">Choisissez d\'analyser tous les dossiers audio ou de sélectionner des dossiers spécifiques.</string>
     <string name="local_search_all_folders">Rechercher dans tous les dossiers</string>

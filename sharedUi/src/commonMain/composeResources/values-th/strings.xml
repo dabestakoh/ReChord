@@ -178,6 +178,7 @@
     <string name="search_library_no_results">ไม่มีอะไรในเพลงในเครื่องตรงกับ “%1$s”</string>
     <string name="listen_together_subtitle">แชร์รหัสแล้วเล่นเพลงเดียวกันพร้อมกัน</string>
     <string name="now_playing_layout">รูปแบบหน้ากำลังเล่น</string>
+    <string name="now_playing_layout_settings_hint">สำหรับการตั้งค่าสกินทั้งหมด ไปที่ การตั้งค่า &gt; ลักษณะที่ปรากฏ &gt; รูปแบบหน้ากำลังเล่น</string>
     <string name="lyrics_style">สไตล์เนื้อเพลง</string>
     <string name="layout_default">ค่าเริ่มต้น</string>
     <string name="layout_vinyl">แผ่นเสียง</string>

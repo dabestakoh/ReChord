@@ -1537,6 +1537,8 @@
     <string name="poster_visualizer_subtitle">Show live audio bars along the curved Poster edge</string>
     <string name="poster_interactive_lyrics">इंटरैक्टिव गीत-बोल</string>
     <string name="poster_interactive_lyrics_subtitle">Poster स्क्रीन पर जीवंत एनिमेटेड गीत-बोल दिखाएं</string>
+    <string name="poster_animated_artwork">मोशन आर्टवर्क</string>
+    <string name="poster_animated_artwork_subtitle">Poster कवर के अंदर एनिमेटेड आर्टवर्क और Spotify Canvas चलाएं</string>
     <string name="find_a_playlist">प्लेलिस्ट खोजें</string>
     <string name="no_playlists_match">“%1$s” से कोई प्लेलिस्ट मेल नहीं खाती</string>
     <string name="hide_lyrics_preview">लिरिक्स छिपाएँ</string>
@@ -1635,6 +1637,10 @@
     <string name="spatial_audio_on_subtitle">स्पेशियल ऑडियो चालू है</string>
     <string name="auto_romanize_lyrics">गीत के बोल स्वतः रोमनाइज़ करें</string>
     <string name="auto_romanize_lyrics_subtitle">गैर-लैटिन बोलों के लिए रोमन उच्चारण स्वचालित रूप से दिखाएँ</string>
+    <string name="auto_translate_lyrics">गीत-बोल स्वतः अनुवाद करें</string>
+    <string name="auto_translate_lyrics_subtitle">लोड होने पर विदेशी भाषा के गीत-बोल अपने-आप अनुवाद करें</string>
+    <string name="swap_translated_lyrics">अनुवादित गीत-बोल स्वैप करें</string>
+    <string name="swap_translated_lyrics_subtitle">अनुवादित या रोमन बोल मुख्य रूप से और मूल बोल नीचे दिखाएँ</string>
     <string name="local_setup_title">अपना लोकल संगीत स्कैन करें</string>
     <string name="local_setup_subtitle">डिवाइस के सभी ऑडियो फ़ोल्डर स्कैन करें या विशिष्ट फ़ोल्डर चुनें।</string>
     <string name="local_search_all_folders">सभी फ़ोल्डर खोजें</string>

@@ -178,6 +178,7 @@
     <string name="search_library_no_results">אין דבר במוזיקה המקומית שתואם ל-„%1$s”.</string>
     <string name="listen_together_subtitle">שתפו קוד ונגנו את אותה מוזיקה, יחד</string>
     <string name="now_playing_layout">פריסת הנגן</string>
+    <string name="now_playing_layout_settings_hint">להגדרות עיצוב מלאות, עבור אל הגדרות &gt; מראה &gt; פריסת הנגן</string>
     <string name="lyrics_style">סגנון המילים</string>
     <string name="layout_default">ברירת מחדל</string>
     <string name="layout_vinyl">תקליט</string>

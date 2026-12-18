@@ -1510,6 +1510,8 @@
     <string name="poster_visualizer_subtitle">Show live audio bars along the curved Poster edge</string>
     <string name="poster_interactive_lyrics">Lirik interaktif</string>
     <string name="poster_interactive_lyrics_subtitle">Tampilkan lirik animasi ekspresif di layar Poster</string>
+    <string name="poster_animated_artwork">Sampul animasi</string>
+    <string name="poster_animated_artwork_subtitle">Putar sampul animasi dan Spotify Canvas di dalam sampul Poster</string>
     <string name="find_a_playlist">Cari playlist</string>
     <string name="no_playlists_match">Tidak ada playlist yang cocok dengan “%1$s”</string>
     <string name="hide_lyrics_preview">Sembunyikan lirik</string>
@@ -1602,6 +1604,10 @@
     <string name="spatial_audio_on_subtitle">Audio Spasial AKTIF</string>
     <string name="auto_romanize_lyrics">Romanisasi lirik otomatis</string>
     <string name="auto_romanize_lyrics_subtitle">Tampilkan pelafalan romanisasi secara otomatis untuk lirik non-Latin</string>
+    <string name="auto_translate_lyrics">Terjemahkan lirik otomatis</string>
+    <string name="auto_translate_lyrics_subtitle">Terjemahkan lirik berbahasa asing secara otomatis saat dimuat</string>
+    <string name="swap_translated_lyrics">Tukar posisi lirik terjemahan</string>
+    <string name="swap_translated_lyrics_subtitle">Tampilkan lirik terjemahan atau romanisasi sebagai teks utama dengan lirik asli di bawahnya</string>
     <string name="local_setup_title">Pindai musik lokal Anda</string>
     <string name="local_setup_subtitle">Pilih untuk memindai semua folder audio atau memilih folder tertentu.</string>
     <string name="local_search_all_folders">Cari semua folder</string>

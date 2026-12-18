@@ -1511,6 +1511,8 @@
     <string name="poster_visualizer_subtitle">Show live audio bars along the curved Poster edge</string>
     <string name="poster_interactive_lyrics">インタラクティブ歌詞</string>
     <string name="poster_interactive_lyrics_subtitle">Poster 画面で表現豊かなアニメーション歌詞を表示</string>
+    <string name="poster_animated_artwork">モーションアートワーク</string>
+    <string name="poster_animated_artwork_subtitle">Poster のカバー内でモーションアートワークと Spotify Canvas を再生</string>
     <string name="find_a_playlist">プレイリストを検索</string>
     <string name="no_playlists_match">「%1$s」に一致するプレイリストはありません</string>
     <string name="hide_lyrics_preview">歌詞を非表示</string>
@@ -1603,6 +1605,10 @@
     <string name="spatial_audio_on_subtitle">空間オーディオはオンです</string>
     <string name="auto_romanize_lyrics">歌詞を自動的にローマ字表記</string>
     <string name="auto_romanize_lyrics_subtitle">非ラテン文字の歌詞の発音を自動的にローマ字で表示します</string>
+    <string name="auto_translate_lyrics">歌詞を自動翻訳</string>
+    <string name="auto_translate_lyrics_subtitle">外国語の歌詞を読み込んだときに自動的に翻訳します</string>
+    <string name="swap_translated_lyrics">翻訳歌詞を入れ替え</string>
+    <string name="swap_translated_lyrics_subtitle">翻訳やローマ字の歌詞をメインに表示し、原文を下に表示します</string>
     <string name="local_setup_title">ローカル音楽をスキャン</string>
     <string name="local_setup_subtitle">すべてのオーディオフォルダをスキャンするか、特定のフォルダを選択します。</string>
     <string name="local_search_all_folders">すべてのフォルダを検索</string>

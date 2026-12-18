@@ -1510,6 +1510,8 @@
     <string name="poster_visualizer_subtitle">Show live audio bars along the curved Poster edge</string>
     <string name="poster_interactive_lyrics">互动歌词</string>
     <string name="poster_interactive_lyrics_subtitle">在 Poster 屏幕上显示富有表现力的动态歌词</string>
+    <string name="poster_animated_artwork">动态封面</string>
+    <string name="poster_animated_artwork_subtitle">在 Poster 封面内播放动态封面和 Spotify Canvas</string>
     <string name="find_a_playlist">查找播放列表</string>
     <string name="no_playlists_match">没有与“%1$s”匹配的播放列表</string>
     <string name="hide_lyrics_preview">隐藏歌词</string>
@@ -1602,6 +1604,10 @@
     <string name="spatial_audio_on_subtitle">空间音频已开启</string>
     <string name="auto_romanize_lyrics">自动罗马化歌词</string>
     <string name="auto_romanize_lyrics_subtitle">自动为非拉丁文字歌词显示罗马音发音</string>
+    <string name="auto_translate_lyrics">自动翻译歌词</string>
+    <string name="auto_translate_lyrics_subtitle">加载外语歌词时自动翻译</string>
+    <string name="swap_translated_lyrics">互换翻译歌词位置</string>
+    <string name="swap_translated_lyrics_subtitle">将翻译或罗马音显示为主歌词，原文显示在下方</string>
     <string name="local_setup_title">扫描本地音乐</string>
     <string name="local_setup_subtitle">选择扫描设备上的所有音频文件夹，或指定要扫描的文件夹。</string>
     <string name="local_search_all_folders">搜索所有文件夹</string>
