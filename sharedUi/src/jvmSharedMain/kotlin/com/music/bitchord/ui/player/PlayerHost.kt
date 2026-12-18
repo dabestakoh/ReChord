@@ -312,7 +312,7 @@ interface PlayerSettingsSource {
     val vinylLandscapeFullDisc: StateFlow<Boolean> get() = DefaultVinylLandscapeFullDisc
     val cassetteAppearance: StateFlow<CassetteAppearance> get() = DefaultCassetteAppearance
     /** Cassette layout in landscape: both reels whole instead of cropped by the screen edges. */
-    val cassetteWholeReels: StateFlow<Boolean> get() = DefaultFalse
+    val cassetteWholeReels: StateFlow<Boolean> get() = DefaultTrue
     /** Cassette layout in landscape, with whole reels: level with each other instead of staggered. */
     val cassetteReelsLevel: StateFlow<Boolean> get() = DefaultFalse
     val playerTheme: StateFlow<PlayerTheme>

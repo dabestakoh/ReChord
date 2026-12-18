@@ -30,19 +30,15 @@ The live player was inspected with the default centered cover, a gold full cover
 
 ## Landscape and right-to-left layout
 
-The cropped and whole-reel landscape modes were checked on the phone. The cropped transport was also checked at a 560×360 dp display size. Hebrew right-to-left mode keeps artwork on the spindles and the Cassette controls clear of the reels in portrait and both landscape modes.
-
-![Landscape cropped reels](docs/qa/cassette/cassette_landscape_cropped.png)
+Landscape now starts with whole reels, so neither rim is cut by the screen edge. The optional cropped setting remains available. Hebrew right-to-left mode keeps artwork on the spindles and the Cassette controls clear of the reels.
 
 ![Landscape whole reels](docs/qa/cassette/cassette_landscape_whole.png)
 
-![Cropped landscape at 560 by 360 dp](docs/qa/cassette/cassette_narrow_560x360_cropped.png)
-
 ![Hebrew portrait with controls clear of the lower reel](docs/qa/cassette/cassette_rtl_portrait_final.png)
 
-![Hebrew landscape cropped reels](docs/qa/cassette/cassette_rtl_landscape_cropped_final.png)
-
 ![Hebrew landscape whole reels](docs/qa/cassette/cassette_rtl_landscape_whole.png)
+
+![Hebrew landscape whole reels after reverse rotation](docs/qa/cassette/cassette_rtl_reverse_whole.png)
 
 The cached Cassette screen also remained intact with Wi-Fi and mobile data disabled.
 
@@ -50,7 +46,7 @@ The cached Cassette screen also remained intact with Wi-Fi and mobile data disab
 
 ## Checks and limits
 
-- Passed: `:shared:jvmTest`, `:sharedUi:jvmTest`, `:app:testDevDebugUnitTest`, `:app:assembleDevDebug`, `:tv:compileDevDebugKotlin`, and unsigned `:app:assembleDevRelease`.
+- Passed: `:shared:jvmTest`, `:sharedUi:jvmTest`, `:app:testDevDebugUnitTest`, `:app:assembleDevDebug`, `:tv:compileDevDebugKotlin`, and unsigned `:app:assembleDevRelease`. The shared UI tests, app unit tests, and debug APK build were repeated after the default changed.
 - On the original emulator, track skip buttons, rapid double skip, settings persistence, long press, rotation, RTL, narrow landscape, and offline display were exercised. The user also confirmed horizontal swiping works.
 - `adb shell cmd package compile -m verify -f com.rechord.preview` succeeded. The log check found zero `AndroidRuntime` or `dex2oat` errors and zero `Verification error` or fatal exception lines.
 - The original emulator is Android 37.1; the requested `rechord_api36` image is unavailable locally. No physical hardware was tested. The signed arm64 release task requires the CI keystore, which is unavailable locally; the unsigned release build passed. Multi-turn reel seeking is covered by JVM tests; a live multi-turn gesture and the scrub timestamp pill were not confirmed through ADB input.

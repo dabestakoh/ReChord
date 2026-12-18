@@ -700,7 +700,7 @@ object AppSettings {
     val posterVisualizer = MutableStateFlow(false)
     val posterInteractiveLyrics = MutableStateFlow(true)
     val vinylLandscapeFullDisc = MutableStateFlow(false)
-    val cassetteWholeReels = MutableStateFlow(false)
+    val cassetteWholeReels = MutableStateFlow(true)
     val cassetteReelsLevel = MutableStateFlow(false)
     /** Per-song lyrics timing offsets in milliseconds, keyed by song videoId. */
     val perSongLyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -1444,7 +1444,7 @@ object AppSettings {
         posterVisualizer.value = prefs.getBoolean(KEY_POSTER_VISUALIZER, false)
         posterInteractiveLyrics.value = prefs.getBoolean(KEY_POSTER_INTERACTIVE_LYRICS, true)
         vinylLandscapeFullDisc.value = prefs.getBoolean(KEY_VINYL_LANDSCAPE_FULL_DISC, false)
-        cassetteWholeReels.value = prefs.getBoolean(KEY_CASSETTE_WHOLE_REELS, false)
+        cassetteWholeReels.value = prefs.getBoolean(KEY_CASSETTE_WHOLE_REELS, true)
         cassetteReelsLevel.value = prefs.getBoolean(KEY_CASSETTE_REELS_LEVEL, false)
         perSongLyricsOffsets.value = parsePerSongOffsets(prefs.getString(KEY_PER_SONG_LYRICS_OFFSETS, null))
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
