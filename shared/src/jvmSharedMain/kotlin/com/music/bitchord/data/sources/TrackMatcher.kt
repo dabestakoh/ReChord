@@ -198,6 +198,28 @@ object TrackMatcher {
             .map { it.first }
 
     /**
+     * Whether [candidate] matches [target]'s core title and version markers
+     * exactly (or via romaji / cross-script translation), without allowing
+     * loose 75% substring containment.
+     */
+    fun isExactTitleMatch(candidate: Song, target: Target): Boolean {
+        val wanted = parseTitle(target.title, target.artist)
+        val got = parseTitle(candidate.title, candidate.artist)
+        if (wanted.core.isBlank() || got.core.isBlank()) return false
+        val coreMatches = when {
+            wanted.core == got.core -> true
+            romajiOf(wanted.core) == romajiOf(got.core) -> true
+            isTranslationMatch(wanted, got) -> true
+            else -> false
+        }
+        if (!coreMatches) return false
+        val albumMarks = albumVersionMarkers(candidate.albumName)
+        val effectiveVersions = got.versions + (albumMarks intersect NOVOCAL_TAKES) +
+            (albumMarks intersect wanted.versions)
+        return wanted.versions == effectiveVersions
+    }
+
+    /**
      * How confident this is the same recording, or null when it is not one.
      *
      * Null is the common answer and the safe one: it costs a source its turn,

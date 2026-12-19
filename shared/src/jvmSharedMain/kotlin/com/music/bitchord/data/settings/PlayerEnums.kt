@@ -22,12 +22,12 @@ enum class AudioQuality(
 ) {
     LOW(64, "Low", "~64 kbps · smallest download", "29 MB/hr"),
     MEDIUM(Int.MAX_VALUE, "Medium", "Best available · ~171 kbps Opus", "77 MB/hr"),
-    HIGH(Int.MAX_VALUE, "High", "JioSaavn up to 320kbps, YouTube fallback", "144 MB/hr"),
-    LOSSLESS(Int.MAX_VALUE, "Lossless", "Your addons + JioSaavn, bit-exact where available", "300+ MB/hr"),
+    HIGH(Int.MAX_VALUE, "High", "Up to 320kbps where available, YouTube fallback", "144 MB/hr"),
+    LOSSLESS(Int.MAX_VALUE, "Lossless", "Your addons, bit-exact where available", "300+ MB/hr"),
     ;
 }
 
-enum class NowPlayingLayout { DEFAULT, VINYL, POSTER }
+enum class NowPlayingLayout { DEFAULT, VINYL, POSTER, TAPE_DECK }
 
 enum class VinylColorMode { BLACK, ALBUM, CUSTOM }
 
@@ -41,6 +41,29 @@ data class VinylAppearance(
     val finish: VinylFinish = VinylFinish.PLAIN,
     val customColor: Int = 0xFF275C79.toInt(),
     val secondaryColor: Int? = null,
+)
+
+/** The metal (or plastic) the Tape Deck layout's tape reels are made of. */
+enum class ReelFinish { ALUMINUM, BLACK, GOLD, CHROME, SMOKED }
+
+/** What colours the Tape Deck layout's reels: their own finish, the album art, or a picked colour. */
+enum class ReelColorMode { NATURAL, ALBUM, CUSTOM }
+
+/** The colour of the tape wound on the Tape Deck layout's reels. */
+enum class TapeColor { BROWN, BLACK }
+
+/**
+ * How much of the Tape Deck layout's reels the album cover fills: the supply reel's centre, the whole face
+ * of both reels with their windows left open to the tape, or both reels as solid cover discs.
+ */
+enum class ReelCover { CENTER, WHOLE_REEL, FULL }
+
+data class TapeDeckAppearance(
+    val finish: ReelFinish = ReelFinish.ALUMINUM,
+    val colorMode: ReelColorMode = ReelColorMode.NATURAL,
+    val customColor: Int = 0xFF33668D.toInt(),
+    val tape: TapeColor = TapeColor.BROWN,
+    val cover: ReelCover = ReelCover.CENTER,
 )
 
 enum class LyricsStyle(val rises: Boolean, val blooms: Boolean, val shimmers: Boolean) {

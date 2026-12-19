@@ -2162,4 +2162,99 @@ class SourcesTest {
         assertNull(TrackMatcher.secondsOf("live"))
         assertNull(TrackMatcher.secondsOf("0:00"))
     }
+
+    // ---- JioSaavn strict matching, HTML entities & cache origin ------------
+
+    @Test
+    fun `JioSaavn unescapes HTML entities in track metadata`() {
+        assertEquals(
+            "Don't Stop & Roll \"Live\"",
+            com.music.bitchord.data.sources.JioSaavnSource.unescapeText("Don&#039;t Stop &amp; Roll &quot;Live&quot;"),
+        )
+        assertEquals("Plain Title", com.music.bitchord.data.sources.JioSaavnSource.unescapeText("  Plain Title  "))
+    }
+
+    @Test
+    fun `TrackMatcher exact title rejects 75 percent substring drift and version mismatches`() {
+        val target = TrackMatcher.Target("Lifetime", "Ben&Ben", durationSec = 240)
+        assertTrue(TrackMatcher.isExactTitleMatch(song("Lifetime", "Ben&Ben", "4:00"), target))
+        assertTrue(TrackMatcher.isExactTitleMatch(song("Lifetime (From Movie)", "Ben&Ben", "4:00"), target))
+        assertFalse(TrackMatcher.isExactTitleMatch(song("Lifetimes", "Ben&Ben", "4:00"), target))
+        assertFalse(TrackMatcher.isExactTitleMatch(song("Lifetime (Live)", "Ben&Ben", "4:00"), target))
+    }
+
+    @Test
+    fun `filterJioSaavnMatches fails closed on missing metadata, drift, wrong artist, or conflicting albums`() {
+        val target = TrackMatcher.Target("Lifetime", "Ben&Ben", durationSec = 240)
+        val exact = song("Lifetime", "Ben&Ben", "4:01").copy(albumName = "Lifetime")
+        val driftTooFar = song("Lifetime", "Ben&Ben", "4:04").copy(albumName = "Lifetime")
+        val wrongArtist = song("Lifetime", "Other Singer", "4:00").copy(albumName = "Lifetime")
+        val unknownArtist = song("Lifetime", "Unknown Artist", "4:00").copy(albumName = "Lifetime")
+        val conflictingAlbum = song("Lifetime", "Ben&Ben, Guest", "4:00").copy(albumName = "Different Release")
+
+        assertEquals(listOf(exact), SourceResolver.filterJioSaavnMatches(listOf(exact), target, driftSec = 5))
+        assertTrue(SourceResolver.filterJioSaavnMatches(listOf(driftTooFar), target, driftSec = 5).isEmpty())
+        assertTrue(SourceResolver.filterJioSaavnMatches(listOf(wrongArtist), target).isEmpty())
+        assertTrue(SourceResolver.filterJioSaavnMatches(listOf(unknownArtist), target).isEmpty())
+        assertTrue(SourceResolver.filterJioSaavnMatches(listOf(exact, conflictingAlbum), target).isEmpty())
+        assertTrue(
+            SourceResolver.filterJioSaavnMatches(
+                listOf(exact),
+                target.copy(durationSec = null),
+            ).isEmpty(),
+        )
+        assertTrue(
+            SourceResolver.filterJioSaavnMatches(
+                listOf(exact),
+                target.copy(artist = ""),
+            ).isEmpty(),
+        )
+    }
+
+    @Test
+    fun `AudioCache blocks disabled JioSaavn origin while allowing YouTube and enabled origins`() {
+        assertFalse(
+            com.music.bitchord.playback.AudioCache.isAllowedCachedOrigin(
+                origin = com.music.bitchord.playback.AudioCache.Origin.JIOSAAVN,
+                jioSaavnEnabled = false,
+                allowOther = true,
+            ),
+        )
+        assertTrue(
+            com.music.bitchord.playback.AudioCache.isAllowedCachedOrigin(
+                origin = com.music.bitchord.playback.AudioCache.Origin.JIOSAAVN,
+                jioSaavnEnabled = true,
+                allowOther = false,
+            ),
+        )
+        assertTrue(
+            com.music.bitchord.playback.AudioCache.isAllowedCachedOrigin(
+                origin = com.music.bitchord.playback.AudioCache.Origin.YOUTUBE,
+                jioSaavnEnabled = false,
+                allowOther = false,
+            ),
+        )
+        assertFalse(
+            com.music.bitchord.playback.AudioCache.isAllowedCachedOrigin(
+                origin = com.music.bitchord.playback.AudioCache.Origin.OTHER,
+                jioSaavnEnabled = true,
+                allowOther = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `sourcesForInit forces JioSaavn off once when hidden v2 migration runs`() {
+        val enabledJio = listOf(
+            SourceConfig(id = "jio", kind = SourceKind.JIOSAAVN, enabled = true),
+            SourceConfig(id = "yt", kind = SourceKind.YOUTUBE, enabled = true),
+        )
+        val migrated = SourceRegistry.sourcesForInit(enabledJio, forceJioSaavnOff = true)
+        assertFalse(migrated.first { it.kind == SourceKind.JIOSAAVN }.enabled)
+        assertTrue(migrated.first { it.kind == SourceKind.YOUTUBE }.enabled)
+
+        // After the one-shot migration marker is set, an intentional re-enable stays on.
+        val kept = SourceRegistry.sourcesForInit(enabledJio, forceJioSaavnOff = false)
+        assertTrue(kept.first { it.kind == SourceKind.JIOSAAVN }.enabled)
+    }
 }

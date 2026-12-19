@@ -258,6 +258,7 @@ class PacketClock {
     bool shiftKnown = false;
     bool shiftTrusted = false;
     bool ignoreUnverified = false;
+    int nominalStreak = 0;
 
 public:
     PacketClock(uint32_t rate, uint32_t intervalUs)
@@ -305,10 +306,24 @@ public:
                 }
             }
             if (!shiftKnown) return Feedback::Unusable;
+        } else if (shift != 0) {
+            // Startup PLL ramps can transiently read at a power-of-two fraction/multiple
+            // before settling to standard spec layout. Recover immediately if no shifted
+            // reading was ever accepted, or after 3 consecutive standard-layout readings.
+            if (std::fabs(frames - nominal) <= nominal * 0.02) {
+                ++nominalStreak;
+                if (!hasFeedback || nominalStreak >= 3) {
+                    shift = 0;
+                    nominalStreak = 0;
+                }
+            } else {
+                nominalStreak = 0;
+            }
         }
         const double shifted = std::ldexp(frames, shift);
         if (std::fabs(shifted - nominal) > nominal * 0.02) return Feedback::Unusable;
         if (shift != 0 && !shiftTrusted) return ignoreUnverified ? Feedback::Ignored : Feedback::Unverified;
+        nominalStreak = 0;
         feedbackFrames = shifted;
         hasFeedback = true;
         return Feedback::Good;

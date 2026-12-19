@@ -1267,6 +1267,7 @@ public:
                                         lastFeedback = now;
                                         clockSuspect = false;
                                         clockWrongFamily = false;
+                                        state.stats[5].store(clock.layoutShift(), std::memory_order_relaxed);
                                         break;
                                     case Feedback::WrongFamily:
                                         clockWrongFamily = true;

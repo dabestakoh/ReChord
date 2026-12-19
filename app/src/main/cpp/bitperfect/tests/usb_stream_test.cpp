@@ -87,6 +87,36 @@ static void clockAtTwiceTheRateIsNeverFollowedUnconfirmed() {
     EXPECT(clock.feedback(reinterpret_cast<uint8_t *>(&value), 4, true, 125) == Feedback::Unverified);
 }
 
+static void startupTransientShiftRecoversToStandardLayout() {
+    // Single-packet half-rate startup transient on a 96 kHz standard 16.16 DAC:
+    // GET_CUR confirms 96 kHz before any shifted packet is accepted, then the
+    // PLL ramps through ~0.878x to nominal 1.00x (12 frames per 125 us microframe).
+    PacketClock singleTransient(96000, 125);
+    uint32_t halfRate = 6u << 16;
+    uint32_t ramping = static_cast<uint32_t>(10.536 * 65536); // 0.878x nominal
+    uint32_t settled = 12u << 16;
+    EXPECT(singleTransient.feedback(reinterpret_cast<uint8_t *>(&halfRate), 4, true, 125) == Feedback::Unverified);
+    EXPECT(singleTransient.layoutShift() == 1);
+    singleTransient.trustLayout();
+    EXPECT(singleTransient.feedback(reinterpret_cast<uint8_t *>(&ramping), 4, true, 125) == Feedback::Unusable);
+    EXPECT(singleTransient.feedback(reinterpret_cast<uint8_t *>(&settled), 4, true, 125) == Feedback::Good);
+    EXPECT(singleTransient.layoutShift() == 0);
+    EXPECT(singleTransient.next() == 12);
+
+    // Multi-packet ramp: even if one half-rate packet is accepted right after
+    // trustLayout(), 3 consecutive nominal readings recover to standard layout.
+    PacketClock multiTransient(96000, 125);
+    EXPECT(multiTransient.feedback(reinterpret_cast<uint8_t *>(&halfRate), 4, true, 125) == Feedback::Unverified);
+    multiTransient.trustLayout();
+    EXPECT(multiTransient.feedback(reinterpret_cast<uint8_t *>(&halfRate), 4, true, 125) == Feedback::Good);
+    EXPECT(multiTransient.feedback(reinterpret_cast<uint8_t *>(&ramping), 4, true, 125) == Feedback::Unusable);
+    EXPECT(multiTransient.feedback(reinterpret_cast<uint8_t *>(&settled), 4, true, 125) == Feedback::Unusable);
+    EXPECT(multiTransient.feedback(reinterpret_cast<uint8_t *>(&settled), 4, true, 125) == Feedback::Unusable);
+    EXPECT(multiTransient.feedback(reinterpret_cast<uint8_t *>(&settled), 4, true, 125) == Feedback::Good);
+    EXPECT(multiTransient.layoutShift() == 0);
+    EXPECT(multiTransient.next() == 12);
+}
+
 static void otherRateFamilyIsReported() {
     PacketClock at48(48000, 125);
     uint32_t value = static_cast<uint32_t>(5.5125 * 65536); // 44.1 kHz in 125 us
@@ -434,6 +464,7 @@ int main() {
     threeByteFeedbackReadsAsTenFourteen();
     otherFixedPointLayoutIsRescaledOnce();
     clockAtTwiceTheRateIsNeverFollowedUnconfirmed();
+    startupTransientShiftRecoversToStandardLayout();
     otherRateFamilyIsReported();
     packetsNeverExceedTheEndpoint();
     uac2RangeHonorsStepResolution();

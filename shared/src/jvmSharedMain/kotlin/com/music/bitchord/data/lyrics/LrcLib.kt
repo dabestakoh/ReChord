@@ -25,7 +25,7 @@ import kotlin.math.abs
 object LrcLib {
 
     private const val BASE = "https://lrclib.net/api"
-    private const val AGENT = "BitChord (https://github.com/bitchord)"
+    private const val AGENT = "ReChord (https://github.com/dabestakoh/ReChord)"
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -37,9 +37,20 @@ object LrcLib {
             val seconds = (durationMs / 1000).toInt()
 
             val exact = runCatching { exactMatch(cleanTitle, cleanArtist, seconds, album) }.getOrNull()
-            exact?.takeIf { it.isWordOrLineTimed() }
-                ?: runCatching { bestSearchHit(cleanTitle, cleanArtist, seconds, album) }.getOrNull()
-                ?: exact
+            val exactTimed = exact?.takeIf { it.isWordOrLineTimed() }
+            if (exactTimed != null && !LyricsMatcher.isEarlyShifted(exactTimed, durationMs)) {
+                return@withContext exactTimed
+            }
+            val searched = runCatching { bestSearchHit(cleanTitle, cleanArtist, seconds, album) }.getOrNull()
+            if (exactTimed != null && searched != null && searched.isWordOrLineTimed()) {
+                val exactLast = LyricsMatcher.lastTimestampMs(exactTimed)
+                val searchLast = LyricsMatcher.lastTimestampMs(searched)
+                if (searchLast - exactLast >= 20_000L && LyricsMatcher.timestampsFitDuration(searched, durationMs)) {
+                    return@withContext searched
+                }
+                return@withContext exactTimed
+            }
+            exactTimed ?: searched ?: exact
         }
 
     private fun exactMatch(title: String, artist: String, seconds: Int, album: String?): List<LyricLine>? {
@@ -50,7 +61,17 @@ object LrcLib {
             .apply { album?.takeIf(String::isNotBlank)?.let { addQueryParameter("album_name", it) } }
             .build()
         val body = get(url.toString()) ?: return null
-        return (json.parseToJsonElement(body) as? JsonObject)?.lyricLines()
+        val hit = json.parseToJsonElement(body) as? JsonObject ?: return null
+        val trackName = hit["trackName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val artistName = hit["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        if (trackName.isNotBlank() && !LyricsMatcher.titlesMatch(title, trackName)) return null
+        if (artist.isNotBlank() && artistName.isNotBlank() &&
+            !LyricsMatcher.artistsShareCredit(artist, listOf(artistName))
+        ) {
+            return null
+        }
+        val durationMs = if (seconds > 0) seconds * 1_000L else 0L
+        return hit.lyricLines()?.takeIf { LyricsMatcher.timestampsFitDuration(it, durationMs) }
     }
 
     /**
@@ -58,7 +79,9 @@ object LrcLib {
      * actually playing — same song, different edit, would drift otherwise.
      */
     private fun bestSearchHit(title: String, artist: String, seconds: Int, album: String?): List<LyricLine>? {
+        var bestTimed: List<LyricLine>? = null
         var plain: List<LyricLine>? = null
+        val durationMs = if (seconds > 0) seconds * 1_000L else 0L
         for (query in listOfNotNull(album?.takeIf(String::isNotBlank)?.let {
             listOf("track_name" to title, "artist_name" to artist, "album_name" to it)
         }, listOf("track_name" to title, "artist_name" to artist), listOf("q" to "$title $artist"))) {
@@ -67,17 +90,65 @@ object LrcLib {
             }.build()
             val body = get(url.toString()) ?: continue
             val hits = json.parseToJsonElement(body) as? JsonArray ?: continue
-            for (hit in hits.filterIsInstance<JsonObject>().sortedBy {
-                abs((it["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0) - seconds)
-            }) {
-                val duration = hit["duration"]?.jsonPrimitive?.doubleOrNull
-                if (seconds > 0 && (duration == null || abs(duration - seconds) > 5)) continue
-                val lines = hit.lyricLines() ?: continue
-                if (lines.isWordOrLineTimed()) return lines
-                if (plain == null) plain = lines
+            val lines = bestSearchCandidate(hits.filterIsInstance<JsonObject>(), title, artist, seconds)
+                ?: continue
+            if (lines.isWordOrLineTimed()) {
+                if (!LyricsMatcher.isEarlyShifted(lines, durationMs)) return lines
+                if (bestTimed == null ||
+                    LyricsMatcher.lastTimestampMs(lines) > LyricsMatcher.lastTimestampMs(bestTimed)
+                ) {
+                    bestTimed = lines
+                }
+            } else if (plain == null) {
+                plain = lines
             }
         }
-        return plain
+        return bestTimed ?: plain
+    }
+
+    /**
+     * Picks the best verified hit from an LRCLIB `/api/search` result array.
+     * Enforces title core + version parity, artist credit overlap, ±5 s duration,
+     * and prefers full-span timed hits over early-shifted duplicates.
+     */
+    internal fun bestSearchCandidate(
+        hits: List<JsonObject>,
+        title: String,
+        artist: String,
+        seconds: Int,
+    ): List<LyricLine>? {
+        val durationMs = if (seconds > 0) seconds * 1_000L else 0L
+        var plain: List<LyricLine>? = null
+        val timedCandidates = mutableListOf<Triple<List<LyricLine>, Double, Long>>()
+        for (hit in hits) {
+            val trackName = hit["trackName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val artistName = hit["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val durationSec = hit["duration"]?.jsonPrimitive?.doubleOrNull
+            val candidateMs = durationSec?.let { (it * 1_000.0).toLong() }
+            if (!LyricsMatcher.titlesMatch(title, trackName)) continue
+            if (artist.isNotBlank() && !LyricsMatcher.artistsShareCredit(artist, listOf(artistName))) continue
+            if (!LyricsMatcher.durationMatches(durationMs, candidateMs, toleranceMs = 5_000L)) continue
+            val lines = hit.lyricLines() ?: continue
+            if (!LyricsMatcher.timestampsFitDuration(lines, durationMs)) continue
+            if (lines.isWordOrLineTimed()) {
+                val durDiff = if (seconds > 0 && durationSec != null) abs(durationSec - seconds) else 0.0
+                timedCandidates += Triple(lines, durDiff, LyricsMatcher.lastTimestampMs(lines))
+            } else if (plain == null) {
+                plain = lines
+            }
+        }
+        if (timedCandidates.isEmpty()) return plain
+        val hasFullSpan = durationMs > 0L && timedCandidates.any {
+            LyricsMatcher.isSpanAligned(it.first, durationMs)
+        }
+        return timedCandidates.maxWithOrNull(
+            compareBy<Triple<List<LyricLine>, Double, Long>> { (lines, _, _) ->
+                if (hasFullSpan && LyricsMatcher.isEarlyShifted(lines, durationMs)) 0 else 1
+            }.thenBy { (lines, _, _) ->
+                if (durationMs > 0L && LyricsMatcher.isSpanAligned(lines, durationMs)) 1 else 0
+            }.thenBy { (_, durDiff, _) -> -durDiff }
+                .thenBy { (_, _, lastMs) -> if (durationMs > 0L) lastMs / 20_000L else 0L },
+        )?.first
     }
 
     private fun JsonObject.lyricLines(): List<LyricLine>? =
@@ -227,7 +298,7 @@ object LrcLib {
     private val STAMP = Regex("""\[(\d{1,2}):(\d{2})[.:](\d{2,3})]""")
     private val WORD_STAMP = Regex("""<(\d{1,3}):(\d{2})[.:](\d{2,3})>""")
     private val NOISE = Regex(
-        """\((?:from|feat\.?|official|lyrical|video|audio|remix)[^)]*\)|\[[^]]*]|""" +
+        """[(\[]\s*(?:from|feat\.?|ft\.?|featuring|official|lyrical|video|audio|music video|visualizer|mv|hd|4k|hq|full song)[^)\]]*[)\]]|""" +
             """\b(?:official (?:video|audio|music video)|lyrical|full song|4k video)\b""",
         RegexOption.IGNORE_CASE,
     )

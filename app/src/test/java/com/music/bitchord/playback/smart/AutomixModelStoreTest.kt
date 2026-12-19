@@ -1,6 +1,6 @@
 package com.music.bitchord.playback.smart
 
-import com.music.bitchord.data.LocalMediaRepository
+import com.music.bitchord.data.EmbeddedArtDiskCache
 import com.music.bitchord.data.LocalTagWriter
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -183,7 +183,7 @@ class AutomixModelStoreTest {
             setLastModified(3_000L)
         }
 
-        LocalMediaRepository.trimEmbeddedArtCache(artDir, maxBytes = 1_200L)
+        EmbeddedArtDiskCache.trimToBudget(artDir, maxTotalBytes = 1_200L)
 
         assertFalse(oldest.exists())
         assertTrue(middle.exists())

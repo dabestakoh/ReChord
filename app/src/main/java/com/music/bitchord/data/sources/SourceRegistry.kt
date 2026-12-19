@@ -126,18 +126,18 @@ object SourceRegistry {
         prefs = EncryptedPrefs.open(context, "bitchord_sources", "bitchord_sources_plain")
 
         val stored = prefs.getString(KEY_SOURCES, null)?.let(::decodeStored) ?: emptyList()
-        val jioOptInMigrationDone = prefs.getBoolean(KEY_JIOSAAVN_OPT_IN_V1, false)
-        val after = sourcesForInit(stored, forceJioSaavnOff = !jioOptInMigrationDone)
+        val jioHiddenMigrationDone = prefs.getBoolean(KEY_JIOSAAVN_HIDDEN_V2, false)
+        val after = sourcesForInit(stored, forceJioSaavnOff = !jioHiddenMigrationDone)
 
         // Publish state and the migration marker in one preferences edit. If a
         // process dies after recording the marker but before recording the
         // disabled source, the next launch would otherwise believe the forced
         // opt-out had already happened and silently restore the old on state.
         publish(after, persist = false)
-        if (after != stored || !jioOptInMigrationDone) {
+        if (after != stored || !jioHiddenMigrationDone) {
             prefs.edit()
                 .putString(KEY_SOURCES, json.encodeToString(ListSerializer(SourceConfig.serializer()), after))
-                .putBoolean(KEY_JIOSAAVN_OPT_IN_V1, true)
+                .putBoolean(KEY_JIOSAAVN_HIDDEN_V2, true)
                 .apply()
         }
     }
@@ -584,8 +584,8 @@ object SourceRegistry {
     private val BUILT_IN_KINDS = listOf(SourceKind.JIOSAAVN, SourceKind.YOUTUBE)
 
     private const val KEY_SOURCES = "sources"
-    /** One-shot migration: existing users must explicitly opt in again. */
-    private const val KEY_JIOSAAVN_OPT_IN_V1 = "jiosaavn_opt_in_v1"
+    /** One-shot migration: force JioSaavn off once when hidden behind Settings search. */
+    private const val KEY_JIOSAAVN_HIDDEN_V2 = "jiosaavn_hidden_v2"
     private const val PREFIX = "src:"
     private const val SEPARATOR = "::"
 }

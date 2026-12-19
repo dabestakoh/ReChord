@@ -130,6 +130,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
             NowPlayingLayout.DEFAULT -> AppSettings.hideVolumeBar
             NowPlayingLayout.VINYL -> AppSettings.hideVinylVolumeBar
             NowPlayingLayout.POSTER -> AppSettings.hidePosterVolumeBar
+            NowPlayingLayout.TAPE_DECK -> AppSettings.hideTapeDeckVolumeBar
         }
         override val hideStatusBar get() = AppSettings.hideStatusBarInPlayer
         override val lastPlayerScreen get() = AppSettings.lastPlayerScreen
@@ -137,7 +138,11 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val vinylAppearance get() = AppSettings.vinylAppearance
         override val posterVisualizer get() = AppSettings.posterVisualizer
         override val posterInteractiveLyrics get() = AppSettings.posterInteractiveLyrics
+        override val posterAnimatedArtwork get() = AppSettings.posterAnimatedArtwork
         override val vinylLandscapeFullDisc get() = AppSettings.vinylLandscapeFullDisc
+        override val tapeDeckAppearance get() = AppSettings.tapeDeckAppearance
+        override val tapeDeckWholeReels get() = AppSettings.tapeDeckWholeReels
+        override val tapeDeckReelsLevel get() = AppSettings.tapeDeckReelsLevel
         override val playerTheme get() = AppSettings.playerTheme
         override val lyricsBlur get() = AppSettings.lyricsBlur
         override val lyricsOffsetMs get() = AppSettings.lyricsOffsetMs
@@ -165,7 +170,9 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val smartTransitionWindow get() = AppSettings.smartTransitionWindow
         override val spotifyCanvasAutoHide get() = AppSettings.effectiveSpotifyCanvasAutoHide
         override val syncedLyrics get() = AppSettings.syncedLyrics
+        override val autoTranslateLyrics get() = AppSettings.autoTranslateLyrics
         override val autoRomanizeLyrics get() = AppSettings.autoRomanizeLyrics
+        override val swapTranslatedLyrics get() = AppSettings.swapTranslatedLyrics
         override val translationLanguage get() = AppSettings.translationLanguage
         override val versionAlignmentInProgress get() = AppSettings.versionAlignmentInProgress
 

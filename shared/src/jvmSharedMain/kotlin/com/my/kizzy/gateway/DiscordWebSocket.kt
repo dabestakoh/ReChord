@@ -17,15 +17,16 @@ import com.my.kizzy.gateway.entities.op.OpCode.RECONNECT
 import com.my.kizzy.gateway.entities.op.OpCode.RESUME
 import com.my.kizzy.gateway.entities.presence.Presence
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.header
 import io.ktor.websocket.CloseReason
+import io.ktor.websocket.DefaultWebSocketSession
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -84,7 +85,8 @@ open class DiscordWebSocket(
 ) : CoroutineScope {
     private val logger = Logger.getLogger(DiscordWebSocket::class.java.name)
     private val gatewayUrl = "wss://gateway.discord.gg/?v=9&encoding=json"
-    private var websocket: DefaultClientWebSocketSession? = null
+    @Volatile
+    private var websocket: DefaultWebSocketSession? = null
     private var sequence = 0
     private var sessionId: String? = null
     private var heartbeatInterval = 0L
@@ -108,7 +110,13 @@ open class DiscordWebSocket(
      */
     private val supervisor = SupervisorJob()
 
-    override val coroutineContext: CoroutineContext = supervisor + Dispatchers.Default
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        logger.warning("Gateway uncaught coroutine error: ${throwable.message}")
+        dropSocket("coroutine failure")
+    }
+
+    override val coroutineContext: CoroutineContext =
+        supervisor + Dispatchers.Default + exceptionHandler
 
     /**
      * The connect/pump/backoff loop. Reconnection is this coroutine going round
@@ -229,7 +237,10 @@ open class DiscordWebSocket(
                         // understand — an opcode or event Discord added since —
                         // can't take the connection down with it.
                         runCatching { onMessage(json.decodeFromString(text)) }
-                            .onFailure { logger.warning("Gateway: bad payload: ${it.message}") }
+                            .onFailure {
+                                if (it is CancellationException) throw it
+                                logger.warning("Gateway: bad payload: ${it.message}")
+                            }
                     }
                 }
                 val reason = session.closeReason.await()
@@ -355,6 +366,10 @@ open class DiscordWebSocket(
         launch {
             logger.info("Gateway: replaying presence onto the new session")
             runCatching { sendPresence(presence) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    logger.warning("Gateway: presence replay failed: ${it.message}")
+                }
         }
     }
 
@@ -382,9 +397,9 @@ open class DiscordWebSocket(
         startHeartbeatJob(heartbeatInterval)
     }
 
-    private suspend fun sendHeartBeat() {
+    private suspend fun sendHeartBeat(): Boolean {
         logger.info("Gateway: Sending $HEARTBEAT with seq: $sequence")
-        send(
+        return send(
             op = HEARTBEAT,
             d = if (sequence == 0) "null" else sequence.toString(),
         )
@@ -430,17 +445,28 @@ open class DiscordWebSocket(
      */
     private fun startHeartbeatJob(interval: Long) {
         heartbeatJob?.cancel()
+        if (interval <= 0L) {
+            logger.warning("Gateway: ignoring non-positive heartbeat interval ($interval)")
+            return
+        }
         awaitingAck = false
         lastAckAt = elapsedRealtimeMs()
         heartbeatJob = launch {
-            while (isActive) {
-                if (awaitingAck) {
-                    dropSocket("heartbeat went unacknowledged")
-                    return@launch
+            try {
+                while (isActive) {
+                    if (awaitingAck) {
+                        dropSocket("heartbeat went unacknowledged")
+                        return@launch
+                    }
+                    awaitingAck = true
+                    if (!sendHeartBeat()) return@launch
+                    delay(interval)
                 }
-                awaitingAck = true
-                sendHeartBeat()
-                delay(interval)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (e: Exception) {
+                logger.warning("Gateway heartbeat loop failed: ${e.message}")
+                dropSocket("heartbeat failed")
             }
         }
     }
@@ -479,9 +505,37 @@ open class DiscordWebSocket(
         } else {
             logger.info("Gateway sending payload: $payload")
         }
-        socket.send(Frame.Text(payload))
-        return true
+        return try {
+            socket.send(Frame.Text(payload))
+            true
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (e: Exception) {
+            logger.warning("Gateway send failed ($op): ${e.message}")
+            if (websocket === socket) dropSocket("send failed")
+            false
+        }
     }
+
+    internal fun attachSessionForTest(
+        session: DefaultWebSocketSession,
+        ready: Boolean = true,
+    ) {
+        websocket = session
+        sessionReady.value = ready
+        deliveredPresence = null
+    }
+
+    internal fun startHeartbeatForTest(interval: Long): Job? {
+        startHeartbeatJob(interval)
+        return heartbeatJob
+    }
+
+    internal suspend fun sendPresenceForTest(presence: Presence) {
+        sendPresence(presence)
+    }
+
+    internal fun deliveredPresenceForTest(): Presence? = deliveredPresence
 
     fun close() {
         closed = true

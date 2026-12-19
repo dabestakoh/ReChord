@@ -1164,6 +1164,33 @@ object SourceResolver {
     }
 
     /**
+     * Strict filter for JioSaavn candidates: fail closed (return empty -> YouTube fallback)
+     * unless artist and duration are known, core title + version markers match exactly,
+     * artist credit overlaps, duration is within ±2s, and there are no conflicting albums.
+     */
+    internal fun filterJioSaavnMatches(
+        matches: List<Song>,
+        target: TrackMatcher.Target,
+        driftSec: Int = UPGRADE_DRIFT_SEC,
+    ): List<Song> {
+        if (target.artist.isBlank() || target.durationSec == null) return emptyList()
+        val identityMatched = matches.filter { candidate ->
+            candidate.artist.isNotBlank() &&
+                !candidate.artist.equals("Unknown Artist", ignoreCase = true) &&
+                TrackMatcher.isExactTitleMatch(candidate, target) &&
+                TrackMatcher.sharesArtist(target.artist, candidate.artist)
+        }
+        if (identityMatched.isEmpty()) return emptyList()
+        // Check conflicting releases across ALL title+artist matches BEFORE narrowing
+        // by ±2s, so a wrong recording 1s closer cannot hide a real release 4s away.
+        if (TrackMatcher.hasConflictingAlbums(identityMatched, target)) return emptyList()
+        val maxDriftSec = minOf(driftSec, UPGRADE_DRIFT_SEC)
+        return identityMatched.filter { candidate ->
+            TrackMatcher.withinSeconds(candidate, target, maxDriftSec)
+        }
+    }
+
+    /**
      * Searches [source] for the recording in [target] and streams it if one of
      * the answers really is that recording — see [TrackMatcher].
      *
@@ -1207,7 +1234,13 @@ object SourceResolver {
         checkFileLength: Boolean = false,
     ): SourceStream? {
         var matchOn = target
-        for (query in matchQueries(target)) {
+        // JioSaavn must not run bare title-only searches when an artist is known.
+        val queries = if (source.kind == SourceKind.JIOSAAVN && target.artist.isNotBlank()) {
+            matchQueries(target).filter { !it.artist.isNullOrBlank() }
+        } else {
+            matchQueries(target)
+        }
+        for (query in queries) {
             val candidates = attempt(source) {
                 source.searchForMatch(
                     query,
@@ -1233,29 +1266,20 @@ object SourceResolver {
             if (requireSharedArtist) {
                 matches = matches.filter { TrackMatcher.sharesArtist(matchOn.artist, it.artist) }
             }
-            // JioSaavn can return different audio under the same title and
-            // artist on different releases. With no album on the requested
-            // track there is no honest way to choose between those rows;
-            // duration is not enough when the wrong recording is only a
-            // second away. Treat it as this source missing and retain the
-            // known-correct fallback.
-            if (source.kind == SourceKind.JIOSAAVN &&
-                TrackMatcher.hasConflictingAlbums(matches, matchOn)
-            ) {
-                val canonical = TrackMatcher.uniquelyMostCreditedCloseMatch(matches, matchOn)
-                if (canonical == null) {
-                    TrackLog.w(
-                        TAG,
-                        "${source.displayName} returned conflicting albums for '${matchOn.title}'; refusing to guess",
-                    )
+            // JioSaavn is high-collision: enforce exact title, shared artist,
+            // ±2s runtime ceiling, and zero conflicting albums (never guess).
+            if (source.kind == SourceKind.JIOSAAVN) {
+                val verified = filterJioSaavnMatches(matches, matchOn, driftSec)
+                if (verified.isEmpty()) {
+                    if (matches.isNotEmpty()) {
+                        TrackLog.w(
+                            TAG,
+                            "${source.displayName} rejected ${matches.size} unverified match(es) for '${matchOn.title}'; falling back",
+                        )
+                    }
                     continue
                 }
-                TrackLog.d(
-                    TAG,
-                    "${source.displayName} resolved conflicting albums for '${matchOn.title}' " +
-                        "using the uniquely fullest credit: '${canonical.artist}'",
-                )
-                matches = listOf(canonical)
+                matches = verified
             }
             // The extra bar for standing in for one specific recording: the
             // replacement has to be the same *length*, to the second or so. A

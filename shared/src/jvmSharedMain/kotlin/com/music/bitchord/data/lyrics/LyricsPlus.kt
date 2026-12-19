@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -45,8 +46,13 @@ object LyricsPlus {
         isrc: String? = null,
         videoId: String? = null,
     ): List<LyricLine>? = coroutineScope {
-        lookup(title, artist, durationMs, album, null, videoId)
-            ?: isrc?.takeIf { it.isNotBlank() }?.let { lookup(title, artist, durationMs, album, it, videoId) }
+        val validIsrc = isrc?.takeIf { it.isNotBlank() }
+        if (validIsrc != null) {
+            lookup(title, artist, durationMs, album, validIsrc, videoId)
+                ?: lookup(title, artist, durationMs, album, null, videoId)
+        } else {
+            lookup(title, artist, durationMs, album, null, videoId)
+        }
     }
 
     private suspend fun lookup(
@@ -96,7 +102,7 @@ object LyricsPlus {
     ): List<LyricLine>? = withContext(Dispatchers.IO) {
         val url = requestUrl(host, title, artist, durationMs, album, isrc, videoId)
         val body = lyricsGet(url.toString(), extended = true) ?: return@withContext null
-        decode(body)
+        decode(body, expectedTitle = title, expectedArtist = artist)
     }
 
     internal fun requestUrl(
@@ -117,9 +123,48 @@ object LyricsPlus {
             }
             .build()
 
-    internal fun decode(body: String): List<LyricLine>? {
+    internal fun decode(
+        body: String,
+        expectedTitle: String? = null,
+        expectedArtist: String? = null,
+    ): List<LyricLine>? {
         val envelope = runCatching { lyricsJson.parseToJsonElement(body) as? JsonObject }.getOrNull()
             ?: return null
+        if ((envelope["isError"] as? JsonPrimitive)?.contentOrNull.equals("true", ignoreCase = true)) return null
+        if ((envelope["ok"] as? JsonPrimitive)?.contentOrNull.equals("false", ignoreCase = true)) return null
+        val err = envelope["error"]
+        if (err != null && err !is JsonNull) {
+            val isErrorValue = when (err) {
+                is JsonObject -> true
+                is JsonPrimitive -> {
+                    val text = err.contentOrNull?.trim().orEmpty()
+                    text.isNotEmpty() && !text.equals("false", ignoreCase = true) && text != "0"
+                }
+                else -> false
+            }
+            if (isErrorValue) return null
+        }
+
+        val meta = envelope["metadata"] as? JsonObject
+        val returnedTitle = envelope["trackName"].lyricString()
+            ?: envelope["title"].lyricString()
+            ?: meta?.get("trackName").lyricString()
+            ?: meta?.get("title").lyricString()
+        val returnedArtist = envelope["artistName"].lyricString()
+            ?: envelope["artist"].lyricString()
+            ?: meta?.get("artistName").lyricString()
+            ?: meta?.get("artist").lyricString()
+        if (!expectedTitle.isNullOrBlank() && !returnedTitle.isNullOrBlank() &&
+            !LyricsMatcher.titlesMatch(expectedTitle, returnedTitle)
+        ) {
+            return null
+        }
+        if (!expectedArtist.isNullOrBlank() && !returnedArtist.isNullOrBlank() &&
+            !LyricsMatcher.artistsShareCredit(expectedArtist, listOf(returnedArtist))
+        ) {
+            return null
+        }
+
         val synced = envelope["syncedLyrics"].lyricString()
         synced?.let(::parseTimedLyrics)?.let { return it }
         val structured = runCatching { lyricsJson.decodeFromString<Response>(body) }.getOrNull()

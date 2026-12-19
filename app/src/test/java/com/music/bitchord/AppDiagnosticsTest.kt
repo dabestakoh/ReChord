@@ -118,4 +118,43 @@ class AppDiagnosticsTest {
         assertFalse(event.contains("secret"))
         assertFalse(event.contains("library.flac"))
     }
+
+    @Test
+    fun usbSectionCanOmitPreviousRunForCrashSnapshot() {
+        val file = File.createTempFile("usb-prev", ".txt")
+        file.writeText("+1s old issue", Charsets.UTF_8)
+        try {
+            AppDiagnostics.configureUsbStore(file)
+            AppDiagnostics.recordUsb("new issue")
+            AppDiagnostics.setSnapshot { "opens 1" }
+
+            val full = AppDiagnostics.usbSection()
+            val crashOnly = AppDiagnostics.usbSection(includePrevious = false)
+
+            assertTrue(full.contains("USB events from the previous run"))
+            assertTrue(full.contains("old issue"))
+            assertFalse(crashOnly.contains("USB events from the previous run"))
+            assertFalse(crashOnly.contains("old issue"))
+            assertTrue(crashOnly.contains("Recent USB events"))
+            assertTrue(crashOnly.contains("new issue"))
+            assertTrue(crashOnly.contains("Output snapshot\nopens 1"))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun formatEventKeepsUpTo32StackFrames() {
+        val error = RuntimeException("redacted").apply {
+            stackTrace = Array(40) { i ->
+                StackTraceElement("com.music.bitchord.Frame$i", "run", "Frame.kt", i + 1)
+            }
+        }
+
+        val event = AppDiagnostics.formatEvent("Uncaught exception", error)
+
+        assertTrue(event.contains("com.music.bitchord.Frame0.run:1"))
+        assertTrue(event.contains("com.music.bitchord.Frame31.run:32"))
+        assertFalse(event.contains("com.music.bitchord.Frame32.run:33"))
+    }
 }
