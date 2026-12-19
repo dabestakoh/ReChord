@@ -223,6 +223,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             }
             Downloads.reclaimOrphanedPackages(this@BitChordApplication)
             Downloads.reclaimOrphanedArtwork(this@BitChordApplication)
+            com.music.bitchord.data.LocalMediaRepository.pruneEmbeddedArtCache(this@BitChordApplication)
+            com.music.bitchord.data.LocalTagWriter.reclaimOrphanedCustomArt(this@BitChordApplication)
+            com.music.bitchord.playback.smart.AutomixModelStore.init(this@BitChordApplication)
         }
         ScrobbleRetry.flushAsync()
     }

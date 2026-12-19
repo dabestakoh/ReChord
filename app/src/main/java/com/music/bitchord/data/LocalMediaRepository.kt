@@ -19,8 +19,11 @@ import com.music.bitchord.data.settings.LocalMusicScanMode
 import com.music.bitchord.data.settings.LocalScanFolder
 import com.music.bitchord.download.DownloadStore
 import com.music.bitchord.download.Downloads
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.ArrayDeque
@@ -1638,12 +1641,63 @@ object LocalMediaRepository {
         return runCatching {
             dir.mkdirs()
             val file = java.io.File(dir, "${key.hashCode().toUInt()}-${picture.size}.img")
-            if (!file.exists()) file.writeBytes(picture)
+            if (!file.exists()) {
+                file.writeBytes(picture)
+                if (embeddedArtWritesSinceTrim.incrementAndGet() >= EMBEDDED_ART_TRIM_INTERVAL) {
+                    embeddedArtWritesSinceTrim.set(0)
+                    if (embeddedArtTrimInFlight.compareAndSet(false, true)) {
+                        embeddedArtTrimScope.launch {
+                            try {
+                                runCatching { trimEmbeddedArtCache(dir) }
+                            } finally {
+                                embeddedArtTrimInFlight.set(false)
+                            }
+                        }
+                    }
+                }
+            } else {
+                file.setLastModified(System.currentTimeMillis())
+            }
             "file://${file.absolutePath}"
         }.getOrNull()
     }
 
+    private data class EmbeddedArtEntry(
+        val file: java.io.File,
+        val lastModified: Long,
+        val length: Long,
+    )
+
+    internal fun trimEmbeddedArtCache(
+        dir: java.io.File,
+        maxBytes: Long = MAX_EMBEDDED_ART_BYTES,
+    ) {
+        val entries = dir.listFiles()
+            ?.mapNotNull { candidate ->
+                if (!candidate.isFile) null
+                else EmbeddedArtEntry(candidate, candidate.lastModified(), candidate.length())
+            }
+            ?: return
+        var total = entries.sumOf { it.length }
+        if (total <= maxBytes) return
+        entries.sortedBy { it.lastModified }.forEach { entry ->
+            if (total <= maxBytes) return
+            if (entry.file.delete()) {
+                total -= entry.length
+            }
+        }
+    }
+
+    fun pruneEmbeddedArtCache(context: Context) {
+        trimEmbeddedArtCache(java.io.File(context.cacheDir, EMBEDDED_ART_DIR))
+    }
+
     private const val EMBEDDED_ART_DIR = "embedded_art"
+    internal const val MAX_EMBEDDED_ART_BYTES = 64L * 1024L * 1024L
+    private const val EMBEDDED_ART_TRIM_INTERVAL = 32
+    private val embeddedArtWritesSinceTrim = java.util.concurrent.atomic.AtomicInteger(0)
+    private val embeddedArtTrimInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val embeddedArtTrimScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * MediaStore packs the disc into the same int (`disc * 1000 + track`), so
