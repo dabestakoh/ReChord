@@ -820,7 +820,7 @@ object Downloads {
                         displayName = copy.displayName,
                         videoId = videoId,
                         relativeFolder = copy.relativeFolder,
-                        uriOwnedByAnotherId = anotherIdMatchesUri(videoId, copy.uri, allCopies, allMeta),
+                        uriOwnedByAnotherId = { anotherIdMatchesUri(videoId, copy.uri, allCopies, allMeta) },
                     )
                 ) {
                     Log.w(TAG, "$videoId copy ${copy.uri} mismatches '$titleToCheck'; unlinking pointer only")
@@ -843,7 +843,7 @@ object Downloads {
                 expectedArtist = artistToCheck,
                 displayName = null,
                 videoId = videoId,
-                uriOwnedByAnotherId = anotherIdMatchesUri(videoId, recorded, allCopies, allMeta),
+                uriOwnedByAnotherId = { anotherIdMatchesUri(videoId, recorded, allCopies, allMeta) },
             )
         ) {
             Log.w(TAG, "$videoId saved uri $recorded mismatches '$titleToCheck'; unlinking pointer only")
@@ -946,11 +946,29 @@ object Downloads {
         videoId: String? = null,
         relativeFolder: String? = null,
         uriOwnedByAnotherId: Boolean = false,
+    ): Boolean = isClearWrongFileMismatch(
+        uriString = uriString,
+        expectedTitle = expectedTitle,
+        expectedArtist = expectedArtist,
+        displayName = displayName,
+        videoId = videoId,
+        relativeFolder = relativeFolder,
+        uriOwnedByAnotherId = { uriOwnedByAnotherId },
+    )
+
+    internal fun isClearWrongFileMismatch(
+        uriString: String,
+        expectedTitle: String?,
+        expectedArtist: String? = null,
+        displayName: String? = null,
+        videoId: String? = null,
+        relativeFolder: String? = null,
+        uriOwnedByAnotherId: () -> Boolean,
     ): Boolean {
         if (savedUriMatchesSong(uriString, expectedTitle, expectedArtist, displayName, videoId, relativeFolder)) {
             return false
         }
-        if (uriOwnedByAnotherId) return true
+        if (uriOwnedByAnotherId()) return true
         val artist = expectedArtist?.trim().orEmpty()
         if (artist.isEmpty()) return false
         val fileName = extractFilenameForIdentity(uriString, displayName) ?: return false
@@ -1055,6 +1073,13 @@ object Downloads {
         metadata: Map<String, SavedSongMetadata>,
     ): Pair<Map<String, List<SavedCopy>>, Map<String, SavedSongMetadata>> {
         if (copies.isEmpty()) return copies to metadata
+        // Pre-index shared URIs once in O(N) so cold-start pruning never runs O(N^2) scans.
+        val copiesByUri = HashMap<String, MutableList<Pair<String, SavedCopy>>>(copies.size)
+        for ((id, list) in copies) {
+            for (copy in list) {
+                copiesByUri.getOrPut(copy.uri) { ArrayList(1) }.add(id to copy)
+            }
+        }
         var changed = false
         val nextCopies = LinkedHashMap<String, List<SavedCopy>>(copies.size)
         val nextMetadata = LinkedHashMap<String, SavedSongMetadata>(metadata)
@@ -1073,7 +1098,21 @@ object Downloads {
                     displayName = copy.displayName,
                     videoId = id,
                     relativeFolder = copy.relativeFolder,
-                    uriOwnedByAnotherId = anotherIdMatchesUri(id, copy.uri, copies, metadata),
+                    uriOwnedByAnotherId = {
+                        val shared = copiesByUri[copy.uri]
+                        shared != null && shared.size > 1 && shared.any { (otherId, otherCopy) ->
+                            if (otherId == id) return@any false
+                            val otherMeta = metadata[otherId] ?: return@any false
+                            otherMeta.title.isNotBlank() && savedUriMatchesSong(
+                                otherCopy.uri,
+                                otherMeta.title,
+                                otherMeta.artist,
+                                otherCopy.displayName,
+                                videoId = otherId,
+                                relativeFolder = otherCopy.relativeFolder,
+                            )
+                        }
+                    },
                 )
             }
             if (kept.size == list.size) {

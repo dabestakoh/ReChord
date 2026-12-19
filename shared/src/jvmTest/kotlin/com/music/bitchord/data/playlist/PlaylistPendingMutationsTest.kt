@@ -170,4 +170,64 @@ class PlaylistPendingMutationsTest {
         assertFalse(isNewestFirstPlaylist("spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"))
         assertFalse(isNewestFirstPlaylist("local:offline:p123"))
     }
+
+    @Test
+    fun `removePlaylistEntry prefers exact setVideoId and falls back to null setVideoId row`() {
+        val rows = listOf(
+            song("dup", setId = "s-keep"),
+            song("dup", setId = null),
+            song("other", setId = "s-other"),
+        )
+        // Resolved setVideoId not yet present in cache drops the null-setVideoId row, keeping s-keep.
+        val (afterFallback, fallbackIdx) = removePlaylistEntry(rows, videoId = "dup", setVideoId = "s-new")
+        assertEquals(1, fallbackIdx)
+        assertEquals(listOf("s-keep", "s-other"), afterFallback.map { it.setVideoId })
+
+        // Exact setVideoId removes only that specific entry.
+        val (afterExact, exactIdx) = removePlaylistEntry(rows, videoId = "dup", setVideoId = "s-keep")
+        assertEquals(0, exactIdx)
+        assertEquals(listOf(null, "s-other"), afterExact.map { it.setVideoId })
+    }
+
+    @Test
+    fun `reconcile filters null setVideoId row when removed mutation carries resolved setVideoId`() {
+        val pending = recordPendingMutation(
+            emptyMap(),
+            PendingPlaylistMutation.Removed(videoId = "v1", setVideoId = "s-resolved", confirmedAtMs = 1_000L),
+        )
+        val cachedWithNullSet = listOf(song("v1", setId = null), song("v2", setId = "s2"))
+        val reconciled = reconcilePlaylistWithPendingMutations(
+            mergedSongs = cachedWithNullSet,
+            pending = pending,
+            nowMs = 5_000L,
+            ttlMs = 90_000L,
+            serverIsComplete = false,
+            fetchedServerSongs = emptyList(),
+        )
+        assertEquals(listOf("v2"), reconciled.songs.map { it.videoId })
+    }
+
+    @Test
+    fun `rapid remove with setVideoId then re-add without setVideoId survives stale server response`() {
+        var pending = recordPendingMutation(
+            emptyMap(),
+            PendingPlaylistMutation.Removed(videoId = "v1", setVideoId = "s-old", confirmedAtMs = 1_000L),
+        )
+        pending = recordPendingMutation(
+            pending,
+            PendingPlaylistMutation.Added(song("v1", setId = null), confirmedAtMs = 2_000L, position = PlaylistInsertPosition.TAIL),
+        )
+        val staleServer = listOf(song("v1", setId = "s-old"), song("v2", setId = "s2"))
+        val reconciled = reconcilePlaylistWithPendingMutations(
+            mergedSongs = staleServer,
+            pending = pending,
+            nowMs = 5_000L,
+            ttlMs = 90_000L,
+            serverIsComplete = true,
+            fetchedServerSongs = staleServer,
+        )
+        // Stale s-old is removed, and the re-added v1 stays at tail without falsely settling against s-old.
+        assertEquals(listOf("v2", "v1"), reconciled.songs.map { it.videoId })
+        assertTrue(reconciled.remainingPending.values.any { it is PendingPlaylistMutation.Added && it.videoId == "v1" })
+    }
 }

@@ -82,9 +82,13 @@ fun recordPendingMutation(
         is PendingPlaylistMutation.Removed -> {
             val removeSetId = mutation.setVideoId?.takeIf(String::isNotBlank)
             next.entries.removeIf { (_, existing) ->
-                existing is PendingPlaylistMutation.Added &&
+                (existing is PendingPlaylistMutation.Added &&
                     existing.videoId == mutation.videoId &&
-                    (removeSetId == null || existing.song.setVideoId.isNullOrBlank() || existing.song.setVideoId == removeSetId)
+                    (removeSetId == null || existing.song.setVideoId.isNullOrBlank() || existing.song.setVideoId == removeSetId)) ||
+                    (removeSetId != null &&
+                        existing is PendingPlaylistMutation.Removed &&
+                        existing.videoId == mutation.videoId &&
+                        existing.setVideoId.isNullOrBlank())
             }
             next[mutation.mutationKey] = mutation
         }
@@ -103,6 +107,38 @@ private fun PendingPlaylistMutation.Added.presentIn(
         return song.videoId in videoIds
     }
     return targetSetId in setVideoIds
+}
+
+/**
+ * Removes one entry from [rows] matching [setVideoId] when present, otherwise
+ * removing a single row matching [videoId] (preferring a row without a
+ * `setVideoId`, e.g. a newly added or freshly seeded track). Returns the
+ * updated list and the removed index (`-1` if not found).
+ */
+fun removePlaylistEntry(
+    rows: List<Song>,
+    videoId: String,
+    setVideoId: String? = null,
+): Pair<List<Song>, Int> {
+    val cleanSetId = setVideoId?.takeIf(String::isNotBlank)
+    val exactIndex = if (cleanSetId != null) {
+        rows.indexOfFirst { it.setVideoId == cleanSetId }
+    } else {
+        -1
+    }
+    val removeIndex = if (exactIndex >= 0) {
+        exactIndex
+    } else {
+        rows.indexOfFirst { it.videoId == videoId && it.setVideoId.isNullOrBlank() }
+            .takeIf { it >= 0 }
+            ?: rows.indexOfFirst { it.videoId == videoId }
+    }
+    if (removeIndex < 0) return rows to -1
+    val next = ArrayList<Song>(rows.size - 1)
+    for (i in rows.indices) {
+        if (i != removeIndex) next.add(rows[i])
+    }
+    return next to removeIndex
 }
 
 /**
@@ -134,10 +170,16 @@ fun reconcilePlaylistWithPendingMutations(
 
     val fetchedVideoIds = fetchedServerSongs.mapTo(HashSet(fetchedServerSongs.size)) { it.videoId }
     val fetchedSetVideoIds = fetchedServerSongs.mapNotNullTo(HashSet()) { it.setVideoId?.takeIf(String::isNotBlank) }
+    val mergedSetVideoIds = mergedSongs.mapNotNullTo(HashSet()) { it.setVideoId?.takeIf(String::isNotBlank) }
 
     val remaining = LinkedHashMap<String, PendingPlaylistMutation>(active.size)
     val removedVideoIds = HashSet<String>()
     val removedSetVideoIds = HashSet<String>()
+    val fallbackNullSetVideoIds = HashMap<String, Int>()
+    val activeAddedNullSetVideoIds = active.values
+        .filterIsInstance<PendingPlaylistMutation.Added>()
+        .filter { it.song.setVideoId.isNullOrBlank() }
+        .mapTo(HashSet()) { it.videoId }
 
     for ((key, mutation) in active) {
         if (mutation is PendingPlaylistMutation.Removed) {
@@ -147,21 +189,60 @@ fun reconcilePlaylistWithPendingMutations(
             } else {
                 mutation.videoId in fetchedVideoIds
             }
-            if (targetSetId != null) removedSetVideoIds.add(targetSetId) else removedVideoIds.add(mutation.videoId)
+            if (targetSetId != null) {
+                removedSetVideoIds.add(targetSetId)
+                // A cached row added without a server-returned setVideoId must still be
+                // filtered when a subsequent removal resolves its real setVideoId — unless
+                // a newer pending null-setVideoId add intentionally re-added this videoId.
+                if (targetSetId !in mergedSetVideoIds && mutation.videoId !in activeAddedNullSetVideoIds) {
+                    fallbackNullSetVideoIds[mutation.videoId] =
+                        (fallbackNullSetVideoIds[mutation.videoId] ?: 0) + 1
+                }
+            } else {
+                removedVideoIds.add(mutation.videoId)
+            }
             if (stillOnServer || !serverIsComplete) {
                 remaining[key] = mutation
             }
         }
     }
 
-    val filtered = if (removedVideoIds.isEmpty() && removedSetVideoIds.isEmpty()) {
+    val filtered = if (removedVideoIds.isEmpty() && removedSetVideoIds.isEmpty() && fallbackNullSetVideoIds.isEmpty()) {
         mergedSongs
     } else {
+        val remainingNullDrops = if (fallbackNullSetVideoIds.isEmpty()) null else HashMap(fallbackNullSetVideoIds)
         mergedSongs.filterNot { song ->
+            when {
+                song.videoId in removedVideoIds -> true
+                song.setVideoId != null && song.setVideoId in removedSetVideoIds -> true
+                remainingNullDrops != null && song.setVideoId.isNullOrBlank() -> {
+                    val count = remainingNullDrops[song.videoId] ?: 0
+                    if (count > 0) {
+                        if (count == 1) remainingNullDrops.remove(song.videoId)
+                        else remainingNullDrops[song.videoId] = count - 1
+                        true
+                    } else {
+                        false
+                    }
+                }
+                else -> false
+            }
+        }
+    }
+
+    // Check Added settlement strictly against server rows that survive active Removed
+    // mutations so a rapid Remove(set1) -> Re-add(setVideoId=null) never falsely settles
+    // against the stale removed row on YouTube's server and disappears.
+    val survivingFetched = if (removedVideoIds.isEmpty() && removedSetVideoIds.isEmpty()) {
+        fetchedServerSongs
+    } else {
+        fetchedServerSongs.filterNot { song ->
             song.videoId in removedVideoIds ||
                 (song.setVideoId != null && song.setVideoId in removedSetVideoIds)
         }
     }
+    val survivingFetchedVideoIds = survivingFetched.mapTo(HashSet(survivingFetched.size)) { it.videoId }
+    val survivingFetchedSetVideoIds = survivingFetched.mapNotNullTo(HashSet()) { it.setVideoId?.takeIf(String::isNotBlank) }
 
     val filteredVideoIds = filtered.mapTo(HashSet(filtered.size)) { it.videoId }
     val filteredSetVideoIds = filtered.mapNotNullTo(HashSet()) { it.setVideoId?.takeIf(String::isNotBlank) }
@@ -171,7 +252,7 @@ fun reconcilePlaylistWithPendingMutations(
 
     for ((key, mutation) in active) {
         if (mutation is PendingPlaylistMutation.Added) {
-            val confirmedOnServer = mutation.presentIn(fetchedVideoIds, fetchedSetVideoIds)
+            val confirmedOnServer = mutation.presentIn(survivingFetchedVideoIds, survivingFetchedSetVideoIds)
             if (confirmedOnServer) continue
             remaining[key] = mutation
             val alreadyInMerged = mutation.presentIn(filteredVideoIds, filteredSetVideoIds)

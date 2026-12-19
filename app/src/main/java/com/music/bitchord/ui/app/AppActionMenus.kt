@@ -181,8 +181,10 @@ internal fun AppSongMenuBody(
     }
 
     LaunchedEffect(song.videoId) { viewModel.loadSongMenu(song.videoId) }
+    val inOpenPlaylist = song.setVideoId != null ||
+        (detail?.songs as? UiState.Success)?.data?.any { it.videoId == song.videoId } == true
     val editable = viewModel.editablePlaylist(detail?.browseId)
-        ?.takeIf { !fromPlayer && song.setVideoId != null }
+        ?.takeIf { !fromPlayer && inOpenPlaylist }
     val automixOn by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
     val cacheVersion by AudioCache.contentsChanged.collectAsStateWithLifecycle()
     val inCache by produceState(false, song.videoId, cacheVersion) {

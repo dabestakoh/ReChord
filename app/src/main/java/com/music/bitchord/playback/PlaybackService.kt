@@ -2252,13 +2252,14 @@ class PlaybackService : MediaLibraryService() {
             combine(
                 AppSettings.directSourceStream,
                 SourceRegistry.configs,
+                AppSettings.dolbyAtmos,
                 combine(
                     AppSettings.audioQualityWifi,
                     AppSettings.audioQualityCellular,
                     AppSettings.meteredConnection,
                     AppSettings.streamCeilingOverride,
                 ) { _, _, _, _ -> AppSettings.effectiveAudioQuality }.distinctUntilChanged(),
-            ) { direct, sources, ceiling -> Triple(direct, sources, ceiling) }
+            ) { direct, sources, atmos, ceiling -> listOf(direct, sources, atmos, ceiling) }
                 .drop(1)
                 .collect {
                     readAhead.cancelPrefetch()

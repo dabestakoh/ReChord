@@ -35,6 +35,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -87,10 +88,15 @@ open class DiscordWebSocket(
     private val gatewayUrl = "wss://gateway.discord.gg/?v=9&encoding=json"
     @Volatile
     private var websocket: DefaultWebSocketSession? = null
+    @Volatile
     private var sequence = 0
+    @Volatile
     private var sessionId: String? = null
+    @Volatile
     private var heartbeatInterval = 0L
+    @Volatile
     private var resumeGatewayUrl: String? = null
+    @Volatile
     private var heartbeatJob: Job? = null
     private var client: HttpClient = HttpClient {
         install(WebSockets)
@@ -238,7 +244,7 @@ open class DiscordWebSocket(
                         // can't take the connection down with it.
                         runCatching { onMessage(json.decodeFromString(text)) }
                             .onFailure {
-                                if (it is CancellationException) throw it
+                                if (it is CancellationException) currentCoroutineContext().ensureActive()
                                 logger.warning("Gateway: bad payload: ${it.message}")
                             }
                     }
@@ -248,7 +254,8 @@ open class DiscordWebSocket(
                     "Gateway closed with code: ${reason?.code}, reason: ${reason?.message}",
                 )
             } catch (cancellation: CancellationException) {
-                throw cancellation
+                currentCoroutineContext().ensureActive()
+                logger.warning("Gateway socket cancelled; reconnecting: ${cancellation.message}")
             } catch (e: Exception) {
                 logger.warning("Gateway connection error: ${e.message}")
             } finally {
@@ -367,7 +374,7 @@ open class DiscordWebSocket(
             logger.info("Gateway: replaying presence onto the new session")
             runCatching { sendPresence(presence) }
                 .onFailure {
-                    if (it is CancellationException) throw it
+                    if (it is CancellationException) currentCoroutineContext().ensureActive()
                     logger.warning("Gateway: presence replay failed: ${it.message}")
                 }
         }
@@ -509,7 +516,10 @@ open class DiscordWebSocket(
             socket.send(Frame.Text(payload))
             true
         } catch (cancellation: CancellationException) {
-            throw cancellation
+            currentCoroutineContext().ensureActive()
+            logger.warning("Gateway send cancelled by socket ($op): ${cancellation.message}")
+            if (websocket === socket) dropSocket("send cancelled")
+            false
         } catch (e: Exception) {
             logger.warning("Gateway send failed ($op): ${e.message}")
             if (websocket === socket) dropSocket("send failed")

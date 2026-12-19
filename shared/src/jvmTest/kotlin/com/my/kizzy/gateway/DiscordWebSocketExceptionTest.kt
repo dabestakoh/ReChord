@@ -5,6 +5,7 @@ import io.ktor.websocket.CloseReason
 import io.ktor.websocket.DefaultWebSocketSession
 import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketExtension
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +96,24 @@ class DiscordWebSocketExceptionTest {
         try {
             val session = FailingOutgoingWebSocketSession(
                 SocketException("Connection reset"),
+            )
+            gateway.attachSessionForTest(session, ready = true)
+
+            gateway.sendPresenceForTest(Presence(activities = emptyList()))
+
+            assertNull(gateway.deliveredPresenceForTest())
+            assertFalse(gateway.isWebSocketConnected())
+        } finally {
+            gateway.close()
+        }
+    }
+
+    @Test
+    fun sendPresenceSwallowsForeignSocketCancellationWithoutAbortingActiveCaller() = runBlocking {
+        val gateway = DiscordWebSocket(token = "test-token")
+        try {
+            val session = FailingOutgoingWebSocketSession(
+                CancellationException("Underlying Ktor socket closed"),
             )
             gateway.attachSessionForTest(session, ready = true)
 

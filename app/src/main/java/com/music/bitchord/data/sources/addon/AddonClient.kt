@@ -228,7 +228,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
      * rather than failing outright on a document nothing here strictly needs.
      *
      * Last comes `atmos`, which is the one parameter here that is not about
-     * quality. See [atmosHint].
+     * quality.
      */
     private fun settingsFor(
         tier: String,
@@ -252,60 +252,40 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
             }
             params[QUALITY_KEY] = chosen ?: tier
         }
-        if (stereoOnly) {
-            // Asked for the stereo mix by name, so nothing that lets the addon
-            // swap in an immersive one: no hint, and a declared `atmos`
-            // setting pinned to its "off" value rather than its default.
-            val atmosSetting = declared.firstOrNull { it.key == ATMOS_KEY }
+        val atmosSetting = declared.firstOrNull { it.key == ATMOS_KEY }
+        if (stereoOnly || !DeviceCodecs.atmosWanted) {
+            // Asked for stereo (a hand-picked stereo row or Dolby Atmos off in
+            // Settings): omit the hint when undeclared, or pin a declared
+            // `atmos` setting to its "off" value so the addon serves stereo
+            // rather than an immersive stream we would refuse.
             if (atmosSetting == null) {
                 params.remove(ATMOS_KEY)
             } else {
                 params[ATMOS_KEY] = atmosSetting.options
                     .mapNotNull { it.stringValue }
                     .firstOrNull { ATMOS_OFF.matches(it) }
-                    ?: ATMOS_NEVER
+                    ?: params[ATMOS_KEY]?.takeIf { ATMOS_OFF.matches(it) }
+                    ?: if (atmosSetting.defaultValue.equals("true", ignoreCase = true)) {
+                        "false"
+                    } else {
+                        ATMOS_NEVER
+                    }
             }
+        } else if (atmosSetting == null) {
+            params[ATMOS_KEY] = ATMOS_AUTO
         } else {
-            atmosHint()?.let { params.putIfAbsent(ATMOS_KEY, it) }
+            // Dolby Atmos is enabled: keep a non-off declared default (e.g.
+            // "only" or "auto"), but override an off/stereo default so the
+            // user's Dolby Atmos toggle actually requests Atmos.
+            val current = params[ATMOS_KEY]
+            if (current == null || ATMOS_OFF.matches(current)) {
+                val options = atmosSetting.options.mapNotNull { it.stringValue }
+                params[ATMOS_KEY] = options.firstOrNull { it.equals(ATMOS_AUTO, ignoreCase = true) }
+                    ?: options.firstOrNull { !ATMOS_OFF.matches(it) }
+                    ?: if (current.equals("false", ignoreCase = true)) "true" else ATMOS_AUTO
+            }
         }
         return params
-    }
-
-    /**
-     * `auto` when this device and this user both want immersive audio, null
-     * otherwise — the standard `?atmos=` hint the spec defines for hosts.
-     *
-     * Without it an addon holding an Atmos mix has no way to know it may serve
-     * one, so it takes its default branch and sends stereo. That is the whole
-     * of why BitChord never heard Atmos from an addon: not a detection bug —
-     * [AddonStream.isDolbyAtmos] reads every spelling an addon sends — but a
-     * question that was never asked.
-     *
-     * Three things about the shape of this are deliberate:
-     *
-     *  - **The value is exactly `auto`.** `1`/`true` select the spec's *strict*
-     *    mode, where a track with no immersive mix is an error rather than a
-     *    stereo answer — which would turn every ordinary track on an
-     *    Atmos-capable addon into a miss. `auto` is try-Atmos-then-stereo.
-     *  - **It is asked for, not asserted.** Both gates are the same two the
-     *    playback side enforces in
-     *    [ModuleSource.unplayable][com.music.bitchord.data.sources.ModuleSource.unplayable],
-     *    so an addon is only ever offered Atmos when an Atmos answer would
-     *    actually be accepted. With either gate shut the parameter is absent
-     *    entirely and the addon's own default — stereo — stands.
-     *  - **[putIfAbsent], never an override.** An addon that declared its own
-     *    `atmos` setting has said what it wants; the manifest's default wins
-     *    and this adds nothing. Addons that have never heard of the parameter
-     *    ignore it, which is the same basis on which `quality` is already sent
-     *    unconditionally.
-     *
-     * Nothing here names a particular addon. The decoder probe is cached per
-     * process and the settings read is a flow's current value, so this costs
-     * nothing on the IO thread it already runs on.
-     */
-    private fun atmosHint(): String? {
-        val wanted = DeviceCodecs.atmosWanted
-        return if (wanted) ATMOS_AUTO else null
     }
 
     /**

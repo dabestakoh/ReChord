@@ -294,4 +294,21 @@ class DownloadIdentityGuardTest {
         )
         assertEquals(copies to meta, Downloads.pruneMismatchedDownloadLinks(copies, meta))
     }
+
+    @Test
+    fun `lazy uriOwnedByAnotherId overload skips scan when filename already matches`() {
+        var scanned = false
+        val matched = Downloads.isClearWrongFileMismatch(
+            uriString = "file:///storage/emulated/0/Music/01%20-%20Ben%26Ben%20-%20Lifetime.webm",
+            expectedTitle = "Lifetime",
+            expectedArtist = "Ben&Ben",
+            videoId = "vid_lifetime",
+            uriOwnedByAnotherId = {
+                scanned = true
+                true
+            },
+        )
+        assertFalse(matched)
+        assertFalse("Lazy owner scan must not run when savedUriMatchesSong already passes", scanned)
+    }
 }

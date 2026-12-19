@@ -123,6 +123,28 @@ internal class LocalLibraryViewModelDelegate(
             }
         }
         scope.launch {
+            OfflinePlaylists.playlists.drop(1).collect { playlists ->
+                val openOfflineIds = detailStack.value
+                    .map { it.browseId }
+                    .filter { OfflinePlaylists.isOfflinePlaylist(it) }
+                    .distinct()
+                openOfflineIds.forEach { browseId ->
+                    if (playlists.any { it.browseId == browseId }) {
+                        reloadLocalDetail(browseId)
+                    }
+                }
+            }
+        }
+        scope.launch {
+            com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.drop(1).collect { playlists ->
+                val openLocalIds = detailStack.value
+                    .map { it.browseId }
+                    .filter { id -> playlists.any { it.browseId == id } }
+                    .distinct()
+                openLocalIds.forEach { reloadLocalDetail(it) }
+            }
+        }
+        scope.launch {
             // Emptied from Settings while the folder sits open underneath.
             AudioCache.contentsChanged.drop(1).collect {
                 if (detailStack.value.any { page -> page.browseId == CACHE_FOLDER_BROWSE_ID }) {
@@ -345,9 +367,34 @@ internal class LocalLibraryViewModelDelegate(
             if (browseId == "local:all") {
                 _localRootPage.value = _localRootPage.value.copy(songs = state)
             }
+            val offline = OfflinePlaylists.get(browseId)
+            val imported = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)
+            val refreshedTitle = offline?.title ?: imported?.title
+            val refreshedSubtitle = when {
+                offline != null -> {
+                    val count = (state as? UiState.Success)?.data?.size ?: 0
+                    app.resources.getQuantityString(R.plurals.song_count_plural, count, count)
+                }
+                imported != null -> {
+                    val count = (state as? UiState.Success)?.data?.size ?: 0
+                    app.getString(R.string.local_playlist_subtitle, count)
+                }
+                else -> null
+            }
+            val refreshedThumb = when {
+                offline != null -> offline.customCoverUrl()
+                imported != null -> (state as? UiState.Success)?.data
+                    ?.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                else -> null
+            }
             detailStack.value = detailStack.value.map {
                 if (it.browseId == browseId) {
-                    it.copy(songs = state)
+                    it.copy(
+                        songs = state,
+                        title = refreshedTitle?.takeIf(String::isNotBlank) ?: it.title,
+                        subtitle = refreshedSubtitle ?: it.subtitle,
+                        thumbnailUrl = if (offline != null) refreshedThumb else (refreshedThumb ?: it.thumbnailUrl),
+                    )
                 } else it
             }
         }

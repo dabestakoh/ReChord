@@ -1133,11 +1133,12 @@ object AudioCache {
         if (!::cache.isInitialized) return
         scope.launch {
             var dropped = 0
+            val sourcesReady = SourceRegistry.configs.value.isNotEmpty()
             cache.keys.toList().forEach { key ->
                 val meta = runCatching { cache.getContentMetadata(key) }.getOrNull() ?: return@forEach
                 val origin = meta.get(META_ORIGIN, null as String?)
                 val foreign = (origin == Origin.OTHER.name && !keepsAddonCopy(key)) ||
-                    (origin == Origin.JIOSAAVN.name && !isJioSaavnEnabled())
+                    (sourcesReady && origin == Origin.JIOSAAVN.name && !isJioSaavnEnabled())
                 val analysisOnly = !keepAnalysis &&
                     meta.get(META_ANALYSIS, null as String?) != null &&
                     meta.get(META_PLAYBACK, null as String?) == null &&

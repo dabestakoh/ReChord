@@ -309,12 +309,12 @@ object AppUpdateChecker {
             _download.value = DownloadState.Failed("Downloaded APK is not ${context.packageName}")
             return
         }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val spec = buildInstallIntentSpec(hasActivityContext(context))
-        val intent = Intent(spec.action)
-            .setDataAndType(uri, spec.mimeType)
-            .addFlags(spec.flags)
         runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val spec = buildInstallIntentSpec(hasActivityContext(context))
+            val intent = Intent(spec.action)
+                .setDataAndType(uri, spec.mimeType)
+                .addFlags(spec.flags)
             context.startActivity(intent)
         }.onFailure { error ->
             _download.value = DownloadState.Failed(error.message ?: "Unable to open package installer")

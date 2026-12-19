@@ -178,14 +178,12 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         if (!AppSettings.reduceDynamicBlur.value) {
             com.music.bitchord.ui.components.backdrop.GlassShaderWarmup.warmUp()
         }
-        // Run playback-critical I/O (AudioCache SQLite, Downloads JSON,
-        // LosslessOutput AudioManager) in parallel off the main thread while
-        // lightweight prefs/hooks initialize here.
+        // Run playback-critical I/O (AudioCache SQLite, Downloads JSON) in
+        // parallel off the main thread while lightweight prefs/hooks initialize here.
         val cacheInit = thread(name = "startup-cache") {
             AudioCache.init(this)
         }
         val recordInit = thread(name = "startup-records") {
-            com.music.bitchord.playback.audio.LosslessOutput.init(this)
             Downloads.init(this)
         }
         ScrobbleRetry.install(this)

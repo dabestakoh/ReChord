@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -405,6 +406,118 @@ class OnlineLikeAndPlaylistMutationTest {
         PlaylistMutationCoordinator.endRemove("VLPL1", "set-2")
         assertTrue(PlaylistMutationCoordinator.tryBeginRemove("VLPL1", "set-1"))
         PlaylistMutationCoordinator.endRemove("VLPL1", "set-1")
+    }
+
+    @Test
+    fun playlistSnapshotCache_updatesSubtitleAtomicallyAndOverlaysPendingReads() = runBlocking {
+        val browseId = "VLPLimmediate1"
+        PlaylistSnapshotCache.seed(
+            context = testContext,
+            listener = "acct:prof",
+            browseId = browseId,
+            songs = listOf(sampleSong("s1", setVideoId = "set-1")),
+            title = "Mix",
+            subtitle = "1 song",
+            owned = true,
+        ).join()
+
+        val addedSong = sampleSong("s2", setVideoId = null)
+        PlaylistSnapshotCache.recordLocalEdit(
+            context = testContext,
+            listener = "acct:prof",
+            browseId = browseId,
+            mutation = PlaylistSnapshotCache.pendingAdded(addedSong, PlaylistInsertPosition.TAIL),
+            subtitleForSongs = { rows -> "${rows.size} songs" },
+        ) { rows -> rows + addedSong }.join()
+
+        val afterAdd = PlaylistSnapshotCache.read(testContext, "acct:prof", browseId)
+        assertEquals(listOf("s1", "s2"), afterAdd?.songs?.map { it.videoId })
+        assertEquals("2 songs", afterAdd?.subtitle)
+
+        // Pending-only removal is immediately reflected by read() even before disk write runs,
+        // while read(applyPending = false) still exposes the raw cached row for setVideoId lookup.
+        val optimisticNullRemoval = PlaylistSnapshotCache.pendingRemoved("s1", null)
+        val displaced = PlaylistSnapshotCache.recordPendingOnly(
+            listener = "acct:prof",
+            browseId = browseId,
+            mutation = optimisticNullRemoval,
+        )
+        assertEquals(
+            "set-1",
+            PlaylistSnapshotCache.read(testContext, "acct:prof", browseId, applyPending = false)
+                ?.songs?.firstOrNull { it.videoId == "s1" }?.setVideoId,
+        )
+        assertEquals(
+            listOf("s2"),
+            PlaylistSnapshotCache.read(testContext, "acct:prof", browseId)?.songs?.map { it.videoId },
+        )
+        // Rolling back the optimistic removal restores s1 cleanly without dropping s2's pending add.
+        PlaylistSnapshotCache.rollbackPending("acct:prof", browseId, optimisticNullRemoval, displaced)
+        assertEquals(
+            listOf("s1", "s2"),
+            PlaylistSnapshotCache.read(testContext, "acct:prof", browseId)?.songs?.map { it.videoId },
+        )
+        // Stale rollback of an already-replaced optimistic removal must NOT wipe a newer confirmed Added entry.
+        val staleRemoval = PlaylistSnapshotCache.pendingRemoved("s3", null)
+        PlaylistSnapshotCache.recordPendingOnly("acct:prof", browseId, staleRemoval)
+        PlaylistSnapshotCache.recordPendingOnly(
+            "acct:prof",
+            browseId,
+            PlaylistSnapshotCache.pendingAdded(sampleSong("s3", setVideoId = null), PlaylistInsertPosition.TAIL),
+        )
+        PlaylistSnapshotCache.rollbackPending("acct:prof", browseId, staleRemoval, emptyList())
+        assertEquals(
+            listOf("s1", "s2", "s3"),
+            PlaylistSnapshotCache.read(testContext, "acct:prof", browseId)?.songs?.map { it.videoId },
+        )
+
+        // Upgrading an optimistic null-setVideoId removal to a resolved setVideoId replaces the video: key.
+        PlaylistSnapshotCache.recordPendingOnly("acct:prof", browseId, PlaylistSnapshotCache.pendingRemoved("s1", null))
+        PlaylistSnapshotCache.recordPendingOnly("acct:prof", browseId, PlaylistSnapshotCache.pendingRemoved("s1", "set-1"))
+        val removedOverlay = PlaylistSnapshotCache.pendingOverlay("acct:prof", browseId).removed
+        assertEquals(listOf("set-1"), removedOverlay.map { it.setVideoId })
+
+        // Uncached playlist still exposes live pending adds via pendingOverlay().
+        val uncachedId = "VLPLuncached99"
+        PlaylistSnapshotCache.recordPendingOnly(
+            listener = "acct:prof",
+            browseId = uncachedId,
+            mutation = PlaylistSnapshotCache.pendingAdded(sampleSong("u1"), PlaylistInsertPosition.TAIL),
+        )
+        assertTrue(PlaylistSnapshotCache.hasPendingMutations("acct:prof", uncachedId))
+        assertEquals(
+            listOf("u1"),
+            PlaylistSnapshotCache.pendingOverlay("acct:prof", uncachedId).added.map { it.videoId },
+        )
+    }
+
+    @Test
+    fun playlistMutationCoordinator_withPlaylistLockSerializesSamePlaylistInFifoOrder() = runBlocking {
+        val order = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val firstEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val allowFirstFinish = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+        val job1 = launch(kotlinx.coroutines.Dispatchers.Default) {
+            PlaylistMutationCoordinator.withPlaylistLock("VLPLserial") {
+                order.add("add-start")
+                firstEntered.complete(Unit)
+                allowFirstFinish.await()
+                order.add("add-end")
+            }
+        }
+        firstEntered.await()
+        val job2 = launch(kotlinx.coroutines.Dispatchers.Default) {
+            PlaylistMutationCoordinator.withPlaylistLock("VLPLserial") {
+                order.add("remove-start")
+                order.add("remove-end")
+            }
+        }
+        kotlinx.coroutines.delay(50)
+        allowFirstFinish.complete(Unit)
+        job1.join()
+        job2.join()
+
+        assertEquals(listOf("add-start", "add-end", "remove-start", "remove-end"), order)
     }
 
     private class InMemorySharedPrefs : SharedPreferences {

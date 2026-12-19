@@ -6,6 +6,8 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -40,6 +42,15 @@ object PlaylistMutationCoordinator {
     private val inFlightAdds = ConcurrentHashMap.newKeySet<Pair<String, String>>()
     private val inFlightRemoves = ConcurrentHashMap.newKeySet<Pair<String, String>>()
     private val inFlightDeletes = ConcurrentHashMap.newKeySet<String>()
+    private val playlistLocks = ConcurrentHashMap<String, Mutex>()
+
+    /**
+     * Serializes network mutations targeting the same [browseId] in FIFO order so
+     * rapid Add -> Remove -> Add edits never race on YouTube, while edits to
+     * different playlists remain concurrent.
+     */
+    suspend fun <T> withPlaylistLock(browseId: String, block: suspend () -> T): T =
+        playlistLocks.computeIfAbsent(browseId) { Mutex() }.withLock { block() }
 
     /** True when [this] (or any cause) is an explicit YouTube Music edit refusal. */
     fun Throwable.isDefinitivePlaylistRefusal(): Boolean {
