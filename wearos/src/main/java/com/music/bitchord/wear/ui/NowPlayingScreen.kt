@@ -1,22 +1,14 @@
 package com.music.bitchord.wear.ui
 
 import android.view.HapticFeedbackConstants
-import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,63 +16,61 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.ui.unit.min
+import androidx.wear.compose.foundation.CurvedLayout
+import androidx.wear.compose.foundation.CurvedTextStyle
+import androidx.wear.compose.foundation.basicCurvedText
 import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.TimeTextDefaults
 import com.music.bitchord.wear.R
 import com.music.bitchord.wear.data.NowPlaying
 import com.music.bitchord.wear.data.Volume
-import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /** What the player can ask of the phone. */
 class PlayerActions(
@@ -90,19 +80,16 @@ class PlayerActions(
     val toggleLike: () -> Unit,
     val volume: (Int) -> Unit,
     val seekTo: (Long) -> Unit,
-    val openQueue: () -> Unit,
-    val openMore: () -> Unit,
 )
 
 /**
- * The phone's player, on a round screen.
+ * The phone's player, drawn to the outline of the screen: the cover in the
+ * middle, the controls curved round it, the progress line along the edge (see
+ * WatchGeometry for how they fit).
  *
- * The cover *is* the play button: a disc with the progress ring round it, the
- * way a watch reads progress, and the glyph over it. That is what lets title,
- * transport and the three actions all fit a 40mm Galaxy Watch without anything
- * shrinking past legible — every size below is a fraction of the screen.
- *
- * The crown is the phone's volume, as on every watch media app.
+ * The cover *is* the play button. Flicked sideways it changes the song, held it
+ * becomes a scrubber. The crown is the phone's volume, as on every watch media
+ * app. Draws no backdrop of its own; the pages it is one of share theirs.
  */
 @Composable
 fun NowPlayingScreen(
@@ -110,14 +97,18 @@ fun NowPlayingScreen(
     artwork: ImageBitmap?,
     volume: Volume?,
     actions: PlayerActions,
+    openControls: () -> Unit,
+    openQueue: () -> Unit,
 ) {
     val view = LocalView.current
     val ink = LocalInk.current
+    val shape = LocalWatchShape.current
+    val density = LocalDensity.current
     var rotary by remember { mutableFloatStateOf(0f) }
     // Bumped on every crown step; the readout shows while it keeps changing.
     var volumeNudge by remember { mutableIntStateOf(0) }
 
-    // Hold-to-seek: the target while the disc is a scrubber, null otherwise.
+    // Hold-to-seek: the target while the cover is a scrubber, null otherwise.
     var scrubMs by remember { mutableStateOf<Long?>(null) }
     var scrubHeld by remember { mutableStateOf(false) }
     var scrubActivity by remember { mutableIntStateOf(0) }
@@ -137,6 +128,9 @@ fun NowPlayingScreen(
         delay(SCRUB_SETTLE_MS)
         commitScrub()
     }
+    // Swiped to another page before that moment was up: still the answer.
+    val latestSeek by rememberUpdatedState(actions.seekTo)
+    DisposableEffect(Unit) { onDispose { scrubMs?.let(latestSeek) } }
     // A new track makes the old target meaningless.
     LaunchedEffect(np.mediaId) {
         scrubMs = null
@@ -170,35 +164,42 @@ fun NowPlayingScreen(
                 true
             }
             // The crown goes to whichever screen is on top, so this one takes
-            // focus back whenever Up Next or More is swiped away.
+            // focus back whenever another page is swiped away.
             .requestFocusOnHierarchyActive()
             .focusable(),
     ) {
-        val w = maxWidth
-        val h = maxHeight
+        val actionCount = if (np.canLike) 3 else 2
+        // Lines as tall as the wearer's text size makes them; the cover yields to them.
+        val clock = with(density) { WearType.clock.lineHeight.toDp() }
+        val title = with(density) { WearType.title.lineHeight.toDp() }
+        val artist = with(density) { WearType.subtitle.lineHeight.toDp() }
+        val layout = remember(maxWidth, maxHeight, shape, clock, title, artist, actionCount) {
+            playerLayout(maxWidth.value, maxHeight.value, shape, clock.value, title.value, artist.value, actionCount)
+        }
+        val screen = min(maxWidth, maxHeight)
+        val glyph = screen * 0.1f
+        val volumeAlpha = rememberVolumeAlpha(volumeNudge)
 
-        MeshBackground(np.colors)
+        EdgeProgress(np = np, scrubMs = scrubMs, volume = volume, volumeAlpha = volumeAlpha)
+        PlayerClock()
 
-        Column(
-            Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // Below the curved clock.
-            Spacer(Modifier.height(h * 0.15f))
-            key(np.mediaId) {
-                Text(
-                    text = np.title,
-                    style = WearType.title,
-                    color = ink,
-                    maxLines = 1,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .widthIn(max = w * 0.72f)
-                        // Twice, then rest: a title that scrolls forever is a
-                        // screen that never stops redrawing.
-                        .basicMarquee(iterations = 2, initialDelayMillis = 1_200, repeatDelayMillis = 2_000),
-                )
-            }
+        key(np.mediaId) {
+            Text(
+                text = np.title,
+                style = WearType.title,
+                color = ink,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = layout.titleTop.dp)
+                    .widthIn(max = layout.titleWidth.dp)
+                    // Twice, then rest: a title that scrolls forever is a
+                    // screen that never stops redrawing.
+                    .basicMarquee(iterations = 2, initialDelayMillis = 1_200, repeatDelayMillis = 2_000),
+            )
+        }
+        if (layout.showArtist) {
             Text(
                 text = np.artist,
                 style = WearType.subtitle,
@@ -206,195 +207,171 @@ fun NowPlayingScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = w * 0.64f),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = layout.titleTop.dp + title)
+                    .widthIn(max = layout.artistWidth.dp),
             )
-
-            Spacer(Modifier.height(h * 0.035f))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                GlyphButton(
-                    icon = R.drawable.ic_previous,
-                    description = stringResource(R.string.previous),
-                    size = w * 0.2f,
-                    iconSize = w * 0.105f,
-                    onClick = actions.previous,
-                )
-                Spacer(Modifier.width(w * 0.015f))
-                PlayDisc(
-                    np = np,
-                    artwork = artwork,
-                    size = h * 0.40f,
-                    scrubMs = scrubMs,
-                    onToggle = actions.togglePlay,
-                    onScrubStart = {
-                        scrubHeld = true
-                        scrubMs = np.positionAt(System.currentTimeMillis())
-                        scrubActivity++
-                    },
-                    onScrubBy = ::scrubBy,
-                    onScrubRelease = {
-                        scrubHeld = false
-                        scrubActivity++
-                    },
-                    onCommit = ::commitScrub,
-                )
-                Spacer(Modifier.width(w * 0.015f))
-                GlyphButton(
-                    icon = R.drawable.ic_next,
-                    description = stringResource(R.string.next),
-                    size = w * 0.2f,
-                    iconSize = w * 0.105f,
-                    enabled = np.hasNext,
-                    onClick = actions.next,
-                )
-            }
-
-            Spacer(Modifier.height(h * 0.04f))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(w * 0.045f)) {
-                val chip = w * 0.155f
-                val glyph = w * 0.075f
-                // Only where the phone's player shows one: signed in, not a local file.
-                if (np.canLike) GlyphButton(
-                    icon = if (np.liked) R.drawable.ic_heart_filled else R.drawable.ic_heart,
-                    description = stringResource(if (np.liked) R.string.loved else R.string.love),
-                    size = chip,
-                    iconSize = glyph,
-                    filled = true,
-                    onClick = actions.toggleLike,
-                )
-                GlyphButton(
-                    icon = R.drawable.ic_queue,
-                    description = stringResource(R.string.up_next),
-                    size = chip,
-                    iconSize = glyph,
-                    filled = true,
-                    onClick = actions.openQueue,
-                )
-                GlyphButton(
-                    icon = R.drawable.ic_more,
-                    description = stringResource(R.string.more),
-                    size = chip,
-                    iconSize = glyph,
-                    filled = true,
-                    onClick = actions.openMore,
-                )
-            }
         }
 
-        VolumeReadout(volume = volume, nudge = volumeNudge, edgeInset = 5.dp)
+        CurvedButton(
+            slot = layout.previous,
+            icon = R.drawable.ic_previous,
+            label = stringResource(R.string.previous),
+            iconSize = glyph,
+            onClick = actions.previous,
+        )
+        CurvedButton(
+            slot = layout.next,
+            icon = R.drawable.ic_next,
+            label = stringResource(R.string.next),
+            iconSize = glyph,
+            enabled = np.hasNext,
+            onClick = actions.next,
+        )
+        val small = screen * 0.085f
+        CurvedButton(
+            slot = layout.actions.first(),
+            icon = R.drawable.ic_controls,
+            label = stringResource(R.string.controls),
+            iconSize = small,
+            onClick = openControls,
+        )
+        // Only where the phone's player shows one: signed in, not a local file.
+        if (np.canLike) CurvedButton(
+            slot = layout.actions[1],
+            icon = if (np.liked) R.drawable.ic_heart_filled else R.drawable.ic_heart,
+            label = stringResource(if (np.liked) R.string.loved else R.string.love),
+            iconSize = small,
+            onClick = actions.toggleLike,
+        )
+        CurvedButton(
+            slot = layout.actions.last(),
+            icon = R.drawable.ic_queue,
+            label = stringResource(R.string.up_next),
+            iconSize = small,
+            onClick = openQueue,
+        )
+
+        CoverButton(
+            np = np,
+            artwork = artwork,
+            layout = layout,
+            scrubMs = scrubMs,
+            onToggle = actions.togglePlay,
+            onNext = { if (np.hasNext) actions.next() },
+            onPrevious = actions.previous,
+            onScrubStart = {
+                scrubHeld = true
+                scrubMs = np.positionAt(System.currentTimeMillis())
+                scrubActivity++
+            },
+            onScrubBy = ::scrubBy,
+            onScrubRelease = {
+                scrubHeld = false
+                scrubActivity++
+            },
+            onCommit = ::commitScrub,
+        )
+        VolumeReadout(volume, volumeAlpha, Modifier.centredAt(layout.cover.x.dp, layout.cover.y.dp))
     }
 }
 
 /**
- * The cover, round, with the progress ring outside it and the play glyph on
- * top. While the phone is still finding a stream — play pressed, nothing
- * audible yet — the ring turns instead, so a slow YouTube resolve reads as
- * "working" rather than as a tap that didn't land.
- *
- * Held, it becomes a scrubber, as on Spotify's watch player: drag sideways
- * through the song, or turn the bezel. The ring thickens and follows the
- * target ([scrubMs]) and the centre reads it out; the caller commits it.
+ * The time, small enough to leave the top of the screen to the song. Curved
+ * where the screen is.
  */
 @Composable
-private fun PlayDisc(
+private fun BoxScope.PlayerClock() {
+    val time = TimeTextDefaults.rememberTimeSource(TimeTextDefaults.timeFormat()).currentTime()
+    val style = WearType.clock.copy(color = LocalInk.current.copy(alpha = InkAlpha.SECONDARY))
+    if (LocalWatchShape.current == WatchShape.Round) {
+        CurvedLayout(Modifier.fillMaxSize().padding(CLOCK_TOP)) {
+            basicCurvedText(time, CurvedTextStyle(style))
+        }
+    } else {
+        Text(time, style = style, maxLines = 1, modifier = Modifier.align(Alignment.TopCenter).padding(top = CLOCK_TOP))
+    }
+}
+
+/**
+ * The cover, with the play glyph on top.
+ *
+ * Flicked left it goes to the next song, right to the one before. Held, it
+ * becomes a scrubber, as on Spotify's watch player: drag sideways through the
+ * song, or turn the bezel. The edge line thickens and follows the target
+ * ([scrubMs]) and the centre reads it out; the caller commits it.
+ */
+@Composable
+private fun CoverButton(
     np: NowPlaying,
     artwork: ImageBitmap?,
-    size: Dp,
+    layout: PlayerLayout,
     scrubMs: Long?,
     onToggle: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
     onScrubStart: () -> Unit,
     onScrubBy: (Long) -> Unit,
     onScrubRelease: () -> Unit,
     onCommit: () -> Unit,
 ) {
+    val size = (layout.coverRadius * 2f).dp
+    val shape = if (layout.round) CircleShape else RoundedCornerShape(COVER_CORNER.dp)
     val view = LocalView.current
     val density = LocalDensity.current
     val ink = LocalInk.current
-    val progress = rememberProgress(np)
-    val ambient = LocalAmbient.current.active
     val scrubbing = scrubMs != null
-    val buffering = np.playing && !np.advancing
-    val spin = if (buffering && !ambient && !scrubbing) {
-        rememberInfiniteTransition(label = "buffering").animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(1_100, easing = LinearEasing)),
-            label = "spin",
-        )
-    } else {
-        null
-    }
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        when {
-            scrubbing -> 1.04f
-            pressed -> 0.94f
-            else -> 1f
-        },
-        label = "discPress",
+        if (pressed && !scrubbing) 0.95f else 1f,
+        label = "coverPress",
     )
     // Read by the gesture blocks, which live across recompositions.
     val latestScrubbing by rememberUpdatedState(scrubbing)
     val latestDuration by rememberUpdatedState(np.durationMs)
+    val latestNext by rememberUpdatedState(onNext)
+    val latestPrevious by rememberUpdatedState(onPrevious)
+    val latestToggle by rememberUpdatedState(onToggle)
+    val latestStart by rememberUpdatedState(onScrubStart)
+    val latestScrubBy by rememberUpdatedState(onScrubBy)
     val toggleLabel = stringResource(if (np.playing) R.string.pause else R.string.play)
 
     Box(
         modifier = Modifier
+            .offset((layout.cover.x - layout.coverRadius).dp, (layout.cover.y - layout.coverRadius).dp)
             .size(size)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .drawBehind {
-                val stroke = (if (scrubMs != null) 5.dp else 3.5.dp).toPx()
-                val inset = stroke / 2f
-                val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
-                val topLeft = Offset(inset, inset)
-                drawArc(
-                    color = ink.copy(alpha = InkAlpha.TRACK),
-                    startAngle = 0f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(stroke),
-                )
-                val turning = spin?.value
-                val fraction = if (scrubMs != null && np.durationMs > 0) {
-                    scrubMs.toFloat() / np.durationMs
-                } else {
-                    progress.value
-                }
-                if (turning != null) {
-                    drawArc(
-                        color = ink,
-                        startAngle = turning - 90f,
-                        sweepAngle = 70f,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(stroke, cap = StrokeCap.Round),
-                    )
-                } else if (fraction * 360f > 0.5f) {
-                    drawArc(
-                        color = ink,
-                        startAngle = -90f,
-                        sweepAngle = 360f * fraction.coerceIn(0f, 1f),
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(stroke, cap = StrokeCap.Round),
-                    )
-                }
-            }
-            .clip(CircleShape)
+            .clip(shape)
+            .background(ink.copy(alpha = InkAlpha.FILL))
             .semantics {
                 role = Role.Button
-                onClick(toggleLabel) {
+                contentDescription = toggleLabel
+                onClick {
                     onToggle()
                     true
                 }
+            }
+            // Outside the two below, so a hold that has turned into a scrub has
+            // already taken the drag by the time it gets here.
+            .pointerInput(Unit) {
+                var travelled = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { travelled = 0f },
+                    onHorizontalDrag = { change, dx ->
+                        change.consume()
+                        travelled += dx
+                    },
+                    onDragEnd = {
+                        if (!latestScrubbing && abs(travelled) >= FLICK.toPx()) {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            if (travelled < 0f) latestNext() else latestPrevious()
+                        }
+                    },
+                )
             }
             .pointerInput(Unit) {
                 detectTapGestures(
@@ -406,7 +383,7 @@ private fun PlayDisc(
                     // The drag detector below owns the hold; this is set only
                     // so a hold is never also taken as a tap when let go.
                     onLongPress = {},
-                    onTap = { if (latestScrubbing) onCommit() else onToggle() },
+                    onTap = { if (latestScrubbing) onCommit() else latestToggle() },
                 )
             }
             .pointerInput(Unit) {
@@ -417,14 +394,14 @@ private fun PlayDisc(
                     onDragStart = {
                         if (latestDuration > 0) {
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            onScrubStart()
+                            latestStart()
                         }
                     },
                     onDrag = { change, drag ->
                         change.consume()
                         if (latestScrubbing) {
                             val span = maxOf(latestDuration / 2, 60_000L)
-                            onScrubBy((drag.x / screenPx * span).toLong())
+                            latestScrubBy((drag.x / screenPx * span).toLong())
                         }
                     },
                     onDragEnd = { if (latestScrubbing) onScrubRelease() },
@@ -433,67 +410,58 @@ private fun PlayDisc(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier
-                .padding(size * 0.065f)
-                .fillMaxSize()
-                .clip(CircleShape)
-                .background(ink.copy(alpha = InkAlpha.FILL)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (artwork != null) {
-                Image(
-                    bitmap = artwork,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Spacer(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Color.Black.copy(
-                            alpha = when {
-                                scrubbing -> 0.62f
-                                artwork != null -> 0.12f
-                                else -> 0f
-                            },
-                        ),
-                    ),
+        if (artwork != null) {
+            Image(
+                bitmap = artwork,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
             )
-            if (scrubMs != null) {
-                val from = remember(np) { np.positionAt(System.currentTimeMillis()) }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = formatTime(scrubMs),
-                        style = WearType.title.copy(fontFeatureSettings = "tnum"),
-                        color = ink,
-                    )
-                    Text(
-                        text = formatDelta(scrubMs - from),
-                        style = WearType.caption.copy(fontFeatureSettings = "tnum"),
-                        color = ink.copy(alpha = InkAlpha.SECONDARY),
-                    )
-                }
-            } else {
-                // Behind the glyph alone, so it reads on a bright cover without
-                // the whole cover being darkened for it.
-                if (artwork != null) {
-                    Spacer(
-                        Modifier
-                            .size(size * 0.52f)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.5f)),
-                    )
-                }
-                Icon(
-                    painter = painterResource(if (np.playing) R.drawable.ic_pause else R.drawable.ic_play),
-                    contentDescription = null,
-                    tint = ink,
-                    modifier = Modifier.size(size * 0.38f),
+        }
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Color.Black.copy(
+                        alpha = when {
+                            scrubbing -> 0.62f
+                            artwork != null -> 0.12f
+                            else -> 0f
+                        },
+                    ),
+                ),
+        )
+        if (scrubMs != null) {
+            val from = remember(np) { np.positionAt(System.currentTimeMillis()) }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = formatTime(scrubMs),
+                    style = WearType.title.copy(fontFeatureSettings = "tnum"),
+                    color = ink,
+                )
+                Text(
+                    text = formatDelta(scrubMs - from),
+                    style = WearType.caption.copy(fontFeatureSettings = "tnum"),
+                    color = ink.copy(alpha = InkAlpha.SECONDARY),
                 )
             }
+        } else {
+            // Behind the glyph alone, so it reads on a bright cover without
+            // the whole cover being darkened for it.
+            if (artwork != null) {
+                Spacer(
+                    Modifier
+                        .size(size * 0.52f)
+                        .clip(shape)
+                        .background(Color.Black.copy(alpha = 0.5f)),
+                )
+            }
+            Icon(
+                painter = painterResource(if (np.playing) R.drawable.ic_pause else R.drawable.ic_play),
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(size * 0.38f),
+            )
         }
     }
 }
@@ -506,152 +474,30 @@ private fun formatTime(ms: Long): String {
 private fun formatDelta(ms: Long): String =
     (if (ms < 0) "−" else "+") + formatTime(abs(ms))
 
-/**
- * The playhead, run on from the phone's last reading.
- *
- * Read only in the ring's draw pass, so a tick redraws one arc and recomposes
- * nothing. Twice a second is a pixel or so of ring on a three-minute song —
- * smooth to the eye at a fraction of a frame-clock's cost — and only while the
- * screen is on.
- */
+/** What the crown has set the phone to, over the middle of the cover while it turns. */
 @Composable
-private fun rememberProgress(np: NowPlaying): State<Float> {
-    val progress = remember { mutableFloatStateOf(np.progressAt(System.currentTimeMillis())) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    // The always-on screen draws its own ring once a minute; this one rests.
-    val ambient = LocalAmbient.current.active
-    LaunchedEffect(np, ambient) {
-        progress.floatValue = np.progressAt(System.currentTimeMillis())
-        if (!np.advancing || ambient) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                progress.floatValue = np.progressAt(System.currentTimeMillis())
-                delay(PROGRESS_TICK_MS)
-            }
-        }
-    }
-    return progress
-}
-
-/** A round glyph button that dips when pressed instead of rippling; [filled], the phone's playback pill. */
-@Composable
-fun GlyphButton(
-    @DrawableRes icon: Int,
-    description: String,
-    size: Dp,
-    iconSize: Dp,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    filled: Boolean = false,
-) {
+private fun VolumeReadout(volume: Volume?, alpha: State<Float>, modifier: Modifier) {
+    val shown by remember(alpha) { derivedStateOf { alpha.value > 0f } }
+    if (!shown || volume == null) return
     val ink = LocalInk.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.88f else 1f, label = "glyphPress")
-    Box(
-        modifier = modifier
-            .size(size)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(CircleShape)
-            .background(
-                when {
-                    !filled -> Color.Transparent
-                    pressed -> ink.copy(alpha = InkAlpha.FILL_PRESSED)
-                    else -> ink.copy(alpha = InkAlpha.FILL)
-                },
-            )
-            .clickable(
-                enabled = enabled,
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = description,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(icon),
-            contentDescription = description,
-            tint = if (enabled) ink else ink.copy(alpha = InkAlpha.DISABLED),
-            modifier = Modifier.size(iconSize),
-        )
-    }
-}
-
-/**
- * The phone's volume as an arc on the right edge, where the crown is — shown
- * while the crown turns and gone a moment after.
- */
-@Composable
-private fun BoxScope.VolumeReadout(volume: Volume?, nudge: Int, edgeInset: Dp) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(nudge) {
-        if (nudge == 0) return@LaunchedEffect
-        visible = true
-        delay(VOLUME_SHOWN_MS)
-        visible = false
-    }
-    val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(if (visible) 120 else 400), label = "volumeAlpha")
-    val fraction by animateFloatAsState(volume?.fraction ?: 0f, tween(120), label = "volumeLevel")
-    if (alpha == 0f || volume == null) return
-    val ink = LocalInk.current
-
-    Canvas(
-        Modifier
-            .matchParentSize()
-            .graphicsLayer { this.alpha = alpha },
-    ) {
-        val stroke = 6.dp.toPx()
-        val inset = edgeInset.toPx() + stroke / 2f
-        val topLeft = Offset(inset, inset)
-        val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
-        // 0° is three o'clock; the arc is centred on it and fills upwards.
-        drawArc(
-            color = ink.copy(alpha = InkAlpha.TRACK),
-            startAngle = VOLUME_ARC / 2f,
-            sweepAngle = -VOLUME_ARC,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(stroke, cap = StrokeCap.Round),
-        )
-        if (fraction > 0f) {
-            drawArc(
-                color = ink,
-                startAngle = VOLUME_ARC / 2f,
-                sweepAngle = -VOLUME_ARC * fraction,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(stroke, cap = StrokeCap.Round),
-            )
-        }
-    }
     Row(
-        Modifier
-            .align(Alignment.CenterEnd)
-            .padding(end = edgeInset + 16.dp)
-            .graphicsLayer { this.alpha = alpha }
+        modifier
+            .graphicsLayer { this.alpha = alpha.value }
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.55f))
-            .padding(horizontal = 7.dp, vertical = 4.dp),
+            .background(Color.Black.copy(alpha = 0.78f))
+            .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painter = painterResource(R.drawable.ic_volume),
             contentDescription = stringResource(R.string.volume),
             tint = ink,
-            modifier = Modifier.size(14.dp),
+            modifier = Modifier.size(15.dp),
         )
-        Spacer(Modifier.width(3.dp))
+        Spacer(Modifier.width(4.dp))
         Text(
-            text = (fraction * 100).roundToInt().toString(),
-            style = WearType.caption,
+            text = (volume.fraction * 100).roundToInt().toString(),
+            style = WearType.title.copy(fontFeatureSettings = "tnum"),
             color = ink,
         )
     }
@@ -659,8 +505,11 @@ private fun BoxScope.VolumeReadout(volume: Volume?, nudge: Int, edgeInset: Dp) {
 
 /** Crown travel per volume step, for crowns that report a stream of small events. */
 private const val ROTARY_STEP_PX = 48f
-private const val PROGRESS_TICK_MS = 500L
-private const val VOLUME_SHOWN_MS = 1_400L
-private const val VOLUME_ARC = 64f
+
+/** How far the cover is dragged before letting go changes the song. */
+private val FLICK = 24.dp
+
+/** Just inside the progress line. */
+private val CLOCK_TOP = 8.dp
 private const val SCRUB_STEP_MS = 5_000L
 private const val SCRUB_SETTLE_MS = 1_200L

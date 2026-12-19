@@ -93,7 +93,7 @@ fun AmbientPlayer(np: NowPlaying, ambient: Ambient) {
             )
             Text(
                 text = np.artist,
-                style = WearType.subtitle,
+                style = WearType.body,
                 color = secondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

@@ -32,13 +32,14 @@ val NoCoverMesh = listOf(Color(0xFF3A1C71), Color(0xFFD76D77), Color(0xFF2B5876)
  * redrawn only while the colours crossfade on a track change.
  *
  * [dim] lays that much more black over it, for a screen of text to read off.
+ * Read only while drawing, so it can follow a finger.
  */
 @Composable
 fun MeshBackground(
     colors: List<Color>,
     modifier: Modifier = Modifier,
     fallback: List<Color> = NoCoverMesh,
-    dim: Float = 0f,
+    dim: () -> Float = { 0f },
 ) {
     val tuned = remember(colors, fallback) {
         (colors.ifEmpty { fallback } + fallback).take(4).map { it.tuned() }
@@ -76,7 +77,8 @@ fun MeshBackground(
                     drawRect(base)
                     blobs.forEach { (center, brush) -> drawCircle(brush, radius, center) }
                     drawRect(scrim)
-                    if (dim > 0f) drawRect(Color.Black, alpha = dim)
+                    val black = dim()
+                    if (black > 0f) drawRect(Color.Black, alpha = black)
                 }
             },
     )
