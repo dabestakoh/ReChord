@@ -2079,7 +2079,10 @@ class PlaybackService : MediaLibraryService() {
             ?: LikeState.overrides.value[song.videoId]?.let { it == LikeStatus.LIKE }
             ?: MediaWidgetSnapshot.load(this).takeIf { it.mediaId == song.videoId }?.isLiked
             ?: false
-        val reported: Player = mediaSession?.player ?: exoPlayer
+        // Behind the facade, not the facade: its snapshot is only refreshed in
+        // onEvents, after the callbacks this runs from, so it would still say
+        // "not playing" as sound starts — and the watch never hears otherwise.
+        val reported: Player = sessionFacade?.currentDelegate ?: exoPlayer
         val snapshot = MediaWidgetSnapshot(
             mediaId = song.videoId,
             title = song.title,
