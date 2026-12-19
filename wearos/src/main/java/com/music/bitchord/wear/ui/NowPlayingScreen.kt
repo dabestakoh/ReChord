@@ -87,9 +87,10 @@ class PlayerActions(
  * middle, the controls curved round it, the progress line along the edge (see
  * WatchGeometry for how they fit).
  *
- * The cover *is* the play button. Flicked sideways it changes the song, held it
- * becomes a scrubber. The crown is the phone's volume, as on every watch media
- * app. Draws no backdrop of its own; the pages it is one of share theirs.
+ * The cover *is* the play button, and slid sideways or held it is a scrubber.
+ * The crown is the phone's volume, as on every watch media app, until the level
+ * it shows is tapped: then it moves through the song. Draws no backdrop of its
+ * own; the pages it is one of share theirs.
  */
 @Composable
 fun NowPlayingScreen(
@@ -112,30 +113,36 @@ fun NowPlayingScreen(
     var scrubMs by remember { mutableStateOf<Long?>(null) }
     var scrubHeld by remember { mutableStateOf(false) }
     var scrubActivity by remember { mutableIntStateOf(0) }
+    // The crown was handed the song: longer to settle, and nothing sought until it turns.
+    var crownScrub by remember { mutableStateOf(false) }
+    var scrubMoved by remember { mutableStateOf(false) }
     fun scrubBy(deltaMs: Long) {
         val from = scrubMs ?: return
         scrubMs = (from + deltaMs).coerceIn(0L, np.durationMs.coerceAtLeast(0L))
+        scrubMoved = true
         scrubActivity++
     }
-    fun commitScrub() {
-        scrubMs?.let(actions.seekTo)
+    fun endScrub() {
         scrubMs = null
         scrubHeld = false
+        crownScrub = false
+        scrubMoved = false
+    }
+    fun commitScrub() {
+        if (scrubMoved) scrubMs?.let(actions.seekTo)
+        endScrub()
     }
     // Let go and left alone for a moment: that is the answer.
     LaunchedEffect(scrubActivity, scrubHeld) {
         if (scrubMs == null || scrubHeld) return@LaunchedEffect
-        delay(SCRUB_SETTLE_MS)
+        delay(if (crownScrub) CROWN_SETTLE_MS else SCRUB_SETTLE_MS)
         commitScrub()
     }
     // Swiped to another page before that moment was up: still the answer.
     val latestSeek by rememberUpdatedState(actions.seekTo)
-    DisposableEffect(Unit) { onDispose { scrubMs?.let(latestSeek) } }
+    DisposableEffect(Unit) { onDispose { if (scrubMoved) scrubMs?.let(latestSeek) } }
     // A new track makes the old target meaningless.
-    LaunchedEffect(np.mediaId) {
-        scrubMs = null
-        scrubHeld = false
-    }
+    LaunchedEffect(np.mediaId) { endScrub() }
 
     BoxWithConstraints(
         Modifier
@@ -156,7 +163,9 @@ fun NowPlayingScreen(
                     if (scrubMs != null) {
                         scrubBy(steps * SCRUB_STEP_MS)
                     } else {
-                        actions.volume(steps)
+                        // Up is louder: the level is drawn on the right, where
+                        // a finger running down the edge reports as forwards.
+                        actions.volume(-steps)
                         volumeNudge++
                     }
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -258,12 +267,22 @@ fun NowPlayingScreen(
             artwork = artwork,
             layout = layout,
             scrubMs = scrubMs,
-            onToggle = actions.togglePlay,
-            onNext = { if (np.hasNext) actions.next() },
-            onPrevious = actions.previous,
+            // While the level shows, a tap hands the crown the song instead.
+            onToggle = {
+                if (volumeAlpha.value > 0f && np.durationMs > 0) {
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    volumeNudge = 0
+                    crownScrub = true
+                    scrubMs = np.positionAt(System.currentTimeMillis())
+                    scrubActivity++
+                } else {
+                    actions.togglePlay()
+                }
+            },
             onScrubStart = {
                 scrubHeld = true
-                scrubMs = np.positionAt(System.currentTimeMillis())
+                // Picked up again before it settled: on from where it was left.
+                scrubMs = scrubMs ?: np.positionAt(System.currentTimeMillis())
                 scrubActivity++
             },
             onScrubBy = ::scrubBy,
@@ -297,10 +316,10 @@ private fun BoxScope.PlayerClock() {
 /**
  * The cover, with the play glyph on top.
  *
- * Flicked left it goes to the next song, right to the one before. Held, it
- * becomes a scrubber, as on Spotify's watch player: drag sideways through the
- * song, or turn the bezel. The edge line thickens and follows the target
- * ([scrubMs]) and the centre reads it out; the caller commits it.
+ * Slid sideways it moves through the song, and goes there when let go. Held
+ * first, the same slide is finer, and the bezel steps it too. The edge line
+ * thickens and follows the target ([scrubMs]) and the centre reads it out; the
+ * caller commits it.
  */
 @Composable
 private fun CoverButton(
@@ -309,8 +328,6 @@ private fun CoverButton(
     layout: PlayerLayout,
     scrubMs: Long?,
     onToggle: () -> Unit,
-    onNext: () -> Unit,
-    onPrevious: () -> Unit,
     onScrubStart: () -> Unit,
     onScrubBy: (Long) -> Unit,
     onScrubRelease: () -> Unit,
@@ -319,7 +336,6 @@ private fun CoverButton(
     val size = (layout.coverRadius * 2f).dp
     val shape = if (layout.round) CircleShape else RoundedCornerShape(COVER_CORNER.dp)
     val view = LocalView.current
-    val density = LocalDensity.current
     val ink = LocalInk.current
     val scrubbing = scrubMs != null
     var pressed by remember { mutableStateOf(false) }
@@ -330,11 +346,11 @@ private fun CoverButton(
     // Read by the gesture blocks, which live across recompositions.
     val latestScrubbing by rememberUpdatedState(scrubbing)
     val latestDuration by rememberUpdatedState(np.durationMs)
-    val latestNext by rememberUpdatedState(onNext)
-    val latestPrevious by rememberUpdatedState(onPrevious)
     val latestToggle by rememberUpdatedState(onToggle)
     val latestStart by rememberUpdatedState(onScrubStart)
     val latestScrubBy by rememberUpdatedState(onScrubBy)
+    val latestRelease by rememberUpdatedState(onScrubRelease)
+    val latestCommit by rememberUpdatedState(onCommit)
     val toggleLabel = stringResource(if (np.playing) R.string.pause else R.string.play)
 
     Box(
@@ -358,19 +374,21 @@ private fun CoverButton(
             // Outside the two below, so a hold that has turned into a scrub has
             // already taken the drag by the time it gets here.
             .pointerInput(Unit) {
-                var travelled = 0f
+                // A screen's width is the whole song: anywhere in it is a slide or two.
+                val screenPx = SCRUB_WIDTH.toPx()
                 detectHorizontalDragGestures(
-                    onDragStart = { travelled = 0f },
-                    onHorizontalDrag = { change, dx ->
-                        change.consume()
-                        travelled += dx
-                    },
-                    onDragEnd = {
-                        if (!latestScrubbing && abs(travelled) >= FLICK.toPx()) {
+                    onDragStart = {
+                        if (latestDuration > 0) {
                             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            if (travelled < 0f) latestNext() else latestPrevious()
+                            latestStart()
                         }
                     },
+                    onHorizontalDrag = { change, dx ->
+                        change.consume()
+                        latestScrubBy((dx / screenPx * latestDuration).toLong())
+                    },
+                    onDragEnd = { latestCommit() },
+                    onDragCancel = { latestRelease() },
                 )
             }
             .pointerInput(Unit) {
@@ -383,13 +401,13 @@ private fun CoverButton(
                     // The drag detector below owns the hold; this is set only
                     // so a hold is never also taken as a tap when let go.
                     onLongPress = {},
-                    onTap = { if (latestScrubbing) onCommit() else latestToggle() },
+                    onTap = { if (latestScrubbing) latestCommit() else latestToggle() },
                 )
             }
             .pointerInput(Unit) {
                 // A full screen's width of drag covers half the song, but never
                 // less than a minute, so a short track stays controllable.
-                val screenPx = with(density) { 210.dp.toPx() }
+                val screenPx = SCRUB_WIDTH.toPx()
                 detectDragGesturesAfterLongPress(
                     onDragStart = {
                         if (latestDuration > 0) {
@@ -404,8 +422,8 @@ private fun CoverButton(
                             latestScrubBy((drag.x / screenPx * span).toLong())
                         }
                     },
-                    onDragEnd = { if (latestScrubbing) onScrubRelease() },
-                    onDragCancel = { if (latestScrubbing) onScrubRelease() },
+                    onDragEnd = { latestRelease() },
+                    onDragCancel = { latestRelease() },
                 )
             },
         contentAlignment = Alignment.Center,
@@ -506,10 +524,11 @@ private fun VolumeReadout(volume: Volume?, alpha: State<Float>, modifier: Modifi
 /** Crown travel per volume step, for crowns that report a stream of small events. */
 private const val ROTARY_STEP_PX = 48f
 
-/** How far the cover is dragged before letting go changes the song. */
-private val FLICK = 24.dp
+/** About a screen's width of drag, which is what a slide through the song is measured in. */
+private val SCRUB_WIDTH = 210.dp
 
 /** Just inside the progress line. */
 private val CLOCK_TOP = 8.dp
 private const val SCRUB_STEP_MS = 5_000L
 private const val SCRUB_SETTLE_MS = 1_200L
+private const val CROWN_SETTLE_MS = 2_500L

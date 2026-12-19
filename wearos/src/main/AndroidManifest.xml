@@ -62,6 +62,16 @@
                     android:path="/update"
                     android:scheme="bitchord-wear" />
             </intent-filter>
+            <!-- Opened by the phone as music starts on it (WearBridge). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="${applicationId}"
+                    android:path="/player"
+                    android:scheme="bitchord-wear" />
+            </intent-filter>
         </activity>
 
         <!--

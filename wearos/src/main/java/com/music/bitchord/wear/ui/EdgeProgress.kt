@@ -149,6 +149,7 @@ private fun edgeLoop(size: Size, inset: Float, corner: Float) = Path().apply {
 fun rememberVolumeAlpha(nudge: Int): State<Float> {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(nudge) {
+        visible = false
         if (nudge == 0) return@LaunchedEffect
         visible = true
         delay(VOLUME_SHOWN_MS)
@@ -185,4 +186,4 @@ private fun rememberProgress(np: NowPlaying): State<Float> {
 }
 
 private const val PROGRESS_TICK_MS = 500L
-private const val VOLUME_SHOWN_MS = 1_400L
+private const val VOLUME_SHOWN_MS = 2_000L

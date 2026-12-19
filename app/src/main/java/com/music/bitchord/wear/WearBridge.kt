@@ -2,11 +2,14 @@ package com.music.bitchord.wear
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -21,6 +24,7 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
 import com.google.android.gms.tasks.Tasks
+import androidx.wear.remote.interactions.RemoteActivityHelper
 import com.google.android.gms.wearable.Asset
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.DataMap
@@ -56,6 +60,7 @@ import com.music.bitchord.playback.toSong
 import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
+import com.music.bitchord.playback.audio.bitperfect.PhoneVolume
 import com.music.bitchord.playback.cast.CastSink
 import com.music.bitchord.playback.cast.RemoteSpeaker
 import kotlin.math.roundToInt
@@ -101,6 +106,9 @@ object WearBridge {
 
     /** Coalesces the bursts the player reports in — play is two or three callbacks in a row. */
     private const val COALESCE_MS = 120L
+
+    /** Silence this long, and the next song is a new sitting. */
+    private const val NEW_SESSION_MS = 10 * 60_000L
 
     /** Rows of Up Next sent with a thumbnail. The rest are text, which is all a quick flick shows. */
     private const val QUEUE_ART_ROWS = 12
@@ -154,6 +162,33 @@ object WearBridge {
             repeatMode = player.repeatMode,
         )
         schedule(context.applicationContext)
+        openWhenMusicStarts(context.applicationContext, last?.advancing == true)
+    }
+
+    private var lastHeardAt = 0L
+    private var wasPlaying = false
+
+    /**
+     * Brings the watch app up as a listening session begins, the way the
+     * watch's own media controls come up. Once per session: not on each song,
+     * nor after a short pause, so a wearer who left the app isn't called back.
+     * Main thread, like [publish].
+     */
+    private fun openWhenMusicStarts(app: Context, playing: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        val begins = playing && !wasPlaying && (lastHeardAt == 0L || now - lastHeardAt > NEW_SESSION_MS)
+        if (playing || wasPlaying) lastHeardAt = now
+        wasPlaying = playing
+        if (!begins || speaker?.active == true) return
+        scope.launch {
+            if (!isWatchReachable(app)) return@launch
+            val intent = Intent(Intent.ACTION_VIEW)
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+                .setData(Uri.parse("bitchord-wear://${app.packageName}/player"))
+            // No node named: every watch that is connected.
+            runCatching { RemoteActivityHelper(app).startRemoteActivity(intent).get(15, TimeUnit.SECONDS) }
+                .onFailure { Log.w(TAG, "couldn't open the watch app: ${it.message}") }
+        }
     }
 
     /** The playhead moved by itself (a seek) or the repeat mode changed; the track did not. */
@@ -199,10 +234,7 @@ object WearBridge {
     /** The phone's own media volume, a few steps at a time, as the crown turns. */
     internal fun adjustVolume(context: Context, steps: Int) {
         val app = context.applicationContext
-        val audio = app.getSystemService(AudioManager::class.java) ?: return
-        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val target = (audio.getStreamVolume(AudioManager.STREAM_MUSIC) + steps).coerceIn(0, max)
-        runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }
+        PhoneVolume.nudge(app, steps)
         schedule(app)
     }
 
@@ -254,6 +286,7 @@ object WearBridge {
      */
     fun attachStreams(factory: DataSource.Factory?) {
         streams = factory
+        if (factory == null) PhoneVolume.release()
     }
 
     /** Every output the phone could play through, as its own player lists them. */
@@ -517,7 +550,7 @@ object WearBridge {
             map.putInt(P.KEY_VOLUME_MAX, watchVolume.second)
         } else {
             app.getSystemService(AudioManager::class.java)?.let { audio ->
-                map.putInt(P.KEY_VOLUME, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+                map.putInt(P.KEY_VOLUME, PhoneVolume.level(audio))
                 map.putInt(P.KEY_VOLUME_MAX, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
             }
         }
@@ -585,6 +618,7 @@ object WearBridge {
     private fun ensureListening(app: Context) {
         if (listening) return
         listening = true
+        followVolume(app)
         runCatching {
             Wearable.getCapabilityClient(app).addListener(
                 { info ->
@@ -597,6 +631,27 @@ object WearBridge {
                     if (arrived) schedule(app)
                 },
                 P.CAPABILITY_WATCH,
+            )
+        }
+    }
+
+    /** The phone's own keys and slider move the level too; the watch counts on from what it was last told. */
+    private fun followVolume(app: Context) {
+        val audio = app.getSystemService(AudioManager::class.java) ?: return
+        var known = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        runCatching {
+            app.contentResolver.registerContentObserver(
+                Settings.System.CONTENT_URI,
+                true,
+                object : ContentObserver(Handler(Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) {
+                        val level = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        if (level == known) return
+                        known = level
+                        PhoneVolume.onPhoneVolume(level)
+                        if (watchReachable == true) schedule(app)
+                    }
+                },
             )
         }
     }

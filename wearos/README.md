@@ -14,8 +14,12 @@ square or tall) with one gap between everything:
 | Player | where it opens | play/pause on the cover, skip, Love, progress round the edge |
 | Queue | swipe up, or the queue button | the song playing, what is next, then what was played |
 
-On the player, hold the cover and slide to seek, or flick it left or right to
-change the song. Swiping back from either of the other pages, or their button,
+On the player, slide the cover sideways to move through the song; hold it first
+for finer steps. The bezel or crown is the volume: up the right side is louder,
+down is quieter. Tap the level while it shows and the bezel moves through the
+song instead, five seconds a step, until it has been still a moment. A phone
+that won't let apps change its volume has ReChord play itself quieter instead.
+Swiping back from either of the other pages, or their button,
 returns to the player.
 
 The watch is never a second player with a queue of its own. As the speaker it
