@@ -18,6 +18,7 @@ import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.LikedOrderStore
 import com.music.bitchord.data.OnlineLikeCoordinator
+import com.music.bitchord.data.PlaylistMembershipIndex
 import com.music.bitchord.data.PlaylistMutationCoordinator
 import com.music.bitchord.data.PlaylistSnapshotCache
 import com.music.bitchord.data.model.hasYouTubeIdentity
@@ -107,8 +108,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -821,14 +824,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * exactly what YouTube answers with a rate limit. The check is per playlist, so a track
      * already in one of them is skipped there and still added to the rest.
      */
+    /**
+     * Returns the subset of [playlists] (by [UserPlaylist.playlistId]) known to already
+     * contain at least one track in [songs], checking both [PlaylistMembershipIndex] and
+     * any currently open playlist pages in [_detailStack].
+     */
+    fun onlineDuplicatePlaylistIds(
+        playlists: List<UserPlaylist>,
+        songs: Collection<Song>,
+    ): Set<String> {
+        if (playlists.isEmpty() || songs.isEmpty()) return emptySet()
+        val targetVideoIds = songs.mapNotNullTo(HashSet()) {
+            it.videoId.takeIf { id -> id.isNotBlank() && it.hasYouTubeIdentity() }
+        }
+        if (targetVideoIds.isEmpty()) return emptySet()
+        val byBrowseId = playlists.associateBy { it.browseId }
+        val hits = HashSet<String>()
+        PlaylistMembershipIndex.onlinePlaylistsContainingAny(byBrowseId.keys, targetVideoIds)
+            .forEach { browseId -> byBrowseId[browseId]?.let { hits.add(it.playlistId) } }
+        for (page in _detailStack.value) {
+            val playlist = byBrowseId[page.browseId] ?: continue
+            if (playlist.playlistId in hits) continue
+            val openSongs = (page.songs as? UiState.Success)?.data ?: continue
+            if (openSongs.any { it.videoId in targetVideoIds }) {
+                hits.add(playlist.playlistId)
+            }
+        }
+        return hits
+    }
+
     fun addToPlaylists(
         playlists: List<UserPlaylist>,
         song: Song,
+        allowDuplicates: Boolean = false,
         onResult: (added: Int, alreadyThere: Int, failed: Int) -> Unit = { _, _, _ -> },
     ) {
         if (!requireSignIn() || playlists.isEmpty() || !song.hasYouTubeIdentity()) return onResult(0, 0, 1)
         viewModelScope.launch {
-            val outcomes = playlists.map { addOne(it, song) }
+            val outcomes = playlists.map { addOne(it, song, allowDuplicates = allowDuplicates) }
             onResult(
                 outcomes.count { it == PlaylistMutationCoordinator.AddOutcome.ADDED },
                 outcomes.count { it == PlaylistMutationCoordinator.AddOutcome.ALREADY_THERE },
@@ -844,6 +877,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun addSongsToPlaylists(
         playlists: List<UserPlaylist>,
         songs: List<Song>,
+        allowDuplicates: Boolean = false,
         onResult: (added: Int, alreadyThere: Int, failed: Int) -> Unit = { _, _, _ -> },
     ) {
         if (songs.isEmpty()) return onResult(0, 0, 0)
@@ -858,12 +892,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var failedCount = invalidCount * playlists.size
             val uniqueSongs = validSongs.distinctBy { it.videoId }
             playlists.forEach { playlist ->
-                val knownIds = knownPlaylistSongs(playlist.browseId)
-                    .mapTo(HashSet()) { it.videoId }
-                val missing = uniqueSongs.filterNot { it.videoId in knownIds }
-                alreadyThereCount += uniqueSongs.size - missing.size
+                val toAdd = if (allowDuplicates) {
+                    uniqueSongs
+                } else {
+                    val knownIds = knownPlaylistSongs(playlist.browseId)
+                        .mapTo(HashSet()) { it.videoId }
+                    val missing = uniqueSongs.filterNot { it.videoId in knownIds }
+                    alreadyThereCount += uniqueSongs.size - missing.size
+                    missing
+                }
                 var refused = false
-                for (chunk in missing.chunked(50)) {
+                for (chunk in toAdd.chunked(50)) {
                     if (refused) {
                         failedCount += chunk.size
                         continue
@@ -872,6 +911,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         playlistId = playlist.playlistId,
                         browseId = playlist.browseId,
                         chunk = chunk,
+                        allowDuplicates = allowDuplicates,
                     )
                     if (res.refusedAsUnowned) {
                         // Re-verify ownership asynchronously instead of permanently hiding a
@@ -882,7 +922,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (res.accepted.isNotEmpty()) {
                         libraryStale = true
                         res.accepted.forEach { (song, setVideoId) ->
-                            appendToOpenPlaylist(playlist.browseId, song, setVideoId)
+                            appendToOpenPlaylist(
+                                browseId = playlist.browseId,
+                                song = song,
+                                setVideoId = setVideoId,
+                                allowDuplicates = allowDuplicates,
+                            )
                         }
                         addedCount += res.accepted.size
                     }
@@ -907,8 +952,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun addOne(
         playlist: UserPlaylist,
         song: Song,
+        allowDuplicates: Boolean = false,
     ): PlaylistMutationCoordinator.AddOutcome {
-        if (knownPlaylistSongs(playlist.browseId).any { it.videoId == song.videoId }) {
+        if (!allowDuplicates && knownPlaylistSongs(playlist.browseId).any { it.videoId == song.videoId }) {
             return PlaylistMutationCoordinator.AddOutcome.ALREADY_THERE
         }
         if (!PlaylistMutationCoordinator.tryBeginAdd(playlist.browseId, song.videoId)) {
@@ -919,11 +965,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 playlistId = playlist.playlistId,
                 browseId = playlist.browseId,
                 song = song,
+                allowDuplicates = allowDuplicates,
             )
             when (res.outcome) {
                 PlaylistMutationCoordinator.AddOutcome.ADDED -> {
                     libraryStale = true
-                    appendToOpenPlaylist(playlist.browseId, res.song ?: song, res.setVideoId)
+                    appendToOpenPlaylist(
+                        browseId = playlist.browseId,
+                        song = res.song ?: song,
+                        setVideoId = res.setVideoId,
+                        allowDuplicates = allowDuplicates,
+                    )
                 }
                 PlaylistMutationCoordinator.AddOutcome.REFUSED_UNOWNED -> {
                     resolvePlaylistOwnership(playlist.browseId, force = true)
@@ -1311,7 +1363,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun appendToOpenPlaylist(browseId: String, song: Song, setVideoId: String?) {
+    private suspend fun appendToOpenPlaylist(
+        browseId: String,
+        song: Song,
+        setVideoId: String?,
+        allowDuplicates: Boolean = false,
+    ) {
         val currentRows = (_detailStack.value.firstOrNull { it.browseId == browseId }?.songs as? UiState.Success)?.data
         val newestFirst = isNewestFirstPlaylist(browseId)
         val newestRank = currentRows?.mapIndexed { i, entry ->
@@ -1321,6 +1378,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             setVideoId = setVideoId,
             playlistAddedOrdinal = newestRank + 1L,
         )
+        PlaylistMembershipIndex.onOnlineSongsAdded(playlistCacheListener(), browseId, listOf(added))
         var openCountAfter: Int? = null
         _detailStack.value = _detailStack.value.map { page ->
             if (page.browseId != browseId) return@map page
@@ -1329,7 +1387,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 is UiState.Error -> if (state.message == text(R.string.no_tracks_here)) emptyList() else return@map page
                 UiState.Loading -> return@map page
             }
-            if (songs.any { it.videoId == song.videoId }) return@map page
+            val alreadyPresent = if (allowDuplicates) {
+                setVideoId != null && songs.any { it.setVideoId == setVideoId }
+            } else {
+                songs.any { it.videoId == song.videoId }
+            }
+            if (alreadyPresent) return@map page
             val next = songs + added.copy(
                 thumbnailUrl = added.thumbnailUrl ?: page.thumbnailUrl,
             )
@@ -1587,6 +1650,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             PlaylistSnapshotCache.remove(getApplication(), listener, playlist.browseId)
                         }
                         _playlistOwned.update { it - playlist.browseId }
+                        PlaylistMembershipIndex.onOnlinePlaylistDeleted(playlist.browseId)
                         _playlists.value = _playlists.value
                             .filterNot { it.playlistId == playlist.playlistId }
                         // The card in the library tab, which is the surface the
@@ -1737,8 +1801,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
+            _playlists
+                .map { list -> playlistCacheListener() to list.map { it.browseId } }
+                .distinctUntilChanged()
+                .collect { (listener, browseIds) ->
+                    PlaylistMembershipIndex.onOnlinePlaylistsChanged(getApplication(), listener, browseIds)
+                }
+        }
+        viewModelScope.launch {
             PlaylistSnapshotCache.updates.collect { update ->
                 if (update.listener != playlistCacheListener()) return@collect
+                PlaylistMembershipIndex.onOnlinePlaylistSongsUpdated(
+                    listener = update.listener,
+                    browseId = update.browseId,
+                    songs = update.songs,
+                )
                 update.owned?.let { setPlaylistOwned(update.browseId, it) }
                 val presentedSongs = applyLikedOrderIfNeeded(update.browseId, update.listener, update.songs)
                 if (update.browseId == YtMusicRepository.LIKED_MUSIC) {
