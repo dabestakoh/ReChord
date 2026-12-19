@@ -94,7 +94,10 @@ object PlaylistMutationCoordinator {
         playlistId: String,
         browseId: String,
         song: Song,
-        addCall: suspend (String, List<String>) -> Result<Map<String, String>> = YtMusicRepository::addToPlaylist,
+        allowDuplicates: Boolean = false,
+        addCall: suspend (String, List<String>) -> Result<Map<String, String>> = { pid, vids ->
+            YtMusicRepository.addToPlaylist(pid, vids, allowDuplicates)
+        },
         verifyListing: suspend (String) -> Result<List<Song>> = YtMusicRepository::allSongs,
     ): SingleAddResult {
         return addCall(playlistId, listOf(song.videoId)).fold(
@@ -131,7 +134,10 @@ object PlaylistMutationCoordinator {
         playlistId: String,
         browseId: String,
         chunk: List<Song>,
-        addCall: suspend (String, List<String>) -> Result<Map<String, String>> = YtMusicRepository::addToPlaylist,
+        allowDuplicates: Boolean = false,
+        addCall: suspend (String, List<String>) -> Result<Map<String, String>> = { pid, vids ->
+            YtMusicRepository.addToPlaylist(pid, vids, allowDuplicates)
+        },
         verifyListing: suspend (String) -> Result<List<Song>> = YtMusicRepository::allSongs,
     ): ChunkAddResult {
         if (chunk.isEmpty()) return ChunkAddResult(emptyList(), 0, refusedAsUnowned = false)
