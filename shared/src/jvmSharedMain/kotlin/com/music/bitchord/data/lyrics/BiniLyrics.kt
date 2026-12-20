@@ -77,7 +77,11 @@ object BiniLyrics {
         val response = runCatching { lyricsJson.decodeFromString<Response>(body) }.getOrNull()
             ?: return@withContext null
         val results = response.results.orEmpty()
-        if (!isrc.isNullOrBlank()) results.firstOrNull() else best(results, title, artist, durationMs)
+        if (!isrc.isNullOrBlank()) {
+            results.firstOrNull { it.isrc.equals(isrc, ignoreCase = true) }
+        } else {
+            best(results, title, artist, durationMs)
+        }
     }
 
     /**
@@ -85,11 +89,17 @@ object BiniLyrics {
      * passes the checks in [LrcRed.best].
      */
     fun best(results: List<Hit>, title: String, artist: String, durationMs: Long): Hit? {
-        val asLrcRed = results.map {
-            LrcRed.Hit(isrc = it.isrc, title = it.trackName, artist = it.artistName, duration = it.duration?.toDouble())
+        val indexed = results.mapIndexed { index, hit ->
+            index to LrcRed.Hit(
+                isrc = hit.isrc,
+                title = hit.trackName,
+                artist = hit.artistName,
+                duration = hit.duration?.toDouble(),
+            )
         }
-        val match = LrcRed.best(asLrcRed, title, artist, durationMs) ?: return null
-        return results.firstOrNull { it.isrc == match.isrc }
+        val match = LrcRed.best(indexed.map { it.second }, title, artist, durationMs) ?: return null
+        val matchIndex = indexed.firstOrNull { it.second === match }?.first ?: return null
+        return results.getOrNull(matchIndex)
     }
 
     /**

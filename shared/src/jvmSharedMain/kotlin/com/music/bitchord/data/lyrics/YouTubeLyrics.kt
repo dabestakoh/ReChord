@@ -16,16 +16,7 @@ object YouTubeMusicLyrics {
     suspend fun lyrics(videoId: String): List<LyricLine>? = withContext(Dispatchers.IO) {
         if (!YOUTUBE_ID.matches(videoId)) return@withContext null
         val next = runCatching { Innertube.next(videoId) }.getOrNull() ?: return@withContext null
-        val endpoint = next.objectsNamed("tabRenderer")
-            .firstOrNull { it.youtubeStrings().any { text -> text.equals("Lyrics", ignoreCase = true) } }
-            ?.objectsNamed("browseEndpoint")?.firstOrNull()
-            ?: next.objectsNamed("tabRenderer").drop(1).firstNotNullOfOrNull {
-                it.objectsNamed("browseEndpoint").firstOrNull()
-            }
-            ?: return@withContext null
-        val browseId = (endpoint["browseId"] as? JsonPrimitive)?.contentOrNull
-            ?: return@withContext null
-        val params = (endpoint["params"] as? JsonPrimitive)?.contentOrNull
+        val (browseId, params) = lyricsBrowseEndpoint(next) ?: return@withContext null
         // The web client is answered with the plain description shelf even
         // when the track has timed lyrics; only the mobile client gets the
         // timedLyricsModel. Ask as the phone first, then fall back to the
@@ -36,6 +27,35 @@ object YouTubeMusicLyrics {
         val web = runCatching { Innertube.browse(browseId, params) }.getOrNull()
         web?.let(::plainLyrics)
     }
+}
+
+/**
+ * Extracts the Lyrics tab's `(browseId, params)` from an InnerTube `/next` response.
+ *
+ * Accepts only a tab explicitly titled "Lyrics" (excluding `MPTRt` Related tabs) or a
+ * `browseEndpoint` whose `browseId` starts with `MPLYt` (YouTube Music's universal
+ * Lyrics tab prefix). Refuses to fall back blindly to Tab 2 ("Related"), which would
+ * otherwise scrape the artist biography as lyrics whenever a song has no Lyrics tab.
+ */
+internal fun lyricsBrowseEndpoint(next: JsonObject): Pair<String, String?>? {
+    val tabs = next.objectsNamed("tabRenderer").toList()
+    val endpoint = tabs.firstOrNull { tab ->
+        tab.youtubeStrings().any { text -> text.equals("Lyrics", ignoreCase = true) } &&
+            tab.objectsNamed("browseEndpoint").any { ep ->
+                val id = (ep["browseId"] as? JsonPrimitive)?.contentOrNull
+                !id.isNullOrBlank() && !id.startsWith("MPTRt")
+            }
+    }?.objectsNamed("browseEndpoint")?.firstOrNull { ep ->
+        val id = (ep["browseId"] as? JsonPrimitive)?.contentOrNull
+        !id.isNullOrBlank() && !id.startsWith("MPTRt")
+    } ?: tabs.firstNotNullOfOrNull { tab ->
+        tab.objectsNamed("browseEndpoint").firstOrNull { ep ->
+            (ep["browseId"] as? JsonPrimitive)?.contentOrNull?.startsWith("MPLYt") == true
+        }
+    } ?: return null
+    val browseId = (endpoint["browseId"] as? JsonPrimitive)?.contentOrNull ?: return null
+    val params = (endpoint["params"] as? JsonPrimitive)?.contentOrNull
+    return browseId to params
 }
 
 /** YouTube Music's timed lyrics, where the track has them. */

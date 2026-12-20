@@ -1,8 +1,6 @@
 package com.music.bitchord.data.lyrics
 
-import java.text.Normalizer
 import java.util.Base64
-import java.util.Locale
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
@@ -62,7 +60,7 @@ internal object DirectCatalogLyrics {
         val hits = get("https://api.deezer.com/search", "q" to "$title $artist", "limit" to "10")
             .list("data").mapNotNull { song ->
                 val id = song.number("id") ?: return@mapNotNull null
-                Hit(id, listOfNotNull(song.text("title"), song.text("title_short")),
+                Hit(id, listOfNotNull(song.text("title")),
                     listOfNotNull(song.obj("artist").text("name")), song.number("duration")?.times(1000))
             }
         val track = best(hits, title, artist, durationMs) ?: return null
@@ -114,7 +112,7 @@ internal object DirectCatalogLyrics {
         token
     }
 
-    private data class Hit(
+    internal data class Hit(
         val id: Long,
         val titles: List<String>,
         val artists: List<String>,
@@ -122,21 +120,16 @@ internal object DirectCatalogLyrics {
         val mid: String? = null,
     )
 
-    private fun best(hits: List<Hit>, title: String, artist: String, durationMs: Long): Hit? {
-        val name = matchKey(title)
-        val credited = matchKey(artist)
-        if (name.isEmpty() || credited.isEmpty()) return null
+    internal fun best(hits: List<Hit>, title: String, artist: String, durationMs: Long): Hit? {
+        if (LyricsMatcher.coreTitle(title).isEmpty() || LyricsMatcher.artistsOf(artist).isEmpty()) return null
         return hits.asSequence().filter { hit ->
-            (durationMs <= 0L || hit.durationMs?.let { abs(it - durationMs) <= 8_000L } == true) &&
-                hit.artists.any {
-                    val candidate = matchKey(it)
-                    candidate.isNotEmpty() && (credited.contains(candidate) || candidate.contains(credited))
-                }
+            LyricsMatcher.durationMatches(durationMs, hit.durationMs, toleranceMs = 5_000L) &&
+                LyricsMatcher.artistsShareCredit(artist, hit.artists)
         }.mapNotNull { hit ->
-            val names = hit.titles.map(::matchKey).filter(String::isNotEmpty)
+            val primary = hit.titles.firstOrNull()
             val score = when {
-                name in names -> 2
-                names.any { it.contains(name) || name.contains(it) } -> 1
+                primary != null && LyricsMatcher.titlesMatch(title, primary) -> 2
+                hit.titles.drop(1).any { LyricsMatcher.titlesMatch(title, it) } -> 1
                 else -> return@mapNotNull null
             }
             hit to score
@@ -144,9 +137,6 @@ internal object DirectCatalogLyrics {
             if (durationMs > 0L) abs((it.first.durationMs ?: durationMs) - durationMs) else 0L
         }).firstOrNull()?.first
     }
-
-    private fun matchKey(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFKD).lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
 
     private fun get(base: String, vararg query: Pair<String, String>): JsonObject? {
         val url = base.toHttpUrl().newBuilder().apply {

@@ -651,6 +651,129 @@ class AddonSourceTest {
         assertEquals("only", requestFor("/stream/t1").queryParameter("atmos"))
     }
 
+    @Test
+    fun `an off atmos default is overridden to request atmos when the setting is on`() = runBlocking {
+        AppSettings.dolbyAtmos.value = true
+        route(
+            "/manifest.json",
+            json(
+                """
+                {"id":"a","name":"A","resources":["search","stream","settings"],
+                 "settings":[{"key":"atmos","type":"select","default":"off",
+                              "options":[{"value":"off"},{"value":"auto"}]}]}
+                """.trimIndent(),
+            ),
+        )
+        route("/search", json("""{"tracks":[]}"""))
+        route("/stream/t1", json("""{"url":"https://cdn/a.flac","codec":"flac"}"""))
+
+        val source = AddonSource(config())
+        source.search("x", limit = 5)
+        source.stream("t1", StreamRequest.Lossless)
+
+        assertEquals("auto", requestFor("/search").queryParameter("atmos"))
+        assertEquals("auto", requestFor("/stream/t1").queryParameter("atmos"))
+    }
+
+    @Test
+    fun `a boolean false atmos default is overridden to true when the setting is on`() = runBlocking {
+        AppSettings.dolbyAtmos.value = true
+        route(
+            "/manifest.json",
+            json(
+                """
+                {"id":"a","name":"A","resources":["search","stream","settings"],
+                 "settings":[{"key":"atmos","type":"boolean","default":false}]}
+                """.trimIndent(),
+            ),
+        )
+        route("/stream/t1", json("""{"url":"https://cdn/a.flac","codec":"flac"}"""))
+
+        AddonSource(config()).stream("t1", StreamRequest.Lossless)
+
+        assertEquals("true", requestFor("/stream/t1").queryParameter("atmos"))
+    }
+
+    @Test
+    fun `an auto atmos default is pinned to off when the setting is off`() = runBlocking {
+        AppSettings.dolbyAtmos.value = false
+        route(
+            "/manifest.json",
+            json(
+                """
+                {"id":"a","name":"A","resources":["search","stream","settings"],
+                 "settings":[{"key":"atmos","type":"select","default":"auto",
+                              "options":[{"value":"only"},{"value":"auto"},{"value":"off"}]}]}
+                """.trimIndent(),
+            ),
+        )
+        route("/stream/t1", json("""{"url":"https://cdn/a.flac","codec":"flac"}"""))
+
+        AddonSource(config()).stream("t1", StreamRequest.Lossless)
+
+        assertEquals("off", requestFor("/stream/t1").queryParameter("atmos"))
+    }
+
+    @Test
+    fun `stream atmos boolean or eac3-joc mimeType marks the stream as Dolby Atmos even with mp4 container`() =
+        runBlocking {
+            AppSettings.dolbyAtmos.value = true
+            route("/manifest.json", manifest())
+            route(
+                "/stream/t1",
+                json("""{"url":"https://cdn/track.m4a","mimeType":"audio/mp4","atmos":true}"""),
+            )
+            route(
+                "/stream/t2",
+                json("""{"url":"https://cdn/track2","mimeType":"audio/eac3-joc"}"""),
+            )
+
+            val source = AddonSource(config())
+            val s1 = source.stream("t1", StreamRequest.Lossless)!!
+            val s2 = source.stream("t2", StreamRequest.Lossless)!!
+
+            assertTrue(s1.format.isDolbyAtmos)
+            assertEquals("eac3-joc", s1.format.codec)
+            assertTrue(s2.format.isDolbyAtmos)
+            assertEquals("eac3-joc", s2.format.codec)
+        }
+
+    @Test
+    fun `checkValidLossless addon passes health search and stream without a connected lossless output`() =
+        runBlocking {
+            route(
+                "/manifest.json",
+                json(
+                    """
+                    {"id":"lossless-addon","name":"Lossless Addon","version":"1.0.0",
+                     "resources":["search","stream"],
+                     "checkValidLossless":true,
+                     "allowDownloads":false,
+                     "settings":[{"key":"quality","options":[{"value":"max","label":"Max"},{"value":"high","label":"High"}]}]}
+                    """.trimIndent(),
+                ),
+            )
+            route(
+                "/search",
+                json("""{"tracks":[{"id":"tr1","title":"Song","artist":"Artist","duration":200,"format":"flac"}]}"""),
+            )
+            route("/stream/tr1", json("""{"url":"https://cdn/tr1.flac","codec":"flac"}"""))
+
+            val cfg = config().copy(checkValidLossless = true)
+            val source = AddonSource(cfg)
+
+            val health = source.health()
+            assertTrue("Expected Ok health, got $health", health is SourceHealth.Ok)
+            assertEquals("Lossless Addon", source.manifestName())
+
+            val songs = source.search("Song", limit = 5)
+            assertEquals(1, songs.size)
+
+            val stream = source.stream("tr1", StreamRequest.Lossless)
+            assertNotNull(stream)
+            assertEquals("flac", stream!!.format.codec)
+        }
+
     /**
      * The whole path, against the payload a real Atmos-capable addon sends —
      * the hint goes out, the DASH answer comes back, and every field that

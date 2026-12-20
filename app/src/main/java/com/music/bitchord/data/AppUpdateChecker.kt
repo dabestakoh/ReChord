@@ -1,6 +1,8 @@
 package com.music.bitchord.data
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -244,6 +246,33 @@ object AppUpdateChecker {
         _download.value = DownloadState.Idle
     }
 
+    internal data class InstallIntentSpec(
+        val action: String,
+        val mimeType: String,
+        val flags: Int,
+    )
+
+    internal fun buildInstallIntentSpec(isActivityContext: Boolean): InstallIntentSpec =
+        InstallIntentSpec(
+            action = Intent.ACTION_VIEW,
+            mimeType = "application/vnd.android.package-archive",
+            flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                if (isActivityContext) 0 else Intent.FLAG_ACTIVITY_NEW_TASK,
+        )
+
+    private fun hasActivityContext(context: Context): Boolean {
+        var current: Context? = context
+        var depth = 0
+        while (current is ContextWrapper && depth < 16) {
+            if (current is Activity) return true
+            val base = current.baseContext
+            if (base === current) break
+            current = base
+            depth++
+        }
+        return current is Activity
+    }
+
     /**
      * Hands a downloaded APK to the system installer.
      *
@@ -280,17 +309,16 @@ object AppUpdateChecker {
             _download.value = DownloadState.Failed("Downloaded APK is not ${context.packageName}")
             return
         }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        context.startActivity(
-            Intent(Intent.ACTION_INSTALL_PACKAGE)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-                .putExtra(Intent.EXTRA_RETURN_RESULT, true)
-                .addFlags(
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_ACTIVITY_NEW_TASK,
-                ),
-        )
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val spec = buildInstallIntentSpec(hasActivityContext(context))
+            val intent = Intent(spec.action)
+                .setDataAndType(uri, spec.mimeType)
+                .addFlags(spec.flags)
+            context.startActivity(intent)
+        }.onFailure { error ->
+            _download.value = DownloadState.Failed(error.message ?: "Unable to open package installer")
+        }
     }
 
     /** Whether a downloaded APK's package is the one installed; an unreadable archive is not. */

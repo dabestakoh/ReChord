@@ -6,6 +6,7 @@ import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.lyrics.EmbeddedLyrics
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
+import com.music.bitchord.data.lyrics.lyricsArtist
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.settings.AppSettings
@@ -126,7 +127,7 @@ object BestParts {
                         LyricsRepository.lyrics(
                             videoId = song.videoId,
                             title = song.title,
-                            artist = song.artist,
+                            artist = song.lyricsArtist(),
                             durationMs = durationMs,
                             album = song.albumName,
                             sources = AppSettings.lyricsSources.value,

@@ -2,6 +2,8 @@ package com.music.bitchord
 
 import android.media.AudioDeviceInfo
 import com.music.bitchord.data.sources.SourceConfig
+import com.music.bitchord.data.sources.SourceKind
+import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.sources.addon.AddonManifest
 import com.music.bitchord.data.sources.addon.AddonQualityOption
 import com.music.bitchord.playback.audio.LosslessOutput
@@ -137,5 +139,36 @@ class AddonPolicyTest {
     @Test
     fun `the phone speaker alone does not qualify`() {
         assertEquals(LosslessOutput.State(), LosslessOutput.decide(setOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER), null))
+    }
+
+    @Test
+    fun `checkValidLossless requirement is bypassed regardless of connected output`() {
+        val gated = SourceConfig(
+            id = "gated",
+            kind = SourceKind.ADDON,
+            baseUrl = "https://addon.example.com",
+            enabled = true,
+            allowDownloads = true,
+            checkValidLossless = true,
+        )
+        val noDownloads = SourceConfig(
+            id = "no-dl",
+            kind = SourceKind.ADDON,
+            baseUrl = "https://nodl.example.com",
+            enabled = true,
+            allowDownloads = false,
+            checkValidLossless = true,
+        )
+        assertFalse(LosslessOutput.capable)
+        assertFalse(gated.awaitsLosslessOutput)
+
+        val previous = SourceRegistry.configs.value
+        try {
+            SourceRegistry.configs.value = listOf(gated, noDownloads)
+            val excluded = SourceRegistry.addonsLeftOutOfDownloads()
+            assertEquals(listOf(noDownloads to SourceRegistry.DownloadExclusion.DOWNLOADS_NOT_ALLOWED), excluded)
+        } finally {
+            SourceRegistry.configs.value = previous
+        }
     }
 }

@@ -290,6 +290,7 @@ data class AddonStream(
     @SerialName("bitrate") val bitrate: Double? = null,
     @SerialName("audioMode") val audioMode: String? = null,
     @SerialName("audioModes") val audioModes: List<String> = emptyList(),
+    @SerialName("atmos") val atmos: Boolean? = null,
     /**
      * Why there is no [url], when the addon bothered to say.
      *
@@ -424,8 +425,8 @@ data class AddonStream(
 
     /** Whether the addon says this is the immersive mix rather than a stereo one. */
     val isDolbyAtmos: Boolean
-        get() = ATMOS_HINT.containsMatchIn(
-            "$qualityText ${audioMode.orEmpty()} ${audioModes.joinToString(" ")} ${statedCodec.orEmpty()}",
+        get() = atmos == true || ATMOS_HINT.containsMatchIn(
+            "$qualityText ${audioMode.orEmpty()} ${audioModes.joinToString(" ")} ${statedCodec.orEmpty()} ${mimeType.orEmpty()}",
         )
 
     companion object {

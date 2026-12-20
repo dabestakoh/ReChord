@@ -4,6 +4,7 @@ import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.jiosaavn.JioSaavnService
 import com.music.bitchord.data.jiosaavn.prioritizeExplicit
 import com.music.bitchord.data.model.Song
+import org.jsoup.parser.Parser
 
 private const val TAG = "BitChord"
 
@@ -33,9 +34,14 @@ class JioSaavnSource(
             }' ${it.moreInfo.duration}s id=${it.id} album='${it.moreInfo.album}' " +
                 "explicit=${it.explicitContent}" }.takeIf { results.isNotEmpty() }.orEmpty())
         return results.take(limit).map { raw ->
-            val primaryArtists = raw.moreInfo.artistMap.primaryArtists.joinToString(", ") { it.name }
+            val cleanTitle = unescapeText(raw.title)
+            val primaryArtists = raw.moreInfo.artistMap.primaryArtists
+                .map { unescapeText(it.name) }
+                .filter { it.isNotBlank() }
+                .joinToString(", ")
             val artistName = primaryArtists.ifBlank { "Unknown Artist" }
-            
+            val cleanAlbum = unescapeText(raw.moreInfo.album).ifBlank { null }
+
             // Generate higher quality thumbnail link (e.g. 500x500)
             val thumbnail = raw.image
                 .replace(Regex("150x150|50x50"), "500x500")
@@ -43,13 +49,13 @@ class JioSaavnSource(
 
             Song(
                 videoId = SourceRegistry.trackKey(config.id, raw.id),
-                title = raw.title,
+                title = cleanTitle,
                 artist = artistName,
                 // Keep the release identity JioSaavn already gave us. Its
                 // catalogue contains different recordings under the same
                 // title and artist (notably the two "Brown Rang" rows), so
                 // dropping this left duration to choose between them.
-                albumName = raw.moreInfo.album.ifBlank { null },
+                albumName = cleanAlbum,
                 thumbnailUrl = thumbnail,
                 // JioSaavn provides duration in seconds, but Song expects durationText ("M:SS")
                 // Alternatively, Song.durationMillis() will parse durationText. Let's just 
@@ -95,7 +101,7 @@ class JioSaavnSource(
         )
     }
 
-    private companion object {
+    internal companion object {
         /**
          * The lowest rendition worth taking over YouTube.
          *
@@ -104,5 +110,9 @@ class JioSaavnSource(
          * an upgrade.
          */
         const val MIN_USABLE_KBPS = 96
+
+        /** Unescapes HTML entities (`&#039;`, `&amp;`, `&quot;`) JioSaavn returns in JSON metadata. */
+        internal fun unescapeText(raw: String): String =
+            if (raw.contains('&')) Parser.unescapeEntities(raw, false).trim() else raw.trim()
     }
 }

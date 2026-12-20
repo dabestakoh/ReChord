@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Collects bounded diagnostics for an explicit user export or submission. */
 internal object AppDiagnostics {
     private const val MAX_EVENTS = 24
-    private const val MAX_FRAMES = 16
+    private const val MAX_FRAMES = 32
     private val events = ArrayDeque<String>()
     private val handlingCrash = AtomicBoolean()
 
@@ -46,7 +46,8 @@ internal object AppDiagnostics {
                 if (handlingCrash.compareAndSet(false, true)) {
                     runCatching {
                         val snapshot = reportHeader() + "\n\n" +
-                            formatEvent("Uncaught exception", error) + "\n" + recentEvents() + usbSection()
+                            formatEvent("Uncaught exception", error) + "\n" +
+                            recentEvents() + usbSection(includePrevious = false)
                         val stream = crash.startWrite()
                         try {
                             stream.write(snapshot.toByteArray(Charsets.UTF_8))
@@ -139,9 +140,9 @@ internal object AppDiagnostics {
         snapshot = null
     }
 
-    internal fun usbSection(): String = buildString {
+    internal fun usbSection(includePrevious: Boolean = true): String = buildString {
         val current = synchronized(usbEvents) { usbEvents.toList() }
-        if (previousUsb.isNotBlank()) {
+        if (includePrevious && previousUsb.isNotBlank()) {
             appendLine()
             appendLine("USB events from the previous run")
             appendLine(previousUsb)

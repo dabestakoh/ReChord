@@ -31,23 +31,51 @@ object SimpMusicLyrics {
     suspend fun lyrics(videoId: String, durationMs: Long): List<LyricLine>? =
         withContext(Dispatchers.IO) {
             if (!YOUTUBE_ID.matches(videoId)) return@withContext null
-            val seconds = (durationMs / 1000).toInt()
             for (host in listOf(BASE, FALLBACK)) {
                 val body = lyricsGet(host + videoId, extended = true) ?: continue
                 val response = runCatching { lyricsJson.decodeFromString<Response>(body) }.getOrNull()
                 if (response?.success != true) continue
-                val tracks = response.data.orEmpty()
-                    .filter { seconds <= 0 || abs((it.duration ?: 0) - seconds) <= DURATION_TOLERANCE_SECONDS }
-                    .sortedBy { abs((it.duration ?: 0) - seconds) }
-                for (track in tracks) {
-                    val lines = track.richSyncLyrics?.let(::parseTimedLyrics)
-                        ?: track.syncedLyrics?.let(::parseTimedLyrics)
-                        ?: track.plainLyrics?.let(::plainLyricLines)
-                    if (lines != null) return@withContext lines
-                }
+                bestTrack(response.data.orEmpty(), durationMs)?.let { return@withContext it }
             }
             null
         }
+
+    /**
+     * Picks the best lyric cut for [videoId] among all duration-matching tracks,
+     * preferring timed over plain, full-span aligned over early-shifted, and
+     * word-synced over line-synced.
+     */
+    internal fun bestTrack(tracks: List<Track>, durationMs: Long): List<LyricLine>? {
+        val seconds = (durationMs / 1000).toInt()
+        val parsed = tracks
+            .filter { seconds <= 0 || abs((it.duration ?: 0) - seconds) <= DURATION_TOLERANCE_SECONDS }
+            .mapNotNull { track ->
+                val lines = track.richSyncLyrics?.let(::parseTimedLyrics)
+                    ?: track.syncedLyrics?.let(::parseTimedLyrics)
+                    ?: track.plainLyrics?.let(::plainLyricLines)
+                    ?: return@mapNotNull null
+                if (!LyricsMatcher.timestampsFitDuration(lines, durationMs)) return@mapNotNull null
+                val timing = when {
+                    lines.any { it.isWordSynced } -> 2
+                    lines.any { it.timeMs > 0L || it.sungUntilMs != null } -> 1
+                    else -> 0
+                }
+                val durDiff = if (seconds > 0) abs((track.duration ?: seconds) - seconds) else 0
+                Triple(lines, timing, durDiff)
+            }
+        if (parsed.isEmpty()) return null
+        val hasFullSpanTimed = durationMs > 0L && parsed.any { (lines, timing, _) ->
+            timing > 0 && LyricsMatcher.isSpanAligned(lines, durationMs)
+        }
+        return parsed.maxWithOrNull(
+            compareBy<Triple<List<LyricLine>, Int, Int>> { (_, timing, _) -> if (timing > 0) 1 else 0 }
+                .thenBy { (lines, timing, _) ->
+                    if (timing > 0 && hasFullSpanTimed && LyricsMatcher.isEarlyShifted(lines, durationMs)) 0 else 1
+                }
+                .thenBy { (_, timing, _) -> timing }
+                .thenBy { (_, _, durDiff) -> -durDiff },
+        )?.first
+    }
 
     @Serializable
     data class Response(

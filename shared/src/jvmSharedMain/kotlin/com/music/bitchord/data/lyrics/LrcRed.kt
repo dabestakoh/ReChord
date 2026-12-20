@@ -4,7 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
 
@@ -98,65 +97,31 @@ object LrcRed {
      * rank breaks a tie.
      */
     fun best(hits: List<Hit>, title: String, artist: String, durationMs: Long): Hit? {
-        val wantedTitle = coreOf(title)
-        val wantedVersion = versionOf(title)
-        val wantedArtists = artistsOf(artist)
         val seconds = durationMs / 1000.0
 
-        fun distance(hit: Hit): Double =
-            if (durationMs > 0 && hit.duration != null) abs(hit.duration - seconds) else 0.0
+        fun distance(hit: Hit): Double? = when {
+            durationMs <= 0L -> 0.0
+            hit.duration == null -> null
+            else -> abs(hit.duration - seconds)
+        }
 
         return hits
-            .filter { hit ->
-                val name = hit.title ?: return@filter false
-                hit.isrc?.let(::documentUrl) != null &&
-                    coreOf(name) == wantedTitle &&
-                    versionOf(name) == wantedVersion &&
-                    (wantedArtists.isEmpty() || artistsOf(hit.artist.orEmpty()).any { it in wantedArtists }) &&
-                    distance(hit) <= DURATION_TOLERANCE_SECONDS
+            .mapNotNull { hit ->
+                val name = hit.title ?: return@mapNotNull null
+                if (hit.isrc?.let(::documentUrl) == null) return@mapNotNull null
+                if (!LyricsMatcher.titlesMatch(title, name)) return@mapNotNull null
+                if (artist.isNotBlank() &&
+                    !LyricsMatcher.artistsShareCredit(artist, listOf(hit.artist.orEmpty()))
+                ) {
+                    return@mapNotNull null
+                }
+                val dist = distance(hit) ?: return@mapNotNull null
+                if (dist > DURATION_TOLERANCE_SECONDS) return@mapNotNull null
+                hit to dist
             }
-            .minByOrNull(::distance)
+            .minByOrNull { it.second }
+            ?.first
     }
-
-    /** "Song (Live) - 2011 Remaster" → "song". */
-    private fun coreOf(title: String): String =
-        normalized(title.replace(BRACKETED, " ").substringBefore(" - "))
-            .ifEmpty { normalized(title) }
-
-    /** The version words in the parts [coreOf] throws away. */
-    private fun versionOf(title: String): Set<String> {
-        val extras = BRACKETED.findAll(title).joinToString(" ") { it.value } +
-            " " + title.substringAfter(" - ", "")
-        return normalized(extras).split(' ').filter { it in VERSION_WORDS }.toSet()
-    }
-
-    private fun artistsOf(artist: String): Set<String> =
-        artist.split(ARTIST_SEPARATORS).map(::normalized).filter { it.isNotEmpty() }.toSet()
-
-    /** Lower case, accents off ("ROSÉ" is "rose"), and only letters and digits. */
-    private fun normalized(value: String): String =
-        Normalizer.normalize(value, Normalizer.Form.NFD)
-            .replace(COMBINING_MARKS, "")
-            .lowercase(Locale.ROOT)
-            .map { if (it.isLetterOrDigit()) it else ' ' }
-            .joinToString("")
-            .replace(WHITESPACE, " ")
-            .trim()
-
-    private val BRACKETED = Regex("""[(\[][^)\]]*[)\]]""")
-    private val COMBINING_MARKS = Regex("""\p{Mn}+""")
-    private val WHITESPACE = Regex("""\s+""")
-    private val ARTIST_SEPARATORS = Regex(
-        """\s*(?:,|&|;|/|\s+and\s+|\s+x\s+|\s+with\s+|\s+feat\.?\s+|\s+ft\.?\s+)\s*""",
-        RegexOption.IGNORE_CASE,
-    )
-
-    /** Bracket words that make it a different recording, not a different label. */
-    private val VERSION_WORDS = setOf(
-        "live", "remix", "remixed", "mix", "acoustic", "unplugged", "instrumental",
-        "karaoke", "cappella", "acapella", "demo", "edit", "version", "cover",
-        "sped", "slowed", "reverb", "nightcore", "lofi", "orchestral", "extended",
-    )
 
     @Serializable
     data class Response(

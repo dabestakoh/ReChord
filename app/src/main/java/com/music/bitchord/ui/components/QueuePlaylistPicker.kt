@@ -10,8 +10,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.music.bitchord.R
 import com.music.bitchord.data.OfflinePlaylists
+import com.music.bitchord.data.PlaylistMembershipIndex
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.TrackMutationTarget
 import com.music.bitchord.data.model.UserPlaylist
+import com.music.bitchord.data.model.hasYouTubeIdentity
+import com.music.bitchord.data.model.resolveMutationTarget
+import com.music.bitchord.data.settings.AppMode
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.MainViewModel
 
 /**
@@ -30,8 +36,25 @@ fun QueuePlaylistPicker(
 ) {
     val context = LocalContext.current
     val selected = remember { songs.toList() }
-    val device = remember { selected.isNotEmpty() && selected.all(::usesDevicePlaylist) }
-    val compatible = remember { if (device) selected else selected.filterNot(::usesDevicePlaylist) }
+    val signedIn = remember { viewModel.signedIn.value }
+    val localOnly = remember { AppSettings.appMode.value == AppMode.LOCAL_ONLY }
+    val targets = remember(selected, signedIn, localOnly) {
+        selected.map { it to it.resolveMutationTarget(signedIn = signedIn, localOnlyMode = localOnly) }
+    }
+    val youtubeEligible = remember(targets) {
+        targets.filter { it.second == TrackMutationTarget.YOUTUBE }.map { it.first }
+    }
+    val offlineEligible = remember(targets) {
+        targets.filter { it.second == TrackMutationTarget.OFFLINE }.map { it.first }
+    }
+    // Route to YouTube when signed in & online and at least one selected track targets YouTube;
+    // otherwise route offline-eligible tracks to device playlists.
+    val device = remember(youtubeEligible, offlineEligible) {
+        youtubeEligible.isEmpty() && offlineEligible.isNotEmpty()
+    }
+    val compatible = remember(device, youtubeEligible, offlineEligible) {
+        if (device) offlineEligible else youtubeEligible
+    }
     val incompatible = selected.size - compatible.size
     var submitted by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
@@ -56,15 +79,28 @@ fun QueuePlaylistPicker(
     }
 
     LaunchedEffect(Unit) {
-        if (selected.isEmpty()) cancel() else if (!device) viewModel.loadPlaylists()
+        when {
+            selected.isEmpty() -> cancel()
+            compatible.isEmpty() -> {
+                if (!signedIn && !localOnly && selected.any { it.hasYouTubeIdentity() }) {
+                    onNotice(context.getString(R.string.sign_in_youtube_music))
+                } else {
+                    val base = context.getString(R.string.queue_playlist_added, 0, selected.size)
+                    onNotice(context.getString(R.string.queue_playlist_partial, base, incompatible, 0, 0))
+                }
+                cancel()
+            }
+            !device -> viewModel.loadPlaylists()
+        }
     }
     // Keep the transaction composed even though the picker is no longer drawn.
-    if (finished || selected.isEmpty()) return
+    if (finished || selected.isEmpty() || compatible.isEmpty()) return
 
+    val offlinePlaylists by OfflinePlaylists.playlists.collectAsState()
+    val membershipKeys by PlaylistMembershipIndex.memberKeys.collectAsState()
     val choices = if (device) {
-        val playlists by OfflinePlaylists.playlists.collectAsState()
-        remember(playlists, context) {
-            playlists.map { playlist ->
+        remember(offlinePlaylists, context) {
+            offlinePlaylists.map { playlist ->
                 UserPlaylist(
                     playlistId = playlist.id,
                     title = playlist.title,
@@ -77,27 +113,47 @@ fun QueuePlaylistPicker(
             }
         }
     } else {
-        viewModel.playlists.collectAsState().value
+        viewModel.editablePickerPlaylists.collectAsState().value
     }
     val loading = if (device) false else viewModel.playlistsLoading.collectAsState().value
+    val alreadyContainsIds = remember(device, choices, offlinePlaylists, compatible, membershipKeys) {
+        if (device) {
+            PlaylistMembershipIndex.offlinePlaylistsContainingAny(
+                playlists = offlinePlaylists,
+                songs = compatible,
+                includeLiked = true,
+            )
+        } else {
+            viewModel.onlineDuplicatePlaylistIds(choices, compatible)
+        }
+    }
+    val confirmDuplicateIds = remember(device, alreadyContainsIds) {
+        if (device) alreadyContainsIds - OfflinePlaylists.LIKED_ID else alreadyContainsIds
+    }
 
     PlaylistPickerSheet(
         playlists = choices,
         loading = loading,
         songs = selected,
         offline = device,
+        alreadyContainsIds = alreadyContainsIds,
+        confirmDuplicateIds = confirmDuplicateIds,
         onDismiss = cancel,
-        onAdd = { picked, finish ->
+        onAdd = { picked, allowDuplicates, finish ->
             if (!submitted && !finished) {
                 submitted = true
                 when {
                     compatible.isEmpty() -> { complete(0, 0, 0); finish() }
                     device -> {
-                        val counts = addToDevicePlaylists(picked, compatible)
+                        val counts = addToDevicePlaylists(picked, compatible, allowDuplicates = allowDuplicates)
                         complete(counts.first, counts.second, counts.third)
                         finish()
                     }
-                    else -> viewModel.addSongsToPlaylists(picked, compatible) { added, already, failed ->
+                    else -> viewModel.addSongsToPlaylists(
+                        playlists = picked,
+                        songs = compatible,
+                        allowDuplicates = allowDuplicates,
+                    ) { added, already, failed ->
                         complete(added, already, failed)
                         finish()
                     }
@@ -123,10 +179,6 @@ fun QueuePlaylistPicker(
     )
 }
 
-/** Match MainActivity's existing single-song dispatcher, not generic locality. */
-private fun usesDevicePlaylist(song: Song): Boolean = song.localUri != null &&
-    (song.videoId.startsWith("content://") || song.videoId.startsWith("file://"))
-
 /**
  * Adds [songs] to the device playlists picked, counting songs rather than
  * playlists: one every picked playlist already held is already there, and a
@@ -135,13 +187,25 @@ private fun usesDevicePlaylist(song: Song): Boolean = song.localUri != null &&
 private fun addToDevicePlaylists(
     picked: List<UserPlaylist>,
     songs: List<Song>,
+    allowDuplicates: Boolean = false,
 ): Triple<Int, Int, Int> {
     val ids = picked.map { it.playlistId }.distinct()
     if (ids.isEmpty()) return Triple(0, 0, songs.size)
-    val held = OfflinePlaylists.playlists.value.filter { it.id in ids }
-        .map { playlist -> playlist.songs.mapNotNullTo(HashSet()) { it.localUri } }
-    val distinct = songs.distinctBy { it.localUri }
-    val alreadyThere = distinct.count { song -> held.isNotEmpty() && held.all { song.localUri in it } }
-    if (runCatching { OfflinePlaylists.add(ids, songs) }.isFailure) return Triple(0, 0, songs.size)
+    val selectedPlaylists = OfflinePlaylists.playlists.value.filter { it.id in ids }
+    val distinct = songs.distinctBy { OfflinePlaylists.likeKey(it) ?: it.localUri }
+    val alreadyThere = if (allowDuplicates && selectedPlaylists.any { !it.isLiked }) {
+        0
+    } else {
+        val held = selectedPlaylists.map { playlist ->
+            playlist.songs.mapNotNullTo(HashSet()) { OfflinePlaylists.likeKey(it) }
+        }
+        distinct.count { song ->
+            val key = OfflinePlaylists.likeKey(song)
+            key != null && held.isNotEmpty() && held.all { key in it }
+        }
+    }
+    if (runCatching { OfflinePlaylists.add(ids, songs, allowDuplicates = allowDuplicates) }.isFailure) {
+        return Triple(0, 0, songs.size)
+    }
     return Triple(distinct.size - alreadyThere, alreadyThere + songs.size - distinct.size, 0)
 }

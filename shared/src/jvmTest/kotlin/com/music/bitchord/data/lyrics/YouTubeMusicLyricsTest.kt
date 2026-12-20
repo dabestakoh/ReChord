@@ -151,4 +151,32 @@ class YouTubeMusicLyricsTest {
         )
         assertEquals(listOf("sooner", "later"), lines?.map { it.text })
     }
+
+    @Test
+    fun `never falls back to Related tab browseId when Lyrics tab is absent`() {
+        val noLyricsOnlyRelated = page(
+            """
+            {
+              "tabs": [
+                {"tabRenderer": {"title": "Up next"}},
+                {"tabRenderer": {"title": "Related", "endpoint": {"browseEndpoint": {"browseId": "MPTRt_artist_bio_123"}}}}
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertNull(lyricsBrowseEndpoint(noLyricsOnlyRelated))
+
+        val localizedLyricsTab = page(
+            """
+            {
+              "tabs": [
+                {"tabRenderer": {"title": "Следующие"}},
+                {"tabRenderer": {"title": "Текст", "endpoint": {"browseEndpoint": {"browseId": "MPLYt_real_lyrics_456"}}}},
+                {"tabRenderer": {"title": "Похожие", "endpoint": {"browseEndpoint": {"browseId": "MPTRt_artist_bio_123"}}}}
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertEquals("MPLYt_real_lyrics_456" to null, lyricsBrowseEndpoint(localizedLyricsTab))
+    }
 }

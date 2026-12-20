@@ -45,6 +45,7 @@ val listenTogetherServer: String = (
 
 // See the root build.gradle.kts: one version for the phone and its watch app.
 val betaSuffix = rootProject.extra["bitchordBetaSuffix"] as String
+val bundleWear = providers.gradleProperty("bitchord.bundleWear").orNull != "false" && findProject(":wearos") != null
 
 android {
     namespace = "com.music.bitchord"
@@ -89,6 +90,9 @@ android {
             if (providers.gradleProperty("bitchordArm64Only").orNull == "true") {
                 include("arm64-v8a")
                 isUniversalApk = false
+            } else if (providers.gradleProperty("rechordEmulatorX86_64Only").orNull == "true") {
+                include("x86_64")
+                isUniversalApk = false
             } else {
                 include("armeabi-v7a", "arm64-v8a", "x86_64")
                 isUniversalApk = true
@@ -99,7 +103,10 @@ android {
     // The phone <-> watch protocol, one file shared with the watch app so the
     // two cannot drift. See wearos/protocol/.../WearProtocol.kt.
     sourceSets {
-        getByName("main") { java.srcDir("../wearos/protocol") }
+        getByName("main") {
+            java.srcDir("../wearos/protocol")
+            java.srcDir(if (bundleWear) "src/wearBundled/java" else "src/noWear/java")
+        }
     }
 
     externalNativeBuild {
@@ -133,6 +140,9 @@ android {
                 storePassword = "android"
                 keyAlias = "androiddebugkey"
                 keyPassword = "android"
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
 
@@ -150,6 +160,9 @@ android {
                 storePassword = signing.getProperty("storePassword")
                 keyAlias = signing.getProperty("keyAlias")
                 keyPassword = signing.getProperty("keyPassword")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -213,6 +226,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging {
+        jniLibs {
+            // CMake and FFmpeg only ship armeabi-v7a, arm64-v8a, and x86_64.
+            // Excluding third-party 32-bit x86 libs keeps the universal APK
+            // free of incomplete x86 binaries and ~38 MB smaller to install.
+            excludes += "lib/x86/**"
+        }
         resources {
             // SMBJ's BouncyCastle and jspecify both ship this descriptor.
             excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
@@ -458,13 +477,18 @@ dependencies {
     // GPL-3.0/Apache-2.0 dual-licensed. Its own BouncyCastle (jdk15to18) is the
     // same classes as the jdk18on one SMBJ already brings, so it is excluded;
     // bcpkix supplies the certificate the ADB client identifies itself with.
-    implementation("com.github.MuntashirAkon:libadb-android:3.1.1") {
-        exclude(group = "org.bouncycastle")
+    if (bundleWear) {
+        implementation("com.github.MuntashirAkon:libadb-android:3.1.1") {
+            exclude(group = "org.bouncycastle")
+        }
+        implementation("org.conscrypt:conscrypt-android:2.5.3")
+        implementation("org.bouncycastle:bcpkix-jdk18on:1.85")
     }
-    implementation("org.conscrypt:conscrypt-android:2.5.3")
-    implementation("org.bouncycastle:bcpkix-jdk18on:1.85")
 
     testImplementation("junit:junit:4.13.2")
+    // Android's org.json is a stub in JVM unit tests, so stored playlist JSON
+    // would read back as empty instead of exercising the real parser.
+    testImplementation("org.json:json:20240303")
     // A real HTTP server for the addon tests. The addon protocol is entirely
     // "what does this app send, and what does it do with what comes back", and
     // a hand-rolled fake of the client would be a test of the fake. Pinned to
@@ -551,7 +575,7 @@ abstract class BundleWearApk : DefaultTask() {
     }
 }
 
-if (providers.gradleProperty("bitchord.bundleWear").orNull != "false" && findProject(":wearos") != null) {
+if (bundleWear) {
     androidComponents.onVariants { variant ->
         val flavor = variant.productFlavors.firstOrNull { it.first == "env" }?.second ?: return@onVariants
         val type = variant.buildType ?: return@onVariants

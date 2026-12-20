@@ -86,7 +86,7 @@ object LyricsRepository {
             val candidates = sequence.filter { it in LyricsSource.standard && it != LyricsSource.YOUTUBE_AUTO_CAPTIONS }
                 .map { source -> async(Dispatchers.IO) { attempt(source) } }
                 .awaitAll().filterNotNull()
-            chooseLyrics(title, artist, album, candidates)
+            chooseLyrics(title, artist, album, candidates, durationMs)
                 ?: LyricsSource.YOUTUBE_AUTO_CAPTIONS.takeIf { it in sequence && YOUTUBE_ID.matches(videoId) }
                     ?.let { withContext(Dispatchers.IO) { attempt(it) } }
                 ?: sequence.filterNot { it in LyricsSource.standard }
@@ -111,29 +111,31 @@ object LyricsRepository {
     ): List<LyricLine>? {
         val cleanTitle = title.forLyricsSearch()
         val cleanArtist = artist.artistForLyricsSearch()
+        val exactVideoSource = source in EXACT_VIDEO_LYRICS_SOURCES || source == LyricsSource.YOUTUBE_AUTO_CAPTIONS
         return when (source) {
             LyricsSource.LRC_RED -> LrcRed.lyrics(cleanTitle, cleanArtist, durationMs, isrc, get)
-            LyricsSource.BETTER_LYRICS -> BetterLyrics.lyrics(title, artist, durationMs, album)
-            LyricsSource.BETTER_LYRICS_PORTATO -> BetterLyrics.portato(title, artist, durationMs, album)
-            LyricsSource.LYRICS_PLUS -> LyricsPlus.lyrics(title, artist, durationMs, album, isrc, videoId)
+            LyricsSource.BETTER_LYRICS -> BetterLyrics.lyrics(cleanTitle, cleanArtist, durationMs, album)
+            LyricsSource.BETTER_LYRICS_PORTATO -> BetterLyrics.portato(cleanTitle, cleanArtist, durationMs, album)
+            LyricsSource.LYRICS_PLUS -> LyricsPlus.lyrics(cleanTitle, cleanArtist, durationMs, album, isrc, videoId)
             LyricsSource.BINI_LYRICS ->
                 (hit?.let { BiniLyrics.lyricsFor(it, get) }
                     ?: BiniLyrics.lyrics(cleanTitle, cleanArtist, durationMs, album, isrc, get))
                     ?.also { remember(videoId, it.isrc) }
                     ?.lines
-            LyricsSource.UNISON -> Unison.lyrics(title, artist, durationMs, album)
+            LyricsSource.UNISON -> Unison.lyrics(cleanTitle, cleanArtist, durationMs, album)
             LyricsSource.SIMP_MUSIC -> SimpMusicLyrics.lyrics(videoId, durationMs)
             LyricsSource.YOUTUBE_TRANSCRIPT -> YouTubeTranscriptLyrics.lyrics(videoId)
             LyricsSource.YOUTUBE_MUSIC -> YouTubeMusicLyrics.lyrics(videoId)
             LyricsSource.YOUTUBE_AUTO_CAPTIONS -> YouTubeTranscriptLyrics.autoCaptions(videoId)
-            LyricsSource.NETEASE -> DirectCatalogLyrics.netEase(title, artist, durationMs)
-            LyricsSource.QQ_MUSIC -> DirectCatalogLyrics.qqMusic(title, artist, durationMs)
-            LyricsSource.DEEZER -> DirectCatalogLyrics.deezer(title, artist, durationMs)
-            LyricsSource.LRCLIB -> LrcLib.lyrics(title, artist, durationMs, album)
-            LyricsSource.KUGOU -> KuGou.lyrics(title, artist, durationMs, album)
-            LyricsSource.MEGALOBIZ -> Megalobiz.lyrics(title, artist)
+            LyricsSource.NETEASE -> DirectCatalogLyrics.netEase(cleanTitle, cleanArtist, durationMs)
+            LyricsSource.QQ_MUSIC -> DirectCatalogLyrics.qqMusic(cleanTitle, cleanArtist, durationMs)
+            LyricsSource.DEEZER -> DirectCatalogLyrics.deezer(cleanTitle, cleanArtist, durationMs)
+            LyricsSource.LRCLIB -> LrcLib.lyrics(cleanTitle, cleanArtist, durationMs, album)
+            LyricsSource.KUGOU -> KuGou.lyrics(cleanTitle, cleanArtist, durationMs, album)
+            LyricsSource.MEGALOBIZ -> Megalobiz.lyrics(cleanTitle, cleanArtist)
             LyricsSource.GENIUS -> Genius.lyrics(cleanTitle, cleanArtist)
         }?.takeUnless(KuGou::isInstrumentalNotice)
+            ?.takeIf { exactVideoSource || LyricsMatcher.timestampsFitDuration(it, durationMs) }
     }
 
     /**

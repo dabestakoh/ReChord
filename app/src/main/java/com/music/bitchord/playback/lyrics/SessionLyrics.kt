@@ -6,6 +6,7 @@ import com.music.bitchord.data.lyrics.EmbeddedLyrics
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.lyrics.lyricsArtist
+import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.toSong
 import kotlinx.coroutines.CoroutineScope
@@ -58,7 +59,8 @@ internal class SessionLyrics(
             return
         }
 
-        val trackDurationMs = (player()?.duration ?: 0L).takeIf { it > 0 } ?: 0L
+        val trackDurationMs = (player()?.duration ?: 0L).takeIf { it > 0 }
+            ?: currentSong.durationText.durationMillis()
 
         serviceLyricsJob?.cancel()
         serviceLyricsJob = scope.launch(Dispatchers.IO) {
