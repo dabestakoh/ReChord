@@ -10,7 +10,6 @@
     <string name="up_next">Queue</string>
     <string name="queue_empty">Nothing up next</string>
     <string name="loading">Loading…</string>
-    <string name="playing_now">Now Playing</string>
     <string name="played">Played</string>
     <string name="controls">Controls</string>
     <string name="back_to_player">Back to player</string>

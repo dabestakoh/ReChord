@@ -166,8 +166,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     // AmbientLifecycleObserver: the always-on player.
     implementation("androidx.wear:wear:1.4.0")
-    // NowPlayingListener: our icon on the watch face, opening our player.
-    implementation("androidx.wear:wear-ongoing:1.1.0")
 
     // The watch as the speaker: a player reading from the phone, in a session
     // so it plays on with the screen off. Same Media3 as the phone app.
