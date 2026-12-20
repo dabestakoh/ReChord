@@ -116,9 +116,13 @@ fun NowPlayingScreen(
     // The crown was handed the song: longer to settle, and nothing sought until it turns.
     var crownScrub by remember { mutableStateOf(false) }
     var scrubMoved by remember { mutableStateOf(false) }
+    // Read through state: `::scrubBy` equals its older self, so the cover may hold on to the
+    // first one it was given, from before the phone knew how long the song is.
+    val latestDuration by rememberUpdatedState(np.durationMs)
+    val latestSeek by rememberUpdatedState(actions.seekTo)
     fun scrubBy(deltaMs: Long) {
         val from = scrubMs ?: return
-        scrubMs = (from + deltaMs).coerceIn(0L, np.durationMs.coerceAtLeast(0L))
+        scrubMs = (from + deltaMs).coerceIn(0L, latestDuration.coerceAtLeast(0L))
         scrubMoved = true
         scrubActivity++
     }
@@ -129,7 +133,7 @@ fun NowPlayingScreen(
         scrubMoved = false
     }
     fun commitScrub() {
-        if (scrubMoved) scrubMs?.let(actions.seekTo)
+        if (scrubMoved) scrubMs?.let(latestSeek)
         endScrub()
     }
     // Let go and left alone for a moment: that is the answer.
@@ -139,7 +143,6 @@ fun NowPlayingScreen(
         commitScrub()
     }
     // Swiped to another page before that moment was up: still the answer.
-    val latestSeek by rememberUpdatedState(actions.seekTo)
     DisposableEffect(Unit) { onDispose { if (scrubMoved) scrubMs?.let(latestSeek) } }
     // A new track makes the old target meaningless.
     LaunchedEffect(np.mediaId) { endScrub() }
