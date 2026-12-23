@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.ui.geometry.Size
+import com.music.bitchord.ui.player.layouts.vinyl.RecordGeometry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

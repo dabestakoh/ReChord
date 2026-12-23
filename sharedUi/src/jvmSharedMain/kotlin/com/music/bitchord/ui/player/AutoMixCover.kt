@@ -33,6 +33,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.AutoMixArtworkTuning
 import com.music.bitchord.playback.AutoMixVisualPhase
 import com.music.bitchord.playback.AutoMixVisualState
+import com.music.bitchord.ui.player.layouts.trimLayoutCaches
 
 /** Hold pixels and hold-over key without retaining a request's platform context. */
 internal class DecodedAutoMixCover(
@@ -76,7 +77,7 @@ fun trimSharedUiPlayerCaches() {
     CanvasStills.current = null
     CanvasStills.fresh = false
     AutoMixPreparedCover.clear()
-    trimTapeDeckCaches()
+    trimLayoutCaches()
 }
 
 internal fun coverOccurrence(song: Song, queue: List<Song>, index: Int): QueueEntryIdentity? {

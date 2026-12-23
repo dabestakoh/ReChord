@@ -20,6 +20,13 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
+import com.music.bitchord.ui.player.layouts.NowPlayingLayoutHost
+import com.music.bitchord.ui.player.layouts.common.LayoutPlayerArgs
+import com.music.bitchord.ui.player.layouts.common.openLayoutOnHold
+import com.music.bitchord.ui.player.layouts.common.swipeIdentity
+import com.music.bitchord.ui.player.layouts.layoutAccent
+import com.music.bitchord.ui.player.layouts.layoutAccentMs
+import com.music.bitchord.ui.player.layouts.poster.LocalPosterTitleTarget
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import androidx.compose.animation.core.AnimationVector1D
@@ -1686,14 +1693,8 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
         else -> PlayerAccentMemory.lastResolved
     }
     val trackAccent by animateColorAsState(
-        // The Tape Deck layout keeps the old song's ink until its reels have left.
-        targetValue = if (layoutPreview) accentTarget else if (layout == NowPlayingLayout.SPEAKER) {
-            // The Speaker layout keeps it until the screen in its centre comes back on.
-            speakerColorHold.ink(accentTarget, song.swipeIdentity)
-        } else {
-            TapeDeckReloadBackdrop.accent(accentTarget, song.swipeIdentity, layout == NowPlayingLayout.TAPE_DECK)
-        },
-        animationSpec = tween(if (layout == NowPlayingLayout.SPEAKER) SpeakerSwap.COLOR_MS else 240, easing = FastOutSlowInEasing),
+        targetValue = if (layoutPreview) accentTarget else layoutAccent(layout, accentTarget, song.swipeIdentity),
+        animationSpec = tween(layoutAccentMs(layout), easing = FastOutSlowInEasing),
         label = "trackArtworkAccent",
     )
     LaunchedEffect(accentTarget, artworkAnalysis.unavailable, resolvedAccent) {
@@ -3114,126 +3115,128 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
             }
         } else if (alternateLayout) {
             Box(Modifier.fillMaxSize().then(dockHost)) {
-                AlternateNowPlaying(
-                    layout = layout,
-                    song = song,
-                    previousSong = queue.getOrNull(queueIndex - 1).takeIf { queueIndex > 0 && hasPrevious },
-                    nextSong = queue.getOrNull(queueIndex + 1).takeIf { queueIndex >= 0 && hasNext },
-                    durationMs = durationMs,
-                    artwork = art.request.takeIf { remoteArt != null },
-                    artworkUrl = remoteArt,
-                    artPx = artPx,
-                    posterCanvas = canvas.takeIf { layout == NowPlayingLayout.POSTER && posterAnimatedArtwork && !reduceAnimation },
-                    isPlaying = isPlaying,
-                    isLoading = isLoading || audioVersionSwitching,
-                    liked = likeStatus == LikeStatus.LIKE,
-                    canLike = canLike,
-                    previousEnabled = !controlsLocked && (hasPrevious || pastRestartPoint),
-                    nextEnabled = !controlsLocked && hasNext,
-                    canSeek = durationMs > 0L && !controlsLocked,
-                    shown = shown,
-                    onScrub = onScrub,
-                    onScrubFinished = onScrubFinished,
-                    onScrubCanceled = scrub::cancel,
-                    onFavorite = onToggleLike,
-                    onPrevious = onPrevious,
-                    onSwipePrevious = onSwipePrevious,
-                    onPlayPause = onPlayPause,
-                    onNext = onNext,
-                    onMenu = onOpenMenu,
-                    onOpenPicker = openLayoutPicker,
-                    reduceAnimation = reduceAnimation,
-                    artworkBackdrop = accentTarget,
-                    recordPalette = resolvedAccent ?: Color.Unspecified,
-                    statusScrimAlpha = artworkStatusScrimAlpha,
-                    pane = when {
-                        lyricsOpen -> PlayerPane.Lyrics
-                        queueOpen -> PlayerPane.Queue
-                        else -> PlayerPane.Main
-                    },
-                    lyricsPane = { active -> embeddedLyrics(active) { lyricsScrolling = it } },
-                    queuePane = { active -> embeddedQueue(active) { queueScrolling = it } },
-                    deckVisible = !lyricPicker.picking &&
-                        (!lyricsOpen || lyricsControlsOpen) &&
-                        (!queueOpen || (queueControlsOpen && !queueSelection.active)),
-                    deckReveal = playerDeckReveal,
-                    controlsLocked = controlsLocked,
-                    onBlockedControl = onBlockedControl,
-                    panelGestures = playerPanelGestures,
-                    onArtworkBand = { bounds ->
-                        dismissBandTop = bounds.top
-                        dismissBandBottom = bounds.bottom
-                    },
-                    queuePreview = if (queueDragging) ({ queueSlide.floatValue }) else null,
-                    onDismissPane = { queueSelection.clear(); queueOpen = false; closeLyrics() },
-                    playbackOrigin = if (hideSongStatus) null else playbackOriginText(song, playedBy),
-                    onOpenPlaybackOrigin = openPlaybackOrigin,
-                    onOpenAlbum = onOpenAlbum,
-                    onOpenArtist = onOpenArtist,
-                    spinRecord = wantsPlayback,
-                    dock = dock,
-                    lyrics = {
-                        key(song.videoId) {
-                            if (layout == NowPlayingLayout.POSTER) {
-                                PosterLyricsSlot(
-                                    spotlightLines = lyricsTranslation.primaryLines
-                                        .takeIf { syncedLyricsEnabled }.orEmpty(),
-                                    spotlightSubLines = lyricsTranslation.subLines.takeIf { syncedLyricsEnabled },
-                                    subAlpha = if (lyricsTranslation.showingRomanization) 0.74f else 0.56f,
-                                    displayedLines = lyricsTranslation.displayedLyrics,
-                                    syncedLyricsEnabled = syncedLyricsEnabled,
-                                    hideLyricsPreview = hideLyricsPreview,
-                                    title = song.title,
-                                    trackKey = song.videoId,
-                                    playhead = lyricsPlayhead,
-                                    isPlaying = isPlaying && position.advancing,
-                                    lyricsUnavailable = lyricsUnavailable,
-                                    loadingText = lyricsLoadingText,
-                                    onOpenLyrics = openLyrics,
-                                    titleTargetCoords = LocalPosterTitleTarget.current,
-                                    landscape = sideways,
-                                )
-                            } else if (syncedLyricsEnabled && !hideLyricsPreview) {
-                                CurrentLyricStrip(
-                                    lines = lyricsTranslation.displayedLyrics,
-                                    trackKey = song.videoId,
-                                    playhead = lyricsPlayhead,
-                                    isPlaying = isPlaying && position.advancing,
-                                    lyricsUnavailable = lyricsUnavailable,
-                                    loadingText = lyricsLoadingText,
-                                    onClick = openLyrics,
-                                    verticalNudge = 0.dp,
+                NowPlayingLayoutHost(
+                    layout,
+                    LayoutPlayerArgs(
+                        song = song,
+                        previousSong = queue.getOrNull(queueIndex - 1).takeIf { queueIndex > 0 && hasPrevious },
+                        nextSong = queue.getOrNull(queueIndex + 1).takeIf { queueIndex >= 0 && hasNext },
+                        durationMs = durationMs,
+                        artwork = art.request.takeIf { remoteArt != null },
+                        artworkUrl = remoteArt,
+                        artPx = artPx,
+                        movingCover = canvas.takeIf { layout == NowPlayingLayout.POSTER && posterAnimatedArtwork && !reduceAnimation },
+                        isPlaying = isPlaying,
+                        isLoading = isLoading || audioVersionSwitching,
+                        liked = likeStatus == LikeStatus.LIKE,
+                        canLike = canLike,
+                        previousEnabled = !controlsLocked && (hasPrevious || pastRestartPoint),
+                        nextEnabled = !controlsLocked && hasNext,
+                        canSeek = durationMs > 0L && !controlsLocked,
+                        shown = shown,
+                        onScrub = onScrub,
+                        onScrubFinished = onScrubFinished,
+                        onScrubCanceled = scrub::cancel,
+                        onFavorite = onToggleLike,
+                        onPrevious = onPrevious,
+                        onSwipePrevious = onSwipePrevious,
+                        onPlayPause = onPlayPause,
+                        onNext = onNext,
+                        onMenu = onOpenMenu,
+                        onOpenPicker = openLayoutPicker,
+                        reduceAnimation = reduceAnimation,
+                        coverAccent = accentTarget,
+                        coverPalette = resolvedAccent ?: Color.Unspecified,
+                        statusScrimAlpha = artworkStatusScrimAlpha,
+                        pane = when {
+                            lyricsOpen -> PlayerPane.Lyrics
+                            queueOpen -> PlayerPane.Queue
+                            else -> PlayerPane.Main
+                        },
+                        lyricsPane = { active -> embeddedLyrics(active) { lyricsScrolling = it } },
+                        queuePane = { active -> embeddedQueue(active) { queueScrolling = it } },
+                        controlsVisible = !lyricPicker.picking &&
+                            (!lyricsOpen || lyricsControlsOpen) &&
+                            (!queueOpen || (queueControlsOpen && !queueSelection.active)),
+                        controlsReveal = playerDeckReveal,
+                        controlsLocked = controlsLocked,
+                        onBlockedControl = onBlockedControl,
+                        panelGestures = playerPanelGestures,
+                        onArtworkBand = { bounds ->
+                            dismissBandTop = bounds.top
+                            dismissBandBottom = bounds.bottom
+                        },
+                        queuePreview = if (queueDragging) ({ queueSlide.floatValue }) else null,
+                        onDismissPane = { queueSelection.clear(); queueOpen = false; closeLyrics() },
+                        playbackOrigin = if (hideSongStatus) null else playbackOriginText(song, playedBy),
+                        onOpenPlaybackOrigin = openPlaybackOrigin,
+                        onOpenAlbum = onOpenAlbum,
+                        onOpenArtist = onOpenArtist,
+                        playRequested = wantsPlayback,
+                        dock = dock,
+                        lyrics = {
+                            key(song.videoId) {
+                                if (layout == NowPlayingLayout.POSTER) {
+                                    PosterLyricsSlot(
+                                        spotlightLines = lyricsTranslation.primaryLines
+                                            .takeIf { syncedLyricsEnabled }.orEmpty(),
+                                        spotlightSubLines = lyricsTranslation.subLines.takeIf { syncedLyricsEnabled },
+                                        subAlpha = if (lyricsTranslation.showingRomanization) 0.74f else 0.56f,
+                                        displayedLines = lyricsTranslation.displayedLyrics,
+                                        syncedLyricsEnabled = syncedLyricsEnabled,
+                                        hideLyricsPreview = hideLyricsPreview,
+                                        title = song.title,
+                                        trackKey = song.videoId,
+                                        playhead = lyricsPlayhead,
+                                        isPlaying = isPlaying && position.advancing,
+                                        lyricsUnavailable = lyricsUnavailable,
+                                        loadingText = lyricsLoadingText,
+                                        onOpenLyrics = openLyrics,
+                                        titleTargetCoords = LocalPosterTitleTarget.current,
+                                        landscape = sideways,
+                                    )
+                                } else if (syncedLyricsEnabled && !hideLyricsPreview) {
+                                    CurrentLyricStrip(
+                                        lines = lyricsTranslation.displayedLyrics,
+                                        trackKey = song.videoId,
+                                        playhead = lyricsPlayhead,
+                                        isPlaying = isPlaying && position.advancing,
+                                        lyricsUnavailable = lyricsUnavailable,
+                                        loadingText = lyricsLoadingText,
+                                        onClick = openLyrics,
+                                        verticalNudge = 0.dp,
+                                    )
+                                }
+                            }
+                        },
+                        volume = if (hideVolumeBar) null else {
+                            { VolumeRow({ volume.level.value }, onVolumeChange, onVolumeChangeFinished) }
+                        },
+                        quality = { PlaybackQualityLabel(song = song, isLoading = isLoading, reserveSpace = true) },
+                        bestPart = { BestPartPill(song, position, null, onSeek, overlayOpen = { overlayOpen.value }) },
+                        actions = playerActions,
+                        landscape = sideways,
+                        onToggleRotate = onToggleRotate,
+                        videoAspect = videoAspectState.value,
+                        videoSquare = squareVideo,
+                        video = if (videoPresentation) {
+                            {
+                                InlineVideoSurfaceContent(
+                                    pictureId = pictureId,
+                                    videoMode = videoMode,
+                                    videoRendered = videoRendered,
+                                    fullVideoSearching = fullVideoSearching,
+                                    squareVideo = squareVideo,
+                                    videoStatus = videoStatus,
+                                    showCornerControls = true,
+                                    onRenderedChanged = { videoRendered = it },
+                                    onToggleFullscreen = enterFullscreen,
+                                    onOpenQuality = { showVideoQuality = true },
+                                    onToggleAspectRatio = toggleVideoAspect,
                                 )
                             }
-                        }
-                    },
-                    volume = if (hideVolumeBar) null else {
-                        { VolumeRow({ volume.level.value }, onVolumeChange, onVolumeChangeFinished) }
-                    },
-                    quality = { PlaybackQualityLabel(song = song, isLoading = isLoading, reserveSpace = true) },
-                    bestPart = { BestPartPill(song, position, null, onSeek, overlayOpen = { overlayOpen.value }) },
-                    actions = playerActions,
-                    landscape = sideways,
-                    onToggleRotate = onToggleRotate,
-                    videoAspect = videoAspectState.value,
-                    videoSquare = squareVideo,
-                    video = if (videoPresentation) {
-                        {
-                            InlineVideoSurfaceContent(
-                                pictureId = pictureId,
-                                videoMode = videoMode,
-                                videoRendered = videoRendered,
-                                fullVideoSearching = fullVideoSearching,
-                                squareVideo = squareVideo,
-                                videoStatus = videoStatus,
-                                showCornerControls = true,
-                                onRenderedChanged = { videoRendered = it },
-                                onToggleFullscreen = enterFullscreen,
-                                onOpenQuality = { showVideoQuality = true },
-                                onToggleAspectRatio = toggleVideoAspect,
-                            )
-                        }
-                    } else null,
+                        } else null,
+                    ),
                 )
             }
         } else if (landscape) {

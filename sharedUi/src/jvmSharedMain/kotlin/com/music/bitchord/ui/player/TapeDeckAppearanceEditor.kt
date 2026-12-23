@@ -48,6 +48,8 @@ import com.music.bitchord.data.settings.ReelCover
 import com.music.bitchord.data.settings.ReelFinish
 import com.music.bitchord.data.settings.TapeColor
 import com.music.bitchord.sharedui.resources.*
+import com.music.bitchord.ui.player.layouts.tapedeck.ReelFinishSwatch
+import com.music.bitchord.ui.player.layouts.tapedeck.TapeDeck
 import com.music.bitchord.ui.theme.rememberArtworkPlayerAnalysis
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -85,7 +87,7 @@ fun TapeDeckAppearanceEditor(
                 spin = !reduceAnimation, shown = { 0.36f }, seeking = { false },
                 modifier = Modifier.fillMaxSize().padding(10.dp), labelPlacement = null,
                 coastOnPause = false, coverAlpha = { 1f }, mountTopInset = 0, maxDiscBottom = null,
-                landscape = true, dropElevation = { 0f }, wholeTape = true, current = false,
+                landscape = true, dropElevation = { 0f }, current = false,
                 appearance = value, wholeOverride = true,
             )
         }

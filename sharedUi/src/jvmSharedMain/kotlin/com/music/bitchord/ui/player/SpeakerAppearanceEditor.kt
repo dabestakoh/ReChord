@@ -38,6 +38,8 @@ import com.music.bitchord.data.settings.SpeakerAppearance
 import com.music.bitchord.data.settings.SpeakerColorMode
 import com.music.bitchord.data.settings.SpeakerConeFinish
 import com.music.bitchord.sharedui.resources.*
+import com.music.bitchord.ui.player.layouts.speaker.SpeakerDriver
+import com.music.bitchord.ui.player.layouts.speaker.SpeakerFinishSwatch
 import com.music.bitchord.ui.theme.rememberArtworkPlayerAnalysis
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource

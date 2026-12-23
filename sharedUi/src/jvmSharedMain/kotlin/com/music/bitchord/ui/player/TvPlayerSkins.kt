@@ -28,6 +28,17 @@ import com.music.bitchord.data.settings.TapeDeckAppearance
 import com.music.bitchord.data.settings.VinylAppearance
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.player.layouts.common.LayoutArtwork
+import com.music.bitchord.ui.player.layouts.common.swipeIdentity
+import com.music.bitchord.ui.player.layouts.poster.PosterArtworkSideways
+import com.music.bitchord.ui.player.layouts.speaker.SpeakerDriver
+import com.music.bitchord.ui.player.layouts.speaker.SpeakerScrubber
+import com.music.bitchord.ui.player.layouts.speaker.speakerColorHold
+import com.music.bitchord.ui.player.layouts.tapedeck.TapeDeck
+import com.music.bitchord.ui.player.layouts.tapedeck.clipLandscapeReels
+import com.music.bitchord.ui.player.layouts.vinyl.VinylDisc
+import com.music.bitchord.ui.player.layouts.vinyl.VinylTonearm
+import com.music.bitchord.ui.player.layouts.vinyl.prebakeVinylWax
 import com.music.bitchord.ui.rememberIsForeground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -188,7 +199,6 @@ fun TvTapeDeckStage(
         maxDiscBottom = null,
         landscape = true,
         dropElevation = { if (readyForReload) 1f else 0f },
-        wholeTape = wholeReels,
         current = true,
         appearance = style,
         wholeOverride = wholeReels,
