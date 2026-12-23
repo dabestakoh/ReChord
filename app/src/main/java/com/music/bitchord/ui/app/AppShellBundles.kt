@@ -228,7 +228,9 @@ internal fun rememberAppChromeScrollBundle(
                 currentListState.firstVisibleItemScrollOffset > threshold
         }
     }
-    val replayEntryId = viewModel.navigator.entries.lastOrNull { it.route == AppRoute.Replay }?.id
+    val replayEntryId = viewModel.navigator.run {
+        entries.lastOrNull { it.route == AppRoute.Replay } ?: allEntries.lastOrNull { it.route == AppRoute.Replay }
+    }?.id
     val replayListState = remember(replayEntryId, shell.replayLandingPage) { LazyListState() }
     val replayScrolled by remember(replayListState) {
         derivedStateOf {
@@ -603,14 +605,14 @@ internal fun AppShellLifecycleEffects(
         if (currentFeed == MainViewModel.Feed.HOME) viewModel.onHomeShown()
         if (currentFeed == MainViewModel.Feed.LIBRARY) viewModel.onLibraryShown()
     }
+    // Pages under the other tabs count as open: they are come back to.
     LaunchedEffect(detailStack.map { it.browseId }) {
-        val open = detailStack.mapTo(HashSet()) { it.browseId }
-        open.add("local:all")
+        val open = viewModel.heldPageIds + "local:all"
         shell.detailListStates.keys.retainAll(open)
         shell.localFolderStates.keys.retainAll(open)
     }
-    val livePageKeys = navigator.entries.map { AppDestination.Route(it).key } +
-        detailStack.map { AppDestination.Release(it.browseId).key }
+    val livePageKeys = navigator.allEntries.map { AppDestination.Route(it).key } +
+        viewModel.heldPageIds.map { AppDestination.Release(it).key }
     LaunchedEffect(livePageKeys) {
         val gone = shell.pageKeysSeen.filter { it !in livePageKeys }
         gone.forEach(shell.pageStates::removeState)

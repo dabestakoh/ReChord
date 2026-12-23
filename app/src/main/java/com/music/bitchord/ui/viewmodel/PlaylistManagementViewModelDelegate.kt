@@ -18,6 +18,7 @@ import com.music.bitchord.data.playlist.dedupeSongsByVideoId
 import com.music.bitchord.data.playlist.playlistEntryKey
 import com.music.bitchord.data.model.hasYouTubeIdentity
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.navigation.ReleasePages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +36,7 @@ internal class PlaylistManagementViewModelDelegate(
     private val scope: CoroutineScope,
     private val signedIn: StateFlow<Boolean>,
     private val libraryState: MutableStateFlow<UiState<LibraryPage>>,
-    private val detailStack: MutableStateFlow<List<DetailPage>>,
+    private val releasePages: ReleasePages<DetailPage>,
     private val playlistsState: MutableStateFlow<List<UserPlaylist>>,
     private val playlistOwnedState: MutableStateFlow<Map<String, Boolean>>,
     private val playlistCacheListener: () -> String?,
@@ -45,7 +46,7 @@ internal class PlaylistManagementViewModelDelegate(
     private val syncPlaylistPresentation: (String, String?, String?, String?) -> Unit,
     private val editPlaylistShelf: ((List<ShelfItem>) -> List<ShelfItem>) -> Unit,
     private val showPlaylistEditFailure: () -> Unit,
-    private val onDetailStackShrunk: (Int) -> Unit,
+    private val closeDetailsFor: (String) -> Unit,
     private val applyLocalPlaylistAdds: suspend (String, List<Pair<Song, String?>>, Boolean) -> Unit,
 ) {
     /** Guards against a second lookup while the first is still out. */
@@ -170,8 +171,7 @@ internal class PlaylistManagementViewModelDelegate(
 
             if (isLiked) {
                 val cached = listener?.let { PlaylistSnapshotCache.read(app, it, playlist.browseId)?.songs }
-                val openSongs = detailStack.value
-                    .firstOrNull { it.browseId == playlist.browseId }
+                val openSongs = releasePages.first(playlist.browseId)
                     ?.let { (it.songs as? UiState.Success)?.data }
                 val fastSongs = cached ?: openSongs
                 if (fastSongs != null) {
@@ -268,7 +268,7 @@ internal class PlaylistManagementViewModelDelegate(
                             ) reordered else rows
                         }
                     }
-                    detailStack.value = detailStack.value.map { page ->
+                    releasePages.edit { page ->
                         val songsState = page.songs
                         if (page.browseId != normalizedBrowseId || songsState !is UiState.Success) {
                             page
@@ -326,7 +326,7 @@ internal class PlaylistManagementViewModelDelegate(
                 libraryState.value = UiState.Success(library.copy(likedSongs = updatedLiked))
             }
         }
-        detailStack.value = detailStack.value.map { page ->
+        releasePages.edit { page ->
             if (page.browseId != YtMusicRepository.LIKED_MUSIC || page.songs !is UiState.Success) {
                 page
             } else {
@@ -358,9 +358,8 @@ internal class PlaylistManagementViewModelDelegate(
                                 bid == normalizedBrowseId || bid == normalizedId
                             }
                         }
-                        detailStack.value = detailStack.value
-                            .filterNot { it.browseId == normalizedBrowseId || it.browseId == normalizedId }
-                        onDetailStackShrunk(detailStack.value.size)
+                        closeDetailsFor(normalizedBrowseId)
+                        closeDetailsFor(normalizedId)
                         markLibraryStale()
                         onDeleted()
                     },
@@ -398,7 +397,7 @@ internal class PlaylistManagementViewModelDelegate(
                                 bid == normalizedBrowseId || bid == playlistId
                             }
                         }
-                        detailStack.value = detailStack.value.map { page ->
+                        releasePages.edit { page ->
                             if (page.browseId != normalizedBrowseId && page.browseId != playlistId) {
                                 page
                             } else {
@@ -428,7 +427,7 @@ internal class PlaylistManagementViewModelDelegate(
         playlistsState.value.firstOrNull {
             PlaylistSnapshotCache.normalizeOnlineBrowseId(it.browseId) == normalized
         }?.let { return it }
-        val openPage = detailStack.value.firstOrNull {
+        val openPage = releasePages.all().firstOrNull {
             PlaylistSnapshotCache.normalizeOnlineBrowseId(it.browseId) == normalized
         }
         if (openPage != null) {
@@ -498,7 +497,7 @@ internal class PlaylistManagementViewModelDelegate(
     /**
      * Returns the subset of [playlists] (by [UserPlaylist.playlistId]) known to already
      * contain at least one track in [songs], checking both [PlaylistMembershipIndex] and
-     * any currently open playlist pages in [detailStack].
+     * any currently open playlist pages in [releasePages].
      */
     fun onlineDuplicatePlaylistIds(
         playlists: List<UserPlaylist>,
@@ -513,7 +512,7 @@ internal class PlaylistManagementViewModelDelegate(
         val hits = HashSet<String>()
         PlaylistMembershipIndex.onlinePlaylistsContainingAny(byBrowseId.keys, targetVideoIds)
             .forEach { browseId -> byBrowseId[browseId]?.let { hits.add(it.playlistId) } }
-        for (page in detailStack.value) {
+        for (page in releasePages.all()) {
             val playlist = byBrowseId[page.browseId] ?: continue
             if (playlist.playlistId in hits) continue
             val openSongs = (page.songs as? UiState.Success)?.data ?: continue
@@ -595,7 +594,7 @@ internal class PlaylistManagementViewModelDelegate(
             browseId
         }
         if (!libraryTogglesInFlight.add(normalizedBrowseId)) return
-        val openPage = detailStack.value.firstOrNull {
+        val openPage = releasePages.all().firstOrNull {
             it.browseId == browseId || it.browseId == normalizedBrowseId
         }
         val current = openPage?.library ?: run {
@@ -658,7 +657,7 @@ internal class PlaylistManagementViewModelDelegate(
     }
 
     private fun setSavedOnPage(browseId: String, saved: Boolean) {
-        detailStack.value = detailStack.value.map { page ->
+        releasePages.edit { page ->
             val library = page.library
             if (page.browseId != browseId || library == null) {
                 page
@@ -748,7 +747,7 @@ internal class PlaylistManagementViewModelDelegate(
     }
 
     suspend fun knownPlaylistSongs(browseId: String): List<Song> {
-        val open = (detailStack.value.firstOrNull { it.browseId == browseId }
+        val open = (releasePages.first(browseId)
             ?.songs as? UiState.Success)?.data.orEmpty()
         val listener = playlistCacheListener()
         val cached = listener?.let {

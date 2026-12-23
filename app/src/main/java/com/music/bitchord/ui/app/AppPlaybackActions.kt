@@ -67,6 +67,8 @@ import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.SearchSource
 import com.music.bitchord.ui.components.BrowseTarget
 import com.music.bitchord.ui.navigation.AppRoute
+import com.music.bitchord.ui.navigation.SearchTap
+import com.music.bitchord.ui.navigation.searchTapFor
 import com.music.bitchord.ui.player.MusicVideoEngine
 import com.music.bitchord.ui.player.QueueBulkAction
 import com.music.bitchord.ui.screens.SPOTIFY_BROWSE_ID
@@ -773,28 +775,38 @@ internal class AppPlaybackActions(
         false
     }
 
+    /**
+     * Each tab keeps what was opened over it for the next visit; the tab
+     * already on screen goes back to its own first page.
+     */
     fun onTabSelected(barIndex: Int) {
-        val tabId = visibleTabIds.getOrNull(barIndex)
-        if (tabId != null) {
-            viewModel.navigator.clear()
-            viewModel.closeMoodGenre()
-            shell.detailSearching = false
-            shell.selectedTab = tabId
-            if (tabId == TAB_SEARCH) {
+        val tabId = visibleTabIds.getOrNull(barIndex) ?: return
+        val again = tabId == shell.selectedTab
+        val wasAtRoot = tabAtRoot()
+        shell.detailSearching = false
+        shell.selectedTab = viewModel.navigator.switchTab(shell.selectedTab, tabId, fresh = again)
+        if (again) viewModel.closeMoodGenre()
+        if (tabId != TAB_SEARCH) return
+        when (searchTapFor(again, wasAtRoot, tabAtRoot(), viewModel.query.value.isBlank())) {
+            SearchTap.KEEP -> Unit
+            SearchTap.FOCUS -> shell.searchFocusRequested = true
+            SearchTap.CLEAR_AND_FOCUS -> {
                 viewModel.onQueryChange("")
                 shell.searchFocusRequested = true
             }
         }
     }
 
+    private fun tabAtRoot() = viewModel.navigator.entries.isEmpty() && viewModel.detailStack.value.isEmpty()
+
     fun goBack() {
         val defaultTab = if (localOnlyState.value) TAB_LOCAL else TAB_HOME
         val popped = if (route == AppRoute.Explore && detail == null && selectedMoodGenre != null) {
             viewModel.closeMoodGenre()
         } else {
-            viewModel.navigator.pop() || viewModel.closeMoodGenre()
+            viewModel.navigator.pop()
         }
-        if (!popped) shell.selectedTab = defaultTab
+        if (!popped) shell.selectedTab = viewModel.navigator.switchTab(shell.selectedTab, defaultTab)
     }
 }
 
@@ -892,8 +904,8 @@ internal fun AppExternalLinkEffect(
                         actions.playRadio(top, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
                     } else {
                         actions.dismissPlayer()
-                        viewModel.navigator.clear()
-                        shell.selectedTab = TAB_SEARCH
+                        shell.selectedTab =
+                            viewModel.navigator.switchTab(shell.selectedTab, TAB_SEARCH, fresh = true)
                         viewModel.searchFor(request.query)
                     }
                 }

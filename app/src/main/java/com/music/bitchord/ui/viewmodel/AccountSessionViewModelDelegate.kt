@@ -52,6 +52,7 @@ internal class AccountSessionViewModelDelegate(
     private val cancelLikedSync: () -> Unit,
     private val clearOwnershipInFlight: () -> Unit,
     private val resetFeedsForListenerChange: (clearExploreReleases: Boolean) -> Unit,
+    private val forgetTrails: () -> Unit,
     private val reloadFeedsAndLibraryForAccount: () -> Unit,
     private val loadHomeAfterSignOut: () -> Unit,
 ) {
@@ -484,6 +485,8 @@ internal class AccountSessionViewModelDelegate(
     }
 
     private fun reloadForAccount() {
+        // Pages under the other tabs were answers for whoever was listening before.
+        forgetTrails()
         scope.launch {
             Innertube.ensureSessionScope()
             reloadFeedsAndLibraryForAccount()
@@ -500,6 +503,7 @@ internal class AccountSessionViewModelDelegate(
         scope.launch { runCatching { com.music.bitchord.data.listentogether.ListenTogether.leaveParty() } }
         authStore.signOut()
         listenerCache.clear()
+        forgetTrails()
         Innertube.cookie = null
         StreamResolver.onSessionChanged()
         YtMusicRepository.clearVersionCaches()

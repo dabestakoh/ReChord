@@ -270,8 +270,8 @@ private fun YtMusicWebSessionOverlay(
                         if (accepted) {
                             shell.webSession = null
                             if (mode == WebSessionMode.SIGN_IN) {
-                                viewModel.navigator.clear()
-                                shell.selectedTab = TAB_LIBRARY
+                                shell.selectedTab =
+                                    viewModel.navigator.switchTab(shell.selectedTab, TAB_LIBRARY, fresh = true)
                             }
                         } else {
                             captureFailed = true

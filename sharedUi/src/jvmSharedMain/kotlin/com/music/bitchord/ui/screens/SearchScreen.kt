@@ -12,6 +12,8 @@ import androidx.compose.ui.unit.Dp
 import com.music.bitchord.sharedui.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,6 +25,7 @@ import com.music.bitchord.ui.components.PillSegmentedControl
 import com.music.bitchord.ui.components.longPressMenuClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -56,7 +59,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -81,6 +86,8 @@ import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.EntityType
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.ui.player.PlayerSettings
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.RowMoreButton
@@ -91,6 +98,13 @@ import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.songListSkeleton
 import java.util.Locale
+
+/** Another source to try the same words in, offered where this one has nothing to show. */
+@Immutable
+class SearchElsewhere(val label: String, val onClick: () -> Unit)
+
+/** From this width the source switcher and the filters share a row: such screens are short. */
+private val ONE_ROW_SELECTORS_WIDTH = 560.dp
 
 @Composable
 fun SearchScreen(
@@ -104,6 +118,7 @@ fun SearchScreen(
     loadingMore: Boolean,
     onLoadMore: () -> Unit,
     listState: LazyListState,
+    /** Above zero while the list is still to be taken to its top; [onScrollReset] says it was. */
     scrollResetTrigger: Int,
     focusRequested: Boolean,
     onFocusHandled: () -> Unit,
@@ -167,11 +182,14 @@ fun SearchScreen(
     /** Files on the device are a running order to play through, not a station seed. */
     onLibrarySongClick: (List<Song>, Int) -> Unit = onSongClick,
     /**
-     * The YouTube / Library switcher, full width at the head of the page. Up
-     * only while the field is empty: once something is typed the page is
-     * about the results, and the switcher would just push them down.
+     * The YouTube / Library / Addons switcher, at the head of the page. It
+     * stays with the results, so the same words can be tried in another
+     * source, and gives its room up only to the suggestions of a half-typed
+     * search.
      */
     sourceSwitcher: (@Composable () -> Unit)? = null,
+    onScrollReset: () -> Unit = {},
+    searchElsewhere: SearchElsewhere? = null,
 ) {
     val sourceResults = if (searchingAddons) addonResults else libraryResults
     val sourceKeys = remember(sourceResults) {
@@ -210,7 +228,10 @@ fun SearchScreen(
     // new request so choosing a recent search cannot inherit the history's
     // previous scroll position (or a previous result page's position).
     LaunchedEffect(scrollResetTrigger) {
-        if (scrollResetTrigger > 0) listState.scrollToItem(0)
+        if (scrollResetTrigger > 0) {
+            listState.scrollToItem(0)
+            onScrollReset()
+        }
     }
     // A non-empty suggestion list means the field is mid-edit — see
     // MainViewModel.suggestions. Nothing below it is worth showing while it is
@@ -255,31 +276,19 @@ fun SearchScreen(
                     modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 4.dp),
                 )
             }
-            if (sourceSwitcher != null) {
-                AnimatedVisibility(
-                    visible = query.isEmpty(),
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
-                ) {
-                    Box(Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 4.dp)) {
-                        sourceSwitcher()
-                    }
-                }
-            }
             // The filters only mean something once there is a result set to narrow;
             // they stay up for an empty or failed search too, or picking a filter
             // that finds nothing would take away the control needed to leave it.
             // They are YouTube's categories, so the Library source has none.
             // The same selector as the sources above it and a folder's tabs, so
             // the app has one look for "pick one of these".
-            if (results != null && !suggesting && !searchingLibrary && !searchingAddons) {
-                PillSegmentedControl(
-                    options = SearchFilter.entries.map { it.label },
-                    selectedIndex = filter.ordinal,
-                    onSelect = { onFilterChange(SearchFilter.entries[it]) },
-                    modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 6.dp),
-                )
-            }
+            SearchSelectors(
+                sourceSwitcher = sourceSwitcher,
+                showSwitcher = query.isEmpty() || !suggesting,
+                queryEmpty = query.isEmpty(),
+                filter = filter.takeIf { results != null && !suggesting && !searchingLibrary && !searchingAddons },
+                onFilterChange = onFilterChange,
+            )
         }
 
         LazyColumn(
@@ -304,6 +313,7 @@ fun SearchScreen(
                     onSongSwipe = onSongSwipe,
                     isBlocked = if (searchingAddons) isBlocked else { _ -> false },
                     onBlockedSongClick = onBlockedSongClick,
+                    searchElsewhere = searchElsewhere,
                 )
                 suggesting -> {
                     searchSuggestions(
@@ -345,7 +355,13 @@ fun SearchScreen(
                     )
                 }
                 results is UiState.Loading -> songListSkeleton(circular = filter == SearchFilter.ARTISTS)
-                results is UiState.Error -> item { MessageState(results.message) }
+                results is UiState.Error -> item {
+                    MessageState(
+                        results.message,
+                        actionLabel = searchElsewhere?.label,
+                        onAction = searchElsewhere?.onClick,
+                    )
+                }
                 results is UiState.Success -> {
                     val isCurrentRow = playingRowMatcher(tracks, currentSong)
                     if (filter == SearchFilter.ALL && topResult != null) {
@@ -429,6 +445,55 @@ fun SearchScreen(
     }
 }
 
+/** The source switcher and the filters: stacked, or side by side where there is the width for it. */
+@Composable
+private fun SearchSelectors(
+    sourceSwitcher: (@Composable () -> Unit)?,
+    showSwitcher: Boolean,
+    /** With nothing typed there are no filters to come, so the switcher can have the whole row. */
+    queryEmpty: Boolean,
+    /** The filter chosen, or null while there is no result set to narrow. */
+    filter: SearchFilter?,
+    onFilterChange: (SearchFilter) -> Unit,
+) {
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val switcher: @Composable () -> Unit = {
+        AnimatedVisibility(
+            visible = showSwitcher,
+            enter = if (reduceAnimation) EnterTransition.None else fadeIn() + expandVertically(),
+            exit = if (reduceAnimation) ExitTransition.None else fadeOut() + shrinkVertically(),
+        ) {
+            Box(Modifier.padding(bottom = 4.dp)) { sourceSwitcher?.invoke() }
+        }
+    }
+    val filters: @Composable (Modifier) -> Unit = { modifier ->
+        if (filter != null) {
+            PillSegmentedControl(
+                options = SearchFilter.entries.map { it.label },
+                selectedIndex = filter.ordinal,
+                onSelect = { onFilterChange(SearchFilter.entries[it]) },
+                modifier = modifier.padding(bottom = 6.dp),
+            )
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER)) {
+        if (sourceSwitcher != null && maxWidth >= ONE_ROW_SELECTORS_WIDTH) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f)) { switcher() }
+                filters(Modifier.weight(1f))
+                // Holds the filters' half, or the switcher would move under the
+                // finger each time a source without them is picked.
+                if (filter == null && !queryEmpty) Spacer(Modifier.weight(1f))
+            }
+        } else {
+            Column {
+                if (sourceSwitcher != null) switcher()
+                filters(Modifier)
+            }
+        }
+    }
+}
+
 private data class SearchSection(val title: String?, val rows: List<SearchResult>)
 
 /** The unfiltered page is useful only when its mixed result types are readable at a glance. */
@@ -464,6 +529,7 @@ private fun LazyListScope.librarySearchResults(
     onSongSwipe: (Song) -> Unit,
     isBlocked: (Song) -> Boolean,
     onBlockedSongClick: (Song) -> Unit,
+    searchElsewhere: SearchElsewhere?,
 ) {
     when (results) {
         null -> if (addons && query.isEmpty() && addonHistory.isNotEmpty()) {
@@ -474,7 +540,13 @@ private fun LazyListScope.librarySearchResults(
             )
         }
         UiState.Loading -> songListSkeleton(keyPrefix = "skeleton:search:library")
-        is UiState.Error -> item(key = "library:error") { MessageState(results.message) }
+        is UiState.Error -> item(key = "library:error") {
+            MessageState(
+                results.message,
+                actionLabel = searchElsewhere?.label,
+                onAction = searchElsewhere?.onClick,
+            )
+        }
         is UiState.Success -> if (results.data.isEmpty()) {
             item(key = "library:no-match") {
                 MessageState(
@@ -483,6 +555,8 @@ private fun LazyListScope.librarySearchResults(
                     } else {
                         stringResource(Res.string.search_library_no_results, query)
                     },
+                    actionLabel = searchElsewhere?.label,
+                    onAction = searchElsewhere?.onClick,
                 )
             }
         } else {

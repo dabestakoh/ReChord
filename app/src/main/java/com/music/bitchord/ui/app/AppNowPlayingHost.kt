@@ -747,26 +747,29 @@ private fun openPlaybackSourceFromPlayer(
     val navigator = viewModel.navigator
 
     actions.dismissPlayer()
-    navigator.clear()
+    // A link that leads to another tab leaves what is open on this one be.
+    val leavesTab = sourceType == PlaybackSourceType.HOME ||
+        sourceType == PlaybackSourceType.SEARCH ||
+        sourceType == PlaybackSourceType.EXPLORE && !localOnly ||
+        sourceType == PlaybackSourceType.BROWSE && sourceId == "local:all"
+    if (!leavesTab) navigator.clear()
 
     when (sourceType) {
         PlaybackSourceType.BROWSE -> {
             val id = sourceId ?: return
-            viewModel.closeMoodGenre()
             shell.detailSearching = false
             if (id == "local:all") {
-                shell.selectedTab = TAB_LOCAL
+                shell.selectedTab = navigator.switchTab(shell.selectedTab, TAB_LOCAL, fresh = true)
             } else {
                 viewModel.openDetail(id, sourceTitle)
             }
         }
         PlaybackSourceType.HOME -> {
-            viewModel.closeMoodGenre()
-            shell.selectedTab = if (localOnly) TAB_LOCAL else TAB_HOME
+            val home = if (localOnly) TAB_LOCAL else TAB_HOME
+            shell.selectedTab = navigator.switchTab(shell.selectedTab, home, fresh = true)
         }
         PlaybackSourceType.SEARCH -> {
-            viewModel.closeMoodGenre()
-            shell.selectedTab = TAB_SEARCH
+            shell.selectedTab = navigator.switchTab(shell.selectedTab, TAB_SEARCH, fresh = true)
         }
         PlaybackSourceType.HISTORY -> {
             navigator.push(AppRoute.History)
@@ -778,6 +781,9 @@ private fun openPlaybackSourceFromPlayer(
         }
         PlaybackSourceType.EXPLORE -> {
             if (!localOnly) {
+                // Explore is Home's page, and its open mood is Explore's.
+                shell.selectedTab = navigator.switchTab(shell.selectedTab, TAB_HOME, fresh = true)
+                viewModel.closeMoodGenre()
                 navigator.push(AppRoute.Explore)
                 viewModel.onExploreShown()
             }

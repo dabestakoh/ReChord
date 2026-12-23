@@ -1085,7 +1085,7 @@ private fun AppBrowseMenuBody(
                 AppSettings.addLocalMusicExcludedFolder(
                     LocalScanFolder(id = dirPath, isTreeUri = false, label = target.title, includeSubfolders = true),
                 )
-                if (detail?.browseId == target.browseId) viewModel.closeDetail()
+                target.browseId?.let(viewModel::closeDetailsFor)
                 shell.showQueueNotice(context.getString(R.string.local_folder_excluded, target.title))
             }
         },

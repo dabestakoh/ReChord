@@ -76,6 +76,14 @@ internal class SearchViewModelDelegate(
     private val _searchScrollReset = MutableStateFlow(0)
     val searchScrollReset: StateFlow<Int> = _searchScrollReset.asStateFlow()
 
+    /**
+     * The list has been taken to its top. Without this the request stands, and
+     * the page asks it of itself again every time it is come back to.
+     */
+    fun onSearchScrollReset() {
+        _searchScrollReset.value = 0
+    }
+
     /** True while a committed search is in flight — gates suggestion/media callbacks. */
     private var searchSubmitted = false
 
@@ -91,6 +99,9 @@ internal class SearchViewModelDelegate(
     private val _addonResults = MutableStateFlow<UiState<List<Song>>?>(null)
     val addonResults: StateFlow<UiState<List<Song>>?> = _addonResults.asStateFlow()
     private var addonSearchJob: Job? = null
+
+    /** The words [_addonResults] answers, so returning to the source need not ask again. */
+    private var addonResultsQuery: String? = null
 
     val addonSearchHistory: StateFlow<List<String>> = SearchHistory.addonRecent
 
@@ -270,6 +281,7 @@ internal class SearchViewModelDelegate(
             _results.value = null
             addonSearchJob?.cancel()
             _addonResults.value = null
+            addonResultsQuery = null
             _searchScrollReset.value += 1
             return
         }
@@ -297,6 +309,7 @@ internal class SearchViewModelDelegate(
 
     private fun runAddonSearch(q: String) {
         SearchHistory.recordAddonQuery(q)
+        addonResultsQuery = q
         addonSearchJob?.cancel()
         _searchScrollReset.value += 1
         val addons = SourceRegistry.active().filterIsInstance<AddonSource>()
@@ -331,8 +344,17 @@ internal class SearchViewModelDelegate(
         _searchScrollReset.value += 1
         when (source) {
             SearchSource.LIBRARY -> loadLibrarySongs()
-            SearchSource.YOUTUBE -> submitSearch()
-            SearchSource.ADDONS -> if (_query.value.isNotBlank()) submitSearch()
+            // From the cache when this has been searched before, and never as a
+            // submit: flipping back is not another search for the account's history.
+            SearchSource.YOUTUBE -> if (_query.value.isNotBlank()) {
+                searchSubmitted = true
+                runSearch()
+            }
+            SearchSource.ADDONS -> {
+                val answered = (_addonResults.value as? UiState.Success)?.data?.isNotEmpty() == true &&
+                    addonResultsQuery == _query.value.trim()
+                if (_query.value.isNotBlank() && !answered) submitSearch()
+            }
         }
     }
 
