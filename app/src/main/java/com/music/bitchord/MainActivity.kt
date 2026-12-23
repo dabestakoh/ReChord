@@ -199,6 +199,8 @@ import com.music.bitchord.ui.components.handleDacVolumeKey
 import com.music.bitchord.ui.components.VolumeHud
 import com.music.bitchord.ui.navigation.AppDestination
 import com.music.bitchord.ui.navigation.AppRoute
+import com.music.bitchord.ui.navigation.SearchTap
+import com.music.bitchord.ui.navigation.searchTapFor
 import com.music.bitchord.ui.screens.EqualizerPresetPage
 import com.music.bitchord.ui.screens.SettingsChoicePage
 import com.music.bitchord.ui.components.SpotifyImportAlert
@@ -405,6 +407,7 @@ import com.music.bitchord.ui.screens.HomeScreen
 import com.music.bitchord.ui.screens.LibraryGridPage
 import com.music.bitchord.ui.screens.LibraryScreen
 import com.music.bitchord.ui.screens.MoodGenrePlaylistsScreen
+import com.music.bitchord.ui.screens.SearchElsewhere
 import com.music.bitchord.ui.screens.SearchScreen
 import com.music.bitchord.data.settings.SongSort
 import com.music.bitchord.ui.onboarding.OnboardingScreen
@@ -998,7 +1001,10 @@ private fun BitChordApp(
     val results by viewModel.results.collectAsStateWithLifecycle()
     val exploreState by viewModel.explore.collectAsStateWithLifecycle()
     val exploreReleases by viewModel.exploreReleases.collectAsStateWithLifecycle()
-    val selectedMoodGenre by viewModel.selectedMoodGenre.collectAsStateWithLifecycle()
+    // Drawn by Explore in its own place, so it is only on screen while Explore
+    // is open here, and not while that page waits under another tab.
+    val selectedMoodGenre = viewModel.selectedMoodGenre.collectAsStateWithLifecycle().value
+        .takeIf { AppRoute.Explore in navigator }
     val moodGenreShelves by viewModel.moodGenreShelves.collectAsStateWithLifecycle()
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
@@ -1402,7 +1408,8 @@ private fun BitChordApp(
     // page. Rebuilt per opening so reopening starts at the top, but kept while
     // that opening is on the stack, so back from a page opened off it returns
     // to where it was.
-    val replayEntryId = navigator.entries.lastOrNull { it.route == AppRoute.Replay }?.id
+    val replayEntryId = (navigator.entries.lastOrNull { it.route == AppRoute.Replay }
+        ?: navigator.allEntries.lastOrNull { it.route == AppRoute.Replay })?.id
     val replayListState = remember(replayEntryId, replayLandingPage) { LazyListState() }
     val replayScrolled by remember(replayListState) {
         derivedStateOf {
@@ -1424,19 +1431,19 @@ private fun BitChordApp(
     } ?: remember { LazyListState() }
     // A device folder's tab and selection, kept the same way and for the same
     // reason: an album opened from the folder replaces its page until Back.
+    // Pages under the other tabs count as open: they are come back to.
     LaunchedEffect(detailStack.map { it.browseId }) {
-        val open = detailStack.mapTo(HashSet()) { it.browseId }
-        open.add("local:all")
+        val open = viewModel.heldPageIds + "local:all"
         detailListStates.keys.retainAll(open)
         localFolderStates.keys.retainAll(open)
     }
     // Each pushed page's saved state (see the page switcher below), held while
-    // the page is on the stack and dropped as it leaves it, so the next visit
-    // to the same route starts fresh.
+    // the page is on any tab's stack and dropped as it leaves it, so the next
+    // visit to the same route starts fresh.
     val pageStates = rememberSaveableStateHolder()
     val pageKeysSeen = remember { mutableSetOf<String>() }
-    val livePageKeys = navigator.entries.map { AppDestination.Route(it).key } +
-        detailStack.map { AppDestination.Release(it.browseId).key }
+    val livePageKeys = navigator.allEntries.map { AppDestination.Route(it).key } +
+        viewModel.heldPageIds.map { AppDestination.Release(it).key }
     LaunchedEffect(livePageKeys) {
         val gone = pageKeysSeen.filter { it !in livePageKeys }
         gone.forEach(pageStates::removeState)
@@ -2147,8 +2154,7 @@ private fun BitChordApp(
                         // found nothing to start — and the results are a better
                         // answer to a spoken request than silence is.
                         dismissPlayer()
-                        navigator.clear()
-                        selectedTab = TAB_SEARCH
+                        selectedTab = navigator.switchTab(selectedTab, TAB_SEARCH, fresh = true)
                         viewModel.searchFor(request.query)
                     }
                 }
@@ -2845,28 +2851,31 @@ private fun BitChordApp(
                 val sourceId = displayedSong.playbackSourceId
 
                 // A context link is navigation, not another page stacked over
-                // Now Playing. Clear the current route before restoring it.
+                // Now Playing. Clear the current route before restoring it —
+                // unless the link leads to another tab, which leaves this one be.
                 dismissPlayer()
-                navigator.clear()
+                val leavesTab = sourceType == PlaybackSourceType.HOME ||
+                    sourceType == PlaybackSourceType.SEARCH ||
+                    sourceType == PlaybackSourceType.EXPLORE && !localOnly ||
+                    sourceType == PlaybackSourceType.BROWSE && sourceId == "local:all"
+                if (!leavesTab) navigator.clear()
 
                 when (sourceType) {
                     PlaybackSourceType.BROWSE -> {
                         val id = sourceId ?: return@openSource
-                        viewModel.closeMoodGenre()
                         detailSearching = false
                         if (id == "local:all") {
-                            selectedTab = TAB_LOCAL
+                            selectedTab = navigator.switchTab(selectedTab, TAB_LOCAL, fresh = true)
                         } else {
                             viewModel.openDetail(id, sourceTitle)
                         }
                     }
                     PlaybackSourceType.HOME -> {
-                        viewModel.closeMoodGenre()
-                        selectedTab = if (localOnly) TAB_LOCAL else TAB_HOME
+                        val home = if (localOnly) TAB_LOCAL else TAB_HOME
+                        selectedTab = navigator.switchTab(selectedTab, home, fresh = true)
                     }
                     PlaybackSourceType.SEARCH -> {
-                        viewModel.closeMoodGenre()
-                        selectedTab = TAB_SEARCH
+                        selectedTab = navigator.switchTab(selectedTab, TAB_SEARCH, fresh = true)
                     }
                     PlaybackSourceType.HISTORY -> {
                         navigator.push(AppRoute.History)
@@ -2878,6 +2887,9 @@ private fun BitChordApp(
                     }
                     PlaybackSourceType.EXPLORE -> {
                         if (!localOnly) {
+                            // Explore is Home's page, and its open mood is Explore's.
+                            selectedTab = navigator.switchTab(selectedTab, TAB_HOME, fresh = true)
+                            viewModel.closeMoodGenre()
                             navigator.push(AppRoute.Explore)
                             viewModel.onExploreShown()
                         }
@@ -2917,8 +2929,8 @@ private fun BitChordApp(
     }
 
     // One step back, from anywhere: the page on top of the stack, then a mood
-    // or genre opened inside Explore, then any tab but Home back to Home. Only
-    // Home itself hands back to the system, which is what actually closes or
+    // or genre opened inside Explore, then any tab but Home back to Home as it
+    // was left. Only Home itself hands back to the system, which is what closes or
     // minimizes the app. The gesture and the bar's back button both come here,
     // so they can never disagree about what is on top.
     val defaultTab = if (localOnly) TAB_LOCAL else TAB_HOME
@@ -2928,9 +2940,9 @@ private fun BitChordApp(
         val popped = if (route == AppRoute.Explore && detail == null && selectedMoodGenre != null) {
             viewModel.closeMoodGenre()
         } else {
-            navigator.pop() || viewModel.closeMoodGenre()
+            navigator.pop()
         }
-        if (!popped) selectedTab = defaultTab
+        if (!popped) selectedTab = navigator.switchTab(selectedTab, defaultTab)
     }
 
     Box(
@@ -3093,7 +3105,9 @@ private fun BitChordApp(
                                 contentPadding = listPadding,
                             )
                         } else if (pageRoute == AppRoute.Explore) {
-                            selectedMoodGenre?.let { category ->
+                            // Straight from the view model: this page is still drawn
+                            // while it fades out, when it is no longer on the stack.
+                            viewModel.selectedMoodGenre.collectAsStateWithLifecycle().value?.let { category ->
                                 MoodGenrePlaylistsScreen(
                                     title = category.title,
                                     state = moodGenreShelves,
@@ -3645,6 +3659,7 @@ private fun BitChordApp(
                                 onLoadMore = viewModel::loadMoreSearchResults,
                                 listState = searchListState,
                                 scrollResetTrigger = searchScrollReset,
+                                onScrollReset = viewModel::onSearchScrollReset,
                                 focusRequested = searchFocusRequested,
                                 onFocusHandled = { searchFocusRequested = false },
                                 // Search hits are alternatives to each other, not a running
@@ -3784,6 +3799,7 @@ private fun BitChordApp(
                                         )
                                     }
                                 },
+                                searchElsewhere = searchElsewhere(localOnly, searchSource, onSearchSourceChange),
                                 searchingLibrary = localOnly || searchSource == SearchSource.LIBRARY,
                                 libraryResults = libraryResults,
                                 searchingAddons = !localOnly && searchSource == SearchSource.ADDONS,
@@ -4317,22 +4333,13 @@ private fun BitChordApp(
                 )
 
                 // One tab handler, whichever bar is drawing it.
-                // A tab is a fresh start: everything pushed over the old one —
-                // routes and release pages alike — goes with it.
+                // Each tab keeps what was opened over it for the next visit;
+                // the tab already on screen goes back to its own first page.
                 val onTabSelected: (Int) -> Unit = { barIndex ->
                     val tabId = visibleTabIds.getOrNull(barIndex)
                     if (tabId != null) {
-                        navigator.clear()
-                        viewModel.closeMoodGenre()
                         detailSearching = false
-                        selectedTab = tabId
-
-                        // Every search tab tap resets the field, focuses it, and opens
-                        // the keyboard through SearchScreen's focus request.
-                        if (tabId == TAB_SEARCH) {
-                            viewModel.onQueryChange("")
-                            searchFocusRequested = true
-                        }
+                        selectedTab = viewModel.tapTab(selectedTab, tabId) { searchFocusRequested = true }
                     }
                 }
 
@@ -5734,7 +5741,7 @@ private fun BitChordApp(
                                 includeSubfolders = true,
                             ),
                         )
-                        if (detail?.browseId == target.browseId) viewModel.closeDetail()
+                        target.browseId?.let(viewModel::removePages)
                         showQueueNotice(context.getString(R.string.local_folder_excluded, target.title))
                     }
                 },
@@ -5747,13 +5754,13 @@ private fun BitChordApp(
                     {
                         browseActions = null
                         // Its page has nothing left to show; take it away too.
-                        if (detail?.browseId == p.browseId) viewModel.closeDetail()
+                        viewModel.removePages(p.browseId)
                         OfflinePlaylists.delete(p.browseId)
                     }
                 } ?: importEditable?.let { p ->
                     {
                         browseActions = null
-                        if (detail?.browseId == p.browseId) viewModel.closeDetail()
+                        viewModel.removePages(p.browseId)
                         com.music.bitchord.data.spotify.LocalPlaylistStore.deletePlaylist(p.browseId)
                     }
                 },
@@ -5942,8 +5949,8 @@ private fun BitChordApp(
                                 if (accepted) {
                                     webSession = null
                                     if (mode == WebSessionMode.SIGN_IN) {
-                                        navigator.clear()
-                                        selectedTab = TAB_LIBRARY
+                                        selectedTab =
+                                            viewModel.navigator.switchTab(selectedTab, TAB_LIBRARY, fresh = true)
                                     }
                                 } else {
                                     captureFailed = true
@@ -7433,6 +7440,39 @@ private const val TAB_HOME = 0
 private const val TAB_LIBRARY = 1
 private const val TAB_LOCAL = 2
 private const val TAB_SEARCH = 3
+
+/** A tab tapped in the bar while [selected] is on screen; returns the tab to show. */
+private fun MainViewModel.tapTab(selected: Int, tapped: Int, focusSearch: () -> Unit): Int {
+    fun atRoot() = navigator.entries.isEmpty() && detailStack.value.isEmpty()
+    val again = tapped == selected
+    val wasAtRoot = atRoot()
+    navigator.switchTab(selected, tapped, fresh = again)
+    if (again) closeMoodGenre()
+    if (tapped == TAB_SEARCH) {
+        when (searchTapFor(again, wasAtRoot, atRoot(), query.value.isBlank())) {
+            SearchTap.KEEP -> Unit
+            SearchTap.FOCUS -> focusSearch()
+            SearchTap.CLEAR_AND_FOCUS -> {
+                onQueryChange("")
+                focusSearch()
+            }
+        }
+    }
+    return tapped
+}
+
+/** Where a search that found nothing here can be tried instead; nowhere in Local only. */
+@Composable
+private fun searchElsewhere(
+    localOnly: Boolean,
+    source: SearchSource,
+    onSourceChange: (SearchSource) -> Unit,
+): SearchElsewhere? {
+    if (localOnly) return null
+    val other = if (source == SearchSource.YOUTUBE) SearchSource.LIBRARY else SearchSource.YOUTUBE
+    val name = stringResource(if (other == SearchSource.LIBRARY) R.string.library else R.string.search_source_youtube)
+    return SearchElsewhere(stringResource(R.string.search_in_source, name)) { onSourceChange(other) }
+}
 
 private fun buildBottomTabs(
     localOnly: Boolean,

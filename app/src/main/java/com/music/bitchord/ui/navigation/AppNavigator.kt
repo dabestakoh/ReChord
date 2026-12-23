@@ -2,6 +2,7 @@ package com.music.bitchord.ui.navigation
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.ui.screens.SettingsCategory
 import com.music.bitchord.ui.screens.SettingsChoiceKind
@@ -83,14 +84,33 @@ data class RouteEntry(val id: Long, val route: AppRoute, val detailDepth: Int)
  * Release pages stay on the view model's stack and are interleaved by depth
  * rather than copied in here, because that stack is also their data — pages
  * fill in, reload and are removed in place there.
+ *
+ * The order is per tab. Only the tab on screen has its trail on the stack;
+ * [switchTab] sets it aside with its release pages (see [ReleasePages]) and
+ * puts back the one the other tab was left with.
  */
 @Stable
 class AppNavigator(
     private val detailDepth: () -> Int,
     private val popDetail: () -> Boolean,
     private val clearDetails: () -> Unit,
+    /** Sets the lowest `keep` release pages aside under a tab; none stay open. */
+    private val parkDetails: (tab: Int, keep: Int) -> Unit = { _, _ -> clearDetails() },
+    /** Opens the release pages set aside under a tab, in place of any open. */
+    private val restoreDetails: (tab: Int) -> Unit = {},
+    /** Forgets the release pages set aside under a tab, or under all of them for null. */
+    private val dropParkedDetails: (tab: Int?) -> Unit = {},
 ) {
     private val stack = mutableStateListOf<RouteEntry>()
+
+    /** The routes of every tab that is not on screen, by tab. */
+    private val parked = mutableStateMapOf<Int, List<RouteEntry>>()
+
+    /**
+     * Whether what is open was opened for a listener or a mode since left. It
+     * stays up until it is walked away from, but is not worth coming back to.
+     */
+    private var outdated = false
 
     // Seeded from the clock rather than zero: page state is saved under these
     // ids, and that survives process death while this navigator does not, so a
@@ -99,6 +119,9 @@ class AppNavigator(
 
     /** Every route on the stack, bottom first. */
     val entries: List<RouteEntry> get() = stack
+
+    /** [entries], and after them every route parked under another tab. */
+    val allEntries: List<RouteEntry> get() = stack + parked.values.flatten()
 
     /** The route on screen, or null when a release page or the tab itself is. */
     fun visibleEntry(depth: Int = detailDepth()): RouteEntry? =
@@ -132,16 +155,64 @@ class AppNavigator(
      */
     fun pop(): Boolean {
         val top = stack.lastOrNull()
-        if (detailDepth() > (top?.detailDepth ?: 0)) return popDetail()
-        if (top == null) return false
-        stack.removeAt(stack.lastIndex)
-        return true
+        val popped = when {
+            detailDepth() > (top?.detailDepth ?: 0) -> popDetail()
+            top == null -> false
+            else -> {
+                stack.removeAt(stack.lastIndex)
+                true
+            }
+        }
+        if (stack.isEmpty() && detailDepth() == 0) outdated = false
+        return popped
     }
 
     /** Back to the bare tab: every route and every release page closed. */
     fun clear() {
         stack.clear()
         clearDetails()
+        outdated = false
+    }
+
+    /**
+     * Leaves the tab [from] for [to] and returns [to]. [to] comes back as it
+     * was left, or bare when [fresh]; [fresh] on the tab already on screen
+     * takes it back to its own first page.
+     *
+     * Settings and Downloads are about the app rather than the tab they were
+     * opened over, so they and whatever was opened from them are closed on the
+     * way out: a tab is never come back to with Settings covering it.
+     */
+    fun switchTab(from: Int, to: Int, fresh: Boolean = false): Int {
+        if (from == to) {
+            if (fresh) clear()
+            return to
+        }
+        if (outdated) clear()
+        val cut = stack.indexOfFirst { it.route == AppRoute.Settings || it.route == AppRoute.Downloads }
+        val left = if (cut < 0) stack.toList() else stack.take(cut)
+        val keep = if (cut < 0) detailDepth() else stack[cut].detailDepth
+        val arriving = parked.remove(to).orEmpty()
+        stack.clear()
+        parkDetails(from, keep)
+        parked[from] = left
+        if (fresh) {
+            dropParkedDetails(to)
+        } else {
+            restoreDetails(to)
+            stack += arriving
+        }
+        return to
+    }
+
+    /**
+     * Who is listening, or to what, has changed: forgets what every other tab
+     * was left on, and this one too once it is left.
+     */
+    fun forgetTrails() {
+        parked.clear()
+        dropParkedDetails(null)
+        outdated = stack.isNotEmpty() || detailDepth() > 0
     }
 
     /** Clears everything, then opens [routes] from the bare tab. */
@@ -162,6 +233,35 @@ class AppNavigator(
             if (entry.detailDepth > depth) stack[i] = entry.copy(detailDepth = depth)
         }
     }
+
+    /**
+     * One release page was taken out from anywhere in a trail — [tab]'s, or the
+     * one on screen for null. Every route opened over it now has one fewer
+     * page under it; unlike [onDetailStackShrunk] this says which routes those
+     * are, so a page opened over one of them stays on top.
+     */
+    fun onPageRemoved(tab: Int?, index: Int) {
+        fun RouteEntry.lowered() = if (detailDepth > index) copy(detailDepth = detailDepth - 1) else this
+        if (tab == null) {
+            for (i in stack.indices) stack[i] = stack[i].lowered()
+        } else {
+            parked[tab]?.let { trail -> parked[tab] = trail.map { it.lowered() } }
+        }
+    }
+}
+
+/** What a tap on the Search tab does to its field. */
+enum class SearchTap { KEEP, FOCUS, CLEAR_AND_FOCUS }
+
+/**
+ * Coming back to Search finds it as it was left, with the keyboard up only
+ * when there is nothing there to read. Tapping it [again] first closes what is
+ * open over the results, and then, on the results, starts a new search.
+ */
+fun searchTapFor(again: Boolean, wasAtRoot: Boolean, landsAtRoot: Boolean, queryBlank: Boolean): SearchTap = when {
+    again && wasAtRoot -> SearchTap.CLEAR_AND_FOCUS
+    !again && landsAtRoot && queryBlank -> SearchTap.FOCUS
+    else -> SearchTap.KEEP
 }
 
 /** What fills the page area: the key the page switcher animates between. */
