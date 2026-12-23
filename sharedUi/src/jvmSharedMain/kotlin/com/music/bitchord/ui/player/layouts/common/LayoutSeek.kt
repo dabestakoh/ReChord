@@ -41,7 +41,7 @@ internal fun Modifier.artworkSeekControls(
     return semantics {
         val fraction = shown().coerceIn(0f, 1f)
         progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-        stateDescription = "\${formatTime((fraction * durationMs).toLong())} / \${formatTime(durationMs)}"
+        stateDescription = "${formatTime((fraction * durationMs).toLong())} / ${formatTime(durationMs)}"
         setProgress(action = ::seek)
     }.onKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
