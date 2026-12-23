@@ -695,7 +695,10 @@ class CrossfadeController(
             return AutoMixVisualTrack(
                 QueueEntryIdentity(item.mediaId, entryId, ordinal),
                 index,
-                item.mediaMetadata.artworkUri?.toString(),
+                ArtworkContentProvider.resolveOriginal(
+                    item.mediaMetadata.artworkUri,
+                    item.mediaMetadata.extras?.getString(EXTRA_ORIGINAL_ARTWORK_URI),
+                ),
             )
         }
         val from = trackAt(out.currentMediaItemIndex) ?: return
@@ -1900,12 +1903,47 @@ class CrossfadeController(
      * item removed or moved — changes what the incoming track *is*, and
      * [listener] has already bailed the transition for it.
      */
+    /**
+     * Notifies the controller of a timeline edit on the outgoing queue while a transition may be
+     * arming or fading. Edits touching any index up to and including the armed incoming track
+     * invalidate what is about to play (e.g., Play Next or removing/moving the incoming track),
+     * so we bail cleanly; edits strictly behind the incoming track are carried across at handoff
+     * by [reconcileQueue].
+     */
+    fun onQueueMutated(firstAffectedIndex: Int) {
+        if (phase == Phase.IDLE || handedOff) return
+        val incomingIndex = incoming?.currentMediaItemIndex
+            ?.takeIf { it >= 0 }
+            ?: (outgoingItemIndex + 1)
+        if (firstAffectedIndex <= incomingIndex) {
+            Log.d(TAG, "queue mutated at $firstAffectedIndex (<= incoming $incomingIndex); bailing transition")
+            bail()
+        }
+    }
+
     private fun reconcileQueue(out: ExoPlayer, into: ExoPlayer) {
-        val appended = (queuedItemCount until out.mediaItemCount).map { out.getMediaItemAt(it) }
-        if (appended.isEmpty()) return
-        into.addMediaItems(appended)
+        val intoCurrent = into.currentMediaItemIndex
+        val tailStart = intoCurrent + 1
+        val outCurrentAtInto = if (intoCurrent in 0 until out.mediaItemCount) out.getMediaItemAt(intoCurrent) else null
+        val intoCurrentItem = into.currentMediaItem
+        val alignedAtCurrent = outCurrentAtInto != null &&
+            intoCurrentItem != null &&
+            outCurrentAtInto.mediaId == intoCurrentItem.mediaId &&
+            outCurrentAtInto.queueEntryId == intoCurrentItem.queueEntryId
+        if (!alignedAtCurrent) {
+            val appended = (queuedItemCount until out.mediaItemCount).map { out.getMediaItemAt(it) }
+            if (appended.isNotEmpty()) {
+                into.addMediaItems(appended)
+                Log.d(TAG, "reconciled ${appended.size} appended item(s) onto the incoming player")
+            }
+            queuedItemCount = out.mediaItemCount
+            return
+        }
+        val desiredTail = (tailStart until out.mediaItemCount).map { out.getMediaItemAt(it) }
+        if (QueueShuffle.replaceChanged(into, tailStart, into.mediaItemCount, desiredTail)) {
+            Log.d(TAG, "reconciled tail (${desiredTail.size} item(s)) onto the incoming player")
+        }
         queuedItemCount = out.mediaItemCount
-        Log.d(TAG, "reconciled ${appended.size} appended item(s) onto the incoming player")
     }
 
     private fun effectiveFadeSpan(player: ExoPlayer): Long {
@@ -2311,7 +2349,10 @@ class CrossfadeController(
         fun deck(item: MediaItem, analysis: TrackAnalysis, durationMs: Long, analysing: Boolean, from: Double, to: Double) = MixDeck(
             title = item.mediaMetadata.title?.toString().orEmpty(),
             artist = item.mediaMetadata.artist?.toString().orEmpty(),
-            artworkUrl = item.mediaMetadata.artworkUri?.toString(),
+            artworkUrl = ArtworkContentProvider.resolveOriginal(
+                item.mediaMetadata.artworkUri,
+                item.mediaMetadata.extras?.getString(EXTRA_ORIGINAL_ARTWORK_URI),
+            ),
             bpm = if (analysis.isUsable) analysis.bpm else 0.0,
             key = if (analysis.isUsable) analysis.key else "",
             durationMs = durationMs.takeIf { it > 0L } ?: (analysis.duration * 1000).roundToLong(),
@@ -2396,7 +2437,10 @@ class CrossfadeController(
         fun deck(item: MediaItem, player: ExoPlayer, analysis: TrackAnalysis, from: Double, to: Double) = MixDeck(
             title = item.mediaMetadata.title?.toString().orEmpty(),
             artist = item.mediaMetadata.artist?.toString().orEmpty(),
-            artworkUrl = item.mediaMetadata.artworkUri?.toString(),
+            artworkUrl = ArtworkContentProvider.resolveOriginal(
+                item.mediaMetadata.artworkUri,
+                item.mediaMetadata.extras?.getString(EXTRA_ORIGINAL_ARTWORK_URI),
+            ),
             bpm = analysis.bpm,
             key = analysis.key,
             durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }

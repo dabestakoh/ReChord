@@ -436,19 +436,63 @@ suspend fun MediaController.removeQueueItemWithUndo(index: Int, song: Song): Boo
         ),
     )
 
-suspend fun MediaController.removeQueueEntriesWithUndo(entries: List<QueueEntryIdentity>): Boolean {
+suspend fun MediaController.removeQueueEntriesWithUndo(
+    entries: List<QueueEntryIdentity>,
+    recordUndo: Boolean = true,
+): Boolean {
     if (entries.isEmpty()) return false
     val args = Bundle().apply {
         putStringArrayList(EXTRA_QUEUE_BULK_MEDIA_IDS, ArrayList(entries.map { it.mediaId }))
         putStringArrayList(EXTRA_QUEUE_BULK_ENTRY_IDS, ArrayList(entries.map { it.queueEntryId.orEmpty() }))
         putBooleanArray(EXTRA_QUEUE_BULK_ENTRY_ID_PRESENT, entries.map { it.queueEntryId != null }.toBooleanArray())
         putIntArray(EXTRA_QUEUE_BULK_OCCURRENCES, entries.map { it.occurrence }.toIntArray())
+        if (!recordUndo) putBoolean(EXTRA_QUEUE_NO_UNDO, true)
     }
     return acknowledgedQueueEdit(ACTION_QUEUE_REMOVE_ENTRIES_WITH_UNDO, args)
 }
 
-suspend fun MediaController.clearUserQueueWithUndo(): Boolean =
-    acknowledgedQueueEdit(ACTION_QUEUE_CLEAR_WITH_UNDO, Bundle.EMPTY)
+suspend fun MediaController.clearUserQueueWithUndo(tier: QueueTier? = null): Boolean =
+    acknowledgedQueueEdit(
+        ACTION_QUEUE_CLEAR_WITH_UNDO,
+        if (tier != null) bundleOf(EXTRA_QUEUE_CLEAR_TIER to tier.name) else Bundle.EMPTY,
+    )
+
+suspend fun MediaController.moveQueueItemSynchronized(from: Int, to: Int): Boolean =
+    acknowledgedQueueEdit(
+        ACTION_QUEUE_MOVE_ITEM,
+        bundleOf(EXTRA_QUEUE_MOVE_FROM to from, EXTRA_QUEUE_MOVE_TO to to),
+    )
+
+fun MediaController.syncPlaylistQueueRemoval(browseId: String, videoId: String, setVideoId: String?) {
+    sendCustomCommand(
+        SessionCommand(ACTION_SYNC_PLAYLIST_QUEUE_EDIT, Bundle.EMPTY),
+        bundleOf(
+            EXTRA_PLAYLIST_SYNC_BROWSE_ID to browseId,
+            EXTRA_PLAYLIST_SYNC_KIND to "REMOVE",
+            EXTRA_PLAYLIST_SYNC_REMOVED_VIDEO_ID to videoId,
+            EXTRA_PLAYLIST_SYNC_REMOVED_SET_ID to setVideoId,
+        ),
+    )
+}
+
+fun MediaController.syncPlaylistQueueDeletion(browseId: String) {
+    sendCustomCommand(
+        SessionCommand(ACTION_SYNC_PLAYLIST_QUEUE_EDIT, Bundle.EMPTY),
+        bundleOf(
+            EXTRA_PLAYLIST_SYNC_BROWSE_ID to browseId,
+            EXTRA_PLAYLIST_SYNC_KIND to "DELETE",
+        ),
+    )
+}
+
+fun MediaController.syncPlaylistQueueReorder(browseId: String, orderedVideoIds: List<String>) {
+    val args = Bundle().apply {
+        putString(EXTRA_PLAYLIST_SYNC_BROWSE_ID, browseId)
+        putString(EXTRA_PLAYLIST_SYNC_KIND, "REORDER")
+        putStringArrayList(EXTRA_PLAYLIST_SYNC_ORDERED_IDS, ArrayList(orderedVideoIds))
+    }
+    sendCustomCommand(SessionCommand(ACTION_SYNC_PLAYLIST_QUEUE_EDIT, Bundle.EMPTY), args)
+}
 
 suspend fun MediaController.undoQueueEdit(token: String): Boolean =
     acknowledgedQueueEdit(ACTION_QUEUE_UNDO, bundleOf(EXTRA_QUEUE_UNDO_TOKEN to token))
@@ -627,7 +671,10 @@ fun MediaItem.toSong() = Song(
     videoId = mediaId,
     title = mediaMetadata.title?.toString().orEmpty(),
     artist = mediaMetadata.artist?.toString().orEmpty(),
-    thumbnailUrl = mediaMetadata.artworkUri?.toString(),
+    thumbnailUrl = ArtworkContentProvider.resolveOriginal(
+        mediaMetadata.artworkUri,
+        mediaMetadata.extras?.getString(EXTRA_ORIGINAL_ARTWORK_URI),
+    ),
     durationText = mediaMetadata.extras?.getString(EXTRA_DURATION),
     artistId = mediaMetadata.extras?.getString(EXTRA_ARTIST_ID),
     artists = mediaMetadata.extras?.artistsFromBundle() ?: emptyList(),
@@ -649,6 +696,7 @@ fun MediaItem.toSong() = Song(
         ?.let { runCatching { PlaybackSourceType.valueOf(it) }.getOrNull() },
     playbackSourceId = mediaMetadata.extras?.getString(EXTRA_PLAYBACK_SOURCE_ID),
     localUri = mediaMetadata.extras?.getString(EXTRA_LOCAL_URI),
+    downloadFormat = mediaMetadata.extras?.getString(EXTRA_DOWNLOAD_FORMAT),
     localPath = mediaMetadata.extras?.getString(EXTRA_LOCAL_PATH),
     clipStartMs = mediaMetadata.extras?.takeIf { it.containsKey(EXTRA_CLIP_START_MS) }?.getLong(EXTRA_CLIP_START_MS),
     clipEndMs = mediaMetadata.extras?.takeIf { it.containsKey(EXTRA_CLIP_END_MS) }?.getLong(EXTRA_CLIP_END_MS),
@@ -668,6 +716,7 @@ val MediaItem.queueTier: QueueTier
         val tierFromExtras = when (mediaMetadata.extras?.getString(EXTRA_QUEUE_TIER)) {
             "USER_QUEUE" -> QueueTier.USER_QUEUE
             "CONTEXT" -> QueueTier.CONTEXT
+            "APPEND_QUEUE" -> QueueTier.APPEND_QUEUE
             "AUTOPLAY" -> QueueTier.AUTOPLAY
             else -> if (mediaMetadata.extras?.getBoolean(EXTRA_FROM_AUTOPLAY) == true) {
                 QueueTier.AUTOPLAY
@@ -710,12 +759,13 @@ val MediaItem.canonicalIndex: Int?
 private const val EXTRA_FROM_AUTOPLAY = "bitchord.fromAutoplay"
 
 /** @see Song.radioName */
-private const val EXTRA_RADIO_NAME = "bitchord.radioName"
+internal const val EXTRA_RADIO_NAME = "bitchord.radioName"
 
 /** @see Song.playbackSource */
-private const val EXTRA_PLAYBACK_SOURCE = "bitchord.playbackSource"
-private const val EXTRA_PLAYBACK_SOURCE_TYPE = "bitchord.playbackSourceType"
-private const val EXTRA_PLAYBACK_SOURCE_ID = "bitchord.playbackSourceId"
+internal const val EXTRA_PLAYBACK_SOURCE = "bitchord.playbackSource"
+internal const val EXTRA_PLAYBACK_SOURCE_TYPE = "bitchord.playbackSourceType"
+internal const val EXTRA_PLAYBACK_SOURCE_ID = "bitchord.playbackSourceId"
+internal const val EXTRA_DOWNLOAD_FORMAT = "bitchord.downloadFormat"
 
 /**
  * The artist and album pages this track hangs under, when they are known.
@@ -736,6 +786,9 @@ internal const val EXTRA_LOCAL_URI = "bitchord.localUri"
 
 /** @see Song.localPath */
 internal const val EXTRA_LOCAL_PATH = "bitchord.localPath"
+
+/** Raw pre-proxy artwork URL/URI preserved alongside [ArtworkContentProvider] proxy URIs. */
+internal const val EXTRA_ORIGINAL_ARTWORK_URI = "rechord.originalArtworkUri"
 internal const val EXTRA_CLIP_START_MS = "bitchord.clipStartMs"
 internal const val EXTRA_CLIP_END_MS = "bitchord.clipEndMs"
 
@@ -782,20 +835,12 @@ fun MediaController.autoplaySectionStart(): Int = autoplaySectionStart(
  * player can explicitly replace just the current item with a catalogue match.
  */
 /**
- * MP4-family containers (m4a/aac/amr/wma/...) store their header or trailing
- * metadata in a way that needs backward seeking to parse, which the
- * content:// route (ContentDataSource) doesn't reliably support — the same
- * bytes read fine as a plain file. Formats like flac/mp3/ogg/webm already
- * seek correctly through content:// and are left alone.
+ * Containers whose headers, seek tables, or trailing metadata require reliable
+ * backward seeking (`content://` ContentDataSource can fail backward seeks on
+ * several OEM MediaStore/SAF providers, whereas readable `file://` URIs seek
+ * cleanly). Formats like mp3/ogg already stream cleanly through `content://`.
  */
-private val DIRECT_FILE_URI_EXTENSIONS = setOf(
-    "m4a", "m4b", "m4p", "mp4", "aac", "3ga", "3gp", "3gpp",
-    "alac", "amr", "awb", "wma", "aif", "aiff", "ac3", "dts",
-    // DSF keeps its tags at the end, so the extractor reads the tail first and
-    // seeks back to the audio; DFF walks every chunk to the end before it
-    // starts, and seeks back the same way.
-    "dsf", "dff",
-)
+private val DIRECT_FILE_URI_EXTENSIONS = com.music.bitchord.data.AudioFileFormats.DIRECT_FILE_URI_EXTENSIONS
 
 private fun resolvePlaybackUri(uriString: String, localPath: String?): String {
     if (localPath.isNullOrBlank() || !uriString.startsWith("content://")) return uriString
@@ -836,6 +881,67 @@ private fun Song.pickedMixQuery(configId: String): String {
     return "&${SourceResolver.MIX_PARAM}=${SourceResolver.mixOf(sourceQuality)}"
 }
 
+/**
+ * Updates matching queue entries' display [MediaMetadata] in-place (title, artist, album, artwork)
+ * after a local tag or artwork edit without restarting or interrupting active playback.
+ */
+fun syncEditedSongMetadataInPlayer(
+    controller: androidx.media3.session.MediaController?,
+    updated: Song,
+    includeArtwork: Boolean = false,
+) = syncEditedSongsMetadataInPlayer(controller, listOf(updated), includeArtwork = includeArtwork)
+
+/** Batch-updates matching queue entries' display [MediaMetadata] in-place after local edits. */
+fun syncEditedSongsMetadataInPlayer(
+    controller: androidx.media3.session.MediaController?,
+    updatedSongs: Collection<Song>,
+    includeArtwork: Boolean = false,
+) {
+    val c = controller ?: return
+    if (updatedSongs.isEmpty()) return
+    val byVideoId = HashMap<String, Song>(updatedSongs.size)
+    val byLocalUri = HashMap<String, Song>(updatedSongs.size)
+    for (song in updatedSongs) {
+        byVideoId[song.videoId] = song
+        if (song.clipStartMs == null && !song.localUri.isNullOrBlank()) {
+            byLocalUri[song.localUri!!] = song
+        }
+    }
+    for (i in 0 until c.mediaItemCount) {
+        val item = c.getMediaItemAt(i)
+        val extras = item.mediaMetadata.extras
+        val itemIsClip = extras?.containsKey(EXTRA_CLIP_START_MS) == true
+        val extraUri = extras?.getString(EXTRA_LOCAL_URI)
+        val updated = if (itemIsClip) {
+            byVideoId[item.mediaId]
+        } else {
+            byVideoId[item.mediaId]
+                ?: byLocalUri[item.mediaId]
+                ?: extraUri?.let { byLocalUri[it] }
+        } ?: continue
+        val builder = item.mediaMetadata.buildUpon()
+            .setTitle(updated.title)
+            .setArtist(updated.artist)
+            .setAlbumTitle(updated.albumName)
+        if (includeArtwork) {
+            val rawArtwork = (updated.localAlbumArtwork ?: updated.thumbnailUrl)
+                ?.takeIf { it.isNotBlank() }
+            builder.setArtworkUri(ArtworkContentProvider.proxyUriOrOriginal(rawArtwork))
+            val existingExtras = item.mediaMetadata.extras
+            if (rawArtwork != null || existingExtras?.containsKey(EXTRA_ORIGINAL_ARTWORK_URI) == true) {
+                val mergedExtras = android.os.Bundle(existingExtras ?: android.os.Bundle())
+                if (rawArtwork != null) {
+                    mergedExtras.putString(EXTRA_ORIGINAL_ARTWORK_URI, rawArtwork)
+                } else {
+                    mergedExtras.remove(EXTRA_ORIGINAL_ARTWORK_URI)
+                }
+                builder.setExtras(mergedExtras)
+            }
+        }
+        c.replaceMediaItem(i, item.buildUpon().setMediaMetadata(builder.build()).build())
+    }
+}
+
 fun Song.toMediaItem(): MediaItem {
     val sourceTrack = SourceRegistry.parseTrackKey(videoId)
     // A row from search or a playlist carries no file of its own, but the track
@@ -862,8 +968,8 @@ fun Song.toMediaItem(): MediaItem {
     // [MediaItem.toSong], so an item waiting in the live queue can carry a URI
     // that has become stale since it was created. Checking only the lookup
     // leaves that path unguarded.
-    val offlineUri = localUri?.takeUnless(Downloads::isMissingLocalFile)
-        ?: Downloads.verifiedSavedUri(videoId)
+    val offlineUri = localUri?.let { Downloads.verifiedLocalUri(videoId, it, title, artist) }
+        ?: Downloads.verifiedSavedUri(videoId, title, artist)
     val uriString = offlineUri ?: when {
         videoId.startsWith("content://") || videoId.startsWith("file://") -> videoId
         // Title, artist and runtime ride along in the URI because they are what
@@ -887,6 +993,9 @@ fun Song.toMediaItem(): MediaItem {
         // match is made on them, which the loader thread has no other way to
         // reach.
         else -> "bitchord://watch?v=$videoId${matchQuery()}"
+    }
+    if (localReplayGainTrackDb != null || localReplayGainAlbumDb != null) {
+        com.music.bitchord.playback.audio.ReplayGainStore.register(this)
     }
     return MediaItem.Builder()
         .setMediaId(videoId)
@@ -916,44 +1025,37 @@ fun Song.toMediaItem(): MediaItem {
             // on: read back off the player, a track with no album here is a
             // track that cannot be filed under one.
             .setAlbumTitle(albumName)
-            // Sized here rather than left as stored: this is what the lock
-            // screen, the notification and Android Auto draw, all of them
-            // large, and none of them go back for a better copy later.
-            //
-            // Media3 loads this itself, with no way to try a second URL, so a
-            // YouTube cover goes at the size every video has: a larger one is a
-            // 404 for an old upload, and a blank lock screen. It is also read
-            // back as the queue row's thumbnail, which wants no 1280px copy.
-            .setArtworkUri(artworkAt(NOTIFICATION_ART_PX)?.let { youTubeThumbnailFallback(it) ?: it }?.toUri())
-            // System media surfaces (One UI's Now Bar, Android Auto, Assistant)
-            // classify a session by its media type; untyped sessions get treated
-            // as generic audio and lose the music-specific card.
-            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-            .setIsPlayable(true)
-            .setIsBrowsable(false)
-            // What a queue entry has to carry about itself: which section of
-            // the queue it belongs to, whether it is playing off the device,
-            // and how long the row that queued it said it runs. The uri two
-            // lines up answers the second question but does not survive the
-            // trip back out — Media3 leaves a MediaItem's localConfiguration
-            // out of the bundle it sends to a MediaController — so without this
-            // a track playing from a file reaches the UI looking like any other
-            // YouTube track, and the player's menu offers to rate, download and
-            // share it.
-            //
-            // Set for every track rather than only the local and AutoPlay ones,
-            // because the runtime applies to all of them: gated on those two, a
-            // plain YouTube track carries no extras at all, so [toSong] reads
-            // back a null duration and later matching loses the `&d=` it
-            // depends on.
             .apply {
+                val rawArtwork = artworkAt(NOTIFICATION_ART_PX)?.let { youTubeThumbnailFallback(it) ?: it }
+                setArtworkUri(ArtworkContentProvider.proxyUriOrOriginal(rawArtwork))
+                // System media surfaces (One UI's Now Bar, Android Auto, Assistant)
+                // classify a session by its media type; untyped sessions get treated
+                // as generic audio and lose the music-specific card.
+                setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                setIsPlayable(true)
+                setIsBrowsable(false)
+                // What a queue entry has to carry about itself: which section of
+                // the queue it belongs to, whether it is playing off the device,
+                // and how long the row that queued it said it runs. The uri two
+                // lines up answers the second question but does not survive the
+                // trip back out — Media3 leaves a MediaItem's localConfiguration
+                // out of the bundle it sends to a MediaController — so without this
+                // a track playing from a file reaches the UI looking like any other
+                // YouTube track, and the player's menu offers to rate, download and
+                // share it.
+                //
+                // Set for every track rather than only the local and AutoPlay ones,
+                // because the runtime applies to all of them: gated on those two, a
+                // plain YouTube track carries no extras at all, so [toSong] reads
+                // back a null duration and later matching loses the `&d=` it
+                // depends on.
                 if (queueTier != QueueTier.CONTEXT || queueEntryId != null || fromAutoplay ||
-                    offlineUri != null || durationText != null ||
+                    offlineUri != null || downloadFormat != null || durationText != null ||
                     artistId != null || albumId != null || setVideoId != null ||
                     isExplicit != null || isVideo || isVideoOrigin || radioName != null ||
-                    sourceQuality != null ||
+                    sourceQuality != null || sourceHiRes ||
                     playbackSource != null || playbackSourceType != null || playbackSourceId != null ||
-                    clipStartMs != null || clipEndMs != null
+                    clipStartMs != null || clipEndMs != null || rawArtwork != null
                 ) {
                     setExtras(
                         bundleOf(
@@ -965,6 +1067,7 @@ fun Song.toMediaItem(): MediaItem {
                             EXTRA_PLAYBACK_SOURCE_TYPE to playbackSourceType?.name,
                             EXTRA_PLAYBACK_SOURCE_ID to playbackSourceId,
                             EXTRA_LOCAL_URI to offlineUri,
+                            EXTRA_DOWNLOAD_FORMAT to downloadFormat,
                             EXTRA_LOCAL_PATH to localPath,
                             EXTRA_DURATION to durationText,
                             EXTRA_ARTIST_ID to artistId,
@@ -975,6 +1078,7 @@ fun Song.toMediaItem(): MediaItem {
                             EXTRA_VIDEO_ORIGIN to isVideoOrigin,
                             EXTRA_SOURCE_QUALITY to sourceQuality,
                             EXTRA_SOURCE_HI_RES to sourceHiRes,
+                            EXTRA_ORIGINAL_ARTWORK_URI to rawArtwork,
                         ).apply {
                             clipStartMs?.let { putLong(EXTRA_CLIP_START_MS, it) }
                             clipEndMs?.let { putLong(EXTRA_CLIP_END_MS, it) }
@@ -1036,6 +1140,10 @@ fun Song.hasYouTubeOriginal(): Boolean =
     videoId.isNotBlank() &&
         !videoId.startsWith("content://") &&
         !videoId.startsWith("file://") &&
+        !videoId.startsWith("/") &&
+        !videoId.startsWith("smb:") &&
+        !videoId.startsWith("webdav:") &&
+        !videoId.startsWith("jellyfin:") &&
         !isVideo &&
         SourceRegistry.parseTrackKey(videoId) == null
 

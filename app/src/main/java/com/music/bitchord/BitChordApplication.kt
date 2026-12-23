@@ -22,12 +22,14 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import okhttp3.OkHttpClient
 import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.DebugLog
+import com.music.bitchord.data.SecureDns
 import com.music.bitchord.data.YouTubeThumbnailFallback
 import com.music.bitchord.data.lyrics.LyricsTranslation
 import androidx.appcompat.app.AppCompatDelegate
 import com.music.bitchord.ui.player.AndroidPlayerHost
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.data.canvas.CanvasCache
+import com.music.bitchord.data.jellyfin.JellyfinCoilAuth
 import com.music.bitchord.data.smb.SmbCoverFetcher
 import com.music.bitchord.data.webdav.WebDavCoilAuth
 import com.music.bitchord.data.canvas.SpotifyToken
@@ -67,6 +69,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
     @kotlin.OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate() {
         super.onCreate()
+        com.music.bitchord.playback.ArtworkContentProvider.init(this)
         com.music.bitchord.data.AppDiagnostics.install(this)
         // Begin preference parsing before the first dependent read, as in Auris.
         listOf("bitchord_auth", "bitchord_auth_plain", "bitchord_settings",
@@ -79,6 +82,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // The player is drawn by the shared UI module; this is what it reads
         // underneath — settings, the Canvas decoder, outputs, the party.
         AndroidStreamHooks.installEarly()
+        com.music.bitchord.data.PlaylistMembershipIndex.startOfflineObserver()
         PlayerPlatform.install(AndroidPlayerHost(this))
         com.music.bitchord.ui.AppUi.install(com.music.bitchord.ui.AndroidAppUiHost)
         DebugLog.sink = DebugLog.Sink { level, tag, message, error ->
@@ -123,6 +127,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         com.music.bitchord.data.spotify.SpotifySnapshotCache.configureMemoryLimit(memoryBudget.playlistSnapshotCacheEntries)
         migrateScriptOnlyAppLocale()
         LyricsTranslation.cacheDir = cacheDir
+        com.music.bitchord.ui.graphics.isKnownMissingArtwork = com.music.bitchord.data.LocalArtwork::isKnownMissing
         // PlaybackService shares this process, so seeding the cookie here means
         // stream resolution is authenticated from the first play onwards.
         authStore = try {
@@ -147,13 +152,16 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             // seconds of video from the network on every loop.
             CanvasCache.init(this)
             com.music.bitchord.data.smb.SmbTagCache.init(this)
+            com.music.bitchord.data.webdav.WebDavTagCache.init(this)
             com.music.bitchord.data.LocalArtwork.warmAbsentCovers(this)
         }
         // Migration-safe: an old single cookie becomes the first encrypted
         // session, while newer installs restore the profile the listener chose.
         val restoredSession = authStore.activeSession
-        if (restoredSession != null && authStore.activeAccountId == null) {
-            authStore.select(restoredSession.accountId, restoredSession.activeProfileId)
+        if (restoredSession != null && (authStore.activeAccountId == null || authStore.activeProfileId == null)) {
+            val profileId = restoredSession.activeProfileId
+                ?: restoredSession.profiles.firstOrNull()?.profileId
+            authStore.select(restoredSession.accountId, profileId)
         }
         authStore.cookie = restoredSession?.cookie
         Innertube.cookie = restoredSession?.cookie
@@ -174,14 +182,12 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         if (!AppSettings.reduceDynamicBlur.value) {
             com.music.bitchord.ui.components.backdrop.GlassShaderWarmup.warmUp()
         }
-        // Run playback-critical I/O (AudioCache SQLite, Downloads JSON,
-        // LosslessOutput AudioManager) in parallel off the main thread while
-        // lightweight prefs/hooks initialize here.
+        // Run playback-critical I/O (AudioCache SQLite, Downloads JSON) in
+        // parallel off the main thread while lightweight prefs/hooks initialize here.
         val cacheInit = thread(name = "startup-cache") {
             AudioCache.init(this)
         }
         val recordInit = thread(name = "startup-records") {
-            com.music.bitchord.playback.audio.LosslessOutput.init(this)
             Downloads.init(this)
         }
         ScrobbleRetry.install(this)
@@ -223,6 +229,11 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             }
             Downloads.reclaimOrphanedPackages(this@BitChordApplication)
             Downloads.reclaimOrphanedArtwork(this@BitChordApplication)
+            com.music.bitchord.data.EmbeddedArtDiskCache.trimToBudgetAsync(
+                java.io.File(this@BitChordApplication.cacheDir, com.music.bitchord.data.EmbeddedArtDiskCache.DIR_NAME),
+            )
+            com.music.bitchord.data.LocalTagWriter.reclaimOrphanedCustomArt(this@BitChordApplication)
+            com.music.bitchord.playback.smart.AutomixModelStore.init(this@BitChordApplication)
         }
         ScrobbleRetry.flushAsync()
     }
@@ -237,6 +248,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
      */
     private val coilHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dns(SecureDns)
             .addInterceptor { chain ->
                 chain.proceed(
                     chain.request().newBuilder()
@@ -247,6 +259,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                         .build(),
                 )
             }
+            .addNetworkInterceptor(com.music.bitchord.data.Http.jellyfinRedirectGuard)
             .build()
     }
 
@@ -275,8 +288,10 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         super.onTrimMemory(level)
         if (shouldTrimUiMemory(level)) {
             val backgrounded = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+            if (backgrounded) com.music.bitchord.data.LocalLibraryIndex.flushPendingPersistAsync(this)
             trimUiCaches(includeVisualSurfaces = backgrounded)
         } else if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            com.music.bitchord.data.LocalLibraryIndex.flushPendingPersistAsync(this)
             artworkMemoryCache.trimToSize(artworkMemoryCache.maxSize / 2)
             com.music.bitchord.ui.player.trimSharedUiPlayerCaches()
         }
@@ -285,6 +300,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
     @Suppress("DEPRECATION")
     override fun onLowMemory() {
         super.onLowMemory()
+        com.music.bitchord.data.LocalLibraryIndex.flushPendingPersistAsync(this)
         trimUiCaches(includeVisualSurfaces = true)
     }
 
@@ -299,14 +315,22 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             com.music.bitchord.widget.MediaWidget.trimMemory()
             com.music.bitchord.widget.MediaWidgetPill.trimMemory()
             com.music.bitchord.data.LocalArtwork.trimMemory()
+            com.music.bitchord.data.EmbeddedArtDiskCache.trimToBudgetAsync(
+                java.io.File(cacheDir, com.music.bitchord.data.EmbeddedArtDiskCache.DIR_NAME),
+            )
+            com.music.bitchord.data.LocalSongSharer.trimStagedShareCacheAsync(this)
+            com.music.bitchord.playback.ArtworkContentProvider.trimCache(this)
             com.music.bitchord.data.backup.DriveBackup.trimMemory()
         }
         com.music.bitchord.data.LocalGroups.clearCaches()
         com.music.bitchord.data.LocalLibraryIndex.trimMemory()
+        com.music.bitchord.data.remote.RemoteArtworkStore.trimMemory()
         com.music.bitchord.data.smb.SmbTagCache.trimMemory()
+        com.music.bitchord.data.webdav.WebDavTagCache.trimMemory()
         com.music.bitchord.data.discord.DiscordArtworkLookup.trimMemory()
         com.my.kizzy.rpc.KizzyRPC.trimArtworkCache()
         com.music.bitchord.data.PlaylistSnapshotCache.trimMemory()
+        com.music.bitchord.data.PlaylistMembershipIndex.trimMemory()
         com.music.bitchord.data.spotify.SpotifySnapshotCache.trimMemory()
         com.music.bitchord.data.YtMusicRepository.trimMemory()
     }
@@ -319,6 +343,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             // the header is attached per request instead. See WebDavCoilAuth.
             .components {
                 add(WebDavCoilAuth())
+                add(JellyfinCoilAuth())
                 // A larger YouTube cover than the video has 404s; this
                 // falls back to the size every video has.
                 add(YouTubeThumbnailFallback())

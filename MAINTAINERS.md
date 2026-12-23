@@ -11,34 +11,49 @@ ReChord is a community fork of [BitChord](https://github.com/kushagrasinghx/BitC
 
 Maintainers oversee project direction, repository maintenance, review and merging of contributions, and release management.
 
-## Contributors
+## ReChord Contributors
 
-This list is automatically generated from GitHub repository contributor data.
+Automatically updated from ReChord's maintainer and merged pull requests.
+
+<!-- BEGIN RECHORD CONTRIBUTORS -->
+- [@dabestakoh](https://github.com/dabestakoh)
+- [@jomzxc](https://github.com/jomzxc)
+- [@iamarielae](https://github.com/iamarielae)
+- [@MaeSantos](https://github.com/MaeSantos)
+- [@OwPor](https://github.com/OwPor)
+<!-- END RECHORD CONTRIBUTORS -->
+
+## All Repository Contributors
+
+Includes upstream BitChord contributors and ReChord contributors, automatically updated from GitHub contributor data.
 
 <!-- BEGIN CONTRIBUTORS -->
-- [@kushagrasinghx](https://github.com/kushagrasinghx)
 - [@dabestakoh](https://github.com/dabestakoh)
+- [@kushagrasinghx](https://github.com/kushagrasinghx)
 - [@Galaxyyss](https://github.com/Galaxyyss)
 - [@KabirSinghBhatia](https://github.com/KabirSinghBhatia)
-- [@claude](https://github.com/claude)
 - [@Rudraksh88](https://github.com/Rudraksh88)
-- [@NeoTurcios](https://github.com/NeoTurcios)
+- [@HeyTurcios](https://github.com/HeyTurcios)
 - [@itsmeadarsh2008](https://github.com/itsmeadarsh2008)
 - [@MaverickRox](https://github.com/MaverickRox)
 - [@justcontributor](https://github.com/justcontributor)
 - [@penetratorcwl](https://github.com/penetratorcwl)
+- [@jomzxc](https://github.com/jomzxc)
 - [@Kaaaaii](https://github.com/Kaaaaii)
 - [@hongducdev](https://github.com/hongducdev)
 - [@kmmiio99o](https://github.com/kmmiio99o)
-- [@AbhiTheModder](https://github.com/AbhiTheModder)
-- [@ArekatlaNishanthchowdary](https://github.com/ArekatlaNishanthchowdary)
 - [@byburak3525](https://github.com/byburak3525)
-- [@cengo12](https://github.com/cengo12)
-- [@omprakashparida](https://github.com/omprakashparida)
+- [@ArekatlaNishanthchowdary](https://github.com/ArekatlaNishanthchowdary)
+- [@AbhiTheModder](https://github.com/AbhiTheModder)
+- [@iamarielae](https://github.com/iamarielae)
 - [@tadikwa](https://github.com/tadikwa)
+- [@omprakashparida](https://github.com/omprakashparida)
+- [@cengo12](https://github.com/cengo12)
 - [@samlehoy](https://github.com/samlehoy)
+- [@MaeSantos](https://github.com/MaeSantos)
 - [@apricotbucket28](https://github.com/apricotbucket28)
 - [@nitinbhat972](https://github.com/nitinbhat972)
+- [@OwPor](https://github.com/OwPor)
 - [@santhoshg-io](https://github.com/santhoshg-io)
 - [@kavinned](https://github.com/kavinned)
 - [@uveshm003](https://github.com/uveshm003)
@@ -55,18 +70,17 @@ This list is automatically generated from GitHub repository contributor data.
 - [@avishekrezal](https://github.com/avishekrezal)
 - [@aryasarukkai](https://github.com/aryasarukkai)
 - [@AniXDex](https://github.com/AniXDex)
-- [@Om-anand-0](https://github.com/Om-anand-0)
-- [@impin2rex](https://github.com/impin2rex)
-- [@prakhar3030s](https://github.com/prakhar3030s)
-- [@pranavsh1408](https://github.com/pranavsh1408)
-- [@SHUBH-snippet](https://github.com/SHUBH-snippet)
-- [@Sourabhnamdev9981](https://github.com/Sourabhnamdev9981)
-- [@mmw1984](https://github.com/mmw1984)
-- [@jackychan4891](https://github.com/jackychan4891)
-- [@nishilchavda](https://github.com/nishilchavda)
-- [@nxfu](https://github.com/nxfu)
-- [@steeben](https://github.com/steeben)
 - [@yxyydev](https://github.com/yxyydev)
+- [@shteeeb](https://github.com/shteeeb)
+- [@nxfu](https://github.com/nxfu)
+- [@nishilchavda](https://github.com/nishilchavda)
+- [@mmw1984](https://github.com/mmw1984)
+- [@Sourabhnamdev9981](https://github.com/Sourabhnamdev9981)
+- [@SHUBH-snippet](https://github.com/SHUBH-snippet)
+- [@pranavsh1408](https://github.com/pranavsh1408)
+- [@prakhar3030s](https://github.com/prakhar3030s)
+- [@impin2rex](https://github.com/impin2rex)
+- [@Om-anand-0](https://github.com/Om-anand-0)
 - [@nimalanrao](https://github.com/nimalanrao)
 - [@Nishad-Amit](https://github.com/Nishad-Amit)
 - [@Mickael81](https://github.com/Mickael81)

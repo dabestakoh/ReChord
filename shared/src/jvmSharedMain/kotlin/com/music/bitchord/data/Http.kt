@@ -133,7 +133,53 @@ object Http {
         chain.proceed(request)
     }
 
+    private val jellyfinInterceptor = okhttp3.Interceptor { chain ->
+        val request = chain.request()
+        if (request.header("X-Emby-Token") == null) {
+            val token = com.music.bitchord.data.jellyfin.JellyfinAuth.tokenFor(
+                request.url.host,
+                request.url.port,
+                request.url.isHttps,
+            )
+            if (!token.isNullOrBlank()) {
+                return@Interceptor chain.proceed(
+                    request.newBuilder().header("X-Emby-Token", token).build(),
+                )
+            }
+        }
+        chain.proceed(request)
+    }
+
+    /**
+     * Strips `X-Emby-Token` (and any Jellyfin MediaBrowser `Authorization`) on
+     * any redirect hop whose host/port differ from the original request URL or
+     * that downgrades HTTPS to HTTP, so cross-host redirects never leak a
+     * session token while still allowing logout calls after local state clears.
+     */
+    val jellyfinRedirectGuard = okhttp3.Interceptor { chain ->
+        val request = chain.request()
+        val hasTokenHeader = request.header("X-Emby-Token") != null
+        val hasMediaBrowserAuth =
+            request.header("Authorization")?.startsWith("MediaBrowser ", ignoreCase = true) == true
+        if (!hasTokenHeader && !hasMediaBrowserAuth) {
+            return@Interceptor chain.proceed(request)
+        }
+        val original = chain.call().request().url
+        val url = request.url
+        val sameOrigin = url.host.equals(original.host, ignoreCase = true) &&
+            url.port == original.port &&
+            (url.isHttps || !original.isHttps)
+        if (sameOrigin) {
+            return@Interceptor chain.proceed(request)
+        }
+        val stripped = request.newBuilder()
+        if (hasTokenHeader) stripped.removeHeader("X-Emby-Token")
+        if (hasMediaBrowserAuth) stripped.removeHeader("Authorization")
+        chain.proceed(stripped.build())
+    }
+
     private val baseClient: OkHttpClient = OkHttpClient.Builder()
+        .dns(SecureDns)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
@@ -141,6 +187,13 @@ object Http {
         .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
         .apply { if (USAGE_LOGGING_ENABLED) addNetworkInterceptor(usageInterceptor) }
         .build()
+
+    /** Evicts idle pooled sockets asynchronously so DNS changes take effect without blocking the caller. */
+    fun evictConnections() {
+        baseClient.dispatcher.executorService.execute {
+            runCatching { baseClient.connectionPool.evictAll() }
+        }
+    }
 
     /**
      * Shared transport without ambient WebDAV credentials.
@@ -158,5 +211,7 @@ object Http {
      */
     val client: OkHttpClient = baseClient.newBuilder()
         .addInterceptor(webDavInterceptor)
+        .addInterceptor(jellyfinInterceptor)
+        .addNetworkInterceptor(jellyfinRedirectGuard)
         .build()
 }

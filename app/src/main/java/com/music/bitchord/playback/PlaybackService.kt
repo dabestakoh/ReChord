@@ -81,6 +81,7 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.data.settings.permits
 import com.music.bitchord.data.sources.SourceKind
+import com.music.bitchord.playback.queue.clearBoundedContext
 import com.music.bitchord.ui.player.discardBlockedAutoMixAmbient
 import com.music.bitchord.ui.player.prefetchAutoMixArtwork
 import com.music.bitchord.widget.MediaWidget
@@ -129,6 +130,7 @@ import com.music.bitchord.playback.queue.checkQueueUndoValidity
 import com.music.bitchord.playback.queue.isQueueUndoRestoring
 import com.music.bitchord.playback.queue.toggleShuffleFromSession
 import com.music.bitchord.playback.queue.applyDeferredBoundedQueueEdit
+import com.music.bitchord.playback.queue.refreshBoundedUpcomingIfActive
 import com.music.bitchord.playback.queue.resetAutoplayRadio
 import com.music.bitchord.playback.queue.scheduleBoundedContextTopUp
 import com.music.bitchord.playback.queue.rebuildBoundedContextAfterParty
@@ -136,8 +138,6 @@ import com.music.bitchord.playback.queue.loadAutoplayForCurrentTrack
 import com.music.bitchord.playback.queue.observeAppModeForLocalOnly
 import com.music.bitchord.playback.queue.refreshAutoplayIfQueueEmpty
 import com.music.bitchord.playback.queue.autoplayEnabled
-import com.music.bitchord.playback.queue.stashAutoplayTracks
-import com.music.bitchord.playback.queue.restoreAutoplayTracks
 import com.music.bitchord.playback.cast.RemoteSpeaker
 import com.music.bitchord.playback.library.LibraryCallback
 import com.music.bitchord.playback.library.MEDIA_RECENTS_ID
@@ -229,7 +229,8 @@ class PlaybackService : MediaLibraryService() {
                 "artwork cache $artwork B, native ${android.os.Debug.getNativeHeapAllocatedSize()} B, " +
                 "active $active B, standby $standby B, quality $quality B, " +
                 "route ${output.routeKind.name}, " +
-                "transport ${output.transportType.name}, mode ${configuredBitPerfectMode.name}",
+                "transport ${output.transportType.name}, mode ${configuredBitPerfectMode.name}, " +
+                "effective ${AppSettings.effectiveBitPerfectMode().name}, atmos ${if (AppSettings.dolbyAtmos.value) "on" else "off"}",
         )
     }
 
@@ -260,7 +261,7 @@ class PlaybackService : MediaLibraryService() {
                 val measured = format.measure()
                 MeasuredStream(measured.sampleRateHz, measured.channels, measured.bitDepth)
             },
-            onRouteKind = { bluetoothLoss.onRoute(it == AudioRouting.Kind.BLUETOOTH) },
+            onRouteKind = { bluetoothLoss.onRouteKind(it) },
         )
     }
     @Volatile private var measuredOutputSource: Pair<String, Format>? = null
@@ -338,9 +339,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val bluetoothLoss = BluetoothLossGuard(
-        bluetoothListed = {
-            audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                ?.any { AudioRouting.kindOf(it.type) == AudioRouting.Kind.BLUETOOTH } == true
+        outputListed = { kind ->
+            (kind == AudioRouting.Kind.USB && BitPerfectOutput.isUsbAttached(this)) ||
+                audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    ?.any { AudioRouting.kindOf(it.type) == kind } == true
         },
         pause = {
             playerRebuilder.onPlayIntent(false)
@@ -440,7 +442,7 @@ class PlaybackService : MediaLibraryService() {
 
     private val effectSession by lazy { AudioEffectSessionAdvertiser(this) }
 
-    private val dsp: SessionDsp = SessionDsp(scope) { player }
+    private val dsp: SessionDsp = SessionDsp(scope, this) { player }
 
     private val nerdStats: NerdStatsPublisher by lazy {
         NerdStatsPublisher(this, scope, { player }, { currentAudioInputFormat })
@@ -958,6 +960,7 @@ class PlaybackService : MediaLibraryService() {
         localPlayer = { player },
         resolve = ::resolveForCast,
         say = { message -> Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show() },
+        onStationPivot = { queue.clearBoundedContext() },
     )
 
     /**
@@ -966,7 +969,7 @@ class PlaybackService : MediaLibraryService() {
      * [WearBridge.createSpeaker].
      */
     private val watchSpeaker by lazy {
-        WearBridge.createSpeaker(this, scope, localPlayer = { player }, onChanged = { publishWidgetState() })
+        WearBridge.createSpeaker(this, scope, localPlayer = { player }, onChanged = { publishWidgetState() }, onStationPivot = { queue.clearBoundedContext() })
     }
 
     /** Every remote speaker, as the one the session player reports. */
@@ -1212,8 +1215,6 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             queue.invalidateQueueUndo()
-            val previous = queue.lastRepeatMode
-            queue.lastRepeatMode = repeatMode
             // Repeat can also be changed through the media session (headsets, widgets,
             // other controllers). Persist those changes, not just taps in Now Playing.
             // A listening party can impose its own mode; don't replace the local choice.
@@ -1226,32 +1227,20 @@ class PlaybackService : MediaLibraryService() {
             player?.let { WearBridge.republish(this@PlaybackService, it) }
             // Repeat-one makes the "next" track this one again.
             player?.let { dsp.followQueue(it) }
-            // Repeat-all loops the queue as it stands; AutoPlay's tracks are the
-            // opposite of that — an endless supply of new ones — so they come
-            // back out first, and native REPEAT_MODE_ALL then wraps a plain
-            // queue exactly as it should. [loadAutoplayForCurrentTrack] leaves
-            // it alone for as long as repeat-all stays on.
-            //
-            // Done here rather than in the UI that used to do it because this is
-            // the only place that sees the *previous* mode, and taking the
-            // tracks back is only half the job: they have to go in again when
-            // the loop ends, or a listener who cycles repeat on and straight
-            // back off is left with a queue that simply stops after the playing
-            // track.
-            when {
-                repeatMode == Player.REPEAT_MODE_ALL -> {
-                    queue.stashAutoplayTracks()
-                    // A bounded context may retain physical history before its
-                    // final current item. Materialise the logical next cycle
-                    // before native repeat-all can wrap into that history.
-                    // The scheduler defers this append while crossfade owns
-                    // the players and applies it at settlement.
-                    if (queue.boundedContextWindow != null) queue.scheduleBoundedContextTopUp()
+            // Repeat never hides, stashes, or blocks the AutoPlay queue: only
+            // the AutoPlay toggle controls AutoPlay. When AutoPlay is OFF,
+            // repeat-all materialises the bounded context's next cycle so
+            // native repeat-all loops cleanly without wrapping into history,
+            // and leaving repeat-all drops any materialized next-cycle rows.
+            if (queue.boundedContextWindow != null) {
+                if (repeatMode == Player.REPEAT_MODE_ALL &&
+                    !queue.autoplayEnabled(ListenTogether.state.value)
+                ) {
+                    queue.scheduleBoundedContextTopUp()
+                } else if (repeatMode != Player.REPEAT_MODE_ALL) {
+                    queue.refreshBoundedUpcomingIfActive()
                 }
-                previous == Player.REPEAT_MODE_ALL -> queue.restoreAutoplayTracks()
             }
-            // Turning repeat-all back off can leave the current item at the end
-            // of the queue, which is the same trigger as a normal transition.
             queue.loadAutoplayForCurrentTrack()
         }
 
@@ -1281,6 +1270,7 @@ class PlaybackService : MediaLibraryService() {
             // A queue edit can change what follows gaplessly, and the loudness
             // stage switches to that track on its own at the boundary.
             dsp.followQueue(exoPlayer)
+            if (exoPlayer.isPlaying) presence.onDurationAvailable(exoPlayer)
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
                 crossfade?.checkAutoMixVisualTimeline(exoPlayer)
                 speakers.onLocalQueueChanged()
@@ -1408,6 +1398,7 @@ class PlaybackService : MediaLibraryService() {
         QualityUpgrade.forgetLastSession()
         DirectSourceGate.reset()
 
+        setListener(createForegroundServiceGuardListener())
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this)
                 .setChannelId(CHANNEL_ID)
@@ -1459,7 +1450,7 @@ class PlaybackService : MediaLibraryService() {
         // A device file's heart, liked from the app, the notification or a widget.
         scope.launch {
             OfflinePlaylists.liked
-                .map { liked -> player?.currentMediaItem?.toSong()?.localUri?.let { it in liked } }
+                .map { liked -> player?.currentMediaItem?.toSong()?.let(OfflinePlaylists::likeKey)?.let { it in liked } }
                 .distinctUntilChanged()
                 .collectLatest {
                     buttons.refreshCustomLayouts()
@@ -1576,6 +1567,7 @@ class PlaybackService : MediaLibraryService() {
             queue.restoreBoundedQueueOrLast(exoPlayer)
         }
         if (restored) {
+            dsp.setupLoudness(exoPlayer.currentMediaItem?.mediaId)
             readAhead.prepareDirectCurrent(exoPlayer)
             publishWidgetState()
         } else {
@@ -1584,7 +1576,6 @@ class PlaybackService : MediaLibraryService() {
         }
         // History pings fire once a track is actually audible — both when
         // playback starts and when the queue moves on while already playing.
-        queue.lastRepeatMode = exoPlayer.repeatMode
         exoPlayer.addListener(playbackListener)
         if (restored) readAhead.convertVideosAround(exoPlayer)
         // After the player exists and before the session is built: the
@@ -1703,6 +1694,7 @@ class PlaybackService : MediaLibraryService() {
         onShuffleRequest = queue::toggleShuffleFromSession,
         onPlayIntent = { playing -> playerRebuilder.onPlayIntent(playing) },
         stoppedByOutput = ::stoppedByOutput,
+        onStationPivot = { queue.clearBoundedContext() },
     ) { lyrics.subtitle }
 
     /**
@@ -2075,11 +2067,14 @@ class PlaybackService : MediaLibraryService() {
         // started from the widget or a restart has none until something seeds
         // it. Unknown is not "not liked", so keep what was last published for
         // this same track rather than emptying a heart that was right.
-        val liked = (if (song.localUri != null) OfflinePlaylists.isLiked(song) else null)
-            ?: LikeState.overrides.value[song.videoId]?.let { it == LikeStatus.LIKE }
-            ?: MediaWidgetSnapshot.load(this).takeIf { it.mediaId == song.videoId }?.isLiked
+        val liked = buttons.resolveLiked(song)
+            ?: MediaWidgetSnapshot.load(this)
+                .takeIf { it.mediaId == song.videoId && LikeState.sessionGeneration == 0L }?.isLiked
             ?: false
-        val reported: Player = mediaSession?.player ?: exoPlayer
+        // Behind the facade, not the facade: its snapshot is only refreshed in
+        // onEvents, after the callbacks this runs from, so it would still say
+        // "not playing" as sound starts — and the watch never hears otherwise.
+        val reported: Player = sessionFacade?.currentDelegate ?: exoPlayer
         val snapshot = MediaWidgetSnapshot(
             mediaId = song.videoId,
             title = song.title,
@@ -2264,13 +2259,14 @@ class PlaybackService : MediaLibraryService() {
             combine(
                 AppSettings.directSourceStream,
                 SourceRegistry.configs,
+                AppSettings.dolbyAtmos,
                 combine(
                     AppSettings.audioQualityWifi,
                     AppSettings.audioQualityCellular,
                     AppSettings.meteredConnection,
                     AppSettings.streamCeilingOverride,
                 ) { _, _, _, _ -> AppSettings.effectiveAudioQuality }.distinctUntilChanged(),
-            ) { direct, sources, ceiling -> Triple(direct, sources, ceiling) }
+            ) { direct, sources, atmos, ceiling -> listOf(direct, sources, atmos, ceiling) }
                 .drop(1)
                 .collect {
                     readAhead.cancelPrefetch()
@@ -2304,11 +2300,12 @@ class PlaybackService : MediaLibraryService() {
         outputTriggers.observe()
         scope.launch {
             var available = false
-            DacVolume.level.collect { level ->
-                val now = level != null
-                mediaSession?.player.asSessionPlayer()?.onDacVolumeChanged(routeChanged = now != available)
-                available = now
-            }
+            kotlinx.coroutines.flow.combine(DacVolume.level, DacVolume.muted) { level, muted -> level to muted }
+                .collect { (level, _) ->
+                    val now = level != null
+                    mediaSession?.player.asSessionPlayer()?.onDacVolumeChanged(routeChanged = now != available)
+                    available = now
+                }
         }
         scope.launch {
             // Not applied to a player mid-transition: [CrossfadeController]

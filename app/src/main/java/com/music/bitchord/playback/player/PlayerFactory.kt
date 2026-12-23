@@ -28,6 +28,7 @@ import com.music.bitchord.playback.PlaybackService.Companion.AUDIO_ATTRIBUTES
 import com.music.bitchord.playback.SpatialAudioProcessor
 import com.music.bitchord.playback.TransitionFilterProcessor
 import com.music.bitchord.playback.audio.DspChain
+import com.music.bitchord.playback.audio.HeardSpectrum
 import com.music.bitchord.playback.audio.PrecisionAudioSink
 import com.music.bitchord.playback.audio.SessionDsp
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectAudioSink
@@ -77,8 +78,9 @@ internal class PlayerFactory(host: PlayerFactoryHost) : PlayerFactoryHost by hos
             .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
             .setLoadControl(loadControl)
             .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
-            // Direct USB and AAudio exclusive feed the DAC from this process.
-            .setWakeMode(C.WAKE_MODE_LOCAL)
+            // Keep both CPU and Wi-Fi awake while playing so screen-off OEM
+            // sleep policies do not throttle network streams or wired audio.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setMaxSeekToPreviousPositionMs(BACK_RESTARTS_AFTER_MS)
             .build().also {
                 bufferControls[it] = loadControl
@@ -146,7 +148,14 @@ internal class PlayerFactory(host: PlayerFactoryHost) : PlayerFactoryHost by hos
             enableFloatOutput: Boolean,
             enableAudioTrackPlaybackParams: Boolean,
         ): AudioSink {
-            val defaultBufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder().build()
+            // 750ms-1500ms PCM AudioTrack ring buffer gives OEM screen-off CPU
+            // throttling (notably MediaTek/Android 14) enough headroom to avoid
+            // DMA ring-buffer underrun loops. Seeks flush the track immediately;
+            // bit-perfect routes bypass DefaultAudioSink completely.
+            val defaultBufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
+                .setMinPcmBufferDurationUs(750_000)
+                .setMaxPcmBufferDurationUs(1_500_000)
+                .build()
             val cappedBufferSizeProvider = DefaultAudioSink.AudioTrackBufferSizeProvider {
                 minBufferSizeInBytes, encoding, outputMode, pcmFrameSize, sampleRate, bitrate,
                 maxAudioTrackPlaybackSpeed ->
@@ -204,6 +213,7 @@ internal class PlayerFactory(host: PlayerFactoryHost) : PlayerFactoryHost by hos
             // the whole session, while the transition filter belongs to
             // one handoff and has to have the last word on it.
             val dspChain = DspChain(spatial, equalizer, transition, loudness)
+            val heard = HeardSpectrum()
             val precision = PrecisionAudioSink(
                 delegate = defaultSink,
                 dspChain = dspChain,
@@ -225,6 +235,8 @@ internal class PlayerFactory(host: PlayerFactoryHost) : PlayerFactoryHost by hos
                 // audible one writes telemetry, so the idle player's reset
                 // cannot publish "not exact" over the playing track's verdict.
                 isAudible = { transition === dsp.activeFilter },
+                heard = heard,
+                context = context,
             )
             // In front of everything above: a track the bit-perfect output can
             // carry skips the DSP chain and Media3's sink altogether.
@@ -236,6 +248,8 @@ internal class PlayerFactory(host: PlayerFactoryHost) : PlayerFactoryHost by hos
                         Looper.myLooper()?.let { Handler(it).postDelayed(check, delayMs) }
                     },
                 ),
+                heard = heard,
+                isAudible = { transition === dsp.activeFilter },
             )
         }
     }

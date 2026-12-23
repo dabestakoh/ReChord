@@ -22,9 +22,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** JNI over `exclusive_output.cpp`. Handles are opaque ids, never pointers. */
 internal object ExclusiveNative {
-    init {
-        System.loadLibrary("bitchord_exclusive")
-    }
+    val available: Boolean = runCatching { System.loadLibrary("bitchord_exclusive") }.isSuccess
 
     external fun open(rate: Int, channels: Int, bits: Int, device: Int): Long
     external fun bits(handle: Long): Int
@@ -62,6 +60,7 @@ internal class ExclusiveTransport private constructor(
 ) : BitPerfectTransport {
 
     override val driver = BitPerfectDriver.AAUDIO_EXCLUSIVE
+    override val verification = TransportVerification(tier = VerificationTier.EXCLUSIVE_REQUESTED)
     override val bufferSizeFrames: Long = ExclusiveNative.capacity(handle).toLong()
 
     override val generation = nextTransportGeneration()
@@ -83,7 +82,7 @@ internal class ExclusiveTransport private constructor(
     private val route = object : AudioDeviceCallback() {
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
             if (removed.any { it.id == deviceId }) {
-                latch(FailureKind.ROUTE_CHANGED, "AAudio device disconnected")
+                latch(FailureKind.ROUTE_CHANGED, "AAudio device disconnected", disconnected = true)
             }
         }
     }
@@ -215,8 +214,8 @@ internal class ExclusiveTransport private constructor(
         if (ExclusiveNative.failed(handle)) latch(FailureKind.IO, "AAudio stream failed")
     }
 
-    private fun latch(kind: FailureKind, message: String): TransportFailure {
-        val fault = TransportFailure(kind, message)
+    private fun latch(kind: FailureKind, message: String, disconnected: Boolean = false): TransportFailure {
+        val fault = TransportFailure(kind, message, disconnected = disconnected)
         return if (failure.compareAndSet(null, fault)) fault else checkNotNull(failure.get())
     }
 
@@ -260,6 +259,9 @@ internal class ExclusiveTransport private constructor(
             skipExact: Boolean = false,
         ): ExclusiveTransport {
             val outputs = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            if (!ExclusiveNative.available) {
+                throw BitPerfectTransportException("exclusive_unavailable")
+            }
             val wired = outputs.firstOrNull(::isWiredHiResDevice)
                 ?: throw BitPerfectTransportException("no_wired_output")
             val offered = wired.sampleRates.takeIf { it.isNotEmpty() }?.toList() ?: BitPerfectPcm.STANDARD_RATES

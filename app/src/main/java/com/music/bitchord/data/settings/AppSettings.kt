@@ -1,5 +1,6 @@
 package com.music.bitchord.data.settings
 
+import com.music.bitchord.data.jellyfin.updateFromUrl
 import com.music.bitchord.data.webdav.update
 import com.music.bitchord.ui.components.VideoThumbnails
 import android.content.Context
@@ -11,6 +12,8 @@ import android.os.Build
 import androidx.media3.common.Player
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.auth.AuthStore
+import com.music.bitchord.data.SecureDns
+import com.music.bitchord.data.SecureDnsMode
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.canvas.SpotifyToken
 import com.music.bitchord.data.innertube.StreamResolver
@@ -95,8 +98,47 @@ enum class WiredHiResDriver {
     /** Automatically uses AAudio Exclusive or Direct Hi-Res PCM when supported. */
     AUTO,
 
+    /** Android 10+: skips AAudio Exclusive and opens Direct Hi-Res PCM directly (LG Quad DAC / FiiO DAPs). */
+    DIRECT_PCM,
+
     /** Skips exclusive/direct and uses standard AudioTrack with full 32-bit float precision. */
     STANDARD_AUDIO_TRACK,
+}
+
+/** How DSF/DFF/DST DSD tracks are delivered when a Direct USB DAC is active. */
+enum class UsbDsdMode {
+    /** Uses Native DSD when the DAC advertises a matching native DSD alternate; else safe 176.4 kHz PCM. */
+    AUTO,
+
+    /** Requests Native DSD; falls back to 176.4 kHz PCM if the DAC rejects the rate. */
+    NATIVE,
+
+    /** Uses DSD over PCM (DoP) for DACs known to decode DoP markers; falls back to PCM if unsupported. */
+    DOP,
+
+    /** Always decimates DSD to 176.4 kHz PCM. */
+    PCM,
+}
+
+/** Which ALSA quirk rules usbdac may apply on Direct USB DACs. */
+enum class UsbCompatibilityMode {
+    /** Safe built-in rules plus proven ALSA delay and UAC1 rate-readback flags. */
+    STANDARD,
+
+    /** Enables all 222 source-backed ALSA quirk rows and legacy native DSD layouts. */
+    EXTENDED,
+}
+
+/** USB isochronous transfer queue profile for Direct USB DACs. */
+enum class UsbBufferProfile {
+    /** 16 ms bus queue, 8 transfers, adaptive depth up to 255 packets. */
+    BALANCED,
+
+    /** Shorter 8 ms bus queue for faster seek/pause response. */
+    LOW_LATENCY,
+
+    /** Fewer, larger transfers (4x4 ms) for lower CPU wakeups and battery use. */
+    LOW_CPU,
 }
 
 enum class BitPerfectMode {
@@ -203,12 +245,23 @@ enum class LocalMusicSort {
     DURATION_ASC,
     FILENAME_ASC,
     FILENAME_DESC,
+    FOLDER_PATH_ASC,
+    FOLDER_PATH_DESC,
+    FILE_SIZE_DESC,
+    FILE_SIZE_ASC,
     SAMPLE_RATE_DESC,
     SAMPLE_RATE_ASC,
     TRACK_NUMBER_ASC,
     TRACK_NUMBER_DESC,
     TRACK_COUNT_DESC,
     TRACK_COUNT_ASC,
+}
+
+/** How leading articles ("The", "A", "An") are handled when sorting Local Music alphabetically. */
+enum class LocalIgnoreArticles {
+    OFF,
+    THE,
+    THE_A_AN,
 }
 
 /** Whether Local Music uses the A–Z letter index rail or a continuous fast scroll bar. */
@@ -261,7 +314,7 @@ data class LocalScanFolder(
     val includeSubfolders: Boolean = true,
 )
 
-/** App-only metadata override for formats without safe in-place tag writers (WAV/AIFF/WV/APE/DSF). */
+/** App-only metadata override for split `.cue` tracks or explicit read-only fallbacks. */
 @Serializable
 data class LocalTagOverride(
     val title: String? = null,
@@ -274,7 +327,18 @@ data class LocalTagOverride(
     val year: Int? = null,
     val customArtworkPath: String? = null,
     val preferEmbeddedCover: Boolean = false,
-)
+    /** Explicit field names cleared by the user so optional tags never snap back on rescan. */
+    val clearedFields: Set<String> = emptySet(),
+) {
+    companion object {
+        const val FIELD_ALBUM = "album"
+        const val FIELD_ALBUM_ARTIST = "albumArtist"
+        const val FIELD_TRACK_NUMBER = "trackNumber"
+        const val FIELD_DISC_NUMBER = "discNumber"
+        const val FIELD_GENRE = "genre"
+        const val FIELD_YEAR = "year"
+    }
+}
 
 /**
  * Ordering for the track list on an album or playlist page — the same idea as
@@ -293,6 +357,7 @@ enum class SongSort {
      * carry one, which in practice means an album off the device's files.
      */
     TRACK_NUMBER,
+    TRACK_NUMBER_DESC,
     TITLE_ASC,
     TITLE_DESC,
     ARTIST_ASC,
@@ -311,8 +376,14 @@ enum class SongSort {
     DURATION_ASC,
     FILENAME_ASC,
     FILENAME_DESC,
+    FOLDER_PATH_ASC,
+    FOLDER_PATH_DESC,
+    FILE_SIZE_DESC,
+    FILE_SIZE_ASC,
     SAMPLE_RATE_DESC,
     SAMPLE_RATE_ASC,
+    TRACK_COUNT_DESC,
+    TRACK_COUNT_ASC,
 }
 
 /**
@@ -493,6 +564,10 @@ object AppSettings {
      * sample on the exclusive path is ever changed.
      */
     val convertForLimitedDac = MutableStateFlow(true)
+    val usbDsdMode = MutableStateFlow(UsbDsdMode.AUTO)
+    val usbCompatibilityMode = MutableStateFlow(UsbCompatibilityMode.STANDARD)
+    val usbStrictClockVerification = MutableStateFlow(false)
+    val usbBufferProfile = MutableStateFlow(UsbBufferProfile.BALANCED)
 
     /**
      * YouTube's normalization gain, when available. Off by default to preserve
@@ -632,6 +707,12 @@ object AppSettings {
     /** Put the playing track's codec, bitrate and sample rate on the player. */
     val showNerdStats = MutableStateFlow(false)
 
+    /** Built-in DNS-over-HTTPS resolver mode (Off = system DNS). */
+    val secureDnsMode = MutableStateFlow(SecureDnsMode.OFF)
+
+    /** User-configured custom DNS-over-HTTPS endpoint URL (`https://...`). */
+    val secureDnsCustomUrl = MutableStateFlow("")
+
     /**
      * The "Best Part" button on the player's artwork, which skips to the part of
      * the song listeners replay most. On unless turned off.
@@ -667,9 +748,14 @@ object AppSettings {
     val hideVolumeBar = MutableStateFlow(false)
     val hideVinylVolumeBar = MutableStateFlow(false)
     val hidePosterVolumeBar = MutableStateFlow(false)
+    val hideTapeDeckVolumeBar = MutableStateFlow(false)
+    val hideSpeakerVolumeBar = MutableStateFlow(false)
     val posterVisualizer = MutableStateFlow(false)
     val posterInteractiveLyrics = MutableStateFlow(true)
+    val posterAnimatedArtwork = MutableStateFlow(true)
     val vinylLandscapeFullDisc = MutableStateFlow(false)
+    val tapeDeckWholeReels = MutableStateFlow(true)
+    val tapeDeckReelsLevel = MutableStateFlow(false)
     /** Per-song lyrics timing offsets in milliseconds, keyed by song videoId. */
     val perSongLyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
 
@@ -712,6 +798,9 @@ object AppSettings {
 
     /** Music videos are square wherever they show — see [com.music.bitchord.ui.components.VideoThumbnails]. */
     val squareVideoThumbnails = MutableStateFlow(false)
+
+    /** Remembered Now Playing video container aspect ratio: true = square crop, false = original video aspect. */
+    val videoSquareAspect = MutableStateFlow(false)
 
     /** Analyzes audio waveform/envelope to align matching playback moment between versions. */
     val smartVersionAlignment = MutableStateFlow(true)
@@ -760,8 +849,14 @@ object AppSettings {
      */
     val translationLanguage = MutableStateFlow("")
 
+    /** Automatically translates foreign-language lyrics when loaded. */
+    val autoTranslateLyrics = MutableStateFlow(false)
+
     /** Automatically romanizes non-Latin lyrics when loaded. Seeded on for fresh installs. */
     val autoRomanizeLyrics = MutableStateFlow(false)
+
+    /** Swaps translated/romanized lyrics into the main primary slot with the original smaller underneath. */
+    val swapTranslatedLyrics = MutableStateFlow(false)
 
     /**
      * Plays a looping video behind the cover art on the player when one is
@@ -854,6 +949,18 @@ object AppSettings {
     val nowPlayingLayout = MutableStateFlow(NowPlayingLayout.DEFAULT)
     val lyricsStyle = MutableStateFlow(LyricsStyle.MOTION)
     val vinylAppearance = MutableStateFlow(VinylAppearance())
+    val tapeDeckAppearance = MutableStateFlow(TapeDeckAppearance())
+    private const val TAPE_DECK_REEL_FINISH = "tape_deck_reel_finish"
+    private const val TAPE_DECK_COLOR_MODE = "tape_deck_color_mode"
+    private const val TAPE_DECK_CUSTOM_COLOR = "tape_deck_custom_color"
+    private const val TAPE_DECK_TAPE_COLOR = "tape_deck_tape_color"
+    private const val TAPE_DECK_ALBUM_COVER = "tape_deck_album_cover"
+    val speakerAppearance = MutableStateFlow(SpeakerAppearance())
+    private const val SPEAKER_CONE_FINISH = "speaker_cone_finish"
+    private const val SPEAKER_COLOR_MODE = "speaker_color_mode"
+    private const val SPEAKER_CUSTOM_COLOR = "speaker_custom_color"
+    private const val SPEAKER_FULL = "speaker_full"
+    private const val SPEAKER_MOVE_WITH_MUSIC = "speaker_move_with_music"
     private const val VINYL_COLOR_MODE = "vinyl_color_mode"
     private const val VINYL_FINISH = "vinyl_finish"
     private const val VINYL_CUSTOM_COLOR = "vinyl_custom_color"
@@ -925,6 +1032,9 @@ object AppSettings {
     /** Layout used by the Recents shelf on Play; compact tracks are the default. */
     val librarySort = MutableStateFlow(LibrarySort.DEFAULT)
 
+    /** Per-shelf sort order on Library "Show All" grids (falls back to [librarySort]). */
+    val libraryShelfSorts = MutableStateFlow<Map<String, LibrarySort>>(emptyMap())
+
     /**
      * Each album/playlist page's track-list order, keyed by browse id —
      * Spotify-style, every page keeps its own. A page never touched reads as
@@ -941,6 +1051,8 @@ object AppSettings {
     val localLegacyScanMode = MutableStateFlow(LocalLegacyScanMode.AUTO)
     val libraryScrollStyle = MutableStateFlow(LibraryScrollStyle.ALPHABET)
     val localMusicLayout = MutableStateFlow(LocalMusicLayout.HUB)
+    /** How leading articles ("The", "A", "An") are handled when sorting Local Music. */
+    val localIgnoreArticles = MutableStateFlow(LocalIgnoreArticles.THE)
     /** Top-level app mode: ONLINE_AND_LOCAL (default) or LOCAL_ONLY. */
     val appMode = MutableStateFlow(AppMode.ONLINE_AND_LOCAL)
     /** Skip folders containing a `.nomedia` marker during direct/SAF scans (true on fresh installs, preserved for upgrades). */
@@ -986,6 +1098,21 @@ object AppSettings {
     val smbUsername = MutableStateFlow("")
     val smbPassword = MutableStateFlow("")
 
+    // ── Jellyfin ──────────────────────────────────────────────────────────
+
+    /**
+     * Remote music library on a Jellyfin server.
+     *
+     * Server URL, username, user ID and a stable per-install device ID live in
+     * plain prefs; the session access token is mirrored out of [AuthStore] so
+     * it stays encrypted at rest and out of backup exports.
+     */
+    val jellyfinUrl = MutableStateFlow("")
+    val jellyfinUsername = MutableStateFlow("")
+    val jellyfinUserId = MutableStateFlow("")
+    val jellyfinToken = MutableStateFlow("")
+    val jellyfinDeviceId = MutableStateFlow("")
+
     /**
      * Browse ids of the playlists pinned to the top of the Library tab, in the
      * order they were pinned.
@@ -1020,7 +1147,34 @@ object AppSettings {
      * Only the mirror is here — the persisted copy is encrypted, because unlike
      * a scrobbler key this one is the account itself.
      */
+    enum class DiscordAuthKind { NONE, OAUTH, LEGACY_TOKEN }
+
+    data class DiscordTokenSession(
+        val token: String,
+        val epoch: Long,
+        val authKind: DiscordAuthKind = DiscordAuthKind.NONE,
+    )
+
     val discordToken = MutableStateFlow("")
+    val discordAuthKind = MutableStateFlow(DiscordAuthKind.NONE)
+    val discordOAuthExpiresAtMs = MutableStateFlow(0L)
+
+    /**
+     * Ephemeral runtime flag raised when Discord explicitly rejects the saved
+     * token (gateway close 4004 or HTTP 401). Cleared when a token is saved,
+     * cleared, or confirmed by gateway `READY`. Never persisted.
+     */
+    val discordSessionExpired = MutableStateFlow(false)
+
+    /**
+     * Atomic `(token, epoch)` state observed by [ScrobblePresence] so saving or
+     * re-authenticating emits once (avoiding a double gateway rebuild) and
+     * still reconnects after a fatal close (e.g. 4004) even if the token string
+     * did not change.
+     */
+    private val discordReconnectCounter = java.util.concurrent.atomic.AtomicLong(0L)
+    private val discordAuthLock = Any()
+    val discordTokenSession = MutableStateFlow(DiscordTokenSession("", 0L))
 
     /**
      * Who the token belongs to, cached at login. Kept so the settings screen
@@ -1038,6 +1192,9 @@ object AppSettings {
 
     /** Show measured Hi-Res, Lossless, or Dolby specs on the presence card. */
     val discordShowAudioQuality = MutableStateFlow(true)
+
+    /** Show active USB DAC or Bluetooth output device on the presence card. */
+    val discordShowOutputDevice = MutableStateFlow(true)
 
     /** Online catalog used to look up album covers for local tracks on Discord. */
     val discordArtworkSource = MutableStateFlow("auto")
@@ -1320,6 +1477,20 @@ object AppSettings {
         usbSoftwareVolume.value = prefs.getBoolean("usb_software_volume", false)
         usbAllowFixedVolume.value = prefs.getBoolean(KEY_USB_ALLOW_FIXED_VOLUME, false)
         convertForLimitedDac.value = prefs.getBoolean(KEY_CONVERT_FOR_LIMITED_DAC, true)
+        usbDsdMode.value = runCatching {
+            UsbDsdMode.valueOf(prefs.getString(KEY_USB_DSD_MODE, null) ?: UsbDsdMode.AUTO.name)
+        }.getOrDefault(UsbDsdMode.AUTO)
+        usbCompatibilityMode.value = runCatching {
+            UsbCompatibilityMode.valueOf(
+                prefs.getString(KEY_USB_COMPATIBILITY_MODE, null) ?: UsbCompatibilityMode.STANDARD.name,
+            )
+        }.getOrDefault(UsbCompatibilityMode.STANDARD)
+        usbStrictClockVerification.value = prefs.getBoolean(KEY_USB_STRICT_CLOCK_VERIFICATION, false)
+        usbBufferProfile.value = runCatching {
+            UsbBufferProfile.valueOf(
+                prefs.getString(KEY_USB_BUFFER_PROFILE, null) ?: UsbBufferProfile.BALANCED.name,
+            )
+        }.getOrDefault(UsbBufferProfile.BALANCED)
         loudnessNormalization.value = prefs.getBoolean(KEY_LOUDNESS_NORMALIZATION, false)
         loudnessOffOnSpeaker.value = prefs.getBoolean(KEY_LOUDNESS_OFF_ON_SPEAKER, true)
         replayGainMode.value = prefs.getString(KEY_REPLAYGAIN_MODE, null)
@@ -1397,9 +1568,14 @@ object AppSettings {
         hideVolumeBar.value = prefs.getBoolean(KEY_HIDE_VOLUME_BAR, false)
         hideVinylVolumeBar.value = prefs.getBoolean(KEY_HIDE_VINYL_VOLUME_BAR, false)
         hidePosterVolumeBar.value = prefs.getBoolean(KEY_HIDE_POSTER_VOLUME_BAR, false)
+        hideTapeDeckVolumeBar.value = prefs.getBoolean(KEY_HIDE_TAPE_DECK_VOLUME_BAR, false)
+        hideSpeakerVolumeBar.value = prefs.getBoolean(KEY_HIDE_SPEAKER_VOLUME_BAR, false)
         posterVisualizer.value = prefs.getBoolean(KEY_POSTER_VISUALIZER, false)
         posterInteractiveLyrics.value = prefs.getBoolean(KEY_POSTER_INTERACTIVE_LYRICS, true)
+        posterAnimatedArtwork.value = prefs.getBoolean(KEY_POSTER_ANIMATED_ARTWORK, true)
         vinylLandscapeFullDisc.value = prefs.getBoolean(KEY_VINYL_LANDSCAPE_FULL_DISC, false)
+        tapeDeckWholeReels.value = prefs.getBoolean(KEY_TAPE_DECK_WHOLE_REELS, true)
+        tapeDeckReelsLevel.value = prefs.getBoolean(KEY_TAPE_DECK_REELS_LEVEL, false)
         perSongLyricsOffsets.value = parsePerSongOffsets(prefs.getString(KEY_PER_SONG_LYRICS_OFFSETS, null))
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
@@ -1442,6 +1618,7 @@ object AppSettings {
         }
         squareVideoThumbnails.value = prefs.getBoolean(KEY_SQUARE_VIDEO_THUMBNAILS, false)
         VideoThumbnails.square = squareVideoThumbnails.value
+        videoSquareAspect.value = prefs.getBoolean(KEY_VIDEO_SQUARE_ASPECT, false)
         smartVersionAlignment.value = prefs.getBoolean(KEY_SMART_VERSION_ALIGNMENT, true)
         reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, false)
         disableBlendEffects.value = prefs.getBoolean(KEY_DISABLE_BLEND_EFFECTS, false)
@@ -1452,7 +1629,9 @@ object AppSettings {
         lyricsOffsetMs.value = prefs.getInt(KEY_LYRICS_OFFSET_MS, 0)
             .coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
         translationLanguage.value = prefs.getString(KEY_TRANSLATION_LANGUAGE, "").orEmpty()
+        autoTranslateLyrics.value = prefs.getBoolean(KEY_AUTO_TRANSLATE_LYRICS, false)
         autoRomanizeLyrics.value = prefs.getBoolean(KEY_AUTO_ROMANIZE_LYRICS, false)
+        swapTranslatedLyrics.value = prefs.getBoolean(KEY_SWAP_TRANSLATED_LYRICS, false)
         if (highPerformanceMode.value) {
             reduceAnimation.value = false
             reduceDynamicBlur.value = false
@@ -1481,6 +1660,28 @@ object AppSettings {
             finish = VinylFinish.entries.firstOrNull { it.name == vinylFinish } ?: defaultVinyl.finish,
             customColor = prefs.getInt(VINYL_CUSTOM_COLOR, defaultVinyl.customColor),
             secondaryColor = if (prefs.contains(VINYL_SECONDARY_COLOR)) prefs.getInt(VINYL_SECONDARY_COLOR, 0) else null,
+        )
+        val defaultTapeDeck = TapeDeckAppearance()
+        val reelFinish = prefs.getString(TAPE_DECK_REEL_FINISH, null)
+        val reelColor = prefs.getString(TAPE_DECK_COLOR_MODE, null)
+        val tapeColor = prefs.getString(TAPE_DECK_TAPE_COLOR, null)
+        val reelCover = prefs.getString(TAPE_DECK_ALBUM_COVER, null)
+        tapeDeckAppearance.value = TapeDeckAppearance(
+            finish = ReelFinish.entries.firstOrNull { it.name == reelFinish } ?: defaultTapeDeck.finish,
+            colorMode = ReelColorMode.entries.firstOrNull { it.name == reelColor } ?: defaultTapeDeck.colorMode,
+            customColor = prefs.getInt(TAPE_DECK_CUSTOM_COLOR, defaultTapeDeck.customColor),
+            tape = TapeColor.entries.firstOrNull { it.name == tapeColor } ?: defaultTapeDeck.tape,
+            cover = ReelCover.entries.firstOrNull { it.name == reelCover } ?: defaultTapeDeck.cover,
+        )
+        val defaultSpeaker = SpeakerAppearance()
+        val coneFinish = prefs.getString(SPEAKER_CONE_FINISH, null)
+        val speakerColor = prefs.getString(SPEAKER_COLOR_MODE, null)
+        speakerAppearance.value = SpeakerAppearance(
+            finish = SpeakerConeFinish.entries.firstOrNull { it.name == coneFinish } ?: defaultSpeaker.finish,
+            colorMode = SpeakerColorMode.entries.firstOrNull { it.name == speakerColor } ?: defaultSpeaker.colorMode,
+            customColor = prefs.getInt(SPEAKER_CUSTOM_COLOR, defaultSpeaker.customColor),
+            fullSpeaker = prefs.getBoolean(SPEAKER_FULL, defaultSpeaker.fullSpeaker),
+            moveWithMusic = prefs.getBoolean(SPEAKER_MOVE_WITH_MUSIC, defaultSpeaker.moveWithMusic),
         )
         val savedLyricsStyle = prefs.getString(KEY_LYRICS_STYLE, null)
         lyricsStyle.value = LyricsStyle.entries.firstOrNull { it.name == savedLyricsStyle && it != LyricsStyle.DEFAULT }
@@ -1518,6 +1719,7 @@ object AppSettings {
         librarySort.value = prefs.getString(KEY_LIBRARY_SORT, null)
             ?.let { saved -> LibrarySort.entries.firstOrNull { it.name == saved } }
             ?: LibrarySort.DEFAULT
+        libraryShelfSorts.value = parseLibraryShelfSorts(prefs.getString(KEY_LIBRARY_SHELF_SORTS, null))
         detailSongSorts.value = readDetailSongSorts()
         localMusicFolderUri.value = prefs.getString(KEY_LOCAL_MUSIC_FOLDER_URI, "").orEmpty()
         localMusicScanMode.value = prefs.getString(KEY_LOCAL_MUSIC_SCAN_MODE, null)
@@ -1534,6 +1736,9 @@ object AppSettings {
         localMusicLayout.value = prefs.getString(KEY_LOCAL_MUSIC_LAYOUT, null)
             ?.let { saved -> LocalMusicLayout.entries.firstOrNull { it.name == saved } }
             ?: LocalMusicLayout.HUB
+        localIgnoreArticles.value = prefs.getString(KEY_LOCAL_IGNORE_ARTICLES, null)
+            ?.let { saved -> LocalIgnoreArticles.entries.firstOrNull { it.name == saved } }
+            ?: LocalIgnoreArticles.THE
         appMode.value = prefs.getString(KEY_APP_MODE, null)
             ?.let { saved -> AppMode.entries.firstOrNull { it.name == saved } }
             ?: AppMode.ONLINE_AND_LOCAL
@@ -1555,6 +1760,20 @@ object AppSettings {
         smbBasePath.value = prefs.getString(KEY_SMB_BASE_PATH, "").orEmpty()
         smbUsername.value = prefs.getString(KEY_SMB_USERNAME, "").orEmpty()
         smbPassword.value = authStore.smbPassword.orEmpty()
+        jellyfinUrl.value = prefs.getString(KEY_JELLYFIN_URL, "").orEmpty()
+        jellyfinUsername.value = prefs.getString(KEY_JELLYFIN_USERNAME, "").orEmpty()
+        jellyfinUserId.value = prefs.getString(KEY_JELLYFIN_USER_ID, "").orEmpty()
+        val currentOrigin = com.music.bitchord.data.jellyfin.JellyfinConfig.originOf(jellyfinUrl.value)
+        val savedTokenOrigin = authStore.jellyfinTokenOrigin
+        val tokenMatchesOrigin = currentOrigin != null &&
+            savedTokenOrigin != null &&
+            savedTokenOrigin.equals(currentOrigin, ignoreCase = true)
+        jellyfinToken.value = if (tokenMatchesOrigin) authStore.jellyfinToken.orEmpty() else ""
+        jellyfinDeviceId.value = prefs.getString(KEY_JELLYFIN_DEVICE_ID, "").orEmpty().ifBlank {
+            java.util.UUID.randomUUID().toString().also { generated ->
+                prefs.edit().putString(KEY_JELLYFIN_DEVICE_ID, generated).apply()
+            }
+        }
         com.music.bitchord.data.smb.SmbAuth.update(
             smbHost.value,
             smbShare.value,
@@ -1567,14 +1786,55 @@ object AppSettings {
             webdavUsername.value,
             webdavPassword.value,
         )
+        com.music.bitchord.data.jellyfin.JellyfinAuth.updateFromUrl(
+            jellyfinUrl.value,
+            jellyfinToken.value,
+            jellyfinUserId.value,
+        )
         pinnedPlaylists.value = readPinnedPlaylists()
-        discordToken.value = authStore.discordToken.orEmpty()
+        val initialOAuthAccess = authStore.discordOAuthAccessToken.orEmpty()
+        val initialOAuthRefresh = authStore.discordOAuthRefreshToken.orEmpty()
+        val initialOAuthExpires = authStore.discordOAuthExpiresAtMs
+        val initialLegacyToken = authStore.discordToken.orEmpty()
+        when {
+            initialOAuthAccess.isNotEmpty() || initialOAuthRefresh.isNotEmpty() -> {
+                discordAuthKind.value = DiscordAuthKind.OAUTH
+                discordOAuthExpiresAtMs.value = initialOAuthExpires
+                discordToken.value = initialOAuthAccess
+                discordTokenSession.value = DiscordTokenSession(
+                    token = initialOAuthAccess,
+                    epoch = discordReconnectCounter.get(),
+                    authKind = DiscordAuthKind.OAUTH,
+                )
+            }
+            initialLegacyToken.isNotEmpty() -> {
+                discordAuthKind.value = DiscordAuthKind.LEGACY_TOKEN
+                discordOAuthExpiresAtMs.value = 0L
+                discordToken.value = initialLegacyToken
+                discordTokenSession.value = DiscordTokenSession(
+                    token = initialLegacyToken,
+                    epoch = discordReconnectCounter.get(),
+                    authKind = DiscordAuthKind.LEGACY_TOKEN,
+                )
+            }
+            else -> {
+                discordAuthKind.value = DiscordAuthKind.NONE
+                discordOAuthExpiresAtMs.value = 0L
+                discordToken.value = ""
+                discordTokenSession.value = DiscordTokenSession(
+                    token = "",
+                    epoch = discordReconnectCounter.get(),
+                    authKind = DiscordAuthKind.NONE,
+                )
+            }
+        }
         discordUsername.value = prefs.getString(KEY_DISCORD_USERNAME, "").orEmpty()
         discordName.value = prefs.getString(KEY_DISCORD_NAME, "").orEmpty()
         discordAvatar.value = prefs.getString(KEY_DISCORD_AVATAR, "").orEmpty()
         discordRpcEnabled.value = prefs.getBoolean(KEY_DISCORD_RPC_ENABLED, true)
         discordUseDetails.value = prefs.getBoolean(KEY_DISCORD_USE_DETAILS, false)
         discordShowAudioQuality.value = prefs.getBoolean(KEY_DISCORD_SHOW_AUDIO_QUALITY, true)
+        discordShowOutputDevice.value = prefs.getBoolean(KEY_DISCORD_SHOW_OUTPUT_DEVICE, true)
         discordArtworkSource.value = prefs.getString(KEY_DISCORD_ARTWORK_SOURCE, "auto").orEmpty()
         discordAdvancedMode.value = prefs.getBoolean(KEY_DISCORD_ADVANCED_MODE, false)
         discordStatus.value = prefs.getString(KEY_DISCORD_STATUS, "online").orEmpty()
@@ -1585,6 +1845,9 @@ object AppSettings {
         discordButton2Text.value = prefs.getString(KEY_DISCORD_BUTTON_2_TEXT, "").orEmpty()
         discordButton2Visible.value = prefs.getBoolean(KEY_DISCORD_BUTTON_2_VISIBLE, true)
         discordInfoDismissed.value = prefs.getBoolean(KEY_DISCORD_INFO_DISMISSED, false)
+        secureDnsMode.value = SecureDnsMode.fromStored(prefs.getString(KEY_SECURE_DNS_MODE, null))
+        secureDnsCustomUrl.value = prefs.getString(KEY_SECURE_DNS_CUSTOM_URL, "").orEmpty()
+        SecureDns.configure(secureDnsMode.value, secureDnsCustomUrl.value)
     }
 
     /**
@@ -2006,6 +2269,27 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_NERD_STATS, value).apply()
     }
 
+    fun setSecureDnsMode(mode: SecureDnsMode) {
+        secureDnsMode.value = mode
+        prefs.edit().putString(KEY_SECURE_DNS_MODE, mode.name).apply()
+        SecureDns.configure(mode, secureDnsCustomUrl.value)
+    }
+
+    fun setSecureDns(mode: SecureDnsMode, customUrl: String) {
+        val normalized = if (mode == SecureDnsMode.CUSTOM) {
+            SecureDns.normalizeCustomUrl(customUrl).orEmpty()
+        } else {
+            customUrl.trim()
+        }
+        secureDnsMode.value = mode
+        secureDnsCustomUrl.value = normalized
+        prefs.edit()
+            .putString(KEY_SECURE_DNS_MODE, mode.name)
+            .putString(KEY_SECURE_DNS_CUSTOM_URL, normalized)
+            .apply()
+        SecureDns.configure(mode, normalized)
+    }
+
     fun setShowBestPart(value: Boolean) {
         showBestPart.value = value
         prefs.edit().putBoolean(KEY_BEST_PART, value).apply()
@@ -2140,6 +2424,12 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SQUARE_VIDEO_THUMBNAILS, value).apply()
     }
 
+    fun setVideoSquareAspect(square: Boolean) {
+        if (videoSquareAspect.value == square) return
+        videoSquareAspect.value = square
+        prefs.edit().putBoolean(KEY_VIDEO_SQUARE_ASPECT, square).apply()
+    }
+
     fun setSmartVersionAlignment(value: Boolean) {
         smartVersionAlignment.value = value
         prefs.edit().putBoolean(KEY_SMART_VERSION_ALIGNMENT, value).apply()
@@ -2205,15 +2495,30 @@ object AppSettings {
         prefs.edit().putInt(KEY_LYRICS_OFFSET_MS, normalized).apply()
     }
 
+    /** Combined global + per-song lyrics timing offset for [songId], clamped to valid bounds. */
+    fun effectiveLyricsOffsetFor(songId: String): Int =
+        (lyricsOffsetMs.value + (perSongLyricsOffsets.value[songId] ?: 0))
+            .coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
+
     /** Blank restores "follow the app language"; see [translationLanguage]. */
     fun setTranslationLanguage(value: String) {
         translationLanguage.value = value
         prefs.edit().putString(KEY_TRANSLATION_LANGUAGE, value).apply()
     }
 
+    fun setAutoTranslateLyrics(value: Boolean) {
+        autoTranslateLyrics.value = value
+        prefs.edit().putBoolean(KEY_AUTO_TRANSLATE_LYRICS, value).apply()
+    }
+
     fun setAutoRomanizeLyrics(value: Boolean) {
         autoRomanizeLyrics.value = value
         prefs.edit().putBoolean(KEY_AUTO_ROMANIZE_LYRICS, value).apply()
+    }
+
+    fun setSwapTranslatedLyrics(value: Boolean) {
+        swapTranslatedLyrics.value = value
+        prefs.edit().putBoolean(KEY_SWAP_TRANSLATED_LYRICS, value).apply()
     }
 
     fun setSyncedLyrics(value: Boolean) {
@@ -2367,12 +2672,16 @@ object AppSettings {
         theme: PlayerTheme,
         coverOverCellular: Boolean,
         canvasAutoHide: Boolean,
+        tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value,
+        speakerHideVolume: Boolean = hideSpeakerVolumeBar.value,
     ) {
         prefs.edit()
             .putString(KEY_NOW_PLAYING_LAYOUT, layout.name)
             .putBoolean(KEY_HIDE_VOLUME_BAR, defaultHideVolume)
             .putBoolean(KEY_HIDE_VINYL_VOLUME_BAR, vinylHideVolume)
             .putBoolean(KEY_HIDE_POSTER_VOLUME_BAR, posterHideVolume)
+            .putBoolean(KEY_HIDE_TAPE_DECK_VOLUME_BAR, tapeDeckHideVolume)
+            .putBoolean(KEY_HIDE_SPEAKER_VOLUME_BAR, speakerHideVolume)
             .putBoolean(KEY_FULL_BLEED_ARTWORK, fullBleed)
             .putString(KEY_PLAYER_THEME, theme.name)
             .putBoolean(KEY_CANVAS_OVER_CELLULAR, coverOverCellular)
@@ -2381,10 +2690,13 @@ object AppSettings {
         hideVolumeBar.value = defaultHideVolume
         hideVinylVolumeBar.value = vinylHideVolume
         hidePosterVolumeBar.value = posterHideVolume
+        hideTapeDeckVolumeBar.value = tapeDeckHideVolume
+        hideSpeakerVolumeBar.value = speakerHideVolume
         fullBleedArtwork.value = fullBleed
         playerTheme.value = theme
         canvasOverCellular.value = coverOverCellular
         spotifyCanvasAutoHide.value = canvasAutoHide
+        updateEffectiveSpotifyCanvasSettings()
         nowPlayingLayout.value = layout
     }
 
@@ -2404,6 +2716,48 @@ object AppSettings {
         if (posterInteractiveLyrics.value == enabled) return
         posterInteractiveLyrics.value = enabled
         prefs.edit().putBoolean(KEY_POSTER_INTERACTIVE_LYRICS, enabled).apply()
+    }
+
+    fun setPosterAnimatedArtwork(enabled: Boolean) {
+        if (posterAnimatedArtwork.value == enabled) return
+        posterAnimatedArtwork.value = enabled
+        prefs.edit().putBoolean(KEY_POSTER_ANIMATED_ARTWORK, enabled).apply()
+    }
+
+    fun setTapeDeckWholeReels(enabled: Boolean) {
+        if (tapeDeckWholeReels.value == enabled) return
+        tapeDeckWholeReels.value = enabled
+        prefs.edit().putBoolean(KEY_TAPE_DECK_WHOLE_REELS, enabled).apply()
+    }
+
+    fun setTapeDeckReelsLevel(enabled: Boolean) {
+        if (tapeDeckReelsLevel.value == enabled) return
+        tapeDeckReelsLevel.value = enabled
+        prefs.edit().putBoolean(KEY_TAPE_DECK_REELS_LEVEL, enabled).apply()
+    }
+
+    fun setTapeDeckAppearance(value: TapeDeckAppearance) {
+        if (tapeDeckAppearance.value == value) return
+        tapeDeckAppearance.value = value
+        prefs.edit()
+            .putString(TAPE_DECK_REEL_FINISH, value.finish.name)
+            .putString(TAPE_DECK_COLOR_MODE, value.colorMode.name)
+            .putInt(TAPE_DECK_CUSTOM_COLOR, value.customColor)
+            .putString(TAPE_DECK_TAPE_COLOR, value.tape.name)
+            .putString(TAPE_DECK_ALBUM_COVER, value.cover.name)
+            .apply()
+    }
+
+    fun setSpeakerAppearance(value: SpeakerAppearance) {
+        if (speakerAppearance.value == value) return
+        speakerAppearance.value = value
+        prefs.edit()
+            .putString(SPEAKER_CONE_FINISH, value.finish.name)
+            .putString(SPEAKER_COLOR_MODE, value.colorMode.name)
+            .putInt(SPEAKER_CUSTOM_COLOR, value.customColor)
+            .putBoolean(SPEAKER_FULL, value.fullSpeaker)
+            .putBoolean(SPEAKER_MOVE_WITH_MUSIC, value.moveWithMusic)
+            .apply()
     }
 
     fun setVinylLandscapeFullDisc(enabled: Boolean) {
@@ -2554,6 +2908,26 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_CONVERT_FOR_LIMITED_DAC, value).apply()
     }
 
+    fun setUsbDsdMode(value: UsbDsdMode) {
+        usbDsdMode.value = value
+        prefs.edit().putString(KEY_USB_DSD_MODE, value.name).apply()
+    }
+
+    fun setUsbCompatibilityMode(value: UsbCompatibilityMode) {
+        usbCompatibilityMode.value = value
+        prefs.edit().putString(KEY_USB_COMPATIBILITY_MODE, value.name).apply()
+    }
+
+    fun setUsbStrictClockVerification(value: Boolean) {
+        usbStrictClockVerification.value = value
+        prefs.edit().putBoolean(KEY_USB_STRICT_CLOCK_VERIFICATION, value).apply()
+    }
+
+    fun setUsbBufferProfile(value: UsbBufferProfile) {
+        usbBufferProfile.value = value
+        prefs.edit().putString(KEY_USB_BUFFER_PROFILE, value.name).apply()
+    }
+
     fun setLoudnessOffOnSpeaker(value: Boolean) {
         loudnessOffOnSpeaker.value = value
         prefs.edit().putBoolean(KEY_LOUDNESS_OFF_ON_SPEAKER, value).apply()
@@ -2679,10 +3053,92 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, value).apply()
     }
 
-    /** Writes through to the encrypted store; pass "" to disconnect. */
+    /** Writes a legacy raw user token through to the encrypted store; pass "" to disconnect. */
     fun setDiscordToken(value: String) {
-        discordToken.value = value
-        authStore.discordToken = value.ifEmpty { null }
+        val tokenChanged = synchronized(discordAuthLock) {
+            val nextKind = if (value.isNotEmpty()) DiscordAuthKind.LEGACY_TOKEN else DiscordAuthKind.NONE
+            val changed = value != discordToken.value || discordAuthKind.value != nextKind
+            discordToken.value = value
+            discordAuthKind.value = nextKind
+            discordOAuthExpiresAtMs.value = 0L
+            discordSessionExpired.value = false
+            authStore.clearDiscordOAuth()
+            authStore.discordToken = value.ifEmpty { null }
+            discordTokenSession.value = DiscordTokenSession(
+                token = value,
+                epoch = discordReconnectCounter.incrementAndGet(),
+                authKind = nextKind,
+            )
+            changed
+        }
+        if (tokenChanged) {
+            setDiscordAccount("", "", null)
+        }
+    }
+
+    /** Saves a fresh official Discord Social SDK OAuth2 session and reconnects the gateway. */
+    fun setDiscordOAuthSession(
+        accessToken: String,
+        refreshToken: String?,
+        expiresAtMs: Long,
+    ) {
+        val kindChanged = synchronized(discordAuthLock) {
+            val prevKind = discordAuthKind.value
+            discordToken.value = accessToken
+            discordAuthKind.value = DiscordAuthKind.OAUTH
+            discordOAuthExpiresAtMs.value = expiresAtMs
+            discordSessionExpired.value = false
+            authStore.discordToken = null
+            authStore.saveDiscordOAuthSession(accessToken, refreshToken, expiresAtMs)
+            discordTokenSession.value = DiscordTokenSession(
+                token = accessToken,
+                epoch = discordReconnectCounter.incrementAndGet(),
+                authKind = DiscordAuthKind.OAUTH,
+            )
+            prevKind != DiscordAuthKind.OAUTH
+        }
+        if (kindChanged) {
+            setDiscordAccount("", "", null)
+        }
+    }
+
+    /**
+     * Rotates OAuth2 tokens in place during routine background refresh without
+     * bumping [discordTokenSession], so an active gateway session is not torn
+     * down mid-request. Serialized with [discordAuthLock] so a concurrent
+     * disconnect cannot interleave and have OAuth tokens resurrected on disk.
+     */
+    fun updateDiscordOAuthTokensInPlace(
+        accessToken: String,
+        refreshToken: String?,
+        expiresAtMs: Long,
+    ): Boolean = synchronized(discordAuthLock) {
+        if (discordAuthKind.value != DiscordAuthKind.OAUTH) return@synchronized false
+        val effectiveRefresh = refreshToken?.takeIf { it.isNotBlank() }
+            ?: authStore.discordOAuthRefreshToken
+        discordToken.value = accessToken
+        discordOAuthExpiresAtMs.value = expiresAtMs
+        discordSessionExpired.value = false
+        authStore.saveDiscordOAuthSession(accessToken, effectiveRefresh, expiresAtMs)
+        true
+    }
+
+    fun getDiscordOAuthRefreshToken(): String? = synchronized(discordAuthLock) {
+        if (discordAuthKind.value == DiscordAuthKind.OAUTH) authStore.discordOAuthRefreshToken else null
+    }
+
+    fun saveDiscordOAuthPending(codeVerifier: String, state: String, createdAtMs: Long) {
+        authStore.saveDiscordOAuthPending(codeVerifier, state, createdAtMs)
+    }
+
+    fun consumeDiscordOAuthPendingIfStateMatches(
+        returnedState: String,
+        nowMs: Long,
+        ttlMs: Long,
+    ) = authStore.consumeDiscordOAuthPendingIfStateMatches(returnedState, nowMs, ttlMs)
+
+    fun clearDiscordOAuthPending() {
+        authStore.clearDiscordOAuthPending()
     }
 
     fun setDiscordAccount(username: String, name: String, avatar: String?) {
@@ -2709,6 +3165,11 @@ object AppSettings {
     fun setDiscordShowAudioQuality(value: Boolean) {
         discordShowAudioQuality.value = value
         prefs.edit().putBoolean(KEY_DISCORD_SHOW_AUDIO_QUALITY, value).apply()
+    }
+
+    fun setDiscordShowOutputDevice(value: Boolean) {
+        discordShowOutputDevice.value = value
+        prefs.edit().putBoolean(KEY_DISCORD_SHOW_OUTPUT_DEVICE, value).apply()
     }
 
     fun setDiscordArtworkSource(value: String) {
@@ -2762,8 +3223,10 @@ object AppSettings {
     }
 
     fun setReplayGenres(value: Boolean) {
+        if (replayGenres.value == value) return
         replayGenres.value = value
         prefs.edit().putBoolean(KEY_REPLAY_GENRES, value).apply()
+        com.music.bitchord.data.stats.ArtistFacts.onGenresPreferenceChanged(value)
     }
 
     fun setFilterNonMusicAudio(value: Boolean) {
@@ -2784,6 +3247,19 @@ object AppSettings {
     fun setLibrarySort(value: LibrarySort) {
         librarySort.value = value
         prefs.edit().putString(KEY_LIBRARY_SORT, value.name).apply()
+    }
+
+    fun setLibrarySortForShelf(shelfTitle: String?, value: LibrarySort) {
+        val key = shelfTitle?.trim()?.takeIf { it.isNotEmpty() }
+        if (key == null) {
+            setLibrarySort(value)
+            return
+        }
+        libraryShelfSorts.value = libraryShelfSorts.value + (key to value)
+        prefs.edit().putString(
+            KEY_LIBRARY_SHELF_SORTS,
+            serializeLibraryShelfSorts(libraryShelfSorts.value),
+        ).apply()
     }
 
     fun setDetailSongSort(browseId: String, value: SongSort) {
@@ -2827,6 +3303,13 @@ object AppSettings {
         localMusicLayout.value = value
         if (this::prefs.isInitialized) {
             prefs.edit().putString(KEY_LOCAL_MUSIC_LAYOUT, value.name).apply()
+        }
+    }
+
+    fun setLocalIgnoreArticles(value: LocalIgnoreArticles) {
+        localIgnoreArticles.value = value
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(KEY_LOCAL_IGNORE_ARTICLES, value.name).apply()
         }
     }
 
@@ -3131,13 +3614,53 @@ object AppSettings {
         )
     }
 
-    private fun readLocalMusicSort(key: String): LocalMusicSort =
-        when (val saved = prefs.getString(key, null)) {
-            // Date modified is no longer a library ordering. Keep upgrades deterministic
-            // instead of silently treating the removed value as alphabetical.
-            "DATE_MODIFIED" -> LocalMusicSort.DATE_ADDED
-            else -> LocalMusicSort.entries.firstOrNull { it.name == saved } ?: LocalMusicSort.TITLE_ASC
-        }
+    fun saveJellyfinSession(url: String, username: String, userId: String, token: String) {
+        val normalizedUrl = url.trim().trimEnd('/')
+        val cleanUser = username.trim()
+        val cleanUserId = userId.trim()
+        jellyfinUrl.value = normalizedUrl
+        jellyfinUsername.value = cleanUser
+        jellyfinUserId.value = cleanUserId
+        jellyfinToken.value = token
+        prefs.edit()
+            .putString(KEY_JELLYFIN_URL, normalizedUrl)
+            .putString(KEY_JELLYFIN_USERNAME, cleanUser)
+            .putString(KEY_JELLYFIN_USER_ID, cleanUserId)
+            .apply()
+        authStore.jellyfinToken = token.ifEmpty { null }
+        authStore.jellyfinTokenOrigin = com.music.bitchord.data.jellyfin.JellyfinConfig
+            .originOf(normalizedUrl)
+        publishJellyfinAuth()
+    }
+
+    fun clearJellyfin() {
+        jellyfinUrl.value = ""
+        jellyfinUsername.value = ""
+        jellyfinUserId.value = ""
+        jellyfinToken.value = ""
+        prefs.edit()
+            .remove(KEY_JELLYFIN_URL)
+            .remove(KEY_JELLYFIN_USERNAME)
+            .remove(KEY_JELLYFIN_USER_ID)
+            .apply()
+        authStore.jellyfinToken = null
+        authStore.jellyfinTokenOrigin = null
+        publishJellyfinAuth()
+    }
+
+    private fun publishJellyfinAuth() {
+        if (!this::prefs.isInitialized || !this::authStore.isInitialized) return
+        com.music.bitchord.data.jellyfin.JellyfinAuth.updateFromUrl(
+            jellyfinUrl.value,
+            jellyfinToken.value,
+            jellyfinUserId.value,
+        )
+    }
+
+    private fun readLocalMusicSort(key: String): LocalMusicSort {
+        val saved = prefs.getString(key, null)
+        return LocalMusicSort.entries.firstOrNull { it.name == saved } ?: LocalMusicSort.TITLE_ASC
+    }
 
     private fun readLibraryViewType(key: String): LibraryViewType =
         prefs.getString(key, null)
@@ -3162,6 +3685,56 @@ object AppSettings {
         pinnedPlaylists.value = updated
         prefs.edit().putString(KEY_PINNED_PLAYLISTS, updated.joinToString(",")).apply()
         return browseId in updated
+    }
+
+    /** Removes [browseId] (and normalized VL / downloaded / local:playlist variants) from [pinnedPlaylists] when deleted or unsaved. */
+    fun unpinPlaylist(browseId: String) {
+        val clean = browseId.trim()
+        if (clean.isEmpty()) return
+        val candidates = buildSet {
+            add(clean)
+            val stripped = clean
+                .removePrefix("local:playlist:")
+                .removePrefix("downloaded:")
+            if (stripped.isNotEmpty() && stripped != clean) {
+                add(stripped)
+            }
+            if (':' !in stripped && stripped.isNotEmpty()) {
+                val raw = stripped.removePrefix("VL")
+                val vl = "VL$raw"
+                add(raw)
+                add(vl)
+                add("local:playlist:$raw")
+                add("local:playlist:$vl")
+                add("downloaded:$raw")
+                add("downloaded:$vl")
+            }
+        }
+        val current = pinnedPlaylists.value
+        val updated = current.filterNot { it in candidates }
+        if (updated.size == current.size) return
+        pinnedPlaylists.value = updated
+        prefs.edit().putString(KEY_PINNED_PLAYLISTS, updated.joinToString(",")).apply()
+    }
+
+    internal fun serializeLibraryShelfSorts(map: Map<String, LibrarySort>): String =
+        Json.encodeToString(
+            MapSerializer(String.serializer(), String.serializer()),
+            map.mapValues { (_, sort) -> sort.name },
+        )
+
+    internal fun parseLibraryShelfSorts(raw: String?): Map<String, LibrarySort> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val decoded = runCatching {
+            Json.decodeFromString(
+                MapSerializer(String.serializer(), String.serializer()),
+                raw.trim(),
+            )
+        }.getOrNull() ?: return emptyMap()
+        return decoded.mapNotNull { (title, name) ->
+            val sort = LibrarySort.entries.firstOrNull { it.name == name }
+            if (title.isBlank() || sort == null) null else title to sort
+        }.toMap()
     }
 
     private fun readDetailSongSorts(): Map<String, SongSort> =
@@ -3345,9 +3918,11 @@ object AppSettings {
         "unlock_checked_at",
         "unlock_device_id",
         "telemetry_last_ping_ms",
+        "telemetry_retry_after_ms",
         "telemetry_fallback_id",
         KEY_FORCE_DOLBY_ATMOS,
         KEY_LOCAL_ALL_FILES_PROMPT_SHOWN,
+        KEY_JELLYFIN_DEVICE_ID,
     )
 
     const val DEFAULT_LOCAL_MIN_DURATION_SEC = 30
@@ -3402,6 +3977,10 @@ object AppSettings {
     private const val KEY_WIRED_HIRES_DRIVER = "wired_hires_driver"
     private const val KEY_USB_ALLOW_FIXED_VOLUME = "usb_allow_fixed_volume"
     private const val KEY_CONVERT_FOR_LIMITED_DAC = "convert_for_limited_dac"
+    private const val KEY_USB_DSD_MODE = "usb_dsd_mode"
+    private const val KEY_USB_COMPATIBILITY_MODE = "usb_compatibility_mode"
+    private const val KEY_USB_STRICT_CLOCK_VERIFICATION = "usb_strict_clock_verification"
+    private const val KEY_USB_BUFFER_PROFILE = "usb_buffer_profile"
     private const val KEY_LOUDNESS_NORMALIZATION = "loudness_normalization"
     private const val KEY_REPLAYGAIN_MODE = "replaygain_mode"
     private const val KEY_REPLAYGAIN_PREAMP_DB = "replaygain_preamp_db"
@@ -3434,6 +4013,8 @@ object AppSettings {
     private const val KEY_CONTINUE_NEXT_ALBUM = "continue_next_album"
     private const val KEY_REPEAT_MODE = "repeat_mode"
     private const val KEY_NERD_STATS = "show_nerd_stats"
+    private const val KEY_SECURE_DNS_MODE = "secure_dns_mode"
+    private const val KEY_SECURE_DNS_CUSTOM_URL = "secure_dns_custom_url"
     private const val KEY_BEST_PART = "show_best_part"
     private const val KEY_LISTEN_TOGETHER_BUTTON = "show_listen_together_button"
     private const val KEY_CACHE_LIMIT = "audio_cache_limit_bytes"
@@ -3446,9 +4027,14 @@ object AppSettings {
     private const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
     private const val KEY_HIDE_VINYL_VOLUME_BAR = "hide_vinyl_volume_bar"
     private const val KEY_HIDE_POSTER_VOLUME_BAR = "hide_poster_volume_bar"
+    private const val KEY_HIDE_TAPE_DECK_VOLUME_BAR = "hide_tape_deck_volume_bar"
+    private const val KEY_HIDE_SPEAKER_VOLUME_BAR = "hide_speaker_volume_bar"
     private const val KEY_POSTER_VISUALIZER = "poster_visualizer"
     private const val KEY_POSTER_INTERACTIVE_LYRICS = "poster_interactive_lyrics"
+    private const val KEY_POSTER_ANIMATED_ARTWORK = "poster_animated_artwork"
     private const val KEY_VINYL_LANDSCAPE_FULL_DISC = "vinyl_landscape_full_disc"
+    private const val KEY_TAPE_DECK_WHOLE_REELS = "tape_deck_whole_reels"
+    private const val KEY_TAPE_DECK_REELS_LEVEL = "tape_deck_reels_level"
     private const val KEY_PER_SONG_LYRICS_OFFSETS = "per_song_lyrics_offsets"
     private const val KEY_HIDE_STATUS_BAR_IN_PLAYER = "hide_status_bar_in_player"
     private const val KEY_HIDE_SONG_STATUS = "hide_song_status"
@@ -3463,6 +4049,7 @@ object AppSettings {
     private const val KEY_HIDE_TOP_PICKS = "hide_top_picks"
     private const val KEY_HIDE_HOME_MOODS = "hide_home_moods"
     private const val KEY_SQUARE_VIDEO_THUMBNAILS = "square_video_thumbnails"
+    private const val KEY_VIDEO_SQUARE_ASPECT = "video_square_aspect"
     private const val KEY_SMART_VERSION_ALIGNMENT = "smart_version_alignment"
     private const val KEY_REDUCE_BLUR = "reduce_dynamic_blur"
     private const val KEY_DISABLE_BLEND_EFFECTS = "disable_blend_effects"
@@ -3472,7 +4059,9 @@ object AppSettings {
     private const val KEY_LYRICS_BLUR = "lyrics_blur"
     private const val KEY_LYRICS_OFFSET_MS = "lyrics_offset_ms"
     private const val KEY_TRANSLATION_LANGUAGE = "translation_language"
+    private const val KEY_AUTO_TRANSLATE_LYRICS = "auto_translate_lyrics"
     private const val KEY_AUTO_ROMANIZE_LYRICS = "auto_romanize_lyrics"
+    private const val KEY_SWAP_TRANSLATED_LYRICS = "swap_translated_lyrics"
     private const val KEY_ANIMATED_CANVAS = "animated_canvas"
     private const val KEY_CANVAS_OVER_CELLULAR = "canvas_over_cellular"
     private const val KEY_DISABLE_SPOTIFY_CANVAS = "disable_spotify_canvas"
@@ -3500,6 +4089,7 @@ object AppSettings {
     private const val KEY_LOCAL_MUSIC_SORT = "local_music_sort"
     private const val KEY_DOWNLOADED_MUSIC_SORT = "downloaded_music_sort"
     private const val KEY_LIBRARY_SORT = "library_sort"
+    private const val KEY_LIBRARY_SHELF_SORTS = "library_shelf_sorts"
     private const val KEY_DETAIL_SONG_SORTS = "detail_song_sorts"
     private const val KEY_LOCAL_MUSIC_VIEW_TYPE = "local_music_view_type"
     private const val KEY_DOWNLOADED_MUSIC_VIEW_TYPE = "downloaded_music_view_type"
@@ -3518,6 +4108,10 @@ object AppSettings {
     private const val KEY_SMB_SHARE = "smb_share"
     private const val KEY_SMB_BASE_PATH = "smb_base_path"
     private const val KEY_SMB_USERNAME = "smb_username"
+    private const val KEY_JELLYFIN_URL = "jellyfin_url"
+    private const val KEY_JELLYFIN_USERNAME = "jellyfin_username"
+    private const val KEY_JELLYFIN_USER_ID = "jellyfin_user_id"
+    private const val KEY_JELLYFIN_DEVICE_ID = "jellyfin_device_id"
     private const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
 
     private const val KEY_LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
@@ -3531,6 +4125,7 @@ object AppSettings {
     private const val KEY_DISCORD_RPC_ENABLED = "discord_rpc_enabled"
     private const val KEY_DISCORD_USE_DETAILS = "discord_use_details"
     private const val KEY_DISCORD_SHOW_AUDIO_QUALITY = "discord_show_audio_quality"
+    private const val KEY_DISCORD_SHOW_OUTPUT_DEVICE = "discord_show_output_device"
     private const val KEY_DISCORD_ARTWORK_SOURCE = "discord_artwork_source"
     private const val KEY_DISCORD_ADVANCED_MODE = "discord_advanced_mode"
     private const val KEY_DISCORD_STATUS = "discord_status"
@@ -3544,6 +4139,7 @@ object AppSettings {
     private const val KEY_LAST_VERSION_CODE = "last_version_code"
     private const val KEY_LIBRARY_SCROLL_STYLE = "library_scroll_style"
     private const val KEY_LOCAL_MUSIC_LAYOUT = "local_music_layout"
+    private const val KEY_LOCAL_IGNORE_ARTICLES = "local_ignore_articles"
     private const val KEY_LOCAL_HUB_HIDDEN_CATEGORIES = "local_hub_hidden_categories"
     private const val KEY_APP_MODE = "app_mode"
     private const val KEY_LOCAL_MUSIC_RESPECT_NOMEDIA = "local_music_respect_nomedia"

@@ -50,7 +50,7 @@ object Genius {
      * which travels up as "no lyrics for this track" — indistinguishable from
      * a song Genius genuinely does not have.
      */
-    private const val USER_AGENT = "BitChord"
+    private const val USER_AGENT = "ReChord"
 
     private val json by lazy { Json { ignoreUnknownKeys = true; isLenient = true } }
 
@@ -103,9 +103,9 @@ object Genius {
             searchAttempts.add(SearchAttempt("$extractedArtist $extractedTitle".trim(), extractedTitle, extractedArtist))
         }
 
-        // 2. Extracted artist + title without brackets
+        // 2. Extracted artist + title without brackets (query broadened, targetTitle keeps version parity)
         if (extractedArtist.isNotBlank() && titleWithoutBrackets.isNotBlank() && titleWithoutBrackets != extractedTitle) {
-            searchAttempts.add(SearchAttempt("$extractedArtist $titleWithoutBrackets".trim(), titleWithoutBrackets, extractedArtist))
+            searchAttempts.add(SearchAttempt("$extractedArtist $titleWithoutBrackets".trim(), extractedTitle, extractedArtist))
         }
 
         // 3. Clean artist + clean title (in case separator wasn't Artist - Title)
@@ -114,9 +114,9 @@ object Genius {
             searchAttempts.add(SearchAttempt(cleanTitle, extractedTitle, extractedArtist))
         }
 
-        // 4. Standalone extracted title without artist prefix
+        // 4. Standalone extracted title without artist prefix (targetTitle keeps version parity)
         if (titleWithoutBrackets.isNotBlank()) {
-            searchAttempts.add(SearchAttempt(titleWithoutBrackets, titleWithoutBrackets, extractedArtist))
+            searchAttempts.add(SearchAttempt(titleWithoutBrackets, extractedTitle, extractedArtist))
         } else if (extractedTitle.isNotBlank()) {
             searchAttempts.add(SearchAttempt(extractedTitle, extractedTitle, extractedArtist))
         }
@@ -163,41 +163,44 @@ object Genius {
         }.getOrNull()
     }
 
-    private fun bestMatch(
+    internal fun bestMatch(
         candidates: List<JsonObject>,
         targetTitle: String,
         targetArtist: String,
     ): JsonObject? {
-        if (candidates.isEmpty()) return null
+        if (candidates.isEmpty() || targetTitle.isBlank()) return null
         val normTitle = targetTitle.lowercase(Locale.ROOT)
         val normArtist = targetArtist.lowercase(Locale.ROOT)
 
         val scored = candidates.mapNotNull { item ->
-            val title = item["title"]?.jsonPrimitive?.contentOrNull?.lowercase(Locale.ROOT) ?: ""
-            val artist = item["artist_names"]?.jsonPrimitive?.contentOrNull?.lowercase(Locale.ROOT) ?: ""
-            var score = 0
+            val rawTitle = item["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val rawArtist = item["artist_names"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val path = item["path"]?.jsonPrimitive?.contentOrNull.orEmpty()
 
-            val titleMatches = normTitle.isNotBlank() && (title == normTitle || title.contains(normTitle) || normTitle.contains(title))
-            val artistMatches = normArtist.isNotBlank() && (artist == normArtist || artist.contains(normArtist) || normArtist.contains(artist))
-
-            if (!titleMatches && !artistMatches) return@mapNotNull null
-
-            if (title == normTitle) score += 50
-            else if (titleMatches) score += 25
-
-            if (artistMatches) {
-                if (artist == normArtist) score += 40
-                else score += 20
+            if (!LyricsMatcher.titlesMatch(targetTitle, rawTitle)) return@mapNotNull null
+            if (targetArtist.isNotBlank() && !LyricsMatcher.artistsShareCredit(targetArtist, listOf(rawArtist))) {
+                return@mapNotNull null
             }
 
-            // Penalize translations / instrumentals / reviews unless specifically requested
-            val path = item["path"]?.jsonPrimitive?.contentOrNull ?: ""
-            if (path.contains("translation", ignoreCase = true) && !normTitle.contains("translation")) score -= 30
-            if (path.contains("türkçe", ignoreCase = true) || path.contains("polskie-tlumaczenie", ignoreCase = true)) score -= 40
-            if (path.contains("tracklist", ignoreCase = true) || path.contains("album-art", ignoreCase = true)) score -= 50
+            // Refuse translation, romanization, tracklist, and album-art pages unless asked.
+            if (!normTitle.contains("translation") && (
+                    path.contains("translation", ignoreCase = true) ||
+                        path.contains("türkçe", ignoreCase = true) ||
+                        path.contains("polskie-tlumaczenie", ignoreCase = true)
+                    )
+            ) {
+                return@mapNotNull null
+            }
+            if (!normTitle.contains("romaniz") && path.contains("romaniz", ignoreCase = true)) {
+                return@mapNotNull null
+            }
+            if (path.contains("tracklist", ignoreCase = true) || path.contains("album-art", ignoreCase = true)) {
+                return@mapNotNull null
+            }
 
-            if (score <= 0) return@mapNotNull null
-
+            var score = 50
+            if (rawTitle.equals(targetTitle, ignoreCase = true)) score += 20
+            if (normArtist.isNotBlank() && rawArtist.equals(targetArtist, ignoreCase = true)) score += 20
             Pair(item, score)
         }
         return scored.maxByOrNull { it.second }?.first
@@ -345,7 +348,7 @@ object Genius {
     }
     private val NOISE by lazy {
         Regex(
-            """\s*[(\[]\s*(?:from|feat\.?|ft\.?|featuring|with|prod\.?|produced by|official|lyrical|video|audio|remix|music video|visualizer|mv|hd|4k|hq|full song)[^)\]]*[)\]]|""" +
+            """\s*[(\[]\s*(?:from|feat\.?|ft\.?|featuring|with|prod\.?|produced by|official|lyrical|video|audio|music video|visualizer|mv|hd|4k|hq|full song)[^)\]]*[)\]]|""" +
                 """\s*\b(?:official\s+(?:music\s+)?(?:video|audio)|lyrical(?:\s+video)?|full\s+song|4k\s+video|hd\s+video|music\s+video)\b""",
             RegexOption.IGNORE_CASE,
         )

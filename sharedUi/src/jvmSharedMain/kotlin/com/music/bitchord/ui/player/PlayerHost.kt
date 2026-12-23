@@ -15,6 +15,8 @@ import com.music.bitchord.data.settings.LastPlayerScreen
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.VinylAppearance
+import com.music.bitchord.data.settings.TapeDeckAppearance
+import com.music.bitchord.data.settings.SpeakerAppearance
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.SmartAnalysis
 import com.music.bitchord.data.settings.MixBlend
@@ -99,11 +101,20 @@ interface PlayerHost {
     /** Holds the picture at [height] from now on, or lets it choose with null. Remembered. */
     fun setMusicVideoQuality(height: Int?) = Unit
 
+    /** Whether the inline Now Playing video crops into a square instead of fitting its original aspect ratio. */
+    val musicVideoSquareAspect: StateFlow<Boolean> get() = DefaultFalse
+
+    /** Persists the inline Now Playing video aspect ratio mode (square vs original). */
+    fun setMusicVideoSquareAspect(square: Boolean) = Unit
+
     /** Tells the host whether a player visualizer is actively on screen. */
     fun setVisualizerActive(active: Boolean) = Unit
 
-    /** Reads the latest live audio spectrum bars (0..1) into [out], returning false if inactive or silent. */
+    /** Reads the spectrum bars (0..1) of the audio being heard right now into [out], returning false if unknown. */
     fun readVisualizerSpectrum(out: FloatArray): Boolean = false
+
+    /** The bass (0..1) of the audio being heard right now, or negative if unknown. */
+    fun readVisualizerBass(): Float = -1f
 
     /** Live status of the one-tap Lyrics Auto-Sync engine. */
     val lyricsAutoSync: StateFlow<LyricsAutoSyncState> get() = DefaultLyricsAutoSync
@@ -308,7 +319,14 @@ interface PlayerSettingsSource {
     val vinylAppearance: StateFlow<VinylAppearance> get() = DefaultVinylAppearance
     val posterVisualizer: StateFlow<Boolean> get() = DefaultPosterVisualizer
     val posterInteractiveLyrics: StateFlow<Boolean> get() = DefaultTrue
+    val posterAnimatedArtwork: StateFlow<Boolean> get() = DefaultTrue
     val vinylLandscapeFullDisc: StateFlow<Boolean> get() = DefaultVinylLandscapeFullDisc
+    val tapeDeckAppearance: StateFlow<TapeDeckAppearance> get() = DefaultTapeDeckAppearance
+    val speakerAppearance: StateFlow<SpeakerAppearance> get() = DefaultSpeakerAppearance
+    /** Tape Deck layout in landscape: both reels whole instead of cropped by the screen edges. */
+    val tapeDeckWholeReels: StateFlow<Boolean> get() = DefaultTrue
+    /** Tape Deck layout in landscape, with whole reels: level with each other instead of staggered. */
+    val tapeDeckReelsLevel: StateFlow<Boolean> get() = DefaultFalse
     val playerTheme: StateFlow<PlayerTheme>
     val lyricsBlur: StateFlow<Boolean>
     val lyricsOffsetMs: StateFlow<Int>
@@ -350,7 +368,9 @@ interface PlayerSettingsSource {
     val smartTransitionWindow: StateFlow<TransitionWindow?>
     val spotifyCanvasAutoHide: StateFlow<Boolean>
     val syncedLyrics: StateFlow<Boolean>
+    val autoTranslateLyrics: StateFlow<Boolean> get() = DefaultFalse
     val autoRomanizeLyrics: StateFlow<Boolean> get() = DefaultFalse
+    val swapTranslatedLyrics: StateFlow<Boolean> get() = DefaultFalse
     val translationLanguage: StateFlow<String>
     val versionAlignmentInProgress: StateFlow<Boolean>
 
@@ -374,6 +394,8 @@ private val DefaultLyricsStyle = MutableStateFlow(LyricsStyle.DEFAULT)
 private val DefaultVinylAppearance = MutableStateFlow(VinylAppearance())
 private val DefaultPosterVisualizer = MutableStateFlow(false)
 private val DefaultVinylLandscapeFullDisc = MutableStateFlow(false)
+private val DefaultTapeDeckAppearance = MutableStateFlow(TapeDeckAppearance())
+private val DefaultSpeakerAppearance = MutableStateFlow(SpeakerAppearance())
 private val DefaultPerSongLyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
 private val DefaultLyricsAutoSync = MutableStateFlow<LyricsAutoSyncState>(LyricsAutoSyncState.Idle)
 private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = MutableStateFlow(AutoMixArtworkPreferences())
@@ -483,6 +505,7 @@ class CanvasVideoSpec(
     val onCoverChanged: (Float) -> Unit,
     val bottomFade: Float,
     val bottomFadeEndPx: Float?,
+    val rightFade: Float = 0f,
     val pausedForTransition: Boolean,
     val resumeDelayMs: Long,
     val startPositionMs: Long,
@@ -534,6 +557,7 @@ fun CanvasArtworkPlayer(
     onCoverChanged: (Float) -> Unit = {},
     bottomFade: Float = 0f,
     bottomFadeEndPx: Float? = null,
+    rightFade: Float = 0f,
     pausedForTransition: Boolean = false,
     /** How long the clip holds still after [pausedForTransition] lifts before it plays on. */
     resumeDelayMs: Long = 0L,
@@ -570,6 +594,7 @@ fun CanvasArtworkPlayer(
             onCoverChanged = onCoverChanged,
             bottomFade = bottomFade,
             bottomFadeEndPx = bottomFadeEndPx,
+            rightFade = rightFade,
             pausedForTransition = pausedForTransition,
             resumeDelayMs = resumeDelayMs,
             startPositionMs = startPositionMs,

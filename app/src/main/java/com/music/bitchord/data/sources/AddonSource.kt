@@ -65,26 +65,10 @@ class AddonSource(
 
     // ── Manifest policy ───────────────────────────────────────────────────
 
-    /** The stored config as it is now: the manifest switches change without this source being rebuilt. */
-    private val live: SourceConfig get() = SourceRegistry.config(config.id) ?: config
-
-    /**
-     * True while this addon asked for a lossless output (`checkValidLossless`)
-     * and none is connected. Checked before every request this class makes —
-     * [SourceRegistry.active] already leaves the addon out of the walks, but a
-     * queued track names its source directly and arrives here regardless.
-     */
-    private fun shutOut(what: String): Boolean {
-        if (!live.awaitsLosslessOutput) return false
-        TrackLog.d(TAG, "${config.displayName}: no lossless output connected; not asking it for $what")
-        return true
-    }
-
-    /** Retain addon settings/quality/output rules, without BitChord device attestation. */
-    private suspend fun admitted(what: String): Boolean {
-        if (shutOut(what)) return false
+    /** Retain addon settings/quality/download rules, without device attestation or lossless-output lockouts. */
+    private suspend fun admitted(): Boolean {
         refreshPolicy()
-        return !shutOut(what)
+        return true
     }
 
     suspend fun refreshPolicy() {
@@ -114,9 +98,6 @@ class AddonSource(
     override suspend fun health(): SourceHealth = withContext(Dispatchers.IO) {
         if (config.baseUrl.isBlank()) {
             return@withContext SourceHealth.Rejected("An addon URL is required")
-        }
-        if (shutOut("a health check")) {
-            return@withContext SourceHealth.Rejected(NEEDS_LOSSLESS_OUTPUT)
         }
         client.manifest().fold(
             onSuccess = { manifest ->
@@ -158,7 +139,7 @@ class AddonSource(
      * this reads what the probe already fetched.
      */
     suspend fun manifestName(): String? =
-        if (shutOut("its name")) null else client.manifest().getOrNull()?.displayName?.ifBlank { null }
+        client.manifest().getOrNull()?.displayName?.ifBlank { null }
 
     // ── Search ────────────────────────────────────────────────────────────
 
@@ -206,7 +187,7 @@ class AddonSource(
     ): List<Song> =
         withContext(Dispatchers.IO) {
             if (query.isBlank()) return@withContext emptyList()
-            if (!admitted("a search")) return@withContext emptyList()
+            if (!admitted()) return@withContext emptyList()
             val tier = request?.tier ?: AddonClient.TIER_LOSSLESS
             val tracks = client.search(query, tier, title, artist).getOrElse { failure ->
                 TrackLog.w(TAG, "${config.displayName}: search failed — ${failure.message}")
@@ -259,7 +240,7 @@ class AddonSource(
      */
     suspend fun stream(trackId: String, request: StreamRequest, stereoOnly: Boolean): SourceStream? =
         withContext(Dispatchers.IO) {
-            if (!admitted("a stream")) return@withContext null
+            if (!admitted()) return@withContext null
             val tier = request.tier
             val result = client.stream(trackId, tier, stereoOnly)
             val answer = result.getOrNull()
@@ -391,15 +372,17 @@ class AddonSource(
     private fun formatOf(answer: AddonStream, url: String, tier: String): StreamFormat {
         val codec = answer.statedCodec?.takeIf { it in AUDIO_CODECS }
             ?: answer.statedContainer?.takeIf { it in SELF_DESCRIBING_CONTAINERS }
-            ?: answer.mimeType?.substringAfterLast('/')?.substringBefore(';')?.trim()
-                ?.lowercase(Locale.ROOT)?.takeIf { it in AUDIO_CODECS }
             ?: if (answer.isDolbyAtmos) {
                 "eac3-joc"
-            } else if (ModuleSource.qualityTier(answer.qualityText) == ModuleSource.LOSSLESS) {
-                "flac"
             } else {
-                url.substringBefore('?').substringAfterLast('.')
-                    .lowercase(Locale.ROOT).takeIf { it in AUDIO_CODECS }
+                answer.mimeType?.substringAfterLast('/')?.substringBefore(';')?.trim()
+                    ?.lowercase(Locale.ROOT)?.takeIf { it in AUDIO_CODECS }
+                    ?: if (ModuleSource.qualityTier(answer.qualityText) == ModuleSource.LOSSLESS) {
+                        "flac"
+                    } else {
+                        url.substringBefore('?').substringAfterLast('.')
+                            .lowercase(Locale.ROOT).takeIf { it in AUDIO_CODECS }
+                    }
             }
 
         // The tier's own published meaning is the last resort and only for
@@ -442,10 +425,6 @@ class AddonSource(
 
     private companion object {
         const val TAG = "ReChord"
-
-        /** What a gated addon's health says, for the editor's Test line. The sources list draws its own. */
-        const val NEEDS_LOSSLESS_OUTPUT =
-            "This addon only works with a lossless output — use a lossless supported device"
 
         /** How many search rows to remember. A long queue's worth, several times over. */
         const val MAX_ROWS = 256

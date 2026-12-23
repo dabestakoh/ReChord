@@ -50,4 +50,64 @@ class PlaylistChronologyTest {
         val migrated = preservePlaylistAddedOrder(legacy, legacy)
         assertEquals(listOf(3L, 2L, 1L), migrated.map { it.playlistAddedOrdinal })
     }
+
+    @Test
+    fun `oldest-first user playlists baseline oldest as 1 and newest as N`() {
+        val first = preservePlaylistAddedOrder(
+            previous = null,
+            incoming = listOf(song("oldest"), song("middle"), song("newest")),
+            newestFirst = false,
+        )
+        assertEquals(listOf(1L, 2L, 3L), first.map { it.playlistAddedOrdinal })
+        assertEquals(
+            listOf("newest", "middle", "oldest"),
+            first.sortedByDescending { it.playlistAddedOrdinal }.map { it.videoId },
+        )
+    }
+
+    @Test
+    fun `oldest-first user playlists preserve order on multi-track tail appends and head prepends`() {
+        val existing = preservePlaylistAddedOrder(
+            previous = null,
+            incoming = listOf(song("oldest"), song("second")),
+            newestFirst = false,
+        )
+        val appended = preservePlaylistAddedOrder(
+            previous = existing,
+            incoming = listOf(song("oldest"), song("second"), song("third"), song("fourth")),
+            newestFirst = false,
+        )
+        assertEquals(listOf(1L, 2L, 3L, 4L), appended.map { it.playlistAddedOrdinal })
+
+        // If user switches playlist to "Newest first" on YouTube, head-prepended tracks still rank newest.
+        val prepended = preservePlaylistAddedOrder(
+            previous = existing,
+            incoming = listOf(song("newest-top"), song("earlier-top"), song("oldest"), song("second")),
+            newestFirst = false,
+        )
+        assertEquals(
+            listOf("newest-top", "earlier-top", "second", "oldest"),
+            prepended.sortedByDescending { it.playlistAddedOrdinal }.map { it.videoId },
+        )
+    }
+
+    @Test
+    fun `duplicate server copies consume null setVideoId baseline at most once`() {
+        val baseline = listOf(
+            Song(videoId = "dup", title = "Dup", artist = "Artist", thumbnailUrl = null, setVideoId = null, playlistAddedOrdinal = 10L),
+        )
+        val incoming = listOf(song("dup", "s1"), song("dup", "s2"))
+        val result = preservePlaylistAddedOrder(baseline, incoming, newestFirst = false)
+        assertEquals(2, result.size)
+        assertEquals(10L, result[0].playlistAddedOrdinal)
+        assertEquals(11L, result[1].playlistAddedOrdinal)
+
+        // Null-setVideoId row + resolved server duplicate in incoming must also receive distinct ordinals.
+        val mixedIncoming = listOf(
+            Song(videoId = "dup", title = "Dup", artist = "Artist", thumbnailUrl = null, setVideoId = null),
+            song("dup", "s2"),
+        )
+        val mixedResult = preservePlaylistAddedOrder(baseline, mixedIncoming, newestFirst = false)
+        assertEquals(listOf(10L, 11L), mixedResult.map { it.playlistAddedOrdinal })
+    }
 }

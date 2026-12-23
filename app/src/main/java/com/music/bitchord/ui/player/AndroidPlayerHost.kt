@@ -75,7 +75,11 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     private val main = Handler(Looper.getMainLooper())
 
     private val autoSyncEngine = com.music.bitchord.playback.audio.LyricsAutoSyncEngine(
-        saveOffset = AppSettings::setLyricsOffsetFor,
+        saveOffset = { songId, detectedTotalOffsetMs ->
+            val adjustedPerSong = (detectedTotalOffsetMs - AppSettings.lyricsOffsetMs.value)
+                .coerceIn(AppSettings.MIN_LYRICS_OFFSET_MS, AppSettings.MAX_LYRICS_OFFSET_MS)
+            AppSettings.setLyricsOffsetFor(songId, adjustedPerSong)
+        },
     )
 
     override fun setVisualizerActive(active: Boolean) {
@@ -84,6 +88,9 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
 
     override fun readVisualizerSpectrum(out: FloatArray): Boolean =
         com.music.bitchord.playback.audio.PosterSpectrumTap.read(out)
+
+    override fun readVisualizerBass(): Float =
+        com.music.bitchord.playback.audio.PosterSpectrumTap.readBass()
 
     override val lyricsAutoSync get() = autoSyncEngine.state
 
@@ -130,6 +137,8 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
             NowPlayingLayout.DEFAULT -> AppSettings.hideVolumeBar
             NowPlayingLayout.VINYL -> AppSettings.hideVinylVolumeBar
             NowPlayingLayout.POSTER -> AppSettings.hidePosterVolumeBar
+            NowPlayingLayout.TAPE_DECK -> AppSettings.hideTapeDeckVolumeBar
+            NowPlayingLayout.SPEAKER -> AppSettings.hideSpeakerVolumeBar
         }
         override val hideStatusBar get() = AppSettings.hideStatusBarInPlayer
         override val lastPlayerScreen get() = AppSettings.lastPlayerScreen
@@ -137,7 +146,12 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val vinylAppearance get() = AppSettings.vinylAppearance
         override val posterVisualizer get() = AppSettings.posterVisualizer
         override val posterInteractiveLyrics get() = AppSettings.posterInteractiveLyrics
+        override val posterAnimatedArtwork get() = AppSettings.posterAnimatedArtwork
         override val vinylLandscapeFullDisc get() = AppSettings.vinylLandscapeFullDisc
+        override val tapeDeckAppearance get() = AppSettings.tapeDeckAppearance
+        override val speakerAppearance get() = AppSettings.speakerAppearance
+        override val tapeDeckWholeReels get() = AppSettings.tapeDeckWholeReels
+        override val tapeDeckReelsLevel get() = AppSettings.tapeDeckReelsLevel
         override val playerTheme get() = AppSettings.playerTheme
         override val lyricsBlur get() = AppSettings.lyricsBlur
         override val lyricsOffsetMs get() = AppSettings.lyricsOffsetMs
@@ -165,7 +179,9 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val smartTransitionWindow get() = AppSettings.smartTransitionWindow
         override val spotifyCanvasAutoHide get() = AppSettings.effectiveSpotifyCanvasAutoHide
         override val syncedLyrics get() = AppSettings.syncedLyrics
+        override val autoTranslateLyrics get() = AppSettings.autoTranslateLyrics
         override val autoRomanizeLyrics get() = AppSettings.autoRomanizeLyrics
+        override val swapTranslatedLyrics get() = AppSettings.swapTranslatedLyrics
         override val translationLanguage get() = AppSettings.translationLanguage
         override val versionAlignmentInProgress get() = AppSettings.versionAlignmentInProgress
 
@@ -203,8 +219,9 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
                 AppSettings.preferMusicOnly,
                 ListenTogether.state,
                 MusicOnlyPlayback.keptVideoIds,
+                MusicOnlyPlayback.hiddenVideoIds,
                 MusicVideoEngine.noPictureIds,
-            ) { _, _, _, _ -> Unit }.collect {
+            ) { _, _, _, _, _ -> Unit }.collect {
                 main.post { videoVisibilityVersion.intValue += 1 }
             }
         }
@@ -222,6 +239,10 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     override val musicVideoQuality: StateFlow<MusicVideoQualityUi> get() = MusicVideoEngine.quality
 
     override fun setMusicVideoQuality(height: Int?) = MusicVideoEngine.setQuality(height)
+
+    override val musicVideoSquareAspect: StateFlow<Boolean> get() = AppSettings.videoSquareAspect
+
+    override fun setMusicVideoSquareAspect(square: Boolean) = AppSettings.setVideoSquareAspect(square)
 
     @Composable
     override fun rememberRemoteArtworkUrl(song: Song?): String? =
@@ -404,14 +425,32 @@ private fun AudioOutputStatus.Snapshot.toOutputFormat(
     dsd: Boolean,
     playingElsewhere: Boolean,
 ): OutputFormatUi {
-    val encoding = if (bitPerfect.active) "${bitPerfect.outputBits}-bit PCM" else AudioOutputStatus.encodingLabel(this)
-    val rate = (if (bitPerfect.active) bitPerfect.sampleRateHz else actualSampleRateHz)?.takeIf { it > 0 }
-    val format = if (rate == null) {
-        encoding
+    val dsdMode = bitPerfect.verification?.dsdMode
+        ?.takeIf { bitPerfect.active && it != com.music.bitchord.playback.audio.bitperfect.DsdTransportMode.NONE }
+    val format = if (dsdMode != null) {
+        val dsdBitRate = bitPerfect.verification?.dsdBitRate ?: bitPerfect.sourceRateHz
+        val dsdShort = com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry.dsdRateShortLabel(dsdBitRate)
+        val prefix = when (dsdMode) {
+            com.music.bitchord.playback.audio.bitperfect.DsdTransportMode.NATIVE_DSD -> "Native $dsdShort"
+            com.music.bitchord.playback.audio.bitperfect.DsdTransportMode.DOP -> "DoP $dsdShort"
+            com.music.bitchord.playback.audio.bitperfect.DsdTransportMode.NONE -> dsdShort
+        }
+        val mhz = NerdStats.megahertzLabel(dsdBitRate)
+        if (mhz != null) "$prefix · $mhz" else prefix
     } else {
-        "$encoding · ${"%.1f".format(Locale.ROOT, rate / 1000f).removeSuffix(".0")} kHz"
+        val encoding = when {
+            bitPerfect.active && bitPerfect.wireIsFloat -> "32-bit Float"
+            bitPerfect.active -> "${bitPerfect.outputBits}-bit PCM"
+            else -> AudioOutputStatus.encodingLabel(this)
+        }
+        val rate = (if (bitPerfect.active) bitPerfect.sampleRateHz else actualSampleRateHz)?.takeIf { it > 0 }
+        if (rate == null) {
+            encoding
+        } else {
+            "$encoding · ${"%.1f".format(Locale.ROOT, rate / 1000f).removeSuffix(".0")} kHz"
+        }
     }
-    val dacLimited = bitPerfect.active && bitPerfect.dacLimited
+    val dacLimited = bitPerfect.active && bitPerfect.dacLimited && dsdMode == null
     return outputPathUi(routeKind, deviceName, bitPerfect, dsd, playingElsewhere)
         .copy(summary = if (dacLimited) "$format · DAC max" else format)
 }

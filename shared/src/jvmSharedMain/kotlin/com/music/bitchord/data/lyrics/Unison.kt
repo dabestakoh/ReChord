@@ -49,7 +49,20 @@ object Unison {
         val response = runCatching { lyricsJson.decodeFromString<Response>(body) }.getOrNull()
             ?: return@withContext null
         if (response.success != true) return@withContext null
-        linesOf(response.data ?: return@withContext null)
+        val data = response.data ?: return@withContext null
+        if (!matchesTarget(data, title, artist)) return@withContext null
+        linesOf(data)
+    }
+
+    /** Rejects community submissions whose returned song/artist disagree with the requested track. */
+    internal fun matchesTarget(data: Entry, title: String, artist: String): Boolean {
+        if (!data.song.isNullOrBlank() && !LyricsMatcher.titlesMatch(title, data.song)) return false
+        if (!data.artist.isNullOrBlank() && artist.isNotBlank() &&
+            !LyricsMatcher.artistsShareCredit(artist, listOf(data.artist))
+        ) {
+            return false
+        }
+        return true
     }
 
     /** The three shapes, told apart by what the entry says it is. */

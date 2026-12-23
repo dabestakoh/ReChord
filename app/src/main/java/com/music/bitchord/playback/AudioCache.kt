@@ -1,5 +1,7 @@
 package com.music.bitchord.playback
 
+import com.music.bitchord.data.model.isYouTubeVideoId
+
 import android.content.Context
 import android.media.MediaDataSource
 import android.net.ConnectivityManager
@@ -543,10 +545,36 @@ object AudioCache {
         if (cache.getCachedSpans(preferred).isNotEmpty()) return null
         val siblings = listOf(videoId, "$videoId$ALT_SUFFIX", "$videoId$ALT_SUFFIX-noatmos")
             .filter { it != preferred }
-        if (isOffline()) return siblings.firstOrNull(::isComplete)
+        if (isOffline()) {
+            val jioEnabled = isJioSaavnEnabled()
+            val addonEnabled = hasEnabledAddon()
+            return siblings.firstOrNull { key ->
+                isComplete(key) && isAllowedCachedOrigin(cachedOriginOf(key), jioEnabled, allowOther = addonEnabled)
+            }
+        }
         if (preferred != videoId) return null
         return siblings.firstOrNull { key -> isComplete(key) && isKeptOrigin(key) }
     }
+
+    internal fun isAllowedCachedOrigin(
+        origin: Origin?,
+        jioSaavnEnabled: Boolean,
+        allowOther: Boolean,
+    ): Boolean = when (origin) {
+        Origin.JIOSAAVN -> jioSaavnEnabled
+        Origin.OTHER -> allowOther
+        Origin.YOUTUBE, null -> true
+    }
+
+    private fun isJioSaavnEnabled(): Boolean =
+        SourceRegistry.configs.value.any { it.kind == SourceKind.JIOSAAVN && it.enabled }
+
+    private fun hasEnabledAddon(): Boolean =
+        SourceRegistry.configs.value.any { it.kind == SourceKind.ADDON && it.enabled }
+
+    private fun cachedOriginOf(key: String): Origin? = runCatching {
+        cache.getContentMetadata(key).get(META_ORIGIN, null as String?)
+    }.getOrNull()?.let { name -> Origin.values().firstOrNull { it.name == name } }
 
     /**
      * Whether [key]'s bytes came from YouTube or JioSaavn — see [Origin]. An
@@ -899,6 +927,17 @@ object AudioCache {
             val art = field(META_ART) ?: noted?.thumbnailUrl
                 ?: mediaId.takeIf { SourceRegistry.parseTrackKey(it) == null }
                     ?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+            val formatLine = listOfNotNull(
+                origin.label,
+                formatBytes(bytes),
+                appContext.getString(R.string.cached_song_partial).takeUnless { complete },
+            ).joinToString(" · ")
+            val (parsedSr, parsedBps) = com.music.bitchord.download.Downloads.parseDownloadFormatSpecs(origin.label)
+            val sr = noted?.localSampleRateHz ?: parsedSr
+            val bps = noted?.localBitsPerSample ?: parsedBps
+            val fmt = noted?.localFormat
+            val hiRes = noted?.sourceHiRes == true ||
+                (fmt != null && com.music.bitchord.data.FastAudioTagReader.isHiResAudio(fmt, sr, bps, fmt))
             CachedSong(
                 song = Song(
                     videoId = mediaId,
@@ -910,12 +949,13 @@ object AudioCache {
                     // The row's second line: where the copy came from, what
                     // it costs on disk, and — when only part of it is there —
                     // that it will need a connection to play to the end.
-                    downloadFormat = listOfNotNull(
-                        origin.label,
-                        formatBytes(bytes),
-                        appContext.getString(R.string.cached_song_partial).takeUnless { complete },
-                    ).joinToString(" · "),
+                    downloadFormat = formatLine,
                     localDateAddedSeconds = lastUsed / 1000,
+                    localSampleRateHz = sr,
+                    localBitsPerSample = bps,
+                    localFormat = fmt,
+                    localFileSizeBytes = bytes.takeIf { it > 0L },
+                    sourceHiRes = hiRes,
                 ),
                 origin = origin,
                 bytes = bytes,
@@ -1005,16 +1045,13 @@ object AudioCache {
      */
     fun completeCopyOf(mediaId: String): CompleteCopy? {
         if (!::cache.isInitialized || mediaId.isBlank()) return null
+        val jioEnabled = isJioSaavnEnabled()
         return keysOf(mediaId)
             .filterNot { it.endsWith("#watch") }
-            // Never an addon's own file. Those are kept to be *played* — see
-            // [keepsAddonCopy] — and an addon whose manifest says
-            // `allowDownloads: 0` plays but does not download. Copying its file
-            // out of the cache would be a download it was never asked about,
-            // so the network route decides instead, where that rule is applied.
-            .filterNot { key ->
-                runCatching { cache.getContentMetadata(key).get(META_ORIGIN, null as String?) }
-                    .getOrNull() == Origin.OTHER.name
+            // Never an addon's own file (allowDownloads policy) and never a
+            // cached JioSaavn copy while JioSaavn is disabled.
+            .filter { key ->
+                isAllowedCachedOrigin(cachedOriginOf(key), jioSaavnEnabled = jioEnabled, allowOther = false)
             }
             .mapNotNull { key ->
                 val length = runCatching { ContentMetadata.getContentLength(cache.getContentMetadata(key)) }
@@ -1102,10 +1139,12 @@ object AudioCache {
         if (!::cache.isInitialized) return
         scope.launch {
             var dropped = 0
+            val sourcesReady = SourceRegistry.configs.value.isNotEmpty()
             cache.keys.toList().forEach { key ->
                 val meta = runCatching { cache.getContentMetadata(key) }.getOrNull() ?: return@forEach
-                val foreign = meta.get(META_ORIGIN, null as String?) == Origin.OTHER.name &&
-                    !keepsAddonCopy(key)
+                val origin = meta.get(META_ORIGIN, null as String?)
+                val foreign = (origin == Origin.OTHER.name && !keepsAddonCopy(key)) ||
+                    (sourcesReady && origin == Origin.JIOSAAVN.name && !isJioSaavnEnabled())
                 val analysisOnly = !keepAnalysis &&
                     meta.get(META_ANALYSIS, null as String?) != null &&
                     meta.get(META_PLAYBACK, null as String?) == null &&
@@ -1281,7 +1320,7 @@ object AudioCache {
      */
     private const val CACHE_FORMAT = 1
     private const val KEY_MATCHING_SCHEMA = "matching_schema"
-    private const val MATCHING_SCHEMA = 3
+    private const val MATCHING_SCHEMA = 5
     private const val ALT_SUFFIX = "#alt"
     private const val HIFI_SUFFIX = "#hifi"
 
@@ -1564,7 +1603,7 @@ object AudioCache {
         // read-ahead for those is a separate job, and their servers are
         // typically a good deal closer than googlevideo anyway.
         //
-        val videoIds = mediaIds.filter { SourceRegistry.parseTrackKey(it) == null }
+        val videoIds = mediaIds.filter { SourceRegistry.parseTrackKey(it) == null && it.isYouTubeVideoId() }
             // A track already on disk needs no reading ahead, and read-ahead
             // speaks only to googlevideo: warming one would spend mobile data
             // fetching a second copy of a file the listener deliberately saved,
@@ -1758,7 +1797,9 @@ object AudioCache {
         val id = upcoming.mediaId
         // A source-backed row resolves through its own source when opened, and
         // a downloaded or reverted track never reads this entry at all.
-        if (SourceRegistry.parseTrackKey(id) != null || id in Downloads.saved.value || OriginalVersion.isPinned(id) ||
+        if (SourceRegistry.parseTrackKey(id) != null ||
+            !id.isYouTubeVideoId() ||
+            id in Downloads.saved.value || OriginalVersion.isPinned(id) ||
             StreamChoice.substitutesRefused(id)) {
             directJob = null
             return

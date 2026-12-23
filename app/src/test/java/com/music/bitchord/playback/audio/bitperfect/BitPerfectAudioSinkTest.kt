@@ -5,6 +5,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
+import com.music.bitchord.playback.audio.PosterSpectrumTap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -859,8 +860,14 @@ class BitPerfectAudioSinkTest {
         val samples = mutableListOf<Short>()
         val timestamps = mutableListOf<Long>()
         var backpressure = false
+        var failConfigure = false
 
-        override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) { configured = audioSinkConfig.format }
+        override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
+            if (failConfigure) {
+                throw AudioSink.ConfigurationException("phone speaker rejected format", audioSinkConfig.format)
+            }
+            configured = audioSinkConfig.format
+        }
         override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
             if (backpressure) return false
             buffers++
@@ -888,6 +895,51 @@ class BitPerfectAudioSinkTest {
         assertEquals(1, normal.buffers)
         assertFalse(router.isBitPerfect)
         assertTrue(outputs.opened.isEmpty())
+    }
+
+    /** Two seconds of a kick drum every half second, through the router: the bytes the DAC got, and the bass heard. */
+    private fun kicksThroughRouter(observed: Boolean): Pair<ByteArray, List<Float>> {
+        PosterSpectrumTap.active = observed
+        PosterSpectrumTap.audible = null
+        try {
+            val outputs = FakeOutputs()
+            val router = BitPerfectRoutingSink(RecordingSink(), BitPerfectAudioSink(outputs))
+            router.configure(config(format()))
+            router.play()
+            val bass = mutableListOf<Float>()
+            for (block in 0 until 100) {
+                val buffer = ByteBuffer.allocate(882 * 4).order(ByteOrder.nativeOrder())
+                for (i in 0 until 882) {
+                    val into = (block * 882 + i) % 22_050 / 44_100.0
+                    val sample = (0.7 * 32767 * Math.sin(2 * Math.PI * 60 * into) * Math.exp(-into / 0.06)).toInt().toShort()
+                    buffer.putShort(sample).putShort(sample)
+                }
+                buffer.flip()
+                var tries = 0
+                while (!router.handleBuffer(buffer, block * 20_000L, 1)) {
+                    // The DAC plays another 20 ms, and the visualizers look once.
+                    check(tries++ < 100)
+                    outputs.opened.single().advance(882)
+                    val position = router.getCurrentPositionUs(false)
+                    if (position / 20_000 > bass.size) bass += PosterSpectrumTap.readBass()
+                }
+            }
+            return outputs.opened.single().bytes.toByteArray() to bass
+        } finally {
+            PosterSpectrumTap.active = false
+            PosterSpectrumTap.audible = null
+        }
+    }
+
+    @Test
+    fun bitPerfectAudioIsHeardByTheVisualizersWithoutTouchingIt() {
+        val (plain, unheard) = kicksThroughRouter(observed = false)
+        val (watched, bass) = kicksThroughRouter(observed = true)
+        assertTrue("The DAC gets the same bytes", plain.size > 100_000 && plain.contentEquals(watched))
+        assertTrue(unheard.all { it < 0f })
+        assertTrue("Heard for ${bass.size} blocks", bass.size > 40)
+        // bass[n] is read at (n + 1) * 20 ms. A beat lands every 25 blocks and has died away by the next.
+        assertTrue("$bass", bass[25] > 0.7f && bass[22] < 0.2f && bass[23] < 0.2f)
     }
 
     @Test
@@ -1110,6 +1162,107 @@ class BitPerfectAudioSinkTest {
         assertEquals((100..105).map(Int::toShort), normal.samples)
         assertEquals(listOf(100_000L), normal.timestamps)
         assertEquals(1, outputs.opened.size)
+    }
+
+    @Test
+    fun physicalDisconnectHoldsSilentWithoutSpeakerBleedAndResumesOnPlay() {
+        val outputs = FakeOutputs().apply { dacBits = 16; driver = BitPerfectDriver.USB_DIRECT }
+        val normal = RecordingSink()
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs))
+        router.configure(config(format(rate = 48000)))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(10), 1_000_000, 1))
+        val transport = outputs.opened.single()
+        transport.advance(4)
+        transport.fault = TransportFailure(FailureKind.ROUTE_CHANGED, "USB DAC disconnected", disconnected = true)
+
+        // Position tick sees disconnect fault: must NOT configure or replay onto normal (speaker)
+        router.getCurrentPositionUs(false)
+        assertFalse(router.isBitPerfect)
+        assertTrue(transport.released)
+        assertEquals(null, normal.configured)
+        assertTrue(normal.samples.isEmpty())
+        assertFalse(router.handleBuffer(pcm16(4, start = 20), 1_000_250, 1))
+        assertEquals(0, normal.buffers)
+
+        // Main-thread disconnect pause arrives, then listener later presses Play -> resumes cleanly on normal
+        // without dropping the buffered unplayed PCM frames (frames 4..9 = samples 8..19).
+        router.pause()
+        router.play()
+        assertTrue(normal.configured != null)
+        assertTrue(router.handleBuffer(pcm16(4, start = 20), 1_000_250, 1))
+        assertEquals((8..27).map(Int::toShort), normal.samples)
+    }
+
+    @Test
+    fun disconnectHoldTimesOutToNormalWhenNoPauseArrives() {
+        var now = 1_000L
+        val outputs = FakeOutputs().apply { dacBits = 16; driver = BitPerfectDriver.DIRECT_PCM }
+        val normal = RecordingSink()
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs) { now }, nowMs = { now })
+        router.configure(config(format(rate = 48000)))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(10), 1_000_000, 1))
+        val transport = outputs.opened.single()
+        transport.advance(4)
+        transport.fault = TransportFailure(FailureKind.ROUTE_CHANGED, "Android audio route disappeared", disconnected = true)
+
+        // Immediately on disconnect: holds silent
+        router.getCurrentPositionUs(false)
+        assertEquals(null, normal.configured)
+        assertFalse(router.handleBuffer(pcm16(4, start = 20), 1_000_250, 1))
+
+        // After 500 ms with no pause() arriving: releases hold and replays buffered samples onto normal
+        now += 500L
+        router.getCurrentPositionUs(false)
+        assertTrue(normal.configured != null)
+        assertTrue(router.handleBuffer(pcm16(4, start = 20), 1_000_250, 1))
+        assertEquals((8..27).map(Int::toShort), normal.samples)
+    }
+
+    @Test
+    fun disconnectFlushWithFailingNormalConfigureThrowsAndNeverWrites() {
+        val outputs = FakeOutputs().apply { dacBits = 16; driver = BitPerfectDriver.USB_DIRECT }
+        val normal = RecordingSink().apply { failConfigure = true }
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs))
+        router.configure(config(format(rate = 48000)))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(10), 1_000_000, 1))
+        val transport = outputs.opened.single()
+        transport.advance(4)
+        transport.fault = TransportFailure(FailureKind.ROUTE_CHANGED, "USB DAC disconnected", disconnected = true)
+
+        router.getCurrentPositionUs(false)
+        router.flush()
+        try {
+            router.handleBuffer(pcm16(4, start = 20), 1_000_250, 1)
+            fail("expected WriteException when delayed normal.configure() fails on flush")
+        } catch (_: AudioSink.WriteException) {
+        }
+        assertEquals(0, normal.buffers)
+    }
+
+    @Test
+    fun disconnectTimeoutWithFailingNormalConfigureThrowsAndNeverWrites() {
+        var now = 1_000L
+        val outputs = FakeOutputs().apply { dacBits = 16; driver = BitPerfectDriver.DIRECT_PCM }
+        val normal = RecordingSink().apply { failConfigure = true }
+        val router = BitPerfectRoutingSink(normal, BitPerfectAudioSink(outputs) { now }, nowMs = { now })
+        router.configure(config(format(rate = 48000)))
+        router.play()
+        assertTrue(router.handleBuffer(pcm16(10), 1_000_000, 1))
+        val transport = outputs.opened.single()
+        transport.advance(4)
+        transport.fault = TransportFailure(FailureKind.ROUTE_CHANGED, "Android audio route disappeared", disconnected = true)
+
+        router.getCurrentPositionUs(false)
+        now += 500L
+        try {
+            router.handleBuffer(pcm16(4, start = 20), 1_000_250, 1)
+            fail("expected WriteException when delayed normal.configure() fails on hold timeout")
+        } catch (_: AudioSink.WriteException) {
+        }
+        assertEquals(0, normal.buffers)
     }
 
     @Test
@@ -1643,7 +1796,7 @@ class BitPerfectAudioSinkTest {
                 attempts++
                 if (attempts == 1) {
                     throw BitPerfectTransportException(
-                        com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectTransport.CANNOT_OPEN_MESSAGE,
+                        com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport.CANNOT_OPEN_MESSAGE,
                         awaitsHandback = true,
                         retrySame = true,
                     )

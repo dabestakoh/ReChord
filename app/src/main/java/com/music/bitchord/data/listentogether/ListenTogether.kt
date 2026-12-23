@@ -9,6 +9,7 @@ import com.music.bitchord.BitChordApplication
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.auth.EncryptedPrefs
 import com.music.bitchord.data.DebugLog as Log
+import com.music.bitchord.data.SecureDns
 import com.music.bitchord.data.settings.AppSettings
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -33,6 +34,7 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -229,6 +231,7 @@ object ListenTogether {
                 // connection is not in trouble — the server's own heartbeat and
                 // the ping below are what say whether it is.
                 readTimeout(0, TimeUnit.MILLISECONDS)
+                dns(SecureDns)
                 connectTimeout(15, TimeUnit.SECONDS)
                 pingInterval(20, TimeUnit.SECONDS)
                 retryOnConnectionFailure(true)
@@ -246,7 +249,10 @@ object ListenTogether {
         expectSuccess = false
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scopeExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.w(TAG, "party scope error: ${redact(throwable.message)}")
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + scopeExceptionHandler)
     private val clock = ServerClock(SystemClock::elapsedRealtime)
     private val switchMutex = Mutex()
 
@@ -1162,7 +1168,10 @@ object ListenTogether {
         val live = session ?: return
         scope.launch {
             runCatching { live.send(Frame.Text(frame.toString())) }
-                .onFailure { Log.w(TAG, "control not sent: ${redact(it.message)}") }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    Log.w(TAG, "control not sent: ${redact(it.message)}")
+                }
         }
     }
 
@@ -1313,6 +1322,7 @@ object ListenTogether {
             put("clientMs", sentAt)
         }
         runCatching { send(Frame.Text(frame.toString())) }
+            .onFailure { if (it is CancellationException) throw it }
     }
 
     /**
@@ -1333,6 +1343,7 @@ object ListenTogether {
                 put("isPlaying", _state.value.playback.isPlaying)
             }
             runCatching { send(Frame.Text(frame.toString())) }
+                .onFailure { if (it is CancellationException) throw it }
         }
     }
 

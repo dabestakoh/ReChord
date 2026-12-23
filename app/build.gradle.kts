@@ -1,6 +1,11 @@
 import java.util.Properties
 import java.security.MessageDigest
 import java.io.FileInputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 plugins {
     id("com.android.application")
@@ -45,6 +50,7 @@ val listenTogetherServer: String = (
 
 // See the root build.gradle.kts: one version for the phone and its watch app.
 val betaSuffix = rootProject.extra["bitchordBetaSuffix"] as String
+val bundleWear = providers.gradleProperty("bitchord.bundleWear").orNull != "false" && findProject(":wearos") != null
 
 android {
     namespace = "com.music.bitchord"
@@ -89,6 +95,9 @@ android {
             if (providers.gradleProperty("bitchordArm64Only").orNull == "true") {
                 include("arm64-v8a")
                 isUniversalApk = false
+            } else if (providers.gradleProperty("rechordEmulatorX86_64Only").orNull == "true") {
+                include("x86_64")
+                isUniversalApk = false
             } else {
                 include("armeabi-v7a", "arm64-v8a", "x86_64")
                 isUniversalApk = true
@@ -99,7 +108,10 @@ android {
     // The phone <-> watch protocol, one file shared with the watch app so the
     // two cannot drift. See wearos/protocol/.../WearProtocol.kt.
     sourceSets {
-        getByName("main") { java.srcDir("../wearos/protocol") }
+        getByName("main") {
+            java.srcDir("../wearos/protocol")
+            java.srcDir(if (bundleWear) "src/wearBundled/java" else "src/noWear/java")
+        }
     }
 
     externalNativeBuild {
@@ -133,6 +145,9 @@ android {
                 storePassword = "android"
                 keyAlias = "androiddebugkey"
                 keyPassword = "android"
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
 
@@ -150,6 +165,9 @@ android {
                 storePassword = signing.getProperty("storePassword")
                 keyAlias = signing.getProperty("keyAlias")
                 keyPassword = signing.getProperty("keyPassword")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -213,6 +231,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging {
+        jniLibs {
+            // CMake and FFmpeg only ship armeabi-v7a, arm64-v8a, and x86_64.
+            // Excluding third-party 32-bit x86 libs keeps the universal APK
+            // free of incomplete x86 binaries and ~38 MB smaller to install.
+            excludes += "lib/x86/**"
+        }
         resources {
             // SMBJ's BouncyCastle and jspecify both ship this descriptor.
             excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
@@ -239,6 +263,10 @@ android {
             // so a test of that layer fails on the logging rather than on the
             // logic it was written to check.
             isReturnDefaultValues = true
+            all {
+                it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2)
+                    .coerceIn(1, 2)
+            }
         }
     }
 }
@@ -283,9 +311,93 @@ val newPipeExtractorStripped = tasks.register<org.gradle.api.tasks.bundling.Jar>
     }
 }
 
+/*
+ * Direct USB DAC driver (`dev.usbdac:usbdac:0.2.6`, GPL-3.0-only).
+ * GitHub Packages requires personal authentication tokens even for public
+ * artifacts, so the release AAR is cached in Gradle's user home (or an
+ * optional `app/libs/usbdac-0.2.6.aar`) and verified against the official
+ * v0.2.6 SHA256SUMS digest. Offline builds reuse the cached copy without
+ * network access.
+ */
+val usbdacVersion = "0.2.6"
+val usbdacSha256 = "2bbce2fd2053e10df6a673b798245039d3b5f4285d6eaa58a99a50fe860b8fd5"
+val usbdacUrl = "https://github.com/johnneerdael/usbdac/releases/download/v$usbdacVersion/usbdac-$usbdacVersion.aar"
+val usbdacAar: File = run {
+    fun sha256Of(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                digest.update(buf, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+    val localCopy = file("libs/usbdac-$usbdacVersion.aar")
+    val cachedCopy = File(gradle.gradleUserHomeDir, "caches/rechord-deps/usbdac-$usbdacVersion.aar")
+    val target = if (localCopy.isFile) localCopy else cachedCopy
+    if (!target.isFile || sha256Of(target) != usbdacSha256) {
+        if (gradle.startParameter.isOffline) {
+            throw GradleException(
+                "Missing or invalid usbdac-$usbdacVersion.aar in offline mode (expected $target with SHA-256 $usbdacSha256).",
+            )
+        }
+        target.parentFile.mkdirs()
+        val temp = File.createTempFile("usbdac-", ".part", target.parentFile)
+        try {
+            val conn = (URI(usbdacUrl).toURL().openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = true
+            }
+            try {
+                val status = conn.responseCode
+                if (status != HttpURLConnection.HTTP_OK) {
+                    throw GradleException("Failed to download usbdac-$usbdacVersion.aar (HTTP $status) from $usbdacUrl")
+                }
+                conn.inputStream.use { input ->
+                    temp.outputStream().use { output -> input.copyTo(output) }
+                }
+            } finally {
+                conn.disconnect()
+            }
+            val actual = sha256Of(temp)
+            if (actual != usbdacSha256) {
+                temp.delete()
+                throw GradleException(
+                    "SHA-256 mismatch for usbdac-$usbdacVersion.aar: expected $usbdacSha256, got $actual",
+                )
+            }
+            try {
+                Files.move(
+                    temp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(
+                    temp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+        } catch (error: Exception) {
+            temp.delete()
+            if (target.isFile && sha256Of(target) == usbdacSha256) return@run target
+            throw error
+        }
+    }
+    target
+}
+
 dependencies {
     implementation(project(":shared"))
     implementation(project(":sharedUi"))
+    // Direct USB DAC core (Rust usbdac-core + Kotlin SDK; GPL-3.0-only).
+    implementation(files(usbdacAar))
 
     // ---- Compose (Material 3) ----
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
@@ -458,13 +570,18 @@ dependencies {
     // GPL-3.0/Apache-2.0 dual-licensed. Its own BouncyCastle (jdk15to18) is the
     // same classes as the jdk18on one SMBJ already brings, so it is excluded;
     // bcpkix supplies the certificate the ADB client identifies itself with.
-    implementation("com.github.MuntashirAkon:libadb-android:3.1.1") {
-        exclude(group = "org.bouncycastle")
+    if (bundleWear) {
+        implementation("com.github.MuntashirAkon:libadb-android:3.1.1") {
+            exclude(group = "org.bouncycastle")
+        }
+        implementation("org.conscrypt:conscrypt-android:2.5.3")
+        implementation("org.bouncycastle:bcpkix-jdk18on:1.85")
     }
-    implementation("org.conscrypt:conscrypt-android:2.5.3")
-    implementation("org.bouncycastle:bcpkix-jdk18on:1.85")
 
     testImplementation("junit:junit:4.13.2")
+    // Android's org.json is a stub in JVM unit tests, so stored playlist JSON
+    // would read back as empty instead of exercising the real parser.
+    testImplementation("org.json:json:20240303")
     // A real HTTP server for the addon tests. The addon protocol is entirely
     // "what does this app send, and what does it do with what comes back", and
     // a hand-rolled fake of the client would be a test of the fake. Pinned to
@@ -551,7 +668,7 @@ abstract class BundleWearApk : DefaultTask() {
     }
 }
 
-if (providers.gradleProperty("bitchord.bundleWear").orNull != "false" && findProject(":wearos") != null) {
+if (bundleWear) {
     androidComponents.onVariants { variant ->
         val flavor = variant.productFlavors.firstOrNull { it.first == "env" }?.second ?: return@onVariants
         val type = variant.buildType ?: return@onVariants

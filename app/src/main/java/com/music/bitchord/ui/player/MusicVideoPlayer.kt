@@ -201,6 +201,9 @@ object MusicVideoEngine {
             MusicOnlyPlayback.keptVideoIds.drop(1).collect { refresh() }
         }
         scope.launch {
+            MusicOnlyPlayback.hiddenVideoIds.drop(1).collect { refresh() }
+        }
+        scope.launch {
             ListenTogether.state.drop(1).collect { refresh() }
         }
     }
@@ -513,7 +516,7 @@ object MusicVideoEngine {
             }
             val captionJob = if (audioLyrics.any { it.timeMs > 0L }) {
                 val duration = controller?.duration?.takeIf { it > 0L } ?: source.durationMillis()
-                val lyricsOffset = AppSettings.perSongLyricsOffsets.value[source.videoId] ?: 0
+                val lyricsOffset = AppSettings.effectiveLyricsOffsetFor(source.videoId)
                 async {
                     withTimeoutOrNull(4_000L) {
                         val captions = YouTubeTranscriptLyrics.lyrics(target.videoId).orEmpty()
