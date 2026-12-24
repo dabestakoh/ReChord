@@ -577,6 +577,10 @@ fun SettingsChoicePage(
                 DownloadTemplateEditorPage(isPlaylist = true, onSaved = onChosen)
             }
 
+            SettingsChoiceKind.AUTOMIX -> {
+                AutomixSettingsPage(onOpenChoice = onOpenChoice)
+            }
+
             SettingsChoiceKind.AUTOMIX_PERFORMANCE -> {
                 val selected by AppSettings.automixPerformanceMode.collectAsStateWithLifecycle()
                 ChoiceGroup(

@@ -304,7 +304,7 @@ internal fun PlayerScrubber(
  * no glow: over artwork, a white haze reads as grey fog rather than light.
  */
 @Composable
-private fun MixingLabel(pulse: MixPulse, modifier: Modifier = Modifier) {
+internal fun MixingLabel(pulse: MixPulse, modifier: Modifier = Modifier) {
     Text(
         text = stringResource(Res.string.mixing),
         modifier = modifier

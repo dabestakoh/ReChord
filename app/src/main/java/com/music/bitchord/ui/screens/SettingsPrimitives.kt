@@ -1367,6 +1367,7 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     DOWNLOAD_SAVE_TO(R.string.download_save_to),
     DOWNLOAD_TEMPLATE(R.string.download_template_title),
     DOWNLOAD_PLAYLIST_TEMPLATE(R.string.download_playlist_template_title),
+    AUTOMIX(R.string.automix),
     AUTOMIX_PERFORMANCE(R.string.automix_performance),
     AUTOMIX_STYLE(R.string.automix_style),
     BIT_PERFECT(R.string.bit_perfect_output),
