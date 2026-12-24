@@ -2018,4 +2018,18 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Ngắt kết nối</string>
     <string name="jellyfin_test_failed">Không thể kết nối: %1$s</string>
+    <string name="automix_preview_matched">Đã cân bằng</string>
+    <string name="automix_preview_live_sample">Khớp nhịp · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">Ẩn khi đang trộn</string>
+    <string name="automix_preview_blend">Hòa trộn</string>
+    <string name="automix_preview_cut">Cắt ngang</string>
+    <string name="automix_preview_fade">Mờ dần</string>
+    <string name="automix_preview_snap">Tức thì</string>
+    <string name="automix_preview_curve_scurve">Đường cong S</string>
+    <string name="automix_preview_curve_filter">Bộ lọc</string>
+    <string name="automix_preview_curve_bass_swap">Đổi âm trầm</string>
+    <string name="automix_preview_curve_low_cpu">CPU thấp</string>
+    <string name="automix_preview_perf_efficient">1T · Chỉ nhịp</string>
+    <string name="automix_preview_perf_balanced">Nhịp + Giọng hát</string>
+    <string name="automix_preview_perf_performance">Đầy đủ · Ưu tiên</string>
 </resources>

@@ -592,6 +592,7 @@ fun SettingsChoicePage(
                             },
                         )
                     },
+                    preview = { mode -> AutomixPerformancePreview(mode = mode, compact = true) },
                     footer = stringResource(R.string.automix_performance_warning),
                 ) { mode ->
                     AppSettings.setAutomixPerformanceMode(mode)
@@ -601,6 +602,12 @@ fun SettingsChoicePage(
 
             SettingsChoiceKind.AUTOMIX_STYLE -> {
                 val selected by AppSettings.automixStylePreset.collectAsStateWithLifecycle()
+                val smartFade by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
+                val bitPerfectReady by BitPerfectOutput.ready.collectAsStateWithLifecycle()
+                val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+                val stylePreviewPhase = rememberAutomixPreviewPhase(
+                    active = smartFade && !bitPerfectReady && !reduceAnimation,
+                )
                 ChoiceGroup(
                     options = AutomixStylePreset.entries,
                     selected = selected,
@@ -614,6 +621,13 @@ fun SettingsChoicePage(
                                 AutomixStylePreset.CLUB_BLEND -> R.string.automix_style_club_blend_subtitle
                                 AutomixStylePreset.FADE -> R.string.automix_style_fade_subtitle
                             },
+                        )
+                    },
+                    preview = { preset ->
+                        AutomixStylePreview(
+                            preset = preset,
+                            phase = stylePreviewPhase,
+                            compact = true,
                         )
                     },
                     footer = stringResource(R.string.automix_style_footer),

@@ -2111,4 +2111,18 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Trennen</string>
     <string name="jellyfin_test_failed">Verbindung fehlgeschlagen: %1$s</string>
+    <string name="automix_preview_matched">Angepasst</string>
+    <string name="automix_preview_live_sample">Beatmatching · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">Beim Mix ausgeblendet</string>
+    <string name="automix_preview_blend">Übergang</string>
+    <string name="automix_preview_cut">Schnitt</string>
+    <string name="automix_preview_fade">Blende</string>
+    <string name="automix_preview_snap">Direkt</string>
+    <string name="automix_preview_curve_scurve">S-Kurve</string>
+    <string name="automix_preview_curve_filter">Filter</string>
+    <string name="automix_preview_curve_bass_swap">Bass-Swap</string>
+    <string name="automix_preview_curve_low_cpu">Wenig CPU</string>
+    <string name="automix_preview_perf_efficient">1T · Nur Beat</string>
+    <string name="automix_preview_perf_balanced">Beat + Gesang</string>
+    <string name="automix_preview_perf_performance">Voll · Priorität</string>
 </resources>

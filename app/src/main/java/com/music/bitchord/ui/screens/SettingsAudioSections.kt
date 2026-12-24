@@ -612,6 +612,9 @@ internal fun SettingsPlaybackSection(
             val harmonicAwareTitle = stringResource(R.string.automix_harmonic_aware)
             val liveBadgeTitle = stringResource(R.string.automix_live_badge)
             val smartQueueOrderTitle = stringResource(R.string.automix_smart_queue_order)
+            val automixPreviewPhase = rememberAutomixPreviewPhase(
+                active = smartFade && !bitPerfectReady && !reduceAnimation,
+            )
             row(
                 automixTitle, "crossfade", "smart fade", "mix",
                 artTransitionTitle.takeIf { smartFade }, miniArtTransitionTitle.takeIf { smartFade },
@@ -649,6 +652,7 @@ internal fun SettingsPlaybackSection(
                             enabled = !bitPerfectReady,
                             subtitleEndPadding = 12.dp,
                         )
+                        AutomixLoudnessMatchPreview(enabled = loudnessMatch)
                         SettingsSubRow(
                             icon = SfIcons.MusicNote,
                             title = harmonicAwareTitle,
@@ -658,6 +662,7 @@ internal fun SettingsPlaybackSection(
                             enabled = !bitPerfectReady,
                             subtitleEndPadding = 12.dp,
                         )
+                        AutomixHarmonicKeyPreview(enabled = harmonicAware)
                         SettingsSubRow(
                             icon = SfIcons.AutoAwesome,
                             title = liveBadgeTitle,
@@ -667,6 +672,7 @@ internal fun SettingsPlaybackSection(
                             enabled = !bitPerfectReady,
                             subtitleEndPadding = 12.dp,
                         )
+                        AutomixLiveBadgePreview(enabled = liveBadge, phase = automixPreviewPhase)
                         SettingsSubRow(
                             icon = SfIcons.Waves,
                             title = smartQueueOrderTitle,
@@ -676,6 +682,7 @@ internal fun SettingsPlaybackSection(
                             enabled = !bitPerfectReady,
                             subtitleEndPadding = 12.dp,
                         )
+                        AutomixSmartQueuePreview(enabled = smartQueueOrder)
                         SettingsSubRow(
                             icon = SfIcons.Animation,
                             title = artTransitionTitle,
@@ -685,6 +692,7 @@ internal fun SettingsPlaybackSection(
                             enabled = !bitPerfectReady,
                             subtitleEndPadding = 12.dp,
                         )
+                        AutomixArtTransitionPreview(enabled = artwork.artTransition, phase = automixPreviewPhase)
                         SettingsSubRow(
                             icon = SfIcons.Animation,
                             title = miniArtTransitionTitle,
@@ -695,6 +703,7 @@ internal fun SettingsPlaybackSection(
                             titleMaxLines = 2,
                             subtitleEndPadding = 12.dp,
                         )
+                        AutomixMiniArtTransitionPreview(enabled = artwork.miniPlayerTransition, phase = automixPreviewPhase)
                     }
                 }
             }
@@ -710,6 +719,7 @@ internal fun SettingsPlaybackSection(
                             value = automixStyle.localizedLabel(),
                             onClick = { onOpenChoice(SettingsChoiceKind.AUTOMIX_STYLE) },
                         )
+                        AutomixStylePreview(preset = automixStyle, phase = automixPreviewPhase)
                     }
                 }
                 val automixPerformanceTitle = stringResource(R.string.automix_performance)
@@ -722,6 +732,7 @@ internal fun SettingsPlaybackSection(
                             value = automixPerformance.localizedLabel(),
                             onClick = { onOpenChoice(SettingsChoiceKind.AUTOMIX_PERFORMANCE) },
                         )
+                        AutomixPerformancePreview(mode = automixPerformance)
                     }
                 }
             }

@@ -2116,4 +2116,18 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">התנתק</string>
     <string name="jellyfin_test_failed">לא ניתן להתחבר: %1$s</string>
+    <string name="automix_preview_matched">מותאם</string>
+    <string name="automix_preview_live_sample">התאמת קצב · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">מוסתר בזמן המיקס</string>
+    <string name="automix_preview_blend">מיזוג</string>
+    <string name="automix_preview_cut">חיתוך</string>
+    <string name="automix_preview_fade">דעיכה</string>
+    <string name="automix_preview_snap">מיידי</string>
+    <string name="automix_preview_curve_scurve">עקומת S</string>
+    <string name="automix_preview_curve_filter">פילטר</string>
+    <string name="automix_preview_curve_bass_swap">החלפת בס</string>
+    <string name="automix_preview_curve_low_cpu">CPU נמוך</string>
+    <string name="automix_preview_perf_efficient">1T · קצב בלבד</string>
+    <string name="automix_preview_perf_balanced">קצב + שירה</string>
+    <string name="automix_preview_perf_performance">מלא · עדיפות</string>
 </resources>

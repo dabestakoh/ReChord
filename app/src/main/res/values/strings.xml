@@ -1989,4 +1989,18 @@
     <string name="usb_group_output_volume">Output &amp; Volume</string>
     <string name="usb_group_driver_precision">Driver &amp; Precision</string>
     <string name="usb_group_direct_tuning">Direct USB Tuning</string>
+    <string name="automix_preview_matched">Matched</string>
+    <string name="automix_preview_live_sample">Beatmatching · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">Hidden during mix</string>
+    <string name="automix_preview_blend">Blend</string>
+    <string name="automix_preview_cut">Cut</string>
+    <string name="automix_preview_fade">Fade</string>
+    <string name="automix_preview_snap">Snap</string>
+    <string name="automix_preview_curve_scurve">S-Curve</string>
+    <string name="automix_preview_curve_filter">Filter</string>
+    <string name="automix_preview_curve_bass_swap">Bass Swap</string>
+    <string name="automix_preview_curve_low_cpu">Low CPU</string>
+    <string name="automix_preview_perf_efficient">1T · Beat only</string>
+    <string name="automix_preview_perf_balanced">Beat + Vocal</string>
+    <string name="automix_preview_perf_performance">Full · Priority</string>
 </resources>

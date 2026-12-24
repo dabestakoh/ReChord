@@ -2078,4 +2078,18 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Putuskan</string>
     <string name="jellyfin_test_failed">Gagal terhubung: %1$s</string>
+    <string name="automix_preview_matched">Seimbang</string>
+    <string name="automix_preview_live_sample">Beatmatching · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">Tersembunyi saat mix</string>
+    <string name="automix_preview_blend">Padu</string>
+    <string name="automix_preview_cut">Potong</string>
+    <string name="automix_preview_fade">Pudar</string>
+    <string name="automix_preview_snap">Instan</string>
+    <string name="automix_preview_curve_scurve">Kurva-S</string>
+    <string name="automix_preview_curve_filter">Filter</string>
+    <string name="automix_preview_curve_bass_swap">Tukar Bass</string>
+    <string name="automix_preview_curve_low_cpu">CPU Rendah</string>
+    <string name="automix_preview_perf_efficient">1T · Beat saja</string>
+    <string name="automix_preview_perf_balanced">Beat + Vokal</string>
+    <string name="automix_preview_perf_performance">Penuh · Prioritas</string>
 </resources>

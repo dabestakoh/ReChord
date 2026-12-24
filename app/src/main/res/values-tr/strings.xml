@@ -2068,4 +2068,18 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Bağlantıyı kes</string>
     <string name="jellyfin_test_failed">Bağlanılamadı: %1$s</string>
+    <string name="automix_preview_matched">Eşitlendi</string>
+    <string name="automix_preview_live_sample">Beatmatching · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">Miks sırasında gizli</string>
+    <string name="automix_preview_blend">Geçiş</string>
+    <string name="automix_preview_cut">Kesme</string>
+    <string name="automix_preview_fade">Solma</string>
+    <string name="automix_preview_snap">Anında</string>
+    <string name="automix_preview_curve_scurve">S-Eğrisi</string>
+    <string name="automix_preview_curve_filter">Filtre</string>
+    <string name="automix_preview_curve_bass_swap">Bas Değişimi</string>
+    <string name="automix_preview_curve_low_cpu">Düşük CPU</string>
+    <string name="automix_preview_perf_efficient">1T · Yalnızca ritim</string>
+    <string name="automix_preview_perf_balanced">Ritim + Vokal</string>
+    <string name="automix_preview_perf_performance">Tam · Öncelikli</string>
 </resources>

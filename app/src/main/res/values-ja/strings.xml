@@ -2079,4 +2079,18 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">切断</string>
     <string name="jellyfin_test_failed">接続できませんでした: %1$s</string>
+    <string name="automix_preview_matched">一致</string>
+    <string name="automix_preview_live_sample">ビートマッチ · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">ミックス中は非表示</string>
+    <string name="automix_preview_blend">ブレンド</string>
+    <string name="automix_preview_cut">カット</string>
+    <string name="automix_preview_fade">フェード</string>
+    <string name="automix_preview_snap">切替</string>
+    <string name="automix_preview_curve_scurve">Sカーブ</string>
+    <string name="automix_preview_curve_filter">フィルター</string>
+    <string name="automix_preview_curve_bass_swap">ベース切替</string>
+    <string name="automix_preview_curve_low_cpu">低CPU</string>
+    <string name="automix_preview_perf_efficient">1T · ビートのみ</string>
+    <string name="automix_preview_perf_balanced">ビート + ボーカル</string>
+    <string name="automix_preview_perf_performance">フル · 優先</string>
 </resources>

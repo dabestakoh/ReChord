@@ -2163,4 +2163,18 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Отключить</string>
     <string name="jellyfin_test_failed">Не удалось подключиться: %1$s</string>
+    <string name="automix_preview_matched">Выровнено</string>
+    <string name="automix_preview_live_sample">Синхр. ритма · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">Скрыто при миксе</string>
+    <string name="automix_preview_blend">Плавный</string>
+    <string name="automix_preview_cut">Резкий</string>
+    <string name="automix_preview_fade">Затухание</string>
+    <string name="automix_preview_snap">Сразу</string>
+    <string name="automix_preview_curve_scurve">S-кривая</string>
+    <string name="automix_preview_curve_filter">Фильтр</string>
+    <string name="automix_preview_curve_bass_swap">Смена баса</string>
+    <string name="automix_preview_curve_low_cpu">Низкий CPU</string>
+    <string name="automix_preview_perf_efficient">1T · Только бит</string>
+    <string name="automix_preview_perf_balanced">Бит + Вокал</string>
+    <string name="automix_preview_perf_performance">Полный · Приоритет</string>
 </resources>

@@ -198,6 +198,63 @@ private val lastVinylMaxDiscBottom = object : LinkedHashMap<Long, Float>(4, 0.75
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Float>?): Boolean = size > 4
 }
 
+internal data class AutoMixSkinBinding(
+    val frames: AutoMixCoverFrames? = null,
+    val onArtworkState: ((coil3.compose.AsyncImagePainter.State) -> Unit)? = null,
+    val ambientMix: AutoMixAmbientMix? = null,
+    val ambientSeed: ArtworkMesh? = null,
+    val ambientSnapKey: Any? = null,
+    val coverEntry: com.music.bitchord.data.model.QueueEntryIdentity? = null,
+    val currentCoverModel: Any? = null,
+)
+
+internal val LocalAutoMixSkinBinding = compositionLocalOf<AutoMixSkinBinding?> { null }
+
+@Composable
+private fun rememberAutoMixSkinBinding(
+    coverEntry: com.music.bitchord.data.model.QueueEntryIdentity?,
+    art: PlayerArtwork,
+    artworkGate: AutoMixArtworkGate,
+    ambient: AutoMixAmbient,
+): AutoMixSkinBinding {
+    val cover = rememberAutoMixCover(coverEntry, art, artworkGate)
+    val frames = cover.framesFor(coverEntry, artworkGate)
+    val ambientSeed = ambient.incoming?.mesh
+    val ambientSnapKey = rememberAmbientSnapKey(ambient.snapKey(ambientSeed != null))
+    val ambientMix = ambient.mixFor(targetReady = ambientSeed != null)
+    return remember(frames, art, ambientMix, ambientSeed, ambientSnapKey, coverEntry) {
+        AutoMixSkinBinding(
+            frames = frames,
+            onArtworkState = art::onState,
+            ambientMix = ambientMix,
+            ambientSeed = ambientSeed,
+            ambientSnapKey = ambientSnapKey,
+            coverEntry = coverEntry,
+        )
+    }
+}
+
+/**
+ * Provides AutoMix cover frames and ambient crossfade state to the Poster skin
+ * without adding locals or params to NowPlayingScreen. Keeps a single [content]
+ * call site so switching between Poster and other alternate skins never remounts
+ * [AlternateNowPlaying].
+ */
+@Composable
+internal fun AlternateAutoMixHost(
+    enabled: Boolean,
+    coverEntry: com.music.bitchord.data.model.QueueEntryIdentity?,
+    art: PlayerArtwork,
+    artworkGate: AutoMixArtworkGate,
+    ambient: AutoMixAmbient,
+    content: @Composable () -> Unit,
+) {
+    val binding = if (enabled) {
+        rememberAutoMixSkinBinding(coverEntry, art, artworkGate, ambient)
+    } else null
+    CompositionLocalProvider(LocalAutoMixSkinBinding provides binding, content = content)
+}
+
 private val alternatePlayerHandleHeight = 44.dp
 
 @Composable
@@ -633,20 +690,30 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
             if (!vinyl) {
                 // Keep slot 0's ArtworkMeshBackdrop mounted and unkeyed so track changes
                 // crossfade directly from the previous mesh to the new mesh without unmounting.
-                val currentMesh = rememberArtworkMesh(artworkUrl, artPx = artPx)
+                val skinBinding = if (!preview) LocalAutoMixSkinBinding.current else null
+                val snapKey = skinBinding?.ambientSnapKey
+                val skinAmbientMix = skinBinding?.ambientMix
+                val currentMesh = key(snapKey) {
+                    rememberArtworkMesh(artworkUrl, null, artPx, skinBinding?.ambientSeed)
+                }
                 var hadPosterMesh by remember { mutableStateOf(false) }
                 if (currentMesh != null) hadPosterMesh = true
-                ArtworkMeshBackdrop(
-                    currentMesh,
-                    Modifier.graphicsLayer {
-                        alpha = if (hadPosterMesh || currentMesh != null) {
-                            0.36f * (1f - abs(swipe.artworkOffset(song))).coerceIn(0f, 1f)
-                        } else 0f
-                    },
-                    fallback = Color.Transparent,
-                    hasArtwork = isArtworkMeshLoading(artworkUrl),
-                    snapImmediate = swipe.isSwipeCommittedPending(song.swipeIdentity),
-                )
+                key(snapKey) {
+                    ArtworkMeshBackdrop(
+                        mesh = currentMesh,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = if (hadPosterMesh || currentMesh != null || skinAmbientMix != null) {
+                                0.36f * (1f - abs(swipe.artworkOffset(song))).coerceIn(0f, 1f)
+                            } else 0f
+                        },
+                        seam = { 0.dp },
+                        fallback = Color.Transparent,
+                        mix = skinAmbientMix,
+                        currentIsOutgoing = skinBinding?.coverEntry != null && skinBinding.coverEntry == skinAmbientMix?.outgoing,
+                        hasArtwork = isArtworkMeshLoading(artworkUrl),
+                        snapImmediate = swipe.isSwipeCommittedPending(song.swipeIdentity),
+                    )
+                }
                 if (swipingNow) {
                     for ((slot, track) in tracks) {
                         if (slot == 0) continue
@@ -1558,7 +1625,8 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                     LayoutArtwork(currentCoverModel, Modifier.align(Alignment.CenterStart).padding(start = 18.dp)
                         .size(36.dp).onGloballyPositioned(reportArtwork).clip(RoundedCornerShape(7.dp))
                         .clickable(onClick = onDismissPane).graphicsLayer { alpha = liveCoverAlpha() },
-                        trackId = song.videoId)
+                        trackId = song.videoId,
+                        allowAutoMix = false)
                 }
             }
         }
@@ -1637,7 +1705,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                         }
                         clipPath(mask) { this@onDrawWithContent.drawContent() }
                     }
-                }), placeholder = dock.miniPainterFor(song.videoId), trackId = song.videoId)
+                }), placeholder = dock.miniPainterFor(song.videoId), trackId = song.videoId, allowAutoMix = false)
         }
 }
 
@@ -1810,6 +1878,47 @@ internal fun LayoutArtwork(
     modifier: Modifier,
     placeholder: Painter? = null,
     trackId: String? = null,
+    allowAutoMix: Boolean = true,
+) {
+    val skinBinding = if (allowAutoMix) LocalAutoMixSkinBinding.current else null
+    val isCurrentCover = skinBinding != null && artwork != null &&
+        (skinBinding.currentCoverModel == null || artwork === skinBinding.currentCoverModel)
+    val autoMixFrames = if (isCurrentCover) skinBinding?.frames else null
+    val stateCallback = if (isCurrentCover) skinBinding?.onArtworkState else null
+    if (autoMixFrames != null) {
+        val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+        AutoMixCover(
+            frames = autoMixFrames,
+            modifier = modifier,
+            blur = !reduceDynamicBlur,
+            fallback = { fallbackMod ->
+                LayoutArtworkStatic(
+                    artwork = artwork,
+                    modifier = fallbackMod,
+                    placeholder = placeholder,
+                    trackId = trackId,
+                    onArtworkState = stateCallback,
+                )
+            },
+        )
+        return
+    }
+    LayoutArtworkStatic(
+        artwork = artwork,
+        modifier = modifier,
+        placeholder = placeholder,
+        trackId = trackId,
+        onArtworkState = stateCallback,
+    )
+}
+
+@Composable
+private fun LayoutArtworkStatic(
+    artwork: Any?,
+    modifier: Modifier,
+    placeholder: Painter? = null,
+    trackId: String? = null,
+    onArtworkState: ((coil3.compose.AsyncImagePainter.State) -> Unit)? = null,
 ) {
     val accent = LocalPlayerAccent.current
     val context = coil3.compose.LocalPlatformContext.current
@@ -1825,7 +1934,10 @@ internal fun LayoutArtwork(
                 modifier = Modifier.fillMaxSize(),
                 placeholder = placeholder,
                 contentScale = ContentScale.Crop,
+                onLoading = { state -> onArtworkState?.invoke(state) },
+                onError = { state -> onArtworkState?.invoke(state) },
                 onSuccess = { state ->
+                    onArtworkState?.invoke(state)
                     if (trackId != null) dock?.reportFullImage(trackId, state.painter)
                     val req = state.result.request
                     val dataUrl = req.data as? String
@@ -2202,8 +2314,13 @@ private fun PosterCoverLayer(
     showCanvas: Boolean,
     modifier: Modifier,
 ) {
+    val posterSlotBinding = if (trackId != null) {
+        LocalAutoMixSkinBinding.current?.copy(currentCoverModel = art)
+    } else null
     Box(modifier) {
-        LayoutArtwork(art, Modifier.fillMaxSize(), trackId = trackId)
+        CompositionLocalProvider(LocalAutoMixSkinBinding provides posterSlotBinding) {
+            LayoutArtwork(art, Modifier.fillMaxSize(), trackId = trackId)
+        }
         if (showCanvas && canvas != null) {
             key(canvas.url) {
                 CanvasArtworkPlayer(

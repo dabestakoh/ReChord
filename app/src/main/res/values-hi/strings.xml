@@ -2111,4 +2111,18 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">डिस्कनेक्ट करें</string>
     <string name="jellyfin_test_failed">कनेक्ट नहीं हो सका: %1$s</string>
+    <string name="automix_preview_matched">संतुलित</string>
+    <string name="automix_preview_live_sample">बीटमैचिंग · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">मिक्स के दौरान छिपा हुआ</string>
+    <string name="automix_preview_blend">ब्लेंड</string>
+    <string name="automix_preview_cut">कट</string>
+    <string name="automix_preview_fade">फ़ेड</string>
+    <string name="automix_preview_snap">तुरंत</string>
+    <string name="automix_preview_curve_scurve">S-कर्व</string>
+    <string name="automix_preview_curve_filter">फ़िल्टर</string>
+    <string name="automix_preview_curve_bass_swap">बास स्वैप</string>
+    <string name="automix_preview_curve_low_cpu">कम CPU</string>
+    <string name="automix_preview_perf_efficient">1T · केवल बीट</string>
+    <string name="automix_preview_perf_balanced">बीट + वोकल</string>
+    <string name="automix_preview_perf_performance">पूर्ण · प्राथमिकता</string>
 </resources>

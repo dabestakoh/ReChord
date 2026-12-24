@@ -2073,4 +2073,18 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">中斷連線</string>
     <string name="jellyfin_test_failed">無法連線：%1$s</string>
+    <string name="automix_preview_matched">已匹配</string>
+    <string name="automix_preview_live_sample">節拍同步 · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">混音時隱藏</string>
+    <string name="automix_preview_blend">融合</string>
+    <string name="automix_preview_cut">直切</string>
+    <string name="automix_preview_fade">淡入淡出</string>
+    <string name="automix_preview_snap">瞬切</string>
+    <string name="automix_preview_curve_scurve">S 曲線</string>
+    <string name="automix_preview_curve_filter">濾波</string>
+    <string name="automix_preview_curve_bass_swap">低音切換</string>
+    <string name="automix_preview_curve_low_cpu">低 CPU</string>
+    <string name="automix_preview_perf_efficient">1執行緒 · 僅節拍</string>
+    <string name="automix_preview_perf_balanced">節拍 + 人聲</string>
+    <string name="automix_preview_perf_performance">完整 · 高優先</string>
 </resources>

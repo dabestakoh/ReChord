@@ -2084,4 +2084,18 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">ยกเลิกการเชื่อมต่อ</string>
     <string name="jellyfin_test_failed">ไม่สามารถเชื่อมต่อได้: %1$s</string>
+    <string name="automix_preview_matched">ปรับสมดุลแล้ว</string>
+    <string name="automix_preview_live_sample">บีตแมตช์ · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">ซ่อนระหว่างมิกซ์</string>
+    <string name="automix_preview_blend">ผสาน</string>
+    <string name="automix_preview_cut">ตัดฉับ</string>
+    <string name="automix_preview_fade">เฟด</string>
+    <string name="automix_preview_snap">ทันที</string>
+    <string name="automix_preview_curve_scurve">โค้ง S</string>
+    <string name="automix_preview_curve_filter">ฟิลเตอร์</string>
+    <string name="automix_preview_curve_bass_swap">สลับเบส</string>
+    <string name="automix_preview_curve_low_cpu">CPU ต่ำ</string>
+    <string name="automix_preview_perf_efficient">1T · เฉพาะจังหวะ</string>
+    <string name="automix_preview_perf_balanced">จังหวะ + เสียงร้อง</string>
+    <string name="automix_preview_perf_performance">เต็มรูปแบบ · เร่งด่วน</string>
 </resources>

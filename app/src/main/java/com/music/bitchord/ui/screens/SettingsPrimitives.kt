@@ -1418,6 +1418,7 @@ internal fun <T> ChoiceGroup(
     label: @Composable (T) -> String,
     footer: String?,
     detail: (@Composable (T) -> String)? = null,
+    preview: (@Composable (T) -> Unit)? = null,
     enabled: (T) -> Boolean = { true },
     /** Set where the card is one of several on its page rather than the whole of it. */
     header: String? = null,
@@ -1436,7 +1437,7 @@ internal fun <T> ChoiceGroup(
                 )
             }
             val available = enabled(option)
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(enabled = available) {
@@ -1446,31 +1447,37 @@ internal fun <T> ChoiceGroup(
                     .alpha(if (available) 1f else 0.45f)
                     .heightIn(min = 52.dp)
                     .padding(horizontal = ROW_INSET, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.Center,
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = label(option),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    detail?.let {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            text = it(option),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = label(option),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        detail?.let {
+                            Text(
+                                text = it(option),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (option == selected) {
+                        Spacer(Modifier.width(12.dp))
+                        Icon(
+                            SfIcons.Check,
+                            contentDescription = stringResource(R.string.selected),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
-                if (option == selected) {
-                    Spacer(Modifier.width(12.dp))
-                    Icon(
-                        SfIcons.Check,
-                        contentDescription = stringResource(R.string.selected),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                preview?.invoke(option)
             }
         }
     }

@@ -1958,4 +1958,18 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">연결 해제</string>
     <string name="jellyfin_test_failed">연결할 수 없습니다: %1$s</string>
+    <string name="automix_preview_matched">일치됨</string>
+    <string name="automix_preview_live_sample">비트매칭 · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">믹스 중 숨김</string>
+    <string name="automix_preview_blend">블렌드</string>
+    <string name="automix_preview_cut">컷</string>
+    <string name="automix_preview_fade">페이드</string>
+    <string name="automix_preview_snap">즉시 전환</string>
+    <string name="automix_preview_curve_scurve">S-커브</string>
+    <string name="automix_preview_curve_filter">필터</string>
+    <string name="automix_preview_curve_bass_swap">베이스 전환</string>
+    <string name="automix_preview_curve_low_cpu">저 CPU</string>
+    <string name="automix_preview_perf_efficient">1T · 비트만</string>
+    <string name="automix_preview_perf_balanced">비트 + 보컬</string>
+    <string name="automix_preview_perf_performance">전체 · 우선</string>
 </resources>

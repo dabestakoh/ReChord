@@ -1512,13 +1512,19 @@ private fun rememberNowPlayingMediaState(
         val videoAspectState = PlayerPlatform.host.musicVideoAspect.collectAsStateWithLifecycle()
         var fullscreenRequested by remember(song.swipeIdentity) { mutableStateOf(false) }
         val baseArtworkGate = autoMixArtworkGate()
-        val artworkGate = if (!alternateLayout && !videoPresentation && !layoutPreview) {
+        val autoMixSkinSupported = !alternateLayout || layout == NowPlayingLayout.POSTER
+        val artworkGate = if (autoMixSkinSupported && !videoPresentation && !layoutPreview) {
             baseArtworkGate
         } else {
             AutoMixArtworkGate(enabled = false)
         }
-        val canvasPair = rememberAutoMixCanvasPair(coverEntry, queue, isPlaying, sideways, fullCanvasWindow, fullBleedArt, artworkGate)
-        val pair = canvasPair.visual?.takeIf { artworkGate.allows(it.generation) && it.contains(coverEntry) }
+        val canvasArtworkGate = if (!alternateLayout) {
+            artworkGate
+        } else {
+            AutoMixArtworkGate(enabled = false)
+        }
+        val canvasPair = rememberAutoMixCanvasPair(coverEntry, queue, isPlaying, sideways, fullCanvasWindow, fullBleedArt, canvasArtworkGate)
+        val pair = canvasPair.visual?.takeIf { canvasArtworkGate.allows(it.generation) && it.contains(coverEntry) }
         val promotedCanvas = canvasPair.promoted?.takeIf { it.incoming == coverEntry && !videoPresentation && !alternateLayout }
         val retiringCanvas = pair?.retiringClip?.takeIf { pair.started }
         val canvasRetire = remember { Animatable(0f) }
@@ -3114,7 +3120,14 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
             }
         } else if (alternateLayout) {
             Box(Modifier.fillMaxSize().then(dockHost)) {
-                AlternateNowPlaying(
+                AlternateAutoMixHost(
+                    enabled = layout == NowPlayingLayout.POSTER,
+                    coverEntry = coverEntry,
+                    art = art,
+                    artworkGate = artworkGate,
+                    ambient = ambient,
+                ) {
+                    AlternateNowPlaying(
                     layout = layout,
                     song = song,
                     previousSong = queue.getOrNull(queueIndex - 1).takeIf { queueIndex > 0 && hasPrevious },
@@ -3235,6 +3248,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                         }
                     } else null,
                 )
+                }
             }
         } else if (landscape) {
             val landscapeFullBleed = fullBleedArt && !videoPresentation
