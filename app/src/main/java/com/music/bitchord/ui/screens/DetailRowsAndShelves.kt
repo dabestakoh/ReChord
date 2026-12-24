@@ -1121,3 +1121,16 @@ internal fun List<Song>.playtime(): String? {
         else -> stringResource(R.string.hours_minutes_short, (minutes / 60).toInt(), (minutes % 60).toInt())
     }
 }
+
+@Composable
+internal fun rememberIsPlaylistSyncing(browseId: String, enabled: Boolean): Boolean {
+    if (!enabled) return false
+    val syncingFlow = remember(browseId) {
+        kotlinx.coroutines.flow.combine(
+            com.music.bitchord.data.PlaylistSnapshotCache.syncingBrowseIds,
+            com.music.bitchord.data.spotify.SpotifySnapshotCache.syncingBrowseIds,
+        ) { yt, sp -> browseId in yt || browseId in sp }
+    }
+    val syncing by syncingFlow.collectAsStateWithLifecycle(initialValue = false)
+    return syncing
+}

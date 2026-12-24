@@ -259,19 +259,6 @@ import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlin.math.roundToInt
 import java.util.Locale
 
-@Composable
-private fun rememberIsPlaylistSyncing(browseId: String, enabled: Boolean): Boolean {
-    if (!enabled) return false
-    val syncingFlow = remember(browseId) {
-        kotlinx.coroutines.flow.combine(
-            com.music.bitchord.data.PlaylistSnapshotCache.syncingBrowseIds,
-            com.music.bitchord.data.spotify.SpotifySnapshotCache.syncingBrowseIds,
-        ) { yt, sp -> browseId in yt || browseId in sp }
-    }
-    val syncing by syncingFlow.collectAsStateWithLifecycle(initialValue = false)
-    return syncing
-}
-
 /**
  * Album / artist / playlist page. Rendered inside the main content area
  * rather than as a sheet, so the tab bar and mini player stay visible.
