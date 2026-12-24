@@ -1737,7 +1737,7 @@ class PlaybackService : MediaLibraryService() {
     private var autoMixArtworkGeneration: Long? = null
 
     private fun allowsAutoMixArtwork(generation: Long, mini: Boolean = false): Boolean =
-        AppSettings.nowPlayingLayout.value == NowPlayingLayout.DEFAULT &&
+        allowsAutoMixArtworkForLayout(AppSettings.nowPlayingLayout.value) &&
             AppSettings.autoMixArtwork.value.allows(AppSettings.smartFadeEnabled.value, generation, mini)
 
     private fun allowsAnyAutoMixArtwork(generation: Long): Boolean =
@@ -2532,3 +2532,6 @@ internal fun lyricsSettingChanges(
 ): Flow<List<Any>> = combine(synced, sources, order, prioritizeSyllableSync) { s, src, o, p ->
     listOf(s, src, o, p)
 }.distinctUntilChanged()
+
+internal fun allowsAutoMixArtworkForLayout(layout: NowPlayingLayout): Boolean =
+    layout == NowPlayingLayout.DEFAULT || layout == NowPlayingLayout.POSTER

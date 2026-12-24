@@ -533,6 +533,8 @@ class CrossfadeController(
     private var incomingAnalysis = TrackAnalysis()
     private var bailStartedAt = 0L
     private var armDeadline = 0L
+    private var armingPair: Pair<String, String>? = null
+    private var failedArmPair: Pair<String, String>? = null
 
     /** Length of the fade-out driven by [Phase.SLEEP_FADE], in ms. Fixed when it begins. */
     private var sleepFadeMs = 0L
@@ -780,9 +782,11 @@ class CrossfadeController(
             // playing item doesn't change: extending the queue mid-fade is
             // harmless and shouldn't cost the listener the blend.
             if (shouldBailOnTransition(reason)) {
+                failedArmPair = null
                 bail()
                 return
             }
+            failedArmPair = null
             when (reason) {
                 Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> {
                     cancelAutoMixVisual()
@@ -887,6 +891,8 @@ class CrossfadeController(
 
     fun release() {
         clearAutoMixVisual()
+        armingPair = null
+        failedArmPair = null
         tickerJob?.cancel()
         tickerJob = null
         loopBuildJob?.cancel()
@@ -1139,6 +1145,13 @@ class CrossfadeController(
             beginSleepFadeOut(fade)
             return
         }
+        val nextIdx = player.nextMediaItemIndex
+        val pairKey = if (nextIdx in 0 until player.mediaItemCount) {
+            player.currentMediaItem?.mediaId?.let { it to player.getMediaItemAt(nextIdx).mediaId }
+        } else null
+        if (failedArmPair != null && failedArmPair != pairKey) failedArmPair = null
+        if (pairKey != null && failedArmPair == pairKey) return
+
         holdAhead(player, duration)
         // Arm early: the standby has to open the incoming track and buffer to
         // its cue point, and that work has to be finished by the time the fade
@@ -1349,6 +1362,10 @@ class CrossfadeController(
             beginSleepFadeOut(fade)
             return
         }
+        val pairKey = currentItem.mediaId to nextItem.mediaId
+        if (failedArmPair != null && failedArmPair != pairKey) failedArmPair = null
+        if (failedArmPair == pairKey) return
+
         holdAhead(player, duration)
         // Same arm-ahead margin as the standard path, just measured against
         // the plan's own start rather than a fixed offset from track end —
@@ -1360,7 +1377,8 @@ class CrossfadeController(
         // starts that much earlier, from arming.
         val beatMs = (plan.beatSeconds * 1000).roundToLong()
         val rampMs = if (beatMs > 0L) rampStepsFor(plan.outgoingPlaybackRate) * beatMs else 0L
-        if (remaining > ARM_LEAD_MS + rampMs) return
+        val armLeadMs = armLeadMsForScheme(nextItem.localConfiguration?.uri?.scheme, smart = true)
+        if (remaining > armLeadMs + rampMs) return
 
         begin(
             fade,
@@ -1372,6 +1390,7 @@ class CrossfadeController(
             beatMs = beatMs,
             renderStyle = renderFor(plan, advanced),
             plan = plan,
+            armLeadMs = armLeadMs,
         )
     }
 
@@ -1578,6 +1597,7 @@ class CrossfadeController(
         beatMs: Long = 0L,
         renderStyle: Render = Render(),
         plan: TransitionPlan? = null,
+        armLeadMs: Long = ARM_LEAD_MS,
     ): Boolean {
         // Avoid arming a second renderer while an exclusive DAC is available.
         // The ordinary queue advances on its existing player instead.
@@ -1603,11 +1623,12 @@ class CrossfadeController(
         rampStep = 0
         render = renderStyle
         planInFlight = plan
-        armDeadline = SystemClock.elapsedRealtime() + ARM_TIMEOUT_MS + rampSteps * beatMs
+        armDeadline = SystemClock.elapsedRealtime() + armDeadlineOffsetMs(armLeadMs, rampSteps * beatMs)
         handedOff = false
         outgoing = out
         incoming = into
         outgoingItemIndex = out.currentMediaItemIndex
+        armingPair = out.currentMediaItem?.mediaId?.let { it to out.getMediaItemAt(nextIndex).mediaId }
 
         val t0 = SystemClock.elapsedRealtimeNanos()
         val reused = StandbyQueueTransfer.prepare(out, into, nextIndex, incomingCueTimeMs)
@@ -1797,18 +1818,22 @@ class CrossfadeController(
         val expired = SystemClock.elapsedRealtime() > armDeadline
         val ready = into.playbackState == Player.STATE_READY
 
-        // A standby that never got the incoming track ready has nothing to fade
-        // up. Give up and let the queue move on plainly rather than fading into
-        // silence.
-        if (expired && !ready) return bail()
+        // A standby that failed to prepare or timed out has nothing to fade
+        // up. Remember the failing pair so the idle ticker does not spam
+        // retries on every 250ms tick, and let the queue move on plainly.
+        if (into.playerError != null || into.playbackState == Player.STATE_IDLE || (expired && !ready)) {
+            failedArmPair = armingPair
+            return bail()
+        }
 
         // Both sinks write seconds ahead of the speaker. The standby fills its
         // whole buffer while it waits here, so its filter has to be at the
         // blend's opening position before that audio is written, not once the
         // fade starts — otherwise the incoming track's first seconds are heard
-        // unfiltered. The outgoing sink crosses into the blend its lead before
-        // the listener does, and its filter has to start moving then.
-        val outgoingAt = if (fadeMs > 0L && fadeEndMs > 0L) {
+        // unfiltered. Only start riding the outgoing filter once the standby
+        // is actually ready so a slow/failing stream never muffles the active
+        // track prematurely.
+        val outgoingAt = if (ready && fadeMs > 0L && fadeEndMs > 0L) {
             (out.currentPosition + tracks.outgoingLeadMs() - (fadeEndMs - fadeMs)).toFloat() / fadeMs
         } else {
             0f
@@ -3348,6 +3373,7 @@ class CrossfadeController(
 
         outgoing = null
         incoming = null
+        armingPair = null
         handedOff = false
         outgoingItemIndex = C.INDEX_UNSET
         queuedItemCount = 0
@@ -4205,7 +4231,8 @@ class CrossfadeController(
          * transition that arrives before its incoming track is ready is one that
          * gets dropped.
          */
-        const val ARM_LEAD_MS = 4_000L
+        // See top-level [ARM_LEAD_MS], [REMOTE_ARM_LEAD_MS], [ARM_TIMEOUT_MS],
+        // [ARM_TIMEOUT_MARGIN_MS], [armLeadMsForScheme], and [armDeadlineOffsetMs].
 
         /**
          * The earliest, in wall-clock ms before the next item starts, that
@@ -4249,7 +4276,7 @@ class CrossfadeController(
          * become ready. Past this the queue is left to move on plainly, which is
          * a missed crossfade rather than a broken one.
          */
-        const val ARM_TIMEOUT_MS = 12_000L
+        // See top-level [ARM_TIMEOUT_MS].
 
         /**
          * Where the outgoing low-pass sits the instant a filter ride begins.
@@ -4673,3 +4700,27 @@ internal fun closeLoopRendererLater(scope: CoroutineScope, delayMs: Long, render
         renderer.close()
     }
 }
+
+internal const val ARM_LEAD_MS = 4_000L
+
+/**
+ * Wider arm-ahead lead for remote/streamed incoming tracks when AutoMix is
+ * enabled, giving network resolution, cue-point range requests, and artwork
+ * prefetch enough headroom to reach ready state before the mix-out point arrives.
+ */
+internal const val REMOTE_ARM_LEAD_MS = 10_000L
+
+internal const val ARM_TIMEOUT_MS = 12_000L
+
+/** Extra buffer past [armLeadMs] before arming times out. */
+internal const val ARM_TIMEOUT_MARGIN_MS = 6_000L
+
+internal fun armLeadMsForScheme(scheme: String?, smart: Boolean): Long {
+    if (!smart || scheme.isNullOrBlank()) return ARM_LEAD_MS
+    val isLocal = scheme.equals("file", ignoreCase = true) ||
+        scheme.equals("content", ignoreCase = true)
+    return if (isLocal) ARM_LEAD_MS else REMOTE_ARM_LEAD_MS
+}
+
+internal fun armDeadlineOffsetMs(armLeadMs: Long, rampMs: Long): Long =
+    maxOf(ARM_TIMEOUT_MS, armLeadMs + ARM_TIMEOUT_MARGIN_MS) + rampMs.coerceAtLeast(0L)
