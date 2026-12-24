@@ -81,6 +81,7 @@ import com.music.bitchord.ui.components.HeldItem
 import com.music.bitchord.ui.components.LongPressOrigin
 import com.music.bitchord.ui.components.MenuAnchor
 import com.music.bitchord.ui.components.QueueActionNotice
+import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
@@ -343,15 +344,23 @@ internal class AppShellState(
     fun openSongMenu(song: Song) {
         menuFromPlayer = false
         menuFromQueue = false
-        songMenuOrigin = LongPressOrigin.consume()
+        val origin = LongPressOrigin.consume()
+        songMenuOrigin = origin
         songMenuAnchor = MenuAnchor.consume()
+        if (origin == null && !AppSettings.reduceDynamicBlur.value && isGlassSupported()) {
+            pageBackdrop.capture()
+        }
         chromeModals.songActions = song
     }
 
     fun openBrowseMenu(target: BrowseTarget) {
-        browseMenuOrigin = LongPressOrigin.consume()
+        val origin = LongPressOrigin.consume()
+        browseMenuOrigin = origin
         browseMenuAnchor = MenuAnchor.consume()
         browseRenameInSheet = false
+        if (origin == null && !AppSettings.reduceDynamicBlur.value && isGlassSupported()) {
+            pageBackdrop.capture()
+        }
         browseActions = target
     }
 

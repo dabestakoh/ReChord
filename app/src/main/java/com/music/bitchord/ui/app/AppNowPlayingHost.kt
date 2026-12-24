@@ -292,7 +292,6 @@ internal fun AppPortraitNowPlayingSheet(
                 item = shell.chromeModals.songActions?.takeIf { shell.songMenuOrigin == null && shell.menuFromPlayer },
                 anchor = shell.songMenuAnchor,
                 onDismiss = { shell.chromeModals.songActions = null },
-                backdrop = if (shell.playerLiveCanvas) shell.livePlayerBackdrop else shell.playerBackdrop,
             ) { song ->
                 songMenuBody(song)
             }
@@ -572,7 +571,6 @@ internal fun AppNowPlayingContent(
             shell.songMenuOrigin = LongPressOrigin.consume()
             shell.songMenuAnchor = MenuAnchor.consume()
             shell.chromeModals.songActions = queueSong
-            if (!AppSettings.reduceDynamicBlur.value && !shell.playerLiveCanvas) shell.playerBackdrop.capture()
         },
         onOpenMenu = {
             shell.menuFromQueue = false
@@ -580,7 +578,6 @@ internal fun AppNowPlayingContent(
             shell.songMenuOrigin = null
             shell.songMenuAnchor = MenuAnchor.consume()
             shell.chromeModals.songActions = song
-            if (!AppSettings.reduceDynamicBlur.value && !shell.playerLiveCanvas) shell.playerBackdrop.capture()
         },
         onOpenAlbum = { id ->
             actions.dismissPlayer()
