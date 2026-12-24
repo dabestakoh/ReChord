@@ -1518,14 +1518,21 @@ private fun rememberNowPlayingMediaState(
         } else {
             AutoMixArtworkGate(enabled = false)
         }
-        val canvasArtworkGate = if (!alternateLayout) {
+        val canvasArtworkGate = if (!alternateLayout || posterCanvasAllowed) {
             artworkGate
         } else {
             AutoMixArtworkGate(enabled = false)
         }
-        val canvasPair = rememberAutoMixCanvasPair(coverEntry, queue, isPlaying, sideways, fullCanvasWindow, fullBleedArt, canvasArtworkGate)
+        val canvasPair = rememberAutoMixCanvasPair(
+            coverEntry, queue, isPlaying, sideways,
+            fullWindow = fullCanvasWindow && !alternateLayout,
+            fullBleed = fullBleedArt,
+            artworkGate = canvasArtworkGate,
+        )
         val pair = canvasPair.visual?.takeIf { canvasArtworkGate.allows(it.generation) && it.contains(coverEntry) }
-        val promotedCanvas = canvasPair.promoted?.takeIf { it.incoming == coverEntry && !videoPresentation && !alternateLayout }
+        val promotedCanvas = canvasPair.promoted?.takeIf {
+            it.incoming == coverEntry && !videoPresentation && (!alternateLayout || posterCanvasAllowed)
+        }
         val retiringCanvas = pair?.retiringClip?.takeIf { pair.started }
         val canvasRetire = remember { Animatable(0f) }
         LaunchedEffect(retiringCanvas?.url) {
@@ -3126,6 +3133,12 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                     art = art,
                     artworkGate = artworkGate,
                     ambient = ambient,
+                    canvasPair = pair,
+                    staticCanvasMix = staticCanvasMix,
+                    freezeOutgoingCanvas = freezeOutgoingCanvas,
+                    retiringCanvasUrl = retiringCanvas?.url,
+                    retiringCanvasAlpha = retiringCanvasAlpha,
+                    canvasRenderedState = canvasRenderedState,
                 ) {
                     AlternateNowPlaying(
                     layout = layout,

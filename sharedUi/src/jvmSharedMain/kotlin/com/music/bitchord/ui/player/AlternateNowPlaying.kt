@@ -98,6 +98,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -206,6 +207,12 @@ internal data class AutoMixSkinBinding(
     val ambientSnapKey: Any? = null,
     val coverEntry: com.music.bitchord.data.model.QueueEntryIdentity? = null,
     val currentCoverModel: Any? = null,
+    val canvasPair: AutoMixCanvasTracks? = null,
+    val staticCanvasMix: Boolean = false,
+    val freezeOutgoingCanvas: Boolean = false,
+    val retiringCanvasUrl: String? = null,
+    val retiringCanvasAlpha: (() -> Float)? = null,
+    val onCanvasRendered: ((Boolean, Boolean) -> Unit)? = null,
 )
 
 internal val LocalAutoMixSkinBinding = compositionLocalOf<AutoMixSkinBinding?> { null }
@@ -216,13 +223,36 @@ private fun rememberAutoMixSkinBinding(
     art: PlayerArtwork,
     artworkGate: AutoMixArtworkGate,
     ambient: AutoMixAmbient,
+    canvasPair: AutoMixCanvasTracks?,
+    staticCanvasMix: Boolean,
+    freezeOutgoingCanvas: Boolean,
+    retiringCanvasUrl: String?,
+    retiringCanvasAlpha: (() -> Float)?,
+    canvasRenderedState: androidx.compose.runtime.MutableState<Boolean>?,
 ): AutoMixSkinBinding {
     val cover = rememberAutoMixCover(coverEntry, art, artworkGate)
     val frames = cover.framesFor(coverEntry, artworkGate)
     val ambientSeed = ambient.incoming?.mesh
     val ambientSnapKey = rememberAmbientSnapKey(ambient.snapKey(ambientSeed != null))
     val ambientMix = ambient.mixFor(targetReady = ambientSeed != null)
-    return remember(frames, art, ambientMix, ambientSeed, ambientSnapKey, coverEntry) {
+    val currentRetiringAlpha by rememberUpdatedState(retiringCanvasAlpha)
+    val stableRetiringAlpha: () -> Float = remember { { currentRetiringAlpha?.invoke() ?: 0f } }
+    // Keyed on (canvasPair, canvasRenderedState) so a disposed outgoing player always
+    // writes false to its own clip's state and never clears a newly promoted clip.
+    val onCanvasRendered: ((Boolean, Boolean) -> Unit)? = remember(canvasPair, canvasRenderedState) {
+        if (canvasPair == null && canvasRenderedState == null) null
+        else { standby, rendered ->
+            if (standby) canvasPair?.reportIncoming(rendered)
+            else {
+                canvasRenderedState?.value = rendered
+                canvasPair?.reportOutgoing(rendered)
+            }
+        }
+    }
+    return remember(
+        frames, art, ambientMix, ambientSeed, ambientSnapKey, coverEntry,
+        canvasPair, staticCanvasMix, freezeOutgoingCanvas, retiringCanvasUrl, onCanvasRendered,
+    ) {
         AutoMixSkinBinding(
             frames = frames,
             onArtworkState = art::onState,
@@ -230,15 +260,21 @@ private fun rememberAutoMixSkinBinding(
             ambientSeed = ambientSeed,
             ambientSnapKey = ambientSnapKey,
             coverEntry = coverEntry,
+            canvasPair = canvasPair,
+            staticCanvasMix = staticCanvasMix,
+            freezeOutgoingCanvas = freezeOutgoingCanvas,
+            retiringCanvasUrl = retiringCanvasUrl,
+            retiringCanvasAlpha = stableRetiringAlpha,
+            onCanvasRendered = onCanvasRendered,
         )
     }
 }
 
 /**
- * Provides AutoMix cover frames and ambient crossfade state to the Poster skin
- * without adding locals or params to NowPlayingScreen. Keeps a single [content]
- * call site so switching between Poster and other alternate skins never remounts
- * [AlternateNowPlaying].
+ * Provides AutoMix cover frames, Canvas pair state, and ambient crossfade state
+ * to the Poster skin without adding locals or params to NowPlayingScreen. Keeps
+ * a single [content] call site so switching between Poster and other alternate
+ * skins never remounts [AlternateNowPlaying].
  */
 @Composable
 internal fun AlternateAutoMixHost(
@@ -247,10 +283,27 @@ internal fun AlternateAutoMixHost(
     art: PlayerArtwork,
     artworkGate: AutoMixArtworkGate,
     ambient: AutoMixAmbient,
+    canvasPair: AutoMixCanvasTracks? = null,
+    staticCanvasMix: Boolean = false,
+    freezeOutgoingCanvas: Boolean = false,
+    retiringCanvasUrl: String? = null,
+    retiringCanvasAlpha: (() -> Float)? = null,
+    canvasRenderedState: androidx.compose.runtime.MutableState<Boolean>? = null,
     content: @Composable () -> Unit,
 ) {
     val binding = if (enabled) {
-        rememberAutoMixSkinBinding(coverEntry, art, artworkGate, ambient)
+        rememberAutoMixSkinBinding(
+            coverEntry = coverEntry,
+            art = art,
+            artworkGate = artworkGate,
+            ambient = ambient,
+            canvasPair = canvasPair,
+            staticCanvasMix = staticCanvasMix,
+            freezeOutgoingCanvas = freezeOutgoingCanvas,
+            retiringCanvasUrl = retiringCanvasUrl,
+            retiringCanvasAlpha = retiringCanvasAlpha,
+            canvasRenderedState = canvasRenderedState,
+        )
     } else null
     CompositionLocalProvider(LocalAutoMixSkinBinding provides binding, content = content)
 }
@@ -1007,15 +1060,23 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                         PosterCoverLayer(
                                                             art = art,
                                                             trackId = if (slot == 0) song.videoId else null,
-                                                            canvas = posterCanvas,
-                                                            isPlaying = isPlaying,
-                                                            showCanvas = slot == 0 && !preview && pane == PlayerPane.Main && video == null && !reduceAnimation,
                                                             modifier = Modifier.fillMaxSize().graphicsLayer {
                                                                 translationX = (slot + swipe.artworkOffset(song)) * size.width
                                                                 if (slot == 0 && pane == PlayerPane.Main) alpha = liveCoverAlpha()
                                                             },
                                                         )
                                                     }
+                                                }
+                                                if (!preview && pane == PlayerPane.Main && video == null && !reduceAnimation) {
+                                                    PosterCoverCanvasLayer(
+                                                        canvas = posterCanvas,
+                                                        isPlaying = isPlaying,
+                                                        binding = LocalAutoMixSkinBinding.current,
+                                                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                                                            translationX = swipe.artworkOffset(song) * size.width
+                                                            alpha = liveCoverAlpha()
+                                                        },
+                                                    )
                                                 }
                                             }
                                         }
@@ -1398,15 +1459,23 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                                     PosterCoverLayer(
                                                                                         art = art,
                                                                                         trackId = if (slot == 0) song.videoId else null,
-                                                                                        canvas = posterCanvas,
-                                                                                        isPlaying = isPlaying,
-                                                                                        showCanvas = slot == 0 && active && !preview && video == null && !reduceAnimation,
                                                                                         modifier = Modifier.fillMaxSize().graphicsLayer {
                                                                                             translationX = (slot + swipe.artworkOffset(song)) * size.width
                                                                                             if (slot == 0 && active) alpha = liveCoverAlpha()
                                                                                         },
                                                                                     )
                                                                                 }
+                                                                            }
+                                                                            if (active && !preview && video == null && !reduceAnimation) {
+                                                                                PosterCoverCanvasLayer(
+                                                                                    canvas = posterCanvas,
+                                                                                    isPlaying = isPlaying,
+                                                                                    binding = LocalAutoMixSkinBinding.current,
+                                                                                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                                                                                        translationX = swipe.artworkOffset(song) * size.width
+                                                                                        alpha = liveCoverAlpha()
+                                                                                    },
+                                                                                )
                                                                             }
                                                                         }
                                                                     }
@@ -1635,6 +1704,14 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
             val circular = vinyl && pane == PlayerPane.Main
             val curved = !vinyl && pane == PlayerPane.Main
             val roll = remember(pane) { DockCoverRotation() }
+            val dockAutoMixBinding = if (curved && !preview) {
+                LocalAutoMixSkinBinding.current?.copy(
+                    currentCoverModel = currentCoverModel,
+                    onArtworkState = null,
+                    canvasPair = null,
+                )
+            } else null
+            CompositionLocalProvider(LocalAutoMixSkinBinding provides dockAutoMixBinding) {
             LayoutArtwork(currentCoverModel, Modifier
                 .clearAndSetSemantics {}
                 .layout { measurable, constraints ->
@@ -1705,7 +1782,8 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                         }
                         clipPath(mask) { this@onDrawWithContent.drawContent() }
                     }
-                }), placeholder = dock.miniPainterFor(song.videoId), trackId = song.videoId, allowAutoMix = false)
+                }), placeholder = dock.miniPainterFor(song.videoId), trackId = song.videoId, allowAutoMix = curved && !preview)
+            }
         }
 }
 
@@ -1883,7 +1961,7 @@ internal fun LayoutArtwork(
     val skinBinding = if (allowAutoMix) LocalAutoMixSkinBinding.current else null
     val isCurrentCover = skinBinding != null && artwork != null &&
         (skinBinding.currentCoverModel == null || artwork === skinBinding.currentCoverModel)
-    val autoMixFrames = if (isCurrentCover) skinBinding?.frames else null
+    val autoMixFrames = if (isCurrentCover) skinBinding?.frames.baseUnderCanvas(skinBinding?.canvasPair) else null
     val stateCallback = if (isCurrentCover) skinBinding?.onArtworkState else null
     if (autoMixFrames != null) {
         val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -2309,28 +2387,72 @@ internal const val POSTER_RIM_VISUALIZER_OFFSET_DP = 6.5f
 private fun PosterCoverLayer(
     art: Any?,
     trackId: String?,
-    canvas: CanvasArtwork?,
-    isPlaying: Boolean,
-    showCanvas: Boolean,
     modifier: Modifier,
 ) {
-    val posterSlotBinding = if (trackId != null) {
-        LocalAutoMixSkinBinding.current?.copy(currentCoverModel = art)
-    } else null
+    val skinBinding = if (trackId != null) LocalAutoMixSkinBinding.current else null
+    val posterSlotBinding = skinBinding?.copy(currentCoverModel = art)
     Box(modifier) {
         CompositionLocalProvider(LocalAutoMixSkinBinding provides posterSlotBinding) {
             LayoutArtwork(art, Modifier.fillMaxSize(), trackId = trackId)
         }
-        if (showCanvas && canvas != null) {
-            key(canvas.url) {
-                CanvasArtworkPlayer(
-                    canvas = canvas,
-                    isPlaying = isPlaying,
-                    contentMode = CanvasContentMode.CROP,
-                    nowPlaying = true,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+    }
+}
+
+@Composable
+private fun PosterCoverCanvasLayer(
+    canvas: CanvasArtwork?,
+    isPlaying: Boolean,
+    binding: AutoMixSkinBinding?,
+    modifier: Modifier = Modifier,
+) {
+    val pair = binding?.canvasPair
+    val standbyClip = pair?.incomingClip
+    if (canvas == null && standbyClip == null) return
+    val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val dock = LocalPlayerDock.current
+    val dockMoving by remember(dock) {
+        derivedStateOf { dock != null && dock.openFraction() < 0.995f }
+    }
+    val staticCanvasMix = binding?.staticCanvasMix == true
+    val freezeOutgoingCanvas = binding?.freezeOutgoingCanvas == true
+    val retiringCanvasUrl = binding?.retiringCanvasUrl
+    val retiringCanvasAlpha = binding?.retiringCanvasAlpha
+    val frames = binding?.frames
+    val onCanvasRendered = binding?.onCanvasRendered
+    Box(modifier) {
+        CanvasPresentationHost(canvas, standbyClip) { clip, standby ->
+            CanvasArtworkPlayer(
+                canvas = clip,
+                isPlaying = isPlaying,
+                contentMode = CanvasContentMode.CROP,
+                pausedForTransition = (standby && pair?.started != true) ||
+                    (!standby && freezeOutgoingCanvas) ||
+                    (pair != null && dockMoving),
+                presentationAlpha = {
+                    if (standby) 1f
+                    else if (staticCanvasMix) {
+                        if (clip.url == retiringCanvasUrl) retiringCanvasAlpha?.invoke() ?: 0f else 0f
+                    } else if (pair?.liveOutgoing == true && !pair.liveIncoming && frames?.incoming != null) {
+                        outgoingArtworkTailAlpha(pair.reveal())
+                    } else 1f
+                },
+                revealInstantly = standby,
+                onRenderedChanged = { rendered -> onCanvasRendered?.invoke(standby, rendered) },
+                nowPlaying = true,
+                organicReveal = if (standby && pair != null) {
+                    pair.standbyReveal(allowSpatialMask = !reduceDynamicBlur)
+                } else null,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        val incomingStill = frames?.incoming
+        if (pair != null && pair.liveOutgoing && !pair.liveIncoming && incomingStill != null) {
+            AutoMixIncomingStill(
+                result = incomingStill,
+                eased = pair::reveal,
+                generation = pair.generation,
+                blur = !reduceDynamicBlur,
+            )
         }
     }
 }
