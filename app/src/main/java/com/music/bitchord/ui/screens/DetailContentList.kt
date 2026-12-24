@@ -323,8 +323,6 @@ internal fun LazyListScope.detailSongsContent(
     localRoot: String?,
     isLocalHub: Boolean,
     searching: Boolean,
-    targetShowAllArtistSongs: Boolean,
-    allArtistSongsLoading: Boolean,
     query: String,
     effectiveQuery: String,
     songSort: SongSort,
@@ -358,7 +356,6 @@ internal fun LazyListScope.detailSongsContent(
     onReselectFolderTab: (LocalFolderTab) -> Unit,
     onSelectFolderTab: (LocalFolderTab) -> Unit,
     onShowAllArtistSongs: () -> Unit,
-    onShowTopArtistSongs: () -> Unit,
     onSongClick: (List<Song>, Int) -> Unit,
     playFromLibrary: (List<Song>, Int) -> Unit,
     onSongLongPress: (Song) -> Unit,
@@ -461,7 +458,7 @@ internal fun LazyListScope.detailSongsContent(
                         onSongLongPress = onSongLongPress,
                         onSongSwipe = onSongSwipe,
                     )
-                } else if ((isArtist || localArtistPage) && !searching && !targetShowAllArtistSongs) {
+                } else if ((isArtist || localArtistPage) && !searching) {
                     // An artist's full song list would bury the album shelves, so
                     // it pages sideways four at a time and stops at twenty.
                     val sourceSongs = if (localArtistPage) queue else state.data
@@ -513,32 +510,6 @@ internal fun LazyListScope.detailSongsContent(
                         }
                     }
                 } else {
-                    if ((isArtist || localArtistPage) && !searching && targetShowAllArtistSongs) {
-                        item(key = "artist-songs-hdr") {
-                            Column {
-                                SectionHeading(
-                                    title = stringResource(R.string.all_songs),
-                                    palette = palette,
-                                    onShowAll = onShowTopArtistSongs,
-                                    actionLabel = stringResource(if (isArtist) R.string.top_songs else R.string.songs),
-                                    horizontalPadding = ARTIST_CONTENT_GUTTER,
-                                    modifier = Modifier.padding(end = gutter),
-                                )
-                                if (allArtistSongsLoading) {
-                                    androidx.compose.material3.LinearProgressIndicator(
-                                        color = palette.accent,
-                                        trackColor = palette.divider,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = ARTIST_CONTENT_GUTTER)
-                                            .padding(bottom = 6.dp)
-                                            .height(2.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     // Nested Folder Tree: breadcrumbs + immediate child subfolders above direct tracks.
                     val activeTree = folderTree
                     if (activeTree != null && !searching && onOpenLocalGroup != null) {

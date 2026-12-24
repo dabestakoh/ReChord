@@ -1134,3 +1134,128 @@ internal fun rememberIsPlaylistSyncing(browseId: String, enabled: Boolean): Bool
     val syncing by syncingFlow.collectAsStateWithLifecycle(initialValue = false)
     return syncing
 }
+
+internal const val ARTIST_ALL_SONGS_SHELF_ID = "__rechord_artist_all_songs__"
+
+@Composable
+internal fun ArtistAllSongsPage(
+    title: String,
+    songs: List<Song>,
+    loading: Boolean,
+    palette: ArtworkPalette,
+    type: BrowseType,
+    searching: Boolean,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onCloseSearch: () -> Unit,
+    autoFocusSearch: Boolean,
+    onSearchFocused: () -> Unit,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    downloadedTint: Color?,
+    onSongClick: (List<Song>, Int) -> Unit,
+    onSongLongPress: (Song) -> Unit,
+    onSongSwipe: (Song) -> Unit,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    val filteredSongs = remember(songs, query) {
+        if (query.isBlank()) songs else songs.filter { it.matchesSearch(query) }
+    }
+    val songKeys = remember(filteredSongs) { uniqueKeys(filteredSongs) { it.videoId } }
+    val isCurrentRow = playingRowMatcher(filteredSongs, currentSong)
+    LaunchedEffect(query) {
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+            listState.scrollToItem(0)
+        }
+    }
+    Box(modifier.fillMaxSize().background(palette.background)) {
+        val topInset = topBarContentPadding()
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(
+                top = topInset + if (searching) SEARCH_BAR_HEIGHT else 0.dp,
+                bottom = contentPadding.calculateBottomPadding() + 16.dp,
+            ),
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(horizontalSafeInsets),
+        ) {
+            if (!searching && title.isNotBlank()) {
+                item(key = "all-songs-title", contentType = "header") {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = palette.onBackground,
+                        modifier = Modifier
+                            .padding(horizontal = PAGE_GUTTER)
+                            .padding(top = 4.dp, bottom = 12.dp),
+                    )
+                }
+            }
+            if (loading) {
+                item(key = "all-songs-loading", contentType = "loading") {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        color = palette.accent,
+                        trackColor = palette.divider,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PAGE_GUTTER)
+                            .padding(bottom = 8.dp)
+                            .height(2.dp),
+                    )
+                }
+            }
+            if (searching && query.isNotBlank() && filteredSongs.isEmpty()) {
+                item(key = "no-matches", contentType = "empty") {
+                    MessageState(stringResource(R.string.nothing_matches, query))
+                }
+            } else {
+                itemsIndexed(filteredSongs, key = { i, _ -> songKeys[i] }, contentType = { _, _ -> "song" }) { index, song ->
+                    SongRow(
+                        song = song,
+                        onClick = { onSongClick(filteredSongs, index) },
+                        onLongPress = { onSongLongPress(song) },
+                        onSwipeToQueue = { onSongSwipe(song) },
+                        rowBackground = Color.Transparent,
+                        isCurrent = isCurrentRow(song),
+                        isPlaying = isCurrentRow(song) && isPlaying,
+                        titleColor = palette.onBackground,
+                        subtitleColor = palette.onBackgroundVariant,
+                        activeTint = palette.accent,
+                        searchPlayingStyle = true,
+                        downloadedTint = downloadedTint,
+                    )
+                    if (index < filteredSongs.lastIndex) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
+                            thickness = 0.5.dp,
+                            color = palette.divider,
+                        )
+                    }
+                }
+            }
+        }
+        if (searching) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(palette.background)
+                    .windowInsetsPadding(horizontalSafeInsets)
+                    .padding(top = topInset),
+            ) {
+                DetailSearchField(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    onClose = onCloseSearch,
+                    autoFocus = autoFocusSearch,
+                    onFocused = onSearchFocused,
+                    palette = palette,
+                    type = type,
+                )
+            }
+        }
+    }
+}

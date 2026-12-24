@@ -483,12 +483,9 @@ fun DetailScreen(
             )
         }
     }
-    var showAllArtistSongs by remember(page.browseId) { mutableStateOf(false) }
-    BackHandler(enabled = showAllArtistSongs && !searching && activeShelf == null) {
-        showAllArtistSongs = false
-    }
-    LaunchedEffect(showAllArtistSongs, page.browseId, page.type) {
-        if (page.type == BrowseType.ARTIST && showAllArtistSongs) {
+    val allSongsTitle = stringResource(R.string.all_songs)
+    LaunchedEffect(activeShelf?.moreBrowseId, page.browseId, page.type) {
+        if (page.type == BrowseType.ARTIST && activeShelf?.moreBrowseId == ARTIST_ALL_SONGS_SHELF_ID) {
             onLoadAllArtistSongs()
         }
     }
@@ -1373,7 +1370,6 @@ fun DetailScreen(
                 }
             }
 
-            val showArtistOverview = !isArtistLayout || searching || !showAllArtistSongs
             // The first release on the shelves below, pulled out as a card of its own.
             val topRelease = when {
                 isArtist -> page.sections.topRelease()
@@ -1433,8 +1429,6 @@ fun DetailScreen(
                 localRoot = localRoot,
                 isLocalHub = isLocalHub,
                 searching = searching,
-                targetShowAllArtistSongs = showAllArtistSongs,
-                allArtistSongsLoading = allArtistSongsLoading,
                 query = query,
                 effectiveQuery = effectiveQuery,
                 songSort = songSort,
@@ -1467,8 +1461,7 @@ fun DetailScreen(
                 tabTransitionModifier = tabTransitionModifier,
                 onReselectFolderTab = onReselectFolderTab,
                 onSelectFolderTab = onSelectFolderTab,
-                onShowAllArtistSongs = { showAllArtistSongs = true },
-                onShowTopArtistSongs = { showAllArtistSongs = false },
+                onShowAllArtistSongs = { onActiveShelfChange(HomeShelf(allSongsTitle, emptyList(), moreBrowseId = ARTIST_ALL_SONGS_SHELF_ID)) },
                 onSongClick = onSongClick,
                 playFromLibrary = playFromLibrary,
                 onSongLongPress = onSongLongPress,
@@ -1477,38 +1470,36 @@ fun DetailScreen(
                 onLocalGroupLongPress = onLocalGroupLongPress,
             )
 
-            if (showArtistOverview) {
-                detailSuggestedAndSections(
-                    suggested = suggested,
-                    suggestedKeys = suggestedKeys,
-                    displayedSections = displayedSections,
-                    sectionKeys = sectionKeys,
-                    localArtistAlbumById = localArtistAlbumById,
-                    palette = palette,
-                    downloadedTint = downloadedTint,
-                    currentSong = currentSong,
-                    isPlaying = isPlaying,
-                    gutter = gutter,
-                    onSongClick = onSongClick,
-                    onSongLongPress = onSongLongPress,
-                    onAddSuggested = onAddSuggested,
-                    onActiveShelfChange = onActiveShelfChange,
-                    handleSectionItemClick = handleSectionItemClick,
-                    handleSectionItemLongPress = handleSectionItemLongPress,
-                )
+            detailSuggestedAndSections(
+                suggested = suggested,
+                suggestedKeys = suggestedKeys,
+                displayedSections = displayedSections,
+                sectionKeys = sectionKeys,
+                localArtistAlbumById = localArtistAlbumById,
+                palette = palette,
+                downloadedTint = downloadedTint,
+                currentSong = currentSong,
+                isPlaying = isPlaying,
+                gutter = gutter,
+                onSongClick = onSongClick,
+                onSongLongPress = onSongLongPress,
+                onAddSuggested = onAddSuggested,
+                onActiveShelfChange = onActiveShelfChange,
+                handleSectionItemClick = handleSectionItemClick,
+                handleSectionItemLongPress = handleSectionItemLongPress,
+            )
 
-                if (isArtist) {
-                    detailAboutItem(
-                        showAbout = showAbout,
-                        isArtist = isArtist,
-                        isArtistLayout = isArtistLayout,
-                        page = page,
-                        description = description,
-                        palette = palette,
-                        hasStats = hasStats,
-                        aboutSignature = aboutSignature,
-                    )
-                }
+            if (isArtist) {
+                detailAboutItem(
+                    showAbout = showAbout,
+                    isArtist = isArtist,
+                    isArtistLayout = isArtistLayout,
+                    page = page,
+                    description = description,
+                    palette = palette,
+                    hasStats = hasStats,
+                    aboutSignature = aboutSignature,
+                )
             }
                         }
                         }
@@ -1665,6 +1656,14 @@ fun DetailScreen(
                 )
     }
             }
+} else if (targetShelf.moreBrowseId == ARTIST_ALL_SONGS_SHELF_ID) {
+    ArtistAllSongsPage(
+        title = targetShelf.title, songs = queue, loading = allArtistSongsLoading, palette = palette, type = page.type,
+        searching = searching, query = shelfQuery, onQueryChange = { shelfQuery = it }, onCloseSearch = closeSearch,
+        autoFocusSearch = focusShelfSearch, onSearchFocused = { focusShelfSearch = false }, currentSong = currentSong,
+        isPlaying = isPlaying, downloadedTint = downloadedTint, onSongClick = onSongClick, onSongLongPress = onSongLongPress,
+        onSongSwipe = onSongSwipe, contentPadding = contentPadding,
+    )
 } else {
     val resolvedShelf = if (localArtistPage && localArtistAlbumsShelf != null && targetShelf.title == localArtistAlbumsShelf.title) {
         localArtistAlbumsShelf
