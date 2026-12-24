@@ -63,7 +63,6 @@ import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.lyrics.lyricsArtist
-import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.data.Http
@@ -2302,9 +2301,7 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         scope.launch {
-            AppSettings.automixSmartQueueOrder.collect { on ->
-                if (on && AppSettings.smartFadeEnabled.value) com.music.bitchord.playback.queue.SmartQueueOrderingHelper.reorderUpcoming(queue, trackAnalyzer::analysisFor)
-            }
+            AppSettings.automixSmartQueueOrder.collect { on -> if (on && AppSettings.smartFadeEnabled.value) com.music.bitchord.playback.queue.SmartQueueOrderingHelper.reorderUpcoming(queue, trackAnalyzer::analysisFor) }
         }
         scope.launch {
             AppSettings.skipSilence.collect { on -> eachPlayer { it.skipSilenceEnabled = on } }
@@ -2515,15 +2512,6 @@ class PlaybackService : MediaLibraryService() {
          */
         const val UPGRADE_HEADER_BYTES = 1L * 1024 * 1024
 
-
-
-
-
-
-
-
-
-
         /**
          * The pause before a retry. Media3 refuses to remove a cache entry a
          * reader still holds, and the reader is let go asynchronously as the
@@ -2550,6 +2538,3 @@ internal fun lyricsSettingChanges(
 ): Flow<List<Any>> = combine(synced, sources, order, prioritizeSyllableSync) { s, src, o, p ->
     listOf(s, src, o, p)
 }.distinctUntilChanged()
-
-internal fun allowsAutoMixArtworkForLayout(layout: NowPlayingLayout): Boolean =
-    layout == NowPlayingLayout.DEFAULT || layout == NowPlayingLayout.POSTER

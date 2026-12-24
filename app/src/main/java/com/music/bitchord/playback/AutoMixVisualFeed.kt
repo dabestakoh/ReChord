@@ -1,6 +1,7 @@
 package com.music.bitchord.playback
 
 import android.os.SystemClock
+import com.music.bitchord.data.settings.NowPlayingLayout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -93,3 +94,6 @@ internal object AutoMixVisualFeed {
         )
     }
 }
+
+internal fun allowsAutoMixArtworkForLayout(layout: NowPlayingLayout): Boolean =
+    layout == NowPlayingLayout.DEFAULT || layout == NowPlayingLayout.POSTER
