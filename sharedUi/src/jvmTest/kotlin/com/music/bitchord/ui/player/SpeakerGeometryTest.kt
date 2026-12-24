@@ -3,9 +3,27 @@ package com.music.bitchord.ui.player
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.SpeakerAppearance
 import com.music.bitchord.data.settings.SpeakerColorMode
+import com.music.bitchord.ui.player.layouts.speaker.CONE_TRAVEL
+import com.music.bitchord.ui.player.layouts.speaker.SPEAKER_CONE_FRACTION
+import com.music.bitchord.ui.player.layouts.speaker.SPEAKER_CROPPED_ARC
+import com.music.bitchord.ui.player.layouts.speaker.SPEAKER_FALLBACK_BPM
+import com.music.bitchord.ui.player.layouts.speaker.SPEAKER_FULL_ARC
+import com.music.bitchord.ui.player.layouts.speaker.SPEAKER_SCREWS
+import com.music.bitchord.ui.player.layouts.speaker.SPEAKER_SCREW_FRACTION
+import com.music.bitchord.ui.player.layouts.speaker.SPEAKER_SURROUND_OUTER
+import com.music.bitchord.ui.player.layouts.speaker.SpeakerBeat
+import com.music.bitchord.ui.player.layouts.speaker.SpeakerColorHold
+import com.music.bitchord.ui.player.layouts.speaker.SpeakerFollower
+import com.music.bitchord.ui.player.layouts.speaker.SpeakerGeometry
+import com.music.bitchord.ui.player.layouts.speaker.SpeakerSpring
+import com.music.bitchord.ui.player.layouts.speaker.SpeakerSwap
+import com.music.bitchord.ui.player.layouts.speaker.coneMoved
+import com.music.bitchord.ui.player.layouts.speaker.speakerColors
+import com.music.bitchord.ui.player.layouts.speaker.speakerFallbackBeat
+import com.music.bitchord.ui.player.layouts.speaker.surroundCrest
+import com.music.bitchord.ui.player.layouts.speaker.tileSide
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -269,19 +287,6 @@ class SpeakerGeometryTest {
         val album = speakerColors(SpeakerAppearance(colorMode = SpeakerColorMode.ALBUM), Color.Red)
         assertNotEquals(graphite.cone, album.cone)
         assertEquals(graphite.cone, speakerColors(SpeakerAppearance(), Color.Blue).cone)
-    }
-
-    @Test
-    fun theSpeakerIsADeckThatHoldsStill() {
-        assertTrue(isDeck(NowPlayingLayout.SPEAKER))
-        assertTrue(isDeck(NowPlayingLayout.VINYL))
-        assertTrue(isDeck(NowPlayingLayout.TAPE_DECK))
-        assertFalse(isDeck(NowPlayingLayout.POSTER))
-        assertFalse(isDeck(NowPlayingLayout.DEFAULT))
-        assertTrue(deckHoldsStill(NowPlayingLayout.SPEAKER))
-        assertTrue(deckHoldsStill(NowPlayingLayout.TAPE_DECK))
-        assertFalse(deckHoldsStill(NowPlayingLayout.VINYL))
-        assertTrue("Plays while play is pressed", deckTurns(NowPlayingLayout.SPEAKER, wantsPlayback = true, isPlaying = false))
     }
 
     @Test

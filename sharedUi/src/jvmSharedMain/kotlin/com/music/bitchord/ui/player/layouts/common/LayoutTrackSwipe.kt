@@ -1,20 +1,20 @@
-package com.music.bitchord.ui.player
+package com.music.bitchord.ui.player.layouts.common
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,15 +22,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.player.uptimeMillis
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -38,7 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Stable
-internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
+internal class LayoutTrackSwipe(private val scope: CoroutineScope) {
     var offset by mutableFloatStateOf(0f)
         private set
     var isDragging by mutableStateOf(false)
@@ -49,7 +48,7 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
         private set
     var isButtonSwapping by mutableStateOf(false)
         private set
-    var recordLanded by mutableStateOf(true)
+    var landed by mutableStateOf(true)
         private set
 
     private var job: Job? = null
@@ -83,8 +82,10 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
         else -> offset
     }
 
-    // Synchronous Frame-1 elevation for the current (slot == 0) vinyl disc so it NEVER snaps to 0f
-    // for a single frame when a swiped or button-swapped track promotes to current.
+    /**
+     * How far the current song's artwork is lifted (0 to 1). Worked out rather than stored, so that a song which
+     * has only just become the current one is already lifted on its first frame.
+     */
     fun currentDropElevation(currentTrack: Song): Float = when {
         currentTrack.swipeIdentity == arrivingId -> 1f
         currentTrack.swipeIdentity == awaitingId -> 1f
@@ -93,21 +94,19 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
         else -> maxOf(incomingDrop, (kotlin.math.abs(offset) * 1.6f).coerceIn(0f, 1f))
     }
 
-    // Synchronous elevation for neighbor (slot != 0) vinyl discs:
-    // - During button swap Beat 1, the outgoing disc starts flat on the platter (0f) and lifts smoothly to 1f.
-    // - During swipe, the incoming neighbor hovers cleanly at lifted height (1f).
+    /** The same for a neighbour: lifting off as a button changes the song, and held up throughout a swipe. */
     fun neighborDropElevation(currentTrack: Song): Float = when {
         currentTrack.swipeIdentity == requestedTrack && requestedDirection != 0f -> 0f
         isButtonSwapping -> outgoingLift
         else -> 1f
     }
 
-    // True only when the current vinyl is centered on the spindle, fully dropped, and not being dragged.
-    fun isRecordLanded(currentTrack: Song): Boolean = when {
+    /** Whether the current song's artwork is in place: centred, set down and not being dragged. */
+    fun hasLanded(currentTrack: Song): Boolean = when {
         currentTrack.swipeIdentity == awaitingId -> false
         currentTrack.swipeIdentity == requestedTrack && requestedDirection != 0f -> false
         isDragging || isButtonSwapping -> false
-        else -> recordLanded && incomingDrop <= 0.001f && kotlin.math.abs(offset) <= 0.001f
+        else -> landed && incomingDrop <= 0.001f && kotlin.math.abs(offset) <= 0.001f
     }
 
     fun start() {
@@ -117,7 +116,7 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
         isButtonSwapping = false
         outgoingLift = 0f
         isDragging = true
-        recordLanded = false
+        landed = false
     }
 
     fun expectTrack(target: Song?, direction: Float) {
@@ -147,16 +146,16 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
                 isDragging = false
                 settle(0f, 0f)
                 incomingDrop = 0f
-                recordLanded = true
+                landed = true
             } else {
                 isDragging = false
                 incomingDrop = 0f
-                recordLanded = true
+                landed = true
             }
         }
     }
 
-    fun update(song: Song, direction: Float, animate: Boolean, record: Boolean) {
+    fun update(song: Song, direction: Float, animate: Boolean, lift: Boolean) {
         job?.cancel()
         arrivingId = null
         val committed = awaitingId == song.swipeIdentity
@@ -170,14 +169,14 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
             incomingDrop = 0f
             outgoingLift = 0f
             isButtonSwapping = false
-            recordLanded = true
+            landed = true
             return
         }
-        if (!record) {
+        if (!lift) {
             incomingDrop = 0f
             outgoingLift = 0f
             isButtonSwapping = false
-            recordLanded = true
+            landed = true
             if (motionDirection == 0f || committed) {
                 offset = 0f
                 return
@@ -187,68 +186,64 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
             return
         }
         if (committed) {
-            // Swipe already cleared the tonearm and slid the incoming disc to dead center at elev = 1f.
-            // Drop straight down onto the platter with zero 1-frame snap and zero mid-air pause.
+            // The swipe has already brought the artwork to the centre, lifted: set it straight down.
             offset = 0f
             isButtonSwapping = false
             outgoingLift = 0f
             incomingDrop = 1f
-            recordLanded = false
+            landed = false
             job = scope.launch {
                 Animatable(1f).animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 360f)) {
                     incomingDrop = value
                 }
                 incomingDrop = 0f
-                recordLanded = true
+                landed = true
             }
             return
         }
         if (motionDirection == 0f) {
-            // Track changed from Queue/Search/external without a directional neighbor:
-            // Beat 1: let tonearm clear to edge, Beat 3: drop new record down.
+            // Chosen from the queue, search or another device: with nowhere to slide from, it is just set down.
             offset = 0f
             isButtonSwapping = false
             outgoingLift = 0f
             incomingDrop = 1f
-            recordLanded = false
+            landed = false
             job = scope.launch {
                 delay(70L)
                 Animatable(1f).animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 360f)) {
                     incomingDrop = value
                 }
                 incomingDrop = 0f
-                recordLanded = true
+                landed = true
             }
             return
         }
-        // Button Next/Previous (or auto-advance to next/prev):
-        // Hold offset at -motionDirection so the outgoing disc stays visually centered on the platter
-        // while Beat 1 lifts the tonearm & outgoing record smoothly off the platter.
+        // Next, Previous or the song ending. The new song is already the current one, so it starts a full step
+        // aside: that leaves the outgoing artwork in the centre while it is lifted out.
         offset = -motionDirection
         isButtonSwapping = true
         outgoingLift = 0f
         incomingDrop = 1f
-        recordLanded = false
+        landed = false
         job = scope.launch {
-            // Beat 1: tonearm clears to edge while outgoing disc lifts smoothly off platter.
+            // Lift the old one out,
             Animatable(0f).animateTo(1f, tween(90, easing = FastOutSlowInEasing)) {
                 outgoingLift = value
             }
             outgoingLift = 1f
-            // Beat 2: horizontal swap at lifted height (both discs stay at elev = 1f).
+            // slide both across,
             Animatable(offset).animateTo(0f, tween(230, easing = FastOutSlowInEasing)) {
                 offset = value
             }
             offset = 0f
             isButtonSwapping = false
             outgoingLift = 0f
-            // Beat 3: now centered over the spindle, drop straight down onto the platter.
+            // then set the new one down.
             Animatable(1f).animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 360f)) {
                 incomingDrop = value
             }
             incomingDrop = 0f
-            // Beat 4: signal VinylTonearm to glide from resting edge to groove & lower needle.
-            recordLanded = true
+            landed = true
         }
     }
 
@@ -265,20 +260,21 @@ internal class AlternateTrackSwipe(private val scope: CoroutineScope) {
 internal val Song.swipeIdentity: String get() = queueEntryId ?: videoId
 
 @Composable
-internal fun rememberAlternateTrackSwipe(
+internal fun rememberLayoutTrackSwipe(
     song: Song,
     previous: Song?,
     next: Song?,
     animate: Boolean,
-    record: Boolean,
-): AlternateTrackSwipe {
+    /** The artwork is lifted out and set down as songs change, rather than only sliding. */
+    lift: Boolean,
+): LayoutTrackSwipe {
     val scope = rememberCoroutineScope()
-    val swipe = remember { AlternateTrackSwipe(scope) }
+    val swipe = remember { LayoutTrackSwipe(scope) }
     var last by remember { mutableStateOf(song) }
     var oldNext by remember { mutableStateOf(next) }
     var oldPrevious by remember { mutableStateOf(previous) }
     // Covers changes no button or swipe announced: a song ending, a headset or notification control.
-    if (animate && record && last.swipeIdentity != song.swipeIdentity) swipe.markArriving(song.swipeIdentity)
+    if (animate && lift && last.swipeIdentity != song.swipeIdentity) swipe.markArriving(song.swipeIdentity)
     SideEffect {
         if (last.swipeIdentity != song.swipeIdentity) {
             val direction = when (song.swipeIdentity) {
@@ -290,7 +286,7 @@ internal fun rememberAlternateTrackSwipe(
                     else -> 0f
                 }
             }
-            swipe.update(song, direction, animate, record)
+            swipe.update(song, direction, animate, lift)
         }
         last = song
         oldNext = next
@@ -300,8 +296,8 @@ internal fun rememberAlternateTrackSwipe(
 }
 
 @Composable
-internal fun Modifier.alternateTrackGesture(
-    swipe: AlternateTrackSwipe,
+internal fun Modifier.layoutTrackGesture(
+    swipe: LayoutTrackSwipe,
     previous: Song?,
     next: Song?,
     artworkStride: Float,
@@ -370,87 +366,31 @@ internal fun Modifier.alternateTrackGesture(
     }
 }
 
-@Stable
-internal class DefaultCoverSwipeState(
-    val swipe: AlternateTrackSwipe,
-) {
-    var previousSong: Song? by mutableStateOf(null)
-    var nextSong: Song? by mutableStateOf(null)
-    var previousArt: String? by mutableStateOf(null)
-    var nextArt: String? by mutableStateOf(null)
-    var previousRequest: coil3.request.ImageRequest? by mutableStateOf(null)
-    var nextRequest: coil3.request.ImageRequest? by mutableStateOf(null)
-    var artworkWidthPx: Float by mutableFloatStateOf(0f)
-}
-
+/** The swipe between songs and the hold that opens the layout picker, for the artwork that takes both. */
 @Composable
-internal fun rememberDefaultCoverSwipeState(
-    song: Song,
-    queue: List<Song>,
-    queueIndex: Int,
-    hasPrevious: Boolean,
-    hasNext: Boolean,
-    animate: Boolean,
-    artPx: Int = ART_PX,
-    prefetch: Boolean = true,
-): DefaultCoverSwipeState {
-    val context = coil3.compose.LocalPlatformContext.current
-    val prev = queue.getOrNull(queueIndex - 1).takeIf { queueIndex > 0 && hasPrevious }
-    val next = queue.getOrNull(queueIndex + 1).takeIf { queueIndex >= 0 && hasNext }
-    val prevCoverUrl = rememberRemoteArtworkUrl(prev)?.artworkAt(artPx)
-    val nextCoverUrl = rememberRemoteArtworkUrl(next)?.artworkAt(artPx)
-    val prevReq = remember(context, prevCoverUrl, artPx) {
-        prevCoverUrl?.let { playerCoverRequest(context, it, artPx).build() }
-    }
-    val nextReq = remember(context, nextCoverUrl, artPx) {
-        nextCoverUrl?.let { playerCoverRequest(context, it, artPx).build() }
-    }
-    LaunchedEffect(context, prefetch, prev?.swipeIdentity, next?.swipeIdentity, prevCoverUrl, nextCoverUrl, artPx) {
-        if (!prefetch) return@LaunchedEffect
-        if (nextCoverUrl != null) launch { predecodePlayerCover(context, nextCoverUrl, artPx) }
-        if (prevCoverUrl != null) launch { predecodePlayerCover(context, prevCoverUrl, artPx) }
-    }
-    val swipe = rememberAlternateTrackSwipe(
-        song = song,
-        previous = prev,
-        next = next,
-        animate = animate,
-        record = false,
+internal fun Modifier.trackSwipeAndHold(
+    args: LayoutPlayerArgs,
+    swipe: LayoutTrackSwipe,
+    stride: Float,
+    maxStartY: () -> Float = { Float.POSITIVE_INFINITY },
+): Modifier {
+    val swiped = if (args.preview) this else layoutTrackGesture(
+        swipe, args.previousSong, args.nextSong, stride, args.reduceAnimation, args.onSwipePrevious, args.onNext,
+        args.controlsLocked, args.onBlockedControl, maxStartY,
     )
-    return remember(swipe) { DefaultCoverSwipeState(swipe) }.apply {
-        previousSong = prev
-        nextSong = next
-        previousArt = prevCoverUrl
-        nextArt = nextCoverUrl
-        previousRequest = prevReq
-        nextRequest = nextReq
-    }
+    return swiped.openLayoutOnHold(args.onOpenPicker, maxStartY)
 }
 
+/** Whether a swipe has neighbouring artwork in view. Derived, so a drag does not recompose the player each frame. */
 @Composable
-internal fun DefaultSwipeNeighborCovers(
-    state: DefaultCoverSwipeState,
-    offsetFraction: Float,
-) {
-    if (abs(offsetFraction) <= 0.001f) return
-    state.previousSong?.let { prev ->
-        key(prev.swipeIdentity) {
-            LayoutArtwork(
-                state.previousRequest ?: state.previousArt,
-                Modifier.fillMaxSize().graphicsLayer {
-                    translationX = (-1f + offsetFraction) * size.width
-                },
-            )
-        }
-    }
-    state.nextSong?.let { next ->
-        key(next.swipeIdentity) {
-            LayoutArtwork(
-                state.nextRequest ?: state.nextArt,
-                Modifier.fillMaxSize().graphicsLayer {
-                    translationX = (1f + offsetFraction) * size.width
-                },
-            )
-        }
-    }
-}
+internal fun LayoutTrackSwipe.rememberSliding(song: Song): State<Boolean> =
+    remember(this, song) { derivedStateOf { abs(artworkOffset(song)) > 0.001f } }
+
+/** Whether the song's artwork has come to rest in place after a change. */
+@Composable
+internal fun LayoutTrackSwipe.rememberLanded(song: Song, reduced: Boolean): State<Boolean> =
+    remember(this, song, reduced) { derivedStateOf { reduced || hasLanded(song) } }
+
+/** The title's opacity while it goes with artwork sliding off to one side. */
+internal fun LayoutTrackSwipe.titleOpacity(song: Song): Float =
+    (1f - abs(artworkOffset(song)) * 3.5f).coerceIn(0f, 1f)

@@ -2,6 +2,7 @@ package com.music.bitchord.ui.player
 
 import dev.chrisbanes.haze.HazeState
 import com.music.bitchord.sharedui.resources.*
+import com.music.bitchord.ui.player.layouts.common.LayoutArtwork
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedContent

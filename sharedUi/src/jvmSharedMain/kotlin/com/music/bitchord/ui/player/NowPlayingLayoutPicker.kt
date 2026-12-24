@@ -42,6 +42,9 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.ui.player.layouts.NowPlayingLayoutHost
+import com.music.bitchord.ui.player.layouts.common.LayoutPlayerArgs
+import com.music.bitchord.ui.player.layouts.showsLyricsLine
 import com.music.bitchord.ui.theme.rememberArtworkPlayerAnalysis
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -359,28 +362,31 @@ private fun LayoutPreview(
                         previewPlayerTheme = playerTheme,
                     )
                 } else androidx.compose.runtime.CompositionLocalProvider(LocalPlayerAccent provides palette) {
-                    AlternateNowPlaying(
-                        layout = layout, song = track, previousSong = null, nextSong = null,
-                        artwork = artwork, durationMs = 225_000L, isPlaying = false, isLoading = false,
-                        liked = false, previousEnabled = true, nextEnabled = true, canSeek = false,
-                        shown = { 0.38f }, onScrub = {}, onScrubFinished = {}, onScrubCanceled = {},
-                        onFavorite = {}, onPrevious = {}, onPlayPause = {}, onNext = {}, onMenu = {},
-                        onOpenPicker = null, reduceAnimation = true, artworkBackdrop = palette,
-                        statusScrimAlpha = 0f, pane = PlayerPane.Main, lyricsPane = {}, queuePane = {},
-                        lyrics = {
-                            Text(
-                                line, color = palette, maxLines = if (isDeck(layout)) 1 else 3,
-                                style = if (isDeck(layout)) MaterialTheme.typography.titleMedium
-                                else MaterialTheme.typography.headlineLarge,
-                            )
-                        },
-                        volume = if (volumeHidden) null else {
-                            { VolumeRow({ 0.5f }, {}, {}) }
-                        },
-                        quality = {},
-                        actions = { Box(Modifier.height(44.dp)) },
-                        preview = true,
-                        landscape = landscape,
+                    NowPlayingLayoutHost(
+                        layout,
+                        LayoutPlayerArgs(
+                            song = track, previousSong = null, nextSong = null,
+                            artwork = artwork, durationMs = 225_000L, isPlaying = false, isLoading = false,
+                            liked = false, previousEnabled = true, nextEnabled = true, canSeek = false,
+                            shown = { 0.38f }, onScrub = {}, onScrubFinished = {}, onScrubCanceled = {},
+                            onFavorite = {}, onPrevious = {}, onPlayPause = {}, onNext = {}, onMenu = {},
+                            onOpenPicker = null, reduceAnimation = true, coverAccent = palette,
+                            statusScrimAlpha = 0f, pane = PlayerPane.Main, lyricsPane = {}, queuePane = {},
+                            lyrics = {
+                                Text(
+                                    line, color = palette, maxLines = if (showsLyricsLine(layout)) 1 else 3,
+                                    style = if (showsLyricsLine(layout)) MaterialTheme.typography.titleMedium
+                                    else MaterialTheme.typography.headlineLarge,
+                                )
+                            },
+                            volume = if (volumeHidden) null else {
+                                { VolumeRow({ 0.5f }, {}, {}) }
+                            },
+                            quality = {},
+                            actions = { Box(Modifier.height(44.dp)) },
+                            preview = true,
+                            landscape = landscape,
+                        ),
                     )
                 }
                 // Keep the preview inert while leaving horizontal paging to its parent.

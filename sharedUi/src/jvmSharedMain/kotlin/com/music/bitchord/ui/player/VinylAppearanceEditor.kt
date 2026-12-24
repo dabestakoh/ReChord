@@ -58,6 +58,8 @@ import com.music.bitchord.data.settings.VinylAppearance
 import com.music.bitchord.data.settings.VinylColorMode
 import com.music.bitchord.data.settings.VinylFinish
 import com.music.bitchord.sharedui.resources.*
+import com.music.bitchord.ui.player.layouts.vinyl.VinylArtwork
+import com.music.bitchord.ui.player.layouts.vinyl.VinylFinishSwatch
 import com.music.bitchord.ui.theme.rememberArtworkPlayerAnalysis
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource

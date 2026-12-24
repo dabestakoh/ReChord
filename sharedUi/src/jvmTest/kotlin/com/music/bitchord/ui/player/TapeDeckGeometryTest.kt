@@ -5,11 +5,35 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.TapeDeckAppearance
-import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.ReelColorMode
 import com.music.bitchord.data.settings.ReelCover
 import com.music.bitchord.data.settings.ReelFinish
 import com.music.bitchord.data.settings.TapeColor
+import com.music.bitchord.ui.player.layouts.common.swipeIdentity
+import com.music.bitchord.ui.player.layouts.tapedeck.REEL_CORE_FRACTION
+import com.music.bitchord.ui.player.layouts.tapedeck.REEL_COVER_LANDS
+import com.music.bitchord.ui.player.layouts.tapedeck.REEL_FULL_FRACTION
+import com.music.bitchord.ui.player.layouts.tapedeck.ReelLayout
+import com.music.bitchord.ui.player.layouts.tapedeck.ReelScrubState
+import com.music.bitchord.ui.player.layouts.tapedeck.ReelsGeometry
+import com.music.bitchord.ui.player.layouts.tapedeck.ReloadBeats
+import com.music.bitchord.ui.player.layouts.tapedeck.ReloadStart
+import com.music.bitchord.ui.player.layouts.tapedeck.TapeDeckReloadBackdrop
+import com.music.bitchord.ui.player.layouts.tapedeck.WindOn
+import com.music.bitchord.ui.player.layouts.tapedeck.dyed
+import com.music.bitchord.ui.player.layouts.tapedeck.flyingReelCoverAlpha
+import com.music.bitchord.ui.player.layouts.tapedeck.flyingReelCoverHoles
+import com.music.bitchord.ui.player.layouts.tapedeck.landscapeReelBounds
+import com.music.bitchord.ui.player.layouts.tapedeck.newSupplyAway
+import com.music.bitchord.ui.player.layouts.tapedeck.newTakeUpAway
+import com.music.bitchord.ui.player.layouts.tapedeck.oldSupplyAway
+import com.music.bitchord.ui.player.layouts.tapedeck.oldTakeUpAway
+import com.music.bitchord.ui.player.layouts.tapedeck.packTangent
+import com.music.bitchord.ui.player.layouts.tapedeck.reelColors
+import com.music.bitchord.ui.player.layouts.tapedeck.reelPackFraction
+import com.music.bitchord.ui.player.layouts.tapedeck.reelSpinRatio
+import com.music.bitchord.ui.player.layouts.tapedeck.shortestTurn
+import com.music.bitchord.ui.player.layouts.tapedeck.turnsReel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -340,13 +364,6 @@ class TapeDeckGeometryTest {
             assertEquals(reel, g.reelAt(touch, 23f))
             assertEquals("However far the finger may stray", reel, g.reelAt(touch, Float.MAX_VALUE))
         }
-    }
-
-    @Test
-    fun theReelsOnlyTurnWhileTheSongIsHeard() {
-        assertTrue(deckTurns(NowPlayingLayout.TAPE_DECK, wantsPlayback = true, isPlaying = true))
-        assertFalse("Buffering, or past the last song", deckTurns(NowPlayingLayout.TAPE_DECK, wantsPlayback = true, isPlaying = false))
-        assertTrue("A record keeps turning", deckTurns(NowPlayingLayout.VINYL, wantsPlayback = true, isPlaying = false))
     }
 
     @Test

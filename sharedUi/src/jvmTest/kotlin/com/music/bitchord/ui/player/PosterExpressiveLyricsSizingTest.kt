@@ -3,6 +3,10 @@ package com.music.bitchord.ui.player
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricWord
 import com.music.bitchord.data.settings.LyricsStyle
+import com.music.bitchord.ui.player.layouts.poster.POSTER_RIM_EXPAND_DP
+import com.music.bitchord.ui.player.layouts.poster.POSTER_RIM_REST_DP
+import com.music.bitchord.ui.player.layouts.poster.POSTER_RIM_TOUCH_TOLERANCE_DP
+import com.music.bitchord.ui.player.layouts.poster.POSTER_RIM_VISUALIZER_OFFSET_DP
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
