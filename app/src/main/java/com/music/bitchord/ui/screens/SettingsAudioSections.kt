@@ -608,9 +608,15 @@ internal fun SettingsPlaybackSection(
             val automixTitle = stringResource(R.string.automix)
             val artTransitionTitle = stringResource(R.string.automix_art_transition)
             val miniArtTransitionTitle = stringResource(R.string.automix_mini_art_transition)
+            val loudnessMatchTitle = stringResource(R.string.automix_loudness_match)
+            val harmonicAwareTitle = stringResource(R.string.automix_harmonic_aware)
+            val liveBadgeTitle = stringResource(R.string.automix_live_badge)
+            val smartQueueOrderTitle = stringResource(R.string.automix_smart_queue_order)
             row(
                 automixTitle, "crossfade", "smart fade", "mix",
                 artTransitionTitle.takeIf { smartFade }, miniArtTransitionTitle.takeIf { smartFade },
+                loudnessMatchTitle.takeIf { smartFade }, harmonicAwareTitle.takeIf { smartFade },
+                liveBadgeTitle.takeIf { smartFade }, smartQueueOrderTitle.takeIf { smartFade },
                 key = "automix",
             ) {
                 BypassedByBitPerfect(bitPerfectReady) {
@@ -630,6 +636,46 @@ internal fun SettingsPlaybackSection(
                     )
                     if (smartFade) {
                         val artwork by AppSettings.autoMixArtwork.collectAsStateWithLifecycle()
+                        val loudnessMatch by AppSettings.automixLoudnessMatch.collectAsStateWithLifecycle()
+                        val harmonicAware by AppSettings.automixHarmonicAware.collectAsStateWithLifecycle()
+                        val liveBadge by AppSettings.automixLiveBadge.collectAsStateWithLifecycle()
+                        val smartQueueOrder by AppSettings.automixSmartQueueOrder.collectAsStateWithLifecycle()
+                        SettingsSubRow(
+                            icon = SfIcons.GraphicEq,
+                            title = loudnessMatchTitle,
+                            subtitle = stringResource(R.string.automix_loudness_match_subtitle),
+                            checked = loudnessMatch,
+                            onCheckedChange = AppSettings::setAutomixLoudnessMatch,
+                            enabled = !bitPerfectReady,
+                            subtitleEndPadding = 12.dp,
+                        )
+                        SettingsSubRow(
+                            icon = SfIcons.MusicNote,
+                            title = harmonicAwareTitle,
+                            subtitle = stringResource(R.string.automix_harmonic_aware_subtitle),
+                            checked = harmonicAware,
+                            onCheckedChange = AppSettings::setAutomixHarmonicAware,
+                            enabled = !bitPerfectReady,
+                            subtitleEndPadding = 12.dp,
+                        )
+                        SettingsSubRow(
+                            icon = SfIcons.AutoAwesome,
+                            title = liveBadgeTitle,
+                            subtitle = stringResource(R.string.automix_live_badge_subtitle),
+                            checked = liveBadge,
+                            onCheckedChange = AppSettings::setAutomixLiveBadge,
+                            enabled = !bitPerfectReady,
+                            subtitleEndPadding = 12.dp,
+                        )
+                        SettingsSubRow(
+                            icon = SfIcons.Waves,
+                            title = smartQueueOrderTitle,
+                            subtitle = stringResource(R.string.automix_smart_queue_order_subtitle),
+                            checked = smartQueueOrder,
+                            onCheckedChange = AppSettings::setAutomixSmartQueueOrder,
+                            enabled = !bitPerfectReady,
+                            subtitleEndPadding = 12.dp,
+                        )
                         SettingsSubRow(
                             icon = SfIcons.Animation,
                             title = artTransitionTitle,
@@ -653,8 +699,21 @@ internal fun SettingsPlaybackSection(
                 }
             }
             if (smartFade || searching) {
+                val automixStyleTitle = stringResource(R.string.automix_style)
+                val automixStyle by AppSettings.automixStylePreset.collectAsStateWithLifecycle()
+                row(automixStyleTitle, "automix", "style", "preset", "smooth", "rise", "fade", "club", divided = !smartFade) {
+                    BypassedByBitPerfect(bitPerfectReady) {
+                        SettingsRow(
+                            icon = SfIcons.AutoAwesome,
+                            title = automixStyleTitle,
+                            subtitle = stringResource(R.string.automix_style_subtitle),
+                            value = automixStyle.localizedLabel(),
+                            onClick = { onOpenChoice(SettingsChoiceKind.AUTOMIX_STYLE) },
+                        )
+                    }
+                }
                 val automixPerformanceTitle = stringResource(R.string.automix_performance)
-                row(automixPerformanceTitle, "automix", "cpu", "battery", divided = !smartFade) {
+                row(automixPerformanceTitle, "automix", "cpu", "battery", divided = false) {
                     BypassedByBitPerfect(bitPerfectReady) {
                         SettingsRow(
                             icon = SfIcons.Tune,

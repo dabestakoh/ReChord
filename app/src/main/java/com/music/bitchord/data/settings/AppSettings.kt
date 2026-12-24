@@ -520,6 +520,16 @@ object AppSettings {
 
     /** The CPU budget used by Beat This! and vocal analysis for Automix. */
     val automixPerformanceMode = MutableStateFlow(AutomixPerformanceMode.BALANCED)
+    /** User-selected AutoMix transition style preset. */
+    val automixStylePreset = MutableStateFlow(AutomixStylePreset.AUTO)
+    /** Attenuation-only RMS loudness matching during AutoMix transitions. */
+    val automixLoudnessMatch = MutableStateFlow(true)
+    /** Whether AutoMix respects musical key compatibility during transitions. */
+    val automixHarmonicAware = MutableStateFlow(true)
+    /** Show the live "Mixing" badge in the player while an AutoMix blend is active. */
+    val automixLiveBadge = MutableStateFlow(true)
+    /** Opt-in BPM & musical key ordering for non-album queues. */
+    val automixSmartQueueOrder = MutableStateFlow(false)
     val skipSilence = MutableStateFlow(false)
 
     /** Requested PCM representation at the Android AudioTrack boundary. */
@@ -1457,6 +1467,15 @@ object AppSettings {
                 prefs.getString(KEY_AUTOMIX_PERFORMANCE_MODE, null) ?: AutomixPerformanceMode.BALANCED.name,
             )
         }.getOrDefault(AutomixPerformanceMode.BALANCED)
+        automixStylePreset.value = runCatching {
+            AutomixStylePreset.valueOf(
+                prefs.getString(KEY_AUTOMIX_STYLE_PRESET, null) ?: AutomixStylePreset.AUTO.name,
+            )
+        }.getOrDefault(AutomixStylePreset.AUTO)
+        automixLoudnessMatch.value = prefs.getBoolean(KEY_AUTOMIX_LOUDNESS_MATCH, true)
+        automixHarmonicAware.value = prefs.getBoolean(KEY_AUTOMIX_HARMONIC_AWARE, true)
+        automixLiveBadge.value = prefs.getBoolean(KEY_AUTOMIX_LIVE_BADGE, true)
+        automixSmartQueueOrder.value = prefs.getBoolean(KEY_AUTOMIX_SMART_QUEUE_ORDER, false)
         skipSilence.value = prefs.getBoolean(KEY_SKIP_SILENCE, false)
         outputPcmMode.value = runCatching {
             OutputPcmMode.valueOf(
@@ -2063,6 +2082,31 @@ object AppSettings {
     fun setAutomixPerformanceMode(value: AutomixPerformanceMode) {
         automixPerformanceMode.value = value
         prefs.edit().putString(KEY_AUTOMIX_PERFORMANCE_MODE, value.name).apply()
+    }
+
+    fun setAutomixStylePreset(value: AutomixStylePreset) {
+        automixStylePreset.value = value
+        prefs.edit().putString(KEY_AUTOMIX_STYLE_PRESET, value.name).apply()
+    }
+
+    fun setAutomixLoudnessMatch(value: Boolean) {
+        automixLoudnessMatch.value = value
+        prefs.edit().putBoolean(KEY_AUTOMIX_LOUDNESS_MATCH, value).apply()
+    }
+
+    fun setAutomixHarmonicAware(value: Boolean) {
+        automixHarmonicAware.value = value
+        prefs.edit().putBoolean(KEY_AUTOMIX_HARMONIC_AWARE, value).apply()
+    }
+
+    fun setAutomixLiveBadge(value: Boolean) {
+        automixLiveBadge.value = value
+        prefs.edit().putBoolean(KEY_AUTOMIX_LIVE_BADGE, value).apply()
+    }
+
+    fun setAutomixSmartQueueOrder(value: Boolean) {
+        automixSmartQueueOrder.value = value
+        prefs.edit().putBoolean(KEY_AUTOMIX_SMART_QUEUE_ORDER, value).apply()
     }
 
     fun setSkipSilence(value: Boolean) {
@@ -3972,6 +4016,11 @@ object AppSettings {
     private const val KEY_AUTOMIX_MINI_ART_TRANSITION = "automix_mini_art_transition"
     private const val KEY_SLEEP_TIMER_FADE_OUT = "sleep_timer_fade_out"
     private const val KEY_AUTOMIX_PERFORMANCE_MODE = "automix_performance_mode"
+    private const val KEY_AUTOMIX_STYLE_PRESET = "automix_style_preset"
+    private const val KEY_AUTOMIX_LOUDNESS_MATCH = "automix_loudness_match"
+    private const val KEY_AUTOMIX_HARMONIC_AWARE = "automix_harmonic_aware"
+    private const val KEY_AUTOMIX_LIVE_BADGE = "automix_live_badge"
+    private const val KEY_AUTOMIX_SMART_QUEUE_ORDER = "automix_smart_queue_order"
     private const val KEY_SKIP_SILENCE = "skip_silence"
     private const val KEY_OUTPUT_PCM_MODE = "output_pcm_mode"
     private const val KEY_BIT_PERFECT_MODE = "bit_perfect_mode"

@@ -871,6 +871,27 @@
     <string name="automix_mode_performance">Производительный</string>
 
     <string name="automix_mode_performance_subtitle">4 потока · самый быстрый анализ · выше нагрев и расход</string>
+    <string name="automix_style">Стиль перехода</string>
+    <string name="automix_style_subtitle">Выберите, как Automix сводит треки</string>
+    <string name="automix_style_footer">Плавное затухание требует меньше всего ресурсов и подходит для слабых устройств.</string>
+    <string name="automix_style_auto">Авто</string>
+    <string name="automix_style_auto_subtitle">Подбирает переход по темпу, ритму и тональности</string>
+    <string name="automix_style_smooth">Плавный</string>
+    <string name="automix_style_smooth_subtitle">Более длинное мягкое сведение с плавной сменой баса</string>
+    <string name="automix_style_rise">Подъём</string>
+    <string name="automix_style_rise_subtitle">Нарастающий фильтр к вступлению следующего трека</string>
+    <string name="automix_style_club_blend">Клубный микс</string>
+    <string name="automix_style_club_blend_subtitle">Точное сведение в бит с чёткой сменой баса</string>
+    <string name="automix_style_fade">Затухание (Меньше ЦП)</string>
+    <string name="automix_style_fade_subtitle">Чистый кроссфейд без изменения темпа</string>
+    <string name="automix_loudness_match">Выравнивание громкости</string>
+    <string name="automix_loudness_match_subtitle">Мягко приглушает более громкий трек во время перехода</string>
+    <string name="automix_harmonic_aware">Гармоническое сведение</string>
+    <string name="automix_harmonic_aware_subtitle">Корректирует наложение при конфликте тональностей</string>
+    <string name="automix_live_badge">Индикатор сведения</string>
+    <string name="automix_live_badge_subtitle">Показывать значок сведения в плеере во время перехода</string>
+    <string name="automix_smart_queue_order">Умный порядок очереди</string>
+    <string name="automix_smart_queue_order_subtitle">Сортировать следующие треки (кроме альбомов) по темпу и тональности</string>
 
 
     <string name="automix_performance">Производительность Automix</string>

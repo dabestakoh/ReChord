@@ -197,6 +197,7 @@ import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DacMemory
 import com.music.bitchord.data.settings.AutomixPerformanceMode
+import com.music.bitchord.data.settings.AutomixStylePreset
 import com.music.bitchord.R
 import com.music.bitchord.data.sources.DeviceCodecs
 import com.music.bitchord.data.settings.AudioQuality
@@ -594,6 +595,30 @@ fun SettingsChoicePage(
                     footer = stringResource(R.string.automix_performance_warning),
                 ) { mode ->
                     AppSettings.setAutomixPerformanceMode(mode)
+                    onChosen()
+                }
+            }
+
+            SettingsChoiceKind.AUTOMIX_STYLE -> {
+                val selected by AppSettings.automixStylePreset.collectAsStateWithLifecycle()
+                ChoiceGroup(
+                    options = AutomixStylePreset.entries,
+                    selected = selected,
+                    label = { it.localizedLabel() },
+                    detail = {
+                        stringResource(
+                            when (it) {
+                                AutomixStylePreset.AUTO -> R.string.automix_style_auto_subtitle
+                                AutomixStylePreset.SMOOTH -> R.string.automix_style_smooth_subtitle
+                                AutomixStylePreset.RISE -> R.string.automix_style_rise_subtitle
+                                AutomixStylePreset.CLUB_BLEND -> R.string.automix_style_club_blend_subtitle
+                                AutomixStylePreset.FADE -> R.string.automix_style_fade_subtitle
+                            },
+                        )
+                    },
+                    footer = stringResource(R.string.automix_style_footer),
+                ) { preset ->
+                    AppSettings.setAutomixStylePreset(preset)
                     onChosen()
                 }
             }

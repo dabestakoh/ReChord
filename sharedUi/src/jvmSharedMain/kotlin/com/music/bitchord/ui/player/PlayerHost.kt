@@ -355,6 +355,7 @@ interface PlayerSettingsSource {
     val automixDetail: StateFlow<String?>
     val smartFadeEnabled: StateFlow<Boolean>
     val autoMixArtwork: StateFlow<AutoMixArtworkPreferences> get() = defaultAutoMixArtwork
+    val automixLiveBadge: StateFlow<Boolean> get() = defaultAutomixLiveBadge
     /** True only while an analysed Automix transition is audibly mixing two tracks. */
     val smartMixInProgress: StateFlow<Boolean>
     /** The Automix blend in flight, for the scrubber's beat glow; null between blends. */
@@ -399,6 +400,7 @@ private val DefaultSpeakerAppearance = MutableStateFlow(SpeakerAppearance())
 private val DefaultPerSongLyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
 private val DefaultLyricsAutoSync = MutableStateFlow<LyricsAutoSyncState>(LyricsAutoSyncState.Idle)
 private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = MutableStateFlow(AutoMixArtworkPreferences())
+private val defaultAutomixLiveBadge: StateFlow<Boolean> = MutableStateFlow(true)
 
 /** The player's name for the installed host's settings, read where AppSettings used to be. */
 internal val PlayerSettings: PlayerSettingsSource

@@ -840,6 +840,27 @@
     <string name="automix_mode_performance">ביצועים</string>
 
     <string name="automix_mode_performance_subtitle">4 תהליכונים · ניתוח מהיר ביותר · שימוש מוגבר בסוללה</string>
+    <string name="automix_style">סגנון מעבר</string>
+    <string name="automix_style_subtitle">בחר כיצד Automix משלב בין שירים</string>
+    <string name="automix_style_footer">עמעום צורך הכי פחות מעבד ומומלץ למכשירים חלשים יותר.</string>
+    <string name="automix_style_auto">אוטומטי</string>
+    <string name="automix_style_auto_subtitle">מתאים כל מעבר לפי קצב, פעימות וסולם מוזיקלי</string>
+    <string name="automix_style_smooth">חלק</string>
+    <string name="automix_style_smooth_subtitle">מעבר ארוך ועדין עם החלפת בס רכה</string>
+    <string name="automix_style_rise">עלייה</string>
+    <string name="automix_style_rise_subtitle">סריקת פילטר עולה אל תוך השיר הבא</string>
+    <string name="automix_style_club_blend">מיקס מועדון</string>
+    <string name="automix_style_club_blend_subtitle">מיקס מסונכרן לקצב עם החלפת בס חדה</string>
+    <string name="automix_style_fade">עמעום (מעבד נמוך)</string>
+    <string name="automix_style_fade_subtitle">עמעום נקי ללא מתיחת זמן</string>
+    <string name="automix_loudness_match">התאמת עוצמה</string>
+    <string name="automix_loudness_match_subtitle">מנמיך בעדינות שירים חזקים יותר במהלך המעבר</string>
+    <string name="automix_harmonic_aware">מיקס הרמוני</string>
+    <string name="automix_harmonic_aware_subtitle">מתאים חפיפות כאשר סולמות מתנגשים</string>
+    <string name="automix_live_badge">חיווי מיקס חי</string>
+    <string name="automix_live_badge_subtitle">הצג תגית Mixing בנגן בזמן מעבר פעיל</string>
+    <string name="automix_smart_queue_order">סידור תור חכם</string>
+    <string name="automix_smart_queue_order_subtitle">מסדר שירים קרובים (שאינם אלבום) לפי קצב וסולם</string>
 
 
     <string name="automix_performance">ביצועי Automix</string>

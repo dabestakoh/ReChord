@@ -23,7 +23,7 @@ internal object AutoMixVisualFeed {
         it.generation == id && (it.mixActive || it.phase == AutoMixVisualPhase.ARMED)
     }
 
-    fun start(id: Long?, audioSeconds: Double) {
+    fun start(id: Long?, audioSeconds: Double, styleLabel: String = "") {
         val previous = pending(id) ?: return
         if (previous.mixActive) return
         mutableState.value = previous.copy(
@@ -31,6 +31,7 @@ internal object AutoMixVisualFeed {
             overlapStartSeconds = 0.0,
             audioSeconds = audioSeconds,
             sampledAtNanos = System.nanoTime(),
+            styleLabel = styleLabel,
         )
     }
 

@@ -810,6 +810,27 @@
     <string name="automix_mode_performance">Performa</string>
 
     <string name="automix_mode_performance_subtitle">4 thread · analisis tercepat · penggunaan baterai lebih tinggi</string>
+    <string name="automix_style">Gaya transisi</string>
+    <string name="automix_style_subtitle">Pilih cara Automix memadukan satu lagu ke lagu berikutnya</string>
+    <string name="automix_style_footer">Fade memakai CPU paling sedikit dan disarankan untuk perangkat spesifikasi rendah.</string>
+    <string name="automix_style_auto">Otomatis</string>
+    <string name="automix_style_auto_subtitle">Menyesuaikan setiap transisi berdasarkan tempo, ketukan, dan nada</string>
+    <string name="automix_style_smooth">Halus</string>
+    <string name="automix_style_smooth_subtitle">Perpaduan lebih panjang dan lembut dengan pergantian bass halus</string>
+    <string name="automix_style_rise">Rise</string>
+    <string name="automix_style_rise_subtitle">Sapuan filter naik menuju lagu berikutnya</string>
+    <string name="automix_style_club_blend">Club Blend</string>
+    <string name="automix_style_club_blend_subtitle">Mix terkunci ketukan dengan pergantian bass tegas</string>
+    <string name="automix_style_fade">Fade (CPU Rendah)</string>
+    <string name="automix_style_fade_subtitle">Fade bersih tanpa time-stretching</string>
+    <string name="automix_loudness_match">Penyesuaian kenyaringan</string>
+    <string name="automix_loudness_match_subtitle">Menurunkan trek lebih keras secara halus saat transisi</string>
+    <string name="automix_harmonic_aware">Mixing harmonis</string>
+    <string name="automix_harmonic_aware_subtitle">Menyesuaikan tumpang tindih saat kunci nada bertabrakan</string>
+    <string name="automix_live_badge">Indikator Mixing langsung</string>
+    <string name="automix_live_badge_subtitle">Tampilkan lencana Mixing di pemutar saat transisi berlangsung</string>
+    <string name="automix_smart_queue_order">Urutan antrean pintar</string>
+    <string name="automix_smart_queue_order_subtitle">Urutkan lagu berikutnya (non-album) berdasarkan tempo dan nada</string>
 
 
     <string name="automix_performance">Performa Automix</string>

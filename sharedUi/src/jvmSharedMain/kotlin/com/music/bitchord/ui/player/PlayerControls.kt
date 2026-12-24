@@ -521,6 +521,75 @@ internal fun BestPartPill(
     modifier: Modifier = Modifier,
     overlayOpen: () -> Boolean = { false },
 ) {
+    val mixing by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
+    val liveBadgeEnabled by PlayerSettings.automixLiveBadge.collectAsStateWithLifecycle()
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val autoMixHold = rememberAutoMixFrostHold()
+    AnimatedVisibility(
+        visible = mixing && liveBadgeEnabled,
+        enter = expandVertically(tween(BEST_PART_FADE_MS)) + fadeIn(tween(BEST_PART_FADE_MS)),
+        exit = fadeOut(tween(BEST_PART_FADE_MS)) + shrinkVertically(tween(BEST_PART_FADE_MS)),
+        modifier = modifier,
+    ) {
+        val shape = CircleShape
+        val baseLabel = stringResource(Res.string.mixing)
+        val visualFeed = PlayerPlatform.host.autoMixVisualState
+        val styleSuffix = remember(mixing, visualFeed) { visualFeed?.value?.styleLabel.orEmpty() }
+        val badgeText = if (styleSuffix.isNotBlank()) "$baseLabel · $styleSuffix" else baseLabel
+        val chrome = LocalPlayerChrome.current
+        val pulseAlpha = if (reduceAnimation) {
+            1f
+        } else {
+            val pulse = rememberInfiniteTransition(label = "automixBadgePulse")
+            pulse.animateFloat(
+                initialValue = 0.72f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "automixBadgeAlpha",
+            ).value
+        }
+        Box(
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .clip(shape)
+                .glassFrost(hazeState, flat = reduceDynamicBlur || overlayOpen() || autoMixHold())
+                .semantics { contentDescription = badgeText },
+        ) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .vibrantChrome(chrome)
+                    .background(discFill(chrome)),
+            )
+            Box(Modifier.matchParentSize().glassRim(shape))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .padding(start = 12.dp, end = 15.dp, top = 7.dp, bottom = 7.dp)
+                    .alpha(pulseAlpha),
+            ) {
+                Icon(
+                    imageVector = BitChordIcons.Infinity,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.W700,
+                    color = Color.White,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+
     val enabled by PlayerSettings.showBestPart.collectAsStateWithLifecycle()
     if (!enabled) return
     val start by produceState<Long?>(null, song.videoId) {
@@ -536,10 +605,7 @@ internal fun BestPartPill(
     }
     LaunchedEffect(reaching) { if (reaching) heard = true }
 
-    val mixing by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
-    val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val autoMixHold = rememberAutoMixFrostHold()
     AnimatedVisibility(
         visible = at != null && ahead && !heard && !mixing,
         enter = expandVertically(tween(BEST_PART_FADE_MS)) +

@@ -835,6 +835,27 @@
     <string name="automix_mode_performance">Leistung</string>
 
     <string name="automix_mode_performance_subtitle">4 Threads · schnellste Analyse · höherer Akkuverbrauch</string>
+    <string name="automix_style">Übergangsstil</string>
+    <string name="automix_style_subtitle">Wähle, wie Automix Songs ineinander überblendet</string>
+    <string name="automix_style_footer">Fade benötigt am wenigsten CPU und wird für ältere Geräte empfohlen.</string>
+    <string name="automix_style_auto">Automatisch</string>
+    <string name="automix_style_auto_subtitle">Passt jeden Übergang an Tempo, Takt und Tonart an</string>
+    <string name="automix_style_smooth">Sanft</string>
+    <string name="automix_style_smooth_subtitle">Längerer, weicher Übergang mit sanftem Basswechsel</string>
+    <string name="automix_style_rise">Rise</string>
+    <string name="automix_style_rise_subtitle">Ansteigender Filter-Sweep in den nächsten Song</string>
+    <string name="automix_style_club_blend">Club-Mix</string>
+    <string name="automix_style_club_blend_subtitle">Präziser Beatmatch-Mix mit klarem Basswechsel</string>
+    <string name="automix_style_fade">Fade (Wenig CPU)</string>
+    <string name="automix_style_fade_subtitle">Sauberes Überblenden ohne Time-Stretching</string>
+    <string name="automix_loudness_match">Lautstärke-Angleichung</string>
+    <string name="automix_loudness_match_subtitle">Senkt lautere Titel im Übergang sanft ab</string>
+    <string name="automix_harmonic_aware">Harmonisches Mixing</string>
+    <string name="automix_harmonic_aware_subtitle">Passt Übergänge an, wenn Tonarten nicht harmonieren</string>
+    <string name="automix_live_badge">Live-Mixing-Anzeige</string>
+    <string name="automix_live_badge_subtitle">Zeigt ein Mixing-Badge im Player während eines Übergangs</string>
+    <string name="automix_smart_queue_order">Intelligente Warteschlange</string>
+    <string name="automix_smart_queue_order_subtitle">Sortiert kommende Titel (außer Alben) nach Tempo und Tonart</string>
 
 
     <string name="automix_performance">Automix-Leistung</string>

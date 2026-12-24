@@ -11,6 +11,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.AutomixPerformanceMode
+import com.music.bitchord.data.settings.AutomixStylePreset
 import com.music.bitchord.data.settings.MixBlend
 import com.music.bitchord.data.settings.MixDeck
 import com.music.bitchord.data.settings.MixTransitionView
@@ -24,6 +26,7 @@ import com.music.bitchord.playback.loopmix.LoopMixPort
 import com.music.bitchord.playback.loopmix.LoopMixRenderer
 import com.music.bitchord.playback.loopmix.LoopMixSession
 import com.music.bitchord.playback.loopmix.LoopRegion
+import com.music.bitchord.playback.smart.AutomixOptions
 import com.music.bitchord.playback.smart.CrossfadeMode
 import com.music.bitchord.playback.smart.LoopMix
 import com.music.bitchord.playback.smart.FILTER_ECHO_AT
@@ -48,6 +51,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.roundToInt
@@ -421,6 +425,11 @@ class CrossfadeController(
         lockPhase: Boolean = false,
         /** The plan's echo time; 0 for no echo out. */
         echoSeconds: Double = 0.0,
+        /** Attenuation-only loudness leveling in dB (`[-6.0, 0.0]`) for outgoing/incoming decks. */
+        val outgoingGainDb: Double = 0.0,
+        val incomingGainDb: Double = 0.0,
+        /** User-selected preset that shaped this transition. */
+        val stylePreset: AutomixStylePreset = AutomixStylePreset.AUTO,
     ) {
         private val grid = if (advanced && beats >= 2.0) beats else 0.0
         val clash = vocalOverlap.coerceIn(0.0, 1.0)
@@ -1190,6 +1199,11 @@ class CrossfadeController(
         // The DJ planner is Automix now; there is no separate mode switch.
         val advanced = true
 
+        val options = AutomixOptions(
+            preset = AppSettings.automixStylePreset.value,
+            loudnessMatchEnabled = AppSettings.automixLoudnessMatch.value,
+            harmonicAwareEnabled = AppSettings.automixHarmonicAware.value,
+        )
         val plan = planTransition(
             analysis = currentAnalysis,
             nextAnalysis = nextAnalysis,
@@ -1200,6 +1214,7 @@ class CrossfadeController(
             fadeSeconds = fallbackSeconds,
             mode = CrossfadeMode.SMART,
             advanced = advanced,
+            options = options,
         )
         // One line per distinct verdict rather than one per 250ms tick, so the
         // log says what the planner decided for this pair without burying it.
@@ -1223,9 +1238,16 @@ class CrossfadeController(
         publishMixPreview(currentItem, nextItem, duration, nextDuration, currentAnalysis, nextAnalysis, analysisState, plan, advanced)
 
         // The loop mix first: a pair it can do never reaches the blend below.
-        val loop = loopPlanFor(
-            player, currentItem, nextItem, currentAnalysis, nextAnalysis, duration, nextDuration, analysisState,
-        )
+        val allowLoopMix = options.preset.allowsLoopMix &&
+            !(AppSettings.automixPerformanceMode.value == AutomixPerformanceMode.EFFICIENT &&
+                currentAnalysis.beatConfidence < 0.7 && nextAnalysis.beatConfidence < 0.7)
+        val loop = if (allowLoopMix) {
+            loopPlanFor(
+                player, currentItem, nextItem, currentAnalysis, nextAnalysis, duration, nextDuration, analysisState,
+            )
+        } else {
+            null
+        }
         if (loop != null && nextStreamReady(nextItem)) {
             val loopStartMs = (loop.out.loopStart * 1000).roundToLong()
             AppSettings.smartTransitionWindow.value = TransitionWindow(
@@ -1360,7 +1382,23 @@ class CrossfadeController(
         beats = if (plan.beatSeconds > 0) plan.fadeSeconds / plan.beatSeconds else 0.0,
         lockPhase = plan.phaseLock,
         echoSeconds = plan.echoSeconds,
+        outgoingGainDb = plan.outgoingGainDb,
+        incomingGainDb = plan.incomingGainDb,
+        stylePreset = plan.stylePreset,
     )
+
+    private fun styleBadgeLabel(r: Render): String = when (r.stylePreset) {
+        AutomixStylePreset.SMOOTH -> "Smooth"
+        AutomixStylePreset.RISE -> "Rise"
+        AutomixStylePreset.CLUB_BLEND -> "Club Blend"
+        AutomixStylePreset.FADE -> "Fade"
+        AutomixStylePreset.AUTO -> when (r.style) {
+            TransitionStyle.DJ_BLEND -> "Beatmatch"
+            TransitionStyle.DJ_FILTER -> "Filter"
+            TransitionStyle.EQUAL_POWER -> "Smooth"
+            TransitionStyle.GAPLESS -> ""
+        }
+    }
 
     /**
      * Queues the playing track and the one queued after it for analysis.
@@ -1809,7 +1847,7 @@ class CrossfadeController(
         // would run straight over the marker for the transition now under way.
         AppSettings.smartTransitionWindow.value = null
         phase = Phase.FADING
-        AutoMixVisualFeed.start(visualGeneration, audioSeconds = 0.0)
+        AutoMixVisualFeed.start(visualGeneration, audioSeconds = 0.0, styleLabel = styleBadgeLabel(render))
     }
 
     /**
@@ -2017,8 +2055,28 @@ class CrossfadeController(
 
         val rise = mixRise(progress)
         val fall = mixFall(progress)
-        player.volume = rise
-        out.volume = if (ranOn(out)) 0f else fall
+        // Attenuation-only RMS loudness leveling: only active when per-track normalization
+        // (`loudnessGain`) is neutral on both tracks, gliding smoothly back to 1.0 by blend end
+        // so the incoming track never clips or jumps when the blend finishes.
+        val outId = out.currentMediaItem?.mediaId
+        val inId = player.currentMediaItem?.mediaId
+        val trackNormActive = (outId != null && abs(loudnessGain(outId) - 1f) > 0.01f) ||
+            (inId != null && abs(loudnessGain(inId) - 1f) > 0.01f)
+        val outLevelScale = if (!trackNormActive && render.outgoingGainDb < -0.05) {
+            10.0.pow(render.outgoingGainDb / 20.0).toFloat().coerceIn(0.5f, 1f)
+        } else {
+            1f
+        }
+        val inLevelScale = if (!trackNormActive && render.incomingGainDb < -0.05) {
+            val base = 10.0.pow(render.incomingGainDb / 20.0).toFloat().coerceIn(0.5f, 1f)
+            // Release attenuation smoothly over the second half of the blend so exit volume is 1.0f.
+            val release = ((progress - 0.5f) * 2f).coerceIn(0f, 1f)
+            base + (1f - base) * release
+        } else {
+            1f
+        }
+        player.volume = (rise * inLevelScale).coerceIn(0f, 1f)
+        out.volume = if (ranOn(out)) 0f else (fall * outLevelScale).coerceIn(0f, 1f)
         onBlendHeadroom(
             headroomFor(mixRise(outgoingAt), outgoingLevel(elapsed / wallSpan + tracks.outgoingLeadMs() / span.toFloat(), wallSpan)),
         )
@@ -2881,7 +2939,7 @@ class CrossfadeController(
             startLoopAlignment(session)
         }
         val visualEnd = session.clock.releaseAt
-        if (m >= 0.0) AutoMixVisualFeed.start(visualGeneration, m.coerceAtMost(visualEnd))
+        if (m >= 0.0) AutoMixVisualFeed.start(visualGeneration, m.coerceAtMost(visualEnd), styleLabel = "Beatmatch")
         if (!handedOff && m >= session.clock.handoffAt) {
             handOff(out, into, m, visualEnd)
         }

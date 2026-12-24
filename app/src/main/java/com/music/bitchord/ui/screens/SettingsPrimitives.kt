@@ -190,6 +190,7 @@ import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DacMemory
 import com.music.bitchord.data.settings.AutomixPerformanceMode
+import com.music.bitchord.data.settings.AutomixStylePreset
 import com.music.bitchord.R
 import com.music.bitchord.data.sources.DeviceCodecs
 import com.music.bitchord.data.settings.AudioQuality
@@ -223,6 +224,7 @@ internal class SettingsPrefs(
     val playbackFadeMs: Int,
     val smartFade: Boolean,
     val automixPerformance: AutomixPerformanceMode,
+    val automixStyle: AutomixStylePreset,
     val skipSilence: Boolean,
     val sleepTimerFadeOut: Boolean,
     val dolbyAtmos: Boolean,
@@ -329,6 +331,7 @@ internal fun rememberSettingsPrefs(): SettingsPrefs {
     val playbackFadeMs by AppSettings.playbackFadeMs.collectAsStateWithLifecycle()
     val smartFade by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
     val automixPerformance by AppSettings.automixPerformanceMode.collectAsStateWithLifecycle()
+    val automixStyle by AppSettings.automixStylePreset.collectAsStateWithLifecycle()
     val skipSilence by AppSettings.skipSilence.collectAsStateWithLifecycle()
     val sleepTimerFadeOut by AppSettings.sleepTimerFadeOut.collectAsStateWithLifecycle()
     val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()
@@ -425,6 +428,7 @@ internal fun rememberSettingsPrefs(): SettingsPrefs {
         playbackFadeMs = playbackFadeMs,
         smartFade = smartFade,
         automixPerformance = automixPerformance,
+        automixStyle = automixStyle,
         skipSilence = skipSilence,
         sleepTimerFadeOut = sleepTimerFadeOut,
         dolbyAtmos = dolbyAtmos,
@@ -596,6 +600,17 @@ internal fun AutomixPerformanceMode.localizedLabel(): String = stringResource(
         AutomixPerformanceMode.EFFICIENT -> R.string.automix_mode_efficient
         AutomixPerformanceMode.BALANCED -> R.string.automix_mode_balanced
         AutomixPerformanceMode.PERFORMANCE -> R.string.automix_mode_performance
+    },
+)
+
+@Composable
+internal fun AutomixStylePreset.localizedLabel(): String = stringResource(
+    when (this) {
+        AutomixStylePreset.AUTO -> R.string.automix_style_auto
+        AutomixStylePreset.SMOOTH -> R.string.automix_style_smooth
+        AutomixStylePreset.RISE -> R.string.automix_style_rise
+        AutomixStylePreset.CLUB_BLEND -> R.string.automix_style_club_blend
+        AutomixStylePreset.FADE -> R.string.automix_style_fade
     },
 )
 
@@ -1350,6 +1365,7 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     DOWNLOAD_TEMPLATE(R.string.download_template_title),
     DOWNLOAD_PLAYLIST_TEMPLATE(R.string.download_playlist_template_title),
     AUTOMIX_PERFORMANCE(R.string.automix_performance),
+    AUTOMIX_STYLE(R.string.automix_style),
     BIT_PERFECT(R.string.bit_perfect_output),
     FONT(R.string.font),
     HOME(R.string.home),
