@@ -17,6 +17,7 @@ import android.media.AudioTrack
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
+import com.music.bitchord.playback.AudioRouting
 import java.nio.ByteBuffer
 
 /** How a Direct PCM track is steered to its device. */
@@ -93,7 +94,12 @@ internal class DirectAudioTrackTransport private constructor(
                 DirectRouting.PINNED -> routed.id == device.id
                 DirectRouting.USB -> routed.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
                     routed.type == AudioDeviceInfo.TYPE_USB_HEADSET
-                DirectRouting.REQUESTED, DirectRouting.SYSTEM -> ExclusiveTransport.isWiredHiResDevice(routed)
+                DirectRouting.REQUESTED, DirectRouting.SYSTEM ->
+                    if (AudioRouting.isExplicitWiredType(device.type)) {
+                        AudioRouting.isExplicitWiredType(routed.type)
+                    } else {
+                        routed.id == device.id || AudioRouting.isBuiltInDapCandidate(routed.type)
+                    }
             }
         },
         progressTimeoutMs = progressTimeoutMs,
@@ -223,7 +229,10 @@ internal class DirectAudioTrackTransport private constructor(
                     )
                     throw BitPerfectTransportException(
                         BitPerfectOutput.DIRECT_ROUTED_TO_MIXER,
-                        kind = mixerDowngradeFailureKind(preferredAccepted),
+                        kind = mixerDowngradeFailureKind(
+                            preferredAccepted = preferredAccepted,
+                            usb = routing == DirectRouting.USB || routing == DirectRouting.PINNED,
+                        ),
                     )
                 }
                 built.setVolume(1f)
@@ -241,7 +250,7 @@ internal class DirectAudioTrackTransport private constructor(
                 )
                 Log.i(
                     TAG,
-                    "Opened Direct Hi-Res PCM on ${device.productName}: ${rate}Hz/" +
+                    "Opened Direct PCM on ${device.productName}: ${rate}Hz/" +
                         if (isFloat) "32-bit float (24-bit)" else "$bits-bit",
                 )
                 track = null
@@ -272,12 +281,15 @@ internal class DirectAudioTrackTransport private constructor(
             if (cachedWiredDepth) FailureKind.IO else FailureKind.FORMAT_REJECTED
 
         /**
-         * If `setPreferredDevice` was refused under `DirectRouting.REQUESTED`, the granted
-         * performance mode belongs to the competing route rather than the requested wired jack,
-         * so the rejection must stay transient (`IO`) instead of permanently blacklisting the jack.
+         * If `setPreferredDevice` was refused under `DirectRouting.REQUESTED`, or if the
+         * track was opened on USB (where route handoff / attach settle can momentarily route
+         * an unpinned or newly attached track to a mixer thread), keep the rejection transient
+         * (`IO`) instead of permanently blacklisting the DAC.
          */
-        internal fun mixerDowngradeFailureKind(preferredAccepted: Boolean): FailureKind =
-            if (preferredAccepted) FailureKind.FORMAT_REJECTED else FailureKind.IO
+        internal fun mixerDowngradeFailureKind(
+            preferredAccepted: Boolean,
+            usb: Boolean = false,
+        ): FailureKind = if (preferredAccepted && !usb) FailureKind.FORMAT_REJECTED else FailureKind.IO
 
         /**
          * Resolves the `(encoding, format)` pair to open for Direct PCM.
@@ -307,6 +319,10 @@ internal class DirectAudioTrackTransport private constructor(
          * threshold so Android does not auto-inject `FLAG_DEEP_BUFFER` (which steers linear PCM
          * onto the `deep_buffer` mixer instead of `direct_pcm`), while still respecting [minimumBytes]
          * and frame alignment.
+         *
+         * When a DAP HAL's own minimum already exceeds 100 ms (e.g. HiBy R4 `direct_pcm` at
+         * 200-284 ms), staying at `1x minAligned` gives no deep-buffer benefit and starves
+         * DMA double-buffering, so this branch uses `maxOf(2x minAligned, 500 ms)` instead.
          */
         internal fun directBufferBytes(rate: Int, frameBytes: Int, minimumBytes: Int): Int {
             val frame = frameBytes.toLong().coerceAtLeast(1L)
@@ -317,12 +333,16 @@ internal class DirectAudioTrackTransport private constructor(
             return if (minAligned <= maxBelowDeepBuffer) {
                 minOf(maxOf(minAligned * 2L, targetBytes), maxBelowDeepBuffer).toInt()
             } else {
-                minAligned.toInt()
+                val comfortableBytes = ((rate.toLong() * LARGE_MIN_BUFFER_TARGET_MS / 1_000L) * frame)
+                val doubled = maxOf(minAligned * 2L, comfortableBytes)
+                val maxAligned = (Int.MAX_VALUE.toLong() / frame) * frame
+                minOf(doubled, maxAligned).toInt()
             }
         }
 
         private const val DEEP_BUFFER_THRESHOLD_MS = 100L
         private const val DIRECT_BUFFER_TARGET_MS = 90L
+        private const val LARGE_MIN_BUFFER_TARGET_MS = 500L
 
         /**
          * `AudioTrack.getPerformanceMode()` reads the granted native output flags (`mFlags = output.flags`
@@ -378,10 +398,12 @@ internal class DirectAudioTrackTransport private constructor(
         private fun isDirectSupported(format: AudioFormat): Boolean =
             runCatching { queryDirectSupport(format) }.getOrDefault(false)
 
+        internal fun isDirectSupportFlagGranted(supportFlags: Int): Boolean =
+            (supportFlags and AudioManager.DIRECT_PLAYBACK_BITSTREAM_SUPPORTED) != 0
+
         private fun queryDirectSupport(format: AudioFormat): Boolean =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                AudioManager.getDirectPlaybackSupport(format, ATTRIBUTES) !=
-                    AudioManager.DIRECT_PLAYBACK_NOT_SUPPORTED
+                isDirectSupportFlagGranted(AudioManager.getDirectPlaybackSupport(format, ATTRIBUTES))
             } else {
                 @Suppress("DEPRECATION")
                 AudioTrack.isDirectPlaybackSupported(format, ATTRIBUTES)

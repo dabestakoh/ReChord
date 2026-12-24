@@ -796,6 +796,7 @@ internal fun VolumeRow(
             onValueChangeFinished = onValueChangeFinished,
             idleHeight = 6.dp,
             activeHeight = 10.dp,
+            dragOnly = true,
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(10.dp))
@@ -2298,7 +2299,9 @@ private fun ShimmerText(
 @Composable
 private fun NerdStats.Snapshot.describe(): String? {
     val parts = buildList {
-        codecLabel(mimeType)?.let(::add)
+        val label = codecLabel(mimeType)?.let { if (isMqa) "$it (MQA)" else it }
+            ?: if (isMqa) "MQA" else null
+        label?.let(::add)
         bitDepth?.let { add(stringResource(Res.string.bit_depth, it)) }
         sampleRateHz?.let { add(NerdStats.megahertzLabel(it) ?: "%.1f kHz".format(Locale.ROOT, it / 1000f)) }
         bitrateKbps?.let { add("$it kbps") }

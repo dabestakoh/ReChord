@@ -306,6 +306,7 @@ interface PlayerSettingsSource {
     val audioQualityWifi: StateFlow<AudioQuality>
     val canvasOverCellular: StateFlow<Boolean>
     val fullBleedArtwork: StateFlow<Boolean>
+    val nativeAspectArtwork: StateFlow<Boolean> get() = DefaultFalse
     val showTotalDuration: StateFlow<Boolean> get() = DefaultFalse
     val hideSongStatus: StateFlow<Boolean>
     /** Hides the lyrics preview strip on the main and mini player screens. */

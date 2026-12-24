@@ -27,6 +27,7 @@ import dev.usbdac.StartupVolume
 import dev.usbdac.StreamEncoding
 import dev.usbdac.SyncType
 import dev.usbdac.UacVersion
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -74,7 +75,7 @@ class UsbdacSessionHostTest {
         assertEquals(30, config.busQueueMs)
         assertEquals(15, config.transfersInFlight)
         assertEquals(2_000, config.transferPeriodUs)
-        assertFalse(config.captureFeedbackTrace)
+        assertTrue(config.captureFeedbackTrace)
         assertFalse(config.adaptiveQueue)
     }
 
@@ -116,17 +117,67 @@ class UsbdacSessionHostTest {
     }
 
     @Test
-    fun silentKeepAliveTriggersProactivelyOnAndroid14PlusAndRespectsStopGrace() {
+    fun silentKeepAliveTriggersProactivelyAcrossAllAndroidVersionsAndRespectsStopGrace() {
+        assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 26, manufacturer = "LG"))
+        assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 29, manufacturer = "Sony"))
+        assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 33, manufacturer = "Google"))
         assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 34, manufacturer = "Google"))
         assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 37, manufacturer = "Samsung"))
-        assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 33, manufacturer = "vivo"))
-        assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 33, manufacturer = "iQOO"))
-        assertFalse(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 33, manufacturer = "Google"))
+        assertFalse(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 25, manufacturer = "Google"))
+        assertTrue(UsbdacSilentKeepAlive.KEEP_ALIVE_GAIN > 0f && UsbdacSilentKeepAlive.KEEP_ALIVE_GAIN < 0.001f)
 
         assertTrue(UsbdacSilentKeepAlive.isActiveOrRecentlyStopped(active = true, lastStoppedAtMs = 0L, nowMs = 1_000L))
         assertFalse(UsbdacSilentKeepAlive.isActiveOrRecentlyStopped(active = false, lastStoppedAtMs = 0L, nowMs = 1_000L))
         assertTrue(UsbdacSilentKeepAlive.isActiveOrRecentlyStopped(active = false, lastStoppedAtMs = 1_000L, nowMs = 1_499L))
         assertFalse(UsbdacSilentKeepAlive.isActiveOrRecentlyStopped(active = false, lastStoppedAtMs = 1_000L, nowMs = 1_500L))
+    }
+
+    @Test
+    fun wakeLockGenerationAndRefreshRulesHoldAcrossRetunesWithoutLeaking() {
+        assertTrue(UsbdacWakeLock.isGenerationAllowed(ownerGeneration = 0L, requestGeneration = 1L))
+        assertTrue(UsbdacWakeLock.isGenerationAllowed(ownerGeneration = 5L, requestGeneration = 5L))
+        assertTrue(UsbdacWakeLock.isGenerationAllowed(ownerGeneration = 5L, requestGeneration = 6L))
+        assertFalse(UsbdacWakeLock.isGenerationAllowed(ownerGeneration = 6L, requestGeneration = 5L))
+
+        assertFalse(UsbdacWakeLock.shouldRefresh(held = false, lastAcquiredAtMs = 1_000L, nowMs = 400_000L))
+        assertFalse(
+            UsbdacWakeLock.shouldRefresh(
+                held = true,
+                lastAcquiredAtMs = 1_000L,
+                nowMs = 1_000L + UsbdacWakeLock.REFRESH_INTERVAL_MS - 1L,
+            ),
+        )
+        assertTrue(
+            UsbdacWakeLock.shouldRefresh(
+                held = true,
+                lastAcquiredAtMs = 1_000L,
+                nowMs = 1_000L + UsbdacWakeLock.REFRESH_INTERVAL_MS,
+            ),
+        )
+        assertTrue(UsbdacWakeLock.WAKE_LOCK_TIMEOUT_MS > UsbdacWakeLock.REFRESH_INTERVAL_MS)
+    }
+
+    @Test
+    fun hintSessionDiscoversNativeWorkerTidsAndDeduplicatesSessionTids() {
+        val discovered = UsbdacHintSession.discoverNativeWorkerTids(
+            before = setOf(10, 11),
+            after = setOf(10, 11, 12, 13, 14, 15, 16),
+            currentTid = 12,
+            commLookup = { tid ->
+                when (tid) {
+                    13 -> "Binder:1234_2"
+                    14 -> "usbdac-iso"
+                    15 -> "ReChord-usb-kee"
+                    16 -> "pool-3-thread-1"
+                    else -> null
+                }
+            },
+        )
+        assertArrayEquals(intArrayOf(14), discovered)
+        assertArrayEquals(
+            intArrayOf(100, 14, 18),
+            UsbdacHintSession.collectSessionTids(feederTid = 100, extraTids = intArrayOf(0, -1, 100, 14, 14, 18)),
+        )
     }
 
     @Test
@@ -143,6 +194,24 @@ class UsbdacSessionHostTest {
             2_500_000L,
             UsbdacHintSession.computeReportWorkNs(faultGrew = false, lastTurnaroundUs = 2_500L),
         )
+    }
+
+    @Test
+    fun hintSessionIsolatesApi31TypesFromOuterClass() {
+        val directHintFields = UsbdacHintSession::class.java.declaredFields.filter {
+            it.type.name.contains("PerformanceHintManager")
+        }
+        assertTrue("UsbdacHintSession must isolate API 31 types inside Api31Delegate", directHintFields.isEmpty())
+        UsbdacHintSession.start(generation = 1L, feederTid = 1234)
+        UsbdacHintSession.pulse(
+            generation = 1L,
+            nowNs = 1_000_000_000L,
+            lastTurnaroundUs = 1_500L,
+            underruns = 0L,
+            lostFrames = 0L,
+            workerGapOver50ms = 0L,
+        )
+        UsbdacHintSession.stop(generation = 1L)
     }
 
     @Test
@@ -298,13 +367,18 @@ class UsbdacSessionHostTest {
     }
 
     @Test
-    fun underrunDiagnosticsTriggersAtThreeThenEveryFive() {
+    fun underrunDiagnosticsUsesSteppedBackoffToPreventLogFlooding() {
         assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(0, 0))
         assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(2, 0))
         assertTrue(UsbdacDirectTransport.shouldReportUsbUnderruns(3, 0))
-        assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(4, 3))
-        assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(7, 3))
-        assertTrue(UsbdacDirectTransport.shouldReportUsbUnderruns(8, 3))
+        assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(22, 3))
+        assertTrue(UsbdacDirectTransport.shouldReportUsbUnderruns(23, 3))
+        assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(122, 23))
+        assertTrue(UsbdacDirectTransport.shouldReportUsbUnderruns(123, 23))
+        assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(722, 223))
+        assertTrue(UsbdacDirectTransport.shouldReportUsbUnderruns(723, 223))
+        assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(3_222, 1_223))
+        assertTrue(UsbdacDirectTransport.shouldReportUsbUnderruns(3_223, 1_223))
     }
 
     @Test
@@ -366,10 +440,9 @@ class UsbdacSessionHostTest {
     }
 
     @Test
-    fun desiredNativeLogLevelUsesDebugForDebugBuildOrTraceCaptureAndWarnOtherwise() {
-        assertEquals(UsbdacSessionHost.LOG_LEVEL_DEBUG, UsbdacSessionHost.desiredNativeLogLevel(isDebugBuild = true, captureEnabled = false))
-        assertEquals(UsbdacSessionHost.LOG_LEVEL_DEBUG, UsbdacSessionHost.desiredNativeLogLevel(isDebugBuild = false, captureEnabled = true))
-        assertEquals(UsbdacSessionHost.LOG_LEVEL_WARN, UsbdacSessionHost.desiredNativeLogLevel(isDebugBuild = false, captureEnabled = false))
+    fun desiredNativeLogLevelUsesDebugOnlyForDebugBuildAndWarnForRelease() {
+        assertEquals(UsbdacSessionHost.LOG_LEVEL_DEBUG, UsbdacSessionHost.desiredNativeLogLevel(isDebugBuild = true))
+        assertEquals(UsbdacSessionHost.LOG_LEVEL_WARN, UsbdacSessionHost.desiredNativeLogLevel(isDebugBuild = false))
     }
 
     @Test
@@ -448,5 +521,135 @@ class UsbdacSessionHostTest {
             ),
         )
         assertTrue(withoutHint.deductions.any { it.label == "DSD converted to PCM" })
+    }
+
+    @Test
+    fun autoDsdOnlyAutoSelectsDopWhenExplicitDopAltIsAdvertised() {
+        val dopAlt = AltSetting(
+            interfaceNumber = 1,
+            altSetting = 3,
+            endpointAddress = 0x01,
+            format = AltFormat.DOP,
+            channels = 2,
+            subslotBytes = 4,
+            validBits = 24,
+            rateRanges = emptyList(),
+            sampleRates = listOf(176_400, 352_800),
+            syncType = SyncType.ASYNCHRONOUS,
+            feedbackEndpoint = 0x81,
+            maxPacketBytes = 776,
+            serviceIntervalUs = 125,
+            uacVersion = UacVersion.V2,
+            pacing = Pacing.Adaptive,
+        )
+        // Explicit AltFormat.DOP -> AUTO safely picks DoP when Native DSD is absent.
+        val explicitDopCaps = caps(
+            nativeDsdRates = emptyList(),
+            supportsDop = true,
+            dopMaxRate = 5_644_800,
+            altSettings = listOf(dopAlt),
+        )
+        assertEquals(
+            DsdTransportMode.DOP,
+            UsbdacSessionHost.resolveDsdMode(explicitDopCaps, 2_822_400, 2, UsbDsdMode.AUTO),
+        )
+        // Native DSD64 only + generic PCM supportsDop (no AltFormat.DOP) -> DSD128 stays NONE in AUTO (never static).
+        val nativeOnlyCaps = caps(
+            nativeDsdRates = listOf(2_822_400),
+            supportsDop = true,
+            dopMaxRate = 5_644_800,
+            altSettings = emptyList(),
+        )
+        assertEquals(
+            DsdTransportMode.NONE,
+            UsbdacSessionHost.resolveDsdMode(nativeOnlyCaps, 5_644_800, 2, UsbDsdMode.AUTO),
+        )
+        assertEquals(
+            DsdTransportMode.DOP,
+            UsbdacSessionHost.resolveDsdMode(nativeOnlyCaps, 5_644_800, 2, UsbDsdMode.DOP),
+        )
+    }
+
+    @Test
+    fun persistedDsdCapabilitiesTagsCompatModeAndDefaultsLegacyEntriesToStandard() {
+        val legacy = PersistedDsdCapabilities.decode("ch=2;native=2822400;dop=5644800")!!
+        assertEquals(UsbCompatibilityMode.STANDARD, legacy.compatibilityMode)
+        assertFalse(legacy.explicitDop)
+
+        val extended = PersistedDsdCapabilities(
+            channels = setOf(2),
+            nativeDsdBitRates = setOf(2_822_400, 5_644_800),
+            dopMaxDsdBitRate = 5_644_800,
+            compatibilityMode = UsbCompatibilityMode.EXTENDED,
+            explicitDop = true,
+        )
+        val roundTrip = PersistedDsdCapabilities.decode(extended.encode())!!
+        assertEquals(extended, roundTrip)
+    }
+
+    @Test
+    fun supportsExactPcmStateMarksDynamicUac2AndUntriedUac3AsUncertain() {
+        val dynamicAlt = AltSetting(
+            interfaceNumber = 1,
+            altSetting = 1,
+            endpointAddress = 0x01,
+            format = AltFormat.PCM,
+            channels = 2,
+            subslotBytes = 4,
+            validBits = 24,
+            rateRanges = emptyList(),
+            sampleRates = emptyList(),
+            syncType = SyncType.ASYNCHRONOUS,
+            feedbackEndpoint = 0x81,
+            maxPacketBytes = 776,
+            serviceIntervalUs = 125,
+            uacVersion = UacVersion.V2,
+            pacing = Pacing.Adaptive,
+        )
+        assertEquals(
+            ExactPcmSupport.UNCERTAIN,
+            UsbdacSessionHost.supportsExactPcmState(
+                caps(altSettings = listOf(dynamicAlt)),
+                rate = 44_100,
+                channels = 2,
+                sourceBits = 24,
+            ),
+        )
+        val uac3Fixed48 = caps(altSettings = emptyList()).copy(uacVersion = UacVersion.V3, supportsPcm = false)
+        assertEquals(
+            ExactPcmSupport.UNCERTAIN,
+            UsbdacSessionHost.supportsExactPcmState(
+                uac3Fixed48,
+                rate = 96_000,
+                channels = 2,
+                sourceBits = 24,
+                allowUac3LegacyFallback = true,
+            ),
+        )
+        assertEquals(
+            ExactPcmSupport.UNSUPPORTED,
+            UsbdacSessionHost.supportsExactPcmState(
+                uac3Fixed48,
+                rate = 96_000,
+                channels = 2,
+                sourceBits = 24,
+                allowUac3LegacyFallback = false,
+            ),
+        )
+    }
+
+    @Test
+    fun exclusiveUnavailableMapsToTransientRetrySameAndFailureKindMatchesStreamMapper() {
+        val mapped = UsbdacSessionHost.mapException(
+            DacException(DacErrorCode.EXCLUSIVE_UNAVAILABLE, "in use"),
+            claimed = false,
+        )
+        assertEquals(FailureKind.IO, mapped.kind)
+        assertEquals(UsbdacDirectTransport.CLOSING_MESSAGE, mapped.message)
+        assertTrue(mapped.retrySame)
+        assertEquals(
+            UsbdacSessionHost.failureKindFor(DacErrorCode.CLOCK_UNVERIFIED),
+            UsbdacDirectTransport.mapStreamFailure(DacException(DacErrorCode.CLOCK_UNVERIFIED, "clock")).kind,
+        )
     }
 }

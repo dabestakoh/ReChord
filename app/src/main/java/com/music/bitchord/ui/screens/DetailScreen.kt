@@ -194,12 +194,7 @@ import com.music.bitchord.data.useTrackTags
 import com.music.bitchord.ui.components.CoverPlaceholder
 import com.music.bitchord.ui.components.rememberRemoteArtworkUrl
 import com.music.bitchord.ui.components.rememberRemoteGroupArtworkUrl
-import com.music.bitchord.data.canvas.AppleArtistArt
 import com.music.bitchord.data.DebugLog as Log
-import com.music.bitchord.data.canvas.AppleArtistArtRepository
-import com.music.bitchord.data.canvas.appleCatalogue
-import com.music.bitchord.data.canvas.ArtistSignature
-import com.music.bitchord.data.canvas.ArtistSignatureRepository
 import com.music.bitchord.data.canvas.SignatureInkTransformation
 import com.music.bitchord.data.canvas.keyColors
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
@@ -658,64 +653,34 @@ fun DetailScreen(
         val norm = page.title.trim().lowercase(java.util.Locale.ROOT)
         norm.isEmpty() || norm in GENERIC_ARTIST_NAMES
     }
-    var appleArt by remember(page.browseId) {
-        mutableStateOf(if (isArtistLayout && !isGenericArtistName) AppleArtistArtRepository.cached(page.browseId) else null)
-    }
     val songsLoading = page.songs is UiState.Loading
-    LaunchedEffect(page.browseId, page.title, songsLoading, localArtistPage, rawSongs.size, isGenericArtistName) {
-        if (isArtistLayout && !songsLoading && !isGenericArtistName) {
-            val lookupName = if (localArtistPage) {
-                primaryArtistForArtworkLookup(page.title).ifBlank { page.title }
-            } else {
-                page.title
-            }
-            val catalogue: () -> List<String> = if (localArtistPage) {
-                { localArtistAppleCatalogue(rawSongs, localArtistAlbums) }
-            } else {
-                { page.appleCatalogue() }
-            }
-            appleArt = AppleArtistArtRepository.artFor(page.browseId, lookupName, catalogue) ?: appleArt
-        }
-    }
-    // Secondary provider: handwritten signature from the user's own
-    // artist-signature API. Drawn only when Apple has no title logo.
-    val signatureEnabled by AppSettings.signatureApiEnabled.collectAsStateWithLifecycle()
-    val signatureBaseUrl by AppSettings.signatureApiUrl.collectAsStateWithLifecycle()
-    val signatureUpdates by ArtistSignatureRepository.updates.collectAsStateWithLifecycle()
-    var signature by remember(page.browseId) { mutableStateOf<ArtistSignature?>(null) }
     // Opened from a track, the title is the whole credit ("A, B & C") until the
     // page loads and swaps in the one artist's name. Searching a credit finds
     // nobody, so a title that reads as several artists waits for that swap; any
     // other name starts the moment the page opens.
     val nameSettled = !page.title.looksLikeCredit() || page.songs !is UiState.Loading
-    LaunchedEffect(page.browseId, page.title, nameSettled, signatureEnabled, signatureBaseUrl, signatureUpdates, isGenericArtistName) {
-        if (!isArtistLayout || !nameSettled || isGenericArtistName) return@LaunchedEffect
-        val base = ArtistSignatureRepository.effectiveBaseUrl(signatureEnabled, signatureBaseUrl)
-        if (base == null) {
-            signature = null
-            return@LaunchedEffect
-        }
-        // Bounded retries with backoff: a sleeping self-hosted API needs
-        // ~30-60s to wake (Render free tier), and a single miss here would
-        // otherwise stand until the page is reopened. Genuine misses aren't
-        // cached, so retrying is cheap. Covers roughly a full wake cycle.
-        val backoff = listOf(0L, 5_000L, 15_000L, 30_000L)
-        for (wait in backoff) {
-            if (wait > 0) delay(wait)
-            signature = ArtistSignatureRepository.cached(page.title, base)
-                ?: ArtistSignatureRepository.signatureFor(page.title, base)
-                ?: signature
-            if (signature != null) return@LaunchedEffect
-        }
-    }
-    val localArtistFallbackCover = remember(localArtistPage, rawSongs) {
+    val artistHeaderArt = rememberArtistHeaderArtState(
+        page = page,
+        rawSongs = rawSongs,
+        localArtistAlbums = localArtistAlbums,
+        isArtistLayout = isArtistLayout,
+        localArtistPage = localArtistPage,
+        isGenericArtistName = isGenericArtistName,
+        songsLoading = songsLoading,
+        nameSettled = nameSettled,
+    )
+    val appleArt = artistHeaderArt.appleArt
+    val appleChecked = artistHeaderArt.appleChecked
+    val signature = artistHeaderArt.signature
+    val negativeRev by com.music.bitchord.data.LocalArtwork.negativeCacheRevision.collectAsStateWithLifecycle()
+    val localArtistFallbackCover = remember(localArtistPage, rawSongs, negativeRev) {
         if (localArtistPage) LocalGroups.bestCover(rawSongs) else null
     }
-    val effectivePageThumbUrl = page.thumbnailUrl.takeIfKnownArtwork()
+    val effectivePageThumbUrl = remember(page.thumbnailUrl, negativeRev) { page.thumbnailUrl.takeIfKnownArtwork() }
     val isLocalPlaylist = OfflinePlaylists.isOfflinePlaylist(page.browseId) && !OfflinePlaylists.isLikedPage(page.browseId)
     val isLocalDirectory = localDirectoryPath != null
     val hasCustomPlaylistCover = isLocalPlaylist && OfflinePlaylists.get(page.browseId)?.customCoverUrl() != null
-    val collageCovers = remember(isLocalPlaylist, hasCustomPlaylistCover, isLocalDirectory, rawSongs, folderTree) {
+    val collageCovers = remember(isLocalPlaylist, hasCustomPlaylistCover, isLocalDirectory, rawSongs, folderTree, negativeRev) {
         val src = folderTree?.allRecursiveSongs ?: rawSongs
         if ((isLocalPlaylist && !hasCustomPlaylistCover) || isLocalDirectory) {
             LocalGroups.latestUniqueCovers(src, newestFirst = false, byDateAdded = isLocalDirectory, limit = 4)
@@ -724,7 +689,7 @@ fun DetailScreen(
     val isLocalRootLibrary = isLocalDeviceRoot || isLocalCategory ||
         page.browseId == "local:smb" || page.browseId == "local:webdav" || page.browseId == "local:jellyfin"
     val isLikedOfflinePage = OfflinePlaylists.isLikedPage(page.browseId)
-    val localBestCoverBase = remember(isLocalRootLibrary, isLikedOfflinePage, effectivePageThumbUrl, rawSongs) {
+    val localBestCoverBase = remember(isLocalRootLibrary, isLikedOfflinePage, effectivePageThumbUrl, rawSongs, negativeRev) {
         if (isLocalRootLibrary || isLikedOfflinePage || effectivePageThumbUrl != null) null
         else LocalGroups.bestCover(rawSongs)
     }
@@ -748,7 +713,7 @@ fun DetailScreen(
     val paletteState = rememberDetailPalette(
         imageUrl = detailArtworkUrl,
         keyColors = appleArt?.keyColors(),
-        canUseMesh = !isLocalHub && (isArtistLayout || page.type == BrowseType.ALBUM || isLocalAlbum),
+        canUseMesh = !isLocalHub && !isLocalRootLibrary,
     )
     val palette = paletteState.palette
 
@@ -952,10 +917,6 @@ fun DetailScreen(
     // runs.
     val searchStop = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val showAllSongsListState = androidx.compose.runtime.saveable.rememberSaveable(
-        page.browseId,
-        saver = LazyListState.Saver,
-    ) { LazyListState() }
     val activeDetailListState = listState
     LaunchedEffect(searching, activeDetailListState, activeShelf?.title) {
         if (activeShelf != null) {
@@ -1019,7 +980,7 @@ fun DetailScreen(
             // release's sleeve sits framed on one flat colour with nothing to
             // dissolve, so it takes the same [ArtworkPalette.background] the
             // bars at either end of the screen are already fading into.
-            val pageColor = if (isArtistLayout) palette.wash else palette.background
+            val pageColor = if (isArtistLayout && fullBleedArtwork) palette.wash else palette.background
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides palette.onBackground) {
             BoxWithConstraints(Modifier.fillMaxSize().background(pageColor)) {
                 if (paletteState.useMesh) {
@@ -1211,14 +1172,15 @@ fun DetailScreen(
                 // both need to agree on its height without being able to ask each
                 // other — see [artHeight]. A release has no such layer: its sleeve
                 // is an ordinary item at the top of the list.
-                if (isArtistLayout) {
+                val artistHeroUrl = appleArt?.heroUrl ?: if (isArtist) null else effectiveLocalArtistHero
+                if (isArtistLayout && fullBleedArtwork) {
                     PageBackground(
                         page = page,
                         palette = palette,
                         canvas = visibleCanvas,
                         artHeight = artHeight,
                         listState = effectiveListState,
-                        heroUrl = appleArt?.heroUrl ?: if (isArtist) null else effectiveLocalArtistHero,
+                        heroUrl = artistHeroUrl,
                         overMesh = paletteState.useMesh,
                         modifier = Modifier.matchParentSize(),
                     )
@@ -1290,10 +1252,13 @@ fun DetailScreen(
                         artHeight = artHeight,
                         appleArt = appleArt,
                         signature = signature,
+                        appleChecked = appleChecked,
                         sleeveSize = sleeveSize,
                         fullBleed = fullBleedArtwork,
                         fullBleedMaxHeight = fullBleedMaxHeight,
-                        showSleeve = !isLocalDeviceRoot && !isLocalCategory,
+                        showSleeve = !isLocalRootLibrary,
+                        allowFallbackBestCover = !isLocalRootLibrary,
+                        heroUrl = artistHeroUrl,
                         compactLandscape = isCompactLandscape && folder != null,
                         isSyncing = isPlaylistSyncing,
                         manualRefreshing = manualPlaylistRefreshing,
@@ -1405,7 +1370,7 @@ fun DetailScreen(
             val hasStats = isArtist &&
                 (page.subscriberCountText != null || page.monthlyListenerCount != null)
             // The header holds Apple's logo here, so the ink goes at the foot of the page instead.
-            val aboutSignature = if (isArtistLayout && appleArt?.logoUrl != null) signature else null
+            val aboutSignature = if (isArtistLayout && appleChecked && appleArt?.logoUrl != null) signature else null
             val showAbout = (!description.isNullOrBlank() &&
                 (page.type == BrowseType.ALBUM || isArtist)) || hasStats || aboutSignature != null
             if (!isArtist) {

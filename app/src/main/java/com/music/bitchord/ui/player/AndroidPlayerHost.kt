@@ -128,6 +128,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val audioQualityWifi get() = AppSettings.audioQualityWifi
         override val canvasOverCellular get() = AppSettings.canvasOverCellular
         override val fullBleedArtwork get() = AppSettings.fullBleedArtwork
+        override val nativeAspectArtwork get() = AppSettings.nativeAspectArtwork
         override val showTotalDuration get() = AppSettings.showTotalDuration
         override val hideSongStatus get() = AppSettings.hideSongStatus
         override val hideLyricsPreview get() = AppSettings.hideLyricsPreview
@@ -515,6 +516,7 @@ private class CastAwareVolume(
             CastController.state.value.casting -> CastController.setVolume(level)
             WearBridge.watchOutput.value.active -> WearBridge.setWatchVolume(level)
             DacVolume.level.value != null -> DacVolume.set(level)
+            BitPerfectOutput.adjustGuardedMediaLevel(level) -> Unit
             else -> system.set(level)
         }
     }
@@ -548,7 +550,7 @@ private class MusicStreamVolume(private val context: Context) : SystemVolume {
                 }
             },
             android.content.IntentFilter(VOLUME_CHANGED_ACTION),
-            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
         )
     }
 
