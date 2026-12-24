@@ -1255,6 +1255,9 @@ object AppSettings {
     /** How far through [smartMixView]'s blend playback is, 0..1. Read it in draw. */
     val smartMixProgress = MutableStateFlow(0f)
 
+    /** Live step-by-step AutoMix action status, updated only on phase changes (3–4 times per mix). */
+    val smartMixStatus = MutableStateFlow<AutomixLiveStatus?>(null)
+
     /**
      * The *next* Automix transition laid out for the mix popup, as the plan
      * stands right now — for a popup opened by hand from the player's menu

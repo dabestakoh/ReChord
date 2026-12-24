@@ -11,8 +11,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.AutomixLiveStatus
 import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.data.settings.AutomixStylePreset
+import com.music.bitchord.data.settings.resolveFadeLiveStatus
+import com.music.bitchord.data.settings.resolveLoopLiveStatus
 import com.music.bitchord.data.settings.MixBlend
 import com.music.bitchord.data.settings.MixDeck
 import com.music.bitchord.data.settings.MixTransitionView
@@ -37,6 +40,7 @@ import com.music.bitchord.playback.smart.TransitionPlan
 import com.music.bitchord.playback.smart.TransitionStyle
 import com.music.bitchord.playback.smart.TransitionTrackInfo
 import com.music.bitchord.playback.smart.echoTailSeconds
+import com.music.bitchord.playback.smart.harmonicCompatibilityScore
 import com.music.bitchord.playback.smart.planTransition
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -898,7 +902,7 @@ class CrossfadeController(
         listeningTo?.removeListener(listener)
         listeningTo = null
         active().volume = 1f
-        AppSettings.smartMixInProgress.value = false
+        clearSmartMixLiveState()
         AppSettings.smartMixBlend.value = null
         clearMixView()
         AppSettings.smartMixPreview.value = null
@@ -1065,7 +1069,7 @@ class CrossfadeController(
             // happen, and the flag a mix that is no longer running; both would
             // otherwise sit on screen for as long as the party lasts.
             AppSettings.smartTransitionWindow.value = null
-            AppSettings.smartMixInProgress.value = false
+            clearSmartMixLiveState()
             return
         }
         // Bit-perfect output carries one stream to the DAC, unchanged. A blend
@@ -1172,7 +1176,7 @@ class CrossfadeController(
         // of a transition involving a video row.
         if (currentItem.isVideoOrigin || nextItem.isVideoOrigin) {
             AppSettings.smartTransitionWindow.value = null
-            AppSettings.smartMixInProgress.value = false
+            clearSmartMixLiveState()
             return
         }
         val nextDuration = nextItemDurationMs(nextIndex, nextItem)
@@ -1386,6 +1390,26 @@ class CrossfadeController(
         incomingGainDb = plan.incomingGainDb,
         stylePreset = plan.stylePreset,
     )
+
+    private fun clearSmartMixLiveState() {
+        AppSettings.smartMixInProgress.value = false
+        AppSettings.smartMixStatus.value = null
+        AppSettings.smartMixProgress.value = 0f
+    }
+
+    private fun publishSmartMixStatus(next: AutomixLiveStatus) {
+        if (AppSettings.smartMixStatus.value != next) {
+            AppSettings.smartMixStatus.value = next
+        }
+    }
+
+    private fun activeHarmonicMatch(out: ExoPlayer, into: ExoPlayer): Boolean {
+        val outAnalysis = out.currentMediaItem?.let(analysisFor) ?: return false
+        val inAnalysis = into.currentMediaItem?.let(analysisFor) ?: return false
+        if (outAnalysis.key.isBlank() || inAnalysis.key.isBlank()) return false
+        if (outAnalysis.keyConfidence < 0.25 || inAnalysis.keyConfidence < 0.25) return false
+        return harmonicCompatibilityScore(outAnalysis.key, inAnalysis.key) >= 0.65
+    }
 
     private fun styleBadgeLabel(r: Render): String = when (r.stylePreset) {
         AutomixStylePreset.SMOOTH -> "Smooth"
@@ -2094,7 +2118,28 @@ class CrossfadeController(
         AutoMixVisualFeed.advance(visualGeneration, visualTime, visualEnd)
         if (progress >= 1f) AutoMixVisualFeed.complete(visualGeneration)
         publishBlend(out, player)
-        if (AppSettings.smartMixView.value != null) AppSettings.smartMixProgress.value = progress
+        if (AppSettings.smartMixInProgress.value || AppSettings.smartMixView.value != null) {
+            AppSettings.smartMixProgress.value = progress
+        }
+        if (AppSettings.smartMixInProgress.value) {
+            val outAnalysis = out.currentMediaItem?.let(analysisFor)
+            val inAnalysis = player.currentMediaItem?.let(analysisFor)
+            publishSmartMixStatus(
+                resolveFadeLiveStatus(
+                    progress = progress,
+                    style = render.style,
+                    preset = render.stylePreset,
+                    bassSwap = render.bassSwap,
+                    bassSwapFraction = render.swapAt.toFloat(),
+                    filterActive = render.filterSweep > 0.0,
+                    vocalClash = render.clash,
+                    loudnessActive = !trackNormActive && (render.outgoingGainDb < -0.05 || render.incomingGainDb < -0.05),
+                    outgoingBpm = outAnalysis?.bpm ?: 0.0,
+                    incomingBpm = inAnalysis?.bpm ?: 0.0,
+                    harmonicMatch = activeHarmonicMatch(out, player),
+                ),
+            )
+        }
         rideFilters(incomingAt, outgoingAt)
 
         // Finish when the fade runs its course or its setting is switched off.
@@ -2939,7 +2984,24 @@ class CrossfadeController(
             startLoopAlignment(session)
         }
         val visualEnd = session.clock.releaseAt
-        if (m >= 0.0) AutoMixVisualFeed.start(visualGeneration, m.coerceAtMost(visualEnd), styleLabel = "Beatmatch")
+        if (m >= 0.0) {
+            AutoMixVisualFeed.start(visualGeneration, m.coerceAtMost(visualEnd), styleLabel = "Beatmatch")
+            if (visualEnd > 0.0) {
+                AppSettings.smartMixProgress.value = (m / visualEnd).toFloat().coerceIn(0f, 1f)
+            }
+            publishSmartMixStatus(
+                resolveLoopLiveStatus(
+                    mixSeconds = m,
+                    rampStartSec = session.clock.enterEnd,
+                    swapSec = session.clock.handoffAt,
+                    exitStartSec = session.clock.rampEnd,
+                    releaseSec = visualEnd,
+                    outgoingBpm = session.clock.plan.out.bpm,
+                    incomingBpm = session.clock.plan.inn.bpm,
+                    harmonicMatch = activeHarmonicMatch(out, into),
+                ),
+            )
+        }
         if (!handedOff && m >= session.clock.handoffAt) {
             handOff(out, into, m, visualEnd)
         }
@@ -3205,7 +3267,7 @@ class CrossfadeController(
             return
         }
         Log.d(TAG, "bail from $phase")
-        AppSettings.smartMixInProgress.value = false
+        clearSmartMixLiveState()
         AppSettings.smartMixBlend.value = null
         clearMixView()
         if (!handedOff && phase != Phase.FADING) {
@@ -3240,7 +3302,7 @@ class CrossfadeController(
             // caller off for as long as the calls kept coming.
             settledAt = SystemClock.elapsedRealtime()
         }
-        AppSettings.smartMixInProgress.value = false
+        clearSmartMixLiveState()
         AppSettings.smartMixBlend.value = null
         clearMixView()
         // Before anything else: a transition that never handed off leaves the

@@ -533,17 +533,16 @@ internal fun BestPartPill(
         modifier = modifier,
     ) {
         val shape = CircleShape
-        val baseLabel = stringResource(Res.string.mixing)
-        val visualFeed = PlayerPlatform.host.autoMixVisualState
-        val styleSuffix = remember(mixing, visualFeed) { visualFeed?.value?.styleLabel.orEmpty() }
-        val badgeText = if (styleSuffix.isNotBlank()) "$baseLabel · $styleSuffix" else baseLabel
+        val liveStatus by PlayerSettings.smartMixStatus.collectAsStateWithLifecycle()
+        val progressState = PlayerSettings.smartMixProgress.collectAsStateWithLifecycle()
+        val badgeText = liveStatus?.let { automixPhaseText(it) } ?: stringResource(Res.string.mixing)
         val chrome = LocalPlayerChrome.current
         val pulseAlpha = if (reduceAnimation) {
             1f
         } else {
             val pulse = rememberInfiniteTransition(label = "automixBadgePulse")
             pulse.animateFloat(
-                initialValue = 0.72f,
+                initialValue = 0.78f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
                     animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
@@ -563,7 +562,17 @@ internal fun BestPartPill(
                 Modifier
                     .matchParentSize()
                     .vibrantChrome(chrome)
-                    .background(discFill(chrome)),
+                    .background(discFill(chrome))
+                    .drawWithContent {
+                        drawContent()
+                        val p = progressState.value.coerceIn(0f, 1f)
+                        if (p > 0.01f) {
+                            drawRect(
+                                color = Color.White.copy(alpha = 0.14f),
+                                size = Size(size.width * p, size.height),
+                            )
+                        }
+                    },
             )
             Box(Modifier.matchParentSize().glassRim(shape))
             Row(
@@ -585,6 +594,7 @@ internal fun BestPartPill(
                     fontWeight = FontWeight.W700,
                     color = Color.White,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
