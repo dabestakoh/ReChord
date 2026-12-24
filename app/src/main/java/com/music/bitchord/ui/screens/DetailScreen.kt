@@ -356,6 +356,8 @@ fun DetailScreen(
     floatingBarsHeightPx: () -> Int = { 0 },
     /** Pull-to-refresh callback for cached online playlists (null for local/album/artist pages). */
     onRefreshPlaylist: (() -> Unit)? = null,
+    allArtistSongsLoading: Boolean = false,
+    onLoadAllArtistSongs: () -> Unit = {},
     /** Opens a nested LocalGroup (local album from artist shelf, child subfolder or breadcrumb). */
     onOpenLocalGroup: ((com.music.bitchord.data.LocalGroup) -> Unit)? = null,
     /** Opens the action menu for a nested LocalGroup (child subfolder or local artist album). */
@@ -494,9 +496,14 @@ fun DetailScreen(
             )
         }
     }
-    var showAllLocalArtistSongs by remember(page.browseId) { mutableStateOf(false) }
-    BackHandler(enabled = showAllLocalArtistSongs && !searching && activeShelf == null) {
-        showAllLocalArtistSongs = false
+    var showAllArtistSongs by remember(page.browseId) { mutableStateOf(false) }
+    BackHandler(enabled = showAllArtistSongs && !searching && activeShelf == null) {
+        showAllArtistSongs = false
+    }
+    LaunchedEffect(showAllArtistSongs, page.browseId, page.type) {
+        if (page.type == BrowseType.ARTIST && showAllArtistSongs) {
+            onLoadAllArtistSongs()
+        }
     }
     val artistId = remember(localArtistPage, rawSongs, page.title) {
         if (!localArtistPage) null else rawSongs.asSequence()
@@ -965,7 +972,7 @@ fun DetailScreen(
         page.browseId,
         saver = LazyListState.Saver,
     ) { LazyListState() }
-    val activeDetailListState = if (showAllLocalArtistSongs) showAllSongsListState else listState
+    val activeDetailListState = listState
     LaunchedEffect(searching, activeDetailListState, activeShelf?.title) {
         if (activeShelf != null) {
             if (searching) {
@@ -988,10 +995,9 @@ fun DetailScreen(
     }
 
     AnimatedContent(
-        targetState = activeShelf to showAllLocalArtistSongs,
+        targetState = activeShelf,
         transitionSpec = {
-            val isPush = (targetState.first != null && initialState.first == null) ||
-                (targetState.second && !initialState.second)
+            val isPush = targetState != null && initialState == null
             if (reduceAnimation) {
                 if (isPush) {
                     ContentTransform(
@@ -1022,9 +1028,9 @@ fun DetailScreen(
         },
         label = "artist_shelf_transition",
         modifier = modifier.fillMaxSize().clipToBounds(),
-    ) { (targetShelf, targetShowAllLocalSongs) ->
+    ) { targetShelf ->
         if (targetShelf == null) {
-            val effectiveListState = if (targetShowAllLocalSongs) showAllSongsListState else listState
+            val effectiveListState = listState
             // An artist's photograph dissolves into [ArtworkPalette.wash]; a
             // release's sleeve sits framed on one flat colour with nothing to
             // dissolve, so it takes the same [ArtworkPalette.background] the
@@ -1380,6 +1386,7 @@ fun DetailScreen(
                 }
             }
 
+            val showArtistOverview = !isArtistLayout || searching || !showAllArtistSongs
             // The first release on the shelves below, pulled out as a card of its own.
             val topRelease = when {
                 isArtist -> page.sections.topRelease()
@@ -1439,7 +1446,8 @@ fun DetailScreen(
                 localRoot = localRoot,
                 isLocalHub = isLocalHub,
                 searching = searching,
-                targetShowAllLocalSongs = targetShowAllLocalSongs,
+                targetShowAllArtistSongs = showAllArtistSongs,
+                allArtistSongsLoading = allArtistSongsLoading,
                 query = query,
                 effectiveQuery = effectiveQuery,
                 songSort = songSort,
@@ -1472,7 +1480,8 @@ fun DetailScreen(
                 tabTransitionModifier = tabTransitionModifier,
                 onReselectFolderTab = onReselectFolderTab,
                 onSelectFolderTab = onSelectFolderTab,
-                onShowAllLocalArtistSongs = { showAllLocalArtistSongs = true },
+                onShowAllArtistSongs = { showAllArtistSongs = true },
+                onShowTopArtistSongs = { showAllArtistSongs = false },
                 onSongClick = onSongClick,
                 playFromLibrary = playFromLibrary,
                 onSongLongPress = onSongLongPress,
@@ -1481,36 +1490,38 @@ fun DetailScreen(
                 onLocalGroupLongPress = onLocalGroupLongPress,
             )
 
-            detailSuggestedAndSections(
-                suggested = suggested,
-                suggestedKeys = suggestedKeys,
-                displayedSections = displayedSections,
-                sectionKeys = sectionKeys,
-                localArtistAlbumById = localArtistAlbumById,
-                palette = palette,
-                downloadedTint = downloadedTint,
-                currentSong = currentSong,
-                isPlaying = isPlaying,
-                gutter = gutter,
-                onSongClick = onSongClick,
-                onSongLongPress = onSongLongPress,
-                onAddSuggested = onAddSuggested,
-                onActiveShelfChange = onActiveShelfChange,
-                handleSectionItemClick = handleSectionItemClick,
-                handleSectionItemLongPress = handleSectionItemLongPress,
-            )
-
-            if (isArtist) {
-                detailAboutItem(
-                    showAbout = showAbout,
-                    isArtist = isArtist,
-                    isArtistLayout = isArtistLayout,
-                    page = page,
-                    description = description,
+            if (showArtistOverview) {
+                detailSuggestedAndSections(
+                    suggested = suggested,
+                    suggestedKeys = suggestedKeys,
+                    displayedSections = displayedSections,
+                    sectionKeys = sectionKeys,
+                    localArtistAlbumById = localArtistAlbumById,
                     palette = palette,
-                    hasStats = hasStats,
-                    aboutSignature = aboutSignature,
+                    downloadedTint = downloadedTint,
+                    currentSong = currentSong,
+                    isPlaying = isPlaying,
+                    gutter = gutter,
+                    onSongClick = onSongClick,
+                    onSongLongPress = onSongLongPress,
+                    onAddSuggested = onAddSuggested,
+                    onActiveShelfChange = onActiveShelfChange,
+                    handleSectionItemClick = handleSectionItemClick,
+                    handleSectionItemLongPress = handleSectionItemLongPress,
                 )
+
+                if (isArtist) {
+                    detailAboutItem(
+                        showAbout = showAbout,
+                        isArtist = isArtist,
+                        isArtistLayout = isArtistLayout,
+                        page = page,
+                        description = description,
+                        palette = palette,
+                        hasStats = hasStats,
+                        aboutSignature = aboutSignature,
+                    )
+                }
             }
                         }
                         }

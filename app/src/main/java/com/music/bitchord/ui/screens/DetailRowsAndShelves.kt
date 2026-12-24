@@ -435,6 +435,7 @@ internal fun SectionHeading(
     title: String,
     palette: ArtworkPalette,
     onShowAll: (() -> Unit)? = null,
+    actionLabel: String = stringResource(R.string.show_all),
     horizontalPadding: Dp = PAGE_GUTTER,
     modifier: Modifier = Modifier,
 ) {
@@ -458,7 +459,7 @@ internal fun SectionHeading(
         )
         if (onShowAll != null) {
             Text(
-                text = stringResource(R.string.show_all),
+                text = actionLabel,
                 style = MaterialTheme.typography.titleSmall,
                 color = palette.accent,
                 modifier = Modifier

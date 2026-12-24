@@ -323,7 +323,8 @@ internal fun LazyListScope.detailSongsContent(
     localRoot: String?,
     isLocalHub: Boolean,
     searching: Boolean,
-    targetShowAllLocalSongs: Boolean,
+    targetShowAllArtistSongs: Boolean,
+    allArtistSongsLoading: Boolean,
     query: String,
     effectiveQuery: String,
     songSort: SongSort,
@@ -356,7 +357,8 @@ internal fun LazyListScope.detailSongsContent(
     tabTransitionModifier: Modifier,
     onReselectFolderTab: (LocalFolderTab) -> Unit,
     onSelectFolderTab: (LocalFolderTab) -> Unit,
-    onShowAllLocalArtistSongs: () -> Unit,
+    onShowAllArtistSongs: () -> Unit,
+    onShowTopArtistSongs: () -> Unit,
     onSongClick: (List<Song>, Int) -> Unit,
     playFromLibrary: (List<Song>, Int) -> Unit,
     onSongLongPress: (Song) -> Unit,
@@ -459,46 +461,51 @@ internal fun LazyListScope.detailSongsContent(
                         onSongLongPress = onSongLongPress,
                         onSongSwipe = onSongSwipe,
                     )
-                } else if (isArtist || (localArtistPage && !searching && !targetShowAllLocalSongs)) {
+                } else if ((isArtist || localArtistPage) && !searching && !targetShowAllArtistSongs) {
                     // An artist's full song list would bury the album shelves, so
                     // it pages sideways four at a time and stops at twenty.
-                    item(key = "artist-songs-pager") {
-                        val sourceSongs = if (localArtistPage) queue else state.data
-                        val top = sourceSongs.take(MAX_ARTIST_SONGS)
-                        val isCurrentRow = playingRowMatcher(top, currentSong)
-                        SectionHeading(
-                            title = stringResource(if (isArtist) R.string.top_songs else R.string.songs),
-                            palette = palette,
-                            onShowAll = if (localArtistPage && sourceSongs.size > MAX_ARTIST_SONGS) {
-                                { onShowAllLocalArtistSongs() }
-                            } else null,
-                            horizontalPadding = ARTIST_CONTENT_GUTTER,
-                            modifier = Modifier.padding(end = gutter),
-                        )
-                        BoxWithConstraints {
-                            val columnWidth = trackColumnWidth(maxWidth - gutter)
-                            val topSongsState = rememberLazyListState()
-                            LazyRow(
-                                state = topSongsState,
-                                contentPadding = PaddingValues(
-                                    start = ARTIST_CONTENT_GUTTER,
-                                    end = ARTIST_CONTENT_GUTTER + gutter,
-                                ),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                flingBehavior = rememberSnapFlingBehavior(lazyListState = topSongsState),
-                            ) {
-                                items(top.chunked(SONGS_PER_COLUMN)) { column ->
-                                    Column(Modifier.width(columnWidth)) {
-                                        column.forEach { song ->
-                                            CompactSongRow(
-                                                song = song,
-                                                palette = palette,
-                                                onClick = { onSongClick(top, top.indexOf(song)) },
-                                                onLongPress = { onSongLongPress(song) },
-                                                downloadedTint = downloadedTint,
-                                                isCurrent = isCurrentRow(song),
-                                                isPlaying = isCurrentRow(song) && isPlaying,
-                                            )
+                    val sourceSongs = if (localArtistPage) queue else state.data
+                    val canShowAllSongs = sourceSongs.size > MAX_ARTIST_SONGS ||
+                        (isArtist && page.sections.any { s -> s.items.any { it.browseId?.startsWith("MPREb") == true } })
+                    if (sourceSongs.isNotEmpty()) {
+                        item(key = "artist-songs-hdr") {
+                            SectionHeading(
+                                title = stringResource(if (isArtist) R.string.top_songs else R.string.songs),
+                                palette = palette,
+                                onShowAll = if (canShowAllSongs) onShowAllArtistSongs else null,
+                                actionLabel = stringResource(R.string.all_songs),
+                                horizontalPadding = ARTIST_CONTENT_GUTTER,
+                                modifier = Modifier.padding(end = gutter),
+                            )
+                        }
+                        item(key = "artist-songs-pager") {
+                            val top = sourceSongs.take(MAX_ARTIST_SONGS)
+                            val isCurrentRow = playingRowMatcher(top, currentSong)
+                            BoxWithConstraints(Modifier.animateItem()) {
+                                val columnWidth = trackColumnWidth(maxWidth - gutter)
+                                val topSongsState = rememberLazyListState()
+                                LazyRow(
+                                    state = topSongsState,
+                                    contentPadding = PaddingValues(
+                                        start = ARTIST_CONTENT_GUTTER,
+                                        end = ARTIST_CONTENT_GUTTER + gutter,
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    flingBehavior = rememberSnapFlingBehavior(lazyListState = topSongsState),
+                                ) {
+                                    items(top.chunked(SONGS_PER_COLUMN)) { column ->
+                                        Column(Modifier.width(columnWidth)) {
+                                            column.forEach { song ->
+                                                CompactSongRow(
+                                                    song = song,
+                                                    palette = palette,
+                                                    onClick = { onSongClick(top, top.indexOf(song)) },
+                                                    onLongPress = { onSongLongPress(song) },
+                                                    downloadedTint = downloadedTint,
+                                                    isCurrent = isCurrentRow(song),
+                                                    isPlaying = isCurrentRow(song) && isPlaying,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -506,13 +513,29 @@ internal fun LazyListScope.detailSongsContent(
                         }
                     }
                 } else {
-                    if (localArtistPage && !searching && targetShowAllLocalSongs) {
-                        item(key = "local-artist-all-songs-hdr") {
-                            SectionHeading(
-                                title = stringResource(R.string.songs),
-                                palette = palette,
-                                horizontalPadding = ARTIST_CONTENT_GUTTER,
-                            )
+                    if ((isArtist || localArtistPage) && !searching && targetShowAllArtistSongs) {
+                        item(key = "artist-songs-hdr") {
+                            Column {
+                                SectionHeading(
+                                    title = stringResource(R.string.all_songs),
+                                    palette = palette,
+                                    onShowAll = onShowTopArtistSongs,
+                                    actionLabel = stringResource(if (isArtist) R.string.top_songs else R.string.songs),
+                                    horizontalPadding = ARTIST_CONTENT_GUTTER,
+                                    modifier = Modifier.padding(end = gutter),
+                                )
+                                if (allArtistSongsLoading) {
+                                    androidx.compose.material3.LinearProgressIndicator(
+                                        color = palette.accent,
+                                        trackColor = palette.divider,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = ARTIST_CONTENT_GUTTER)
+                                            .padding(bottom = 6.dp)
+                                            .height(2.dp),
+                                    )
+                                }
+                            }
                         }
                     }
 
