@@ -26,6 +26,21 @@ class CrossfadeControllerArmingTest {
         assertEquals(ARM_LEAD_MS, armLeadMsForScheme("bitchord", smart = false))
         assertEquals(ARM_LEAD_MS, armLeadMsForScheme("https", smart = false))
         assertEquals(ARM_LEAD_MS, armLeadMsForScheme("file", smart = false))
+
+        // Direct Source Stream widens remote arm lead when AutoMix is on, keeping local short.
+        assertEquals(DIRECT_STREAM_ARM_LEAD_MS, armLeadMsForScheme("bitchord", smart = true, directStream = true))
+        assertEquals(DIRECT_STREAM_ARM_LEAD_MS, armLeadMsForScheme("https", smart = true, directStream = true))
+        assertEquals(ARM_LEAD_MS, armLeadMsForScheme("file", smart = true, directStream = true))
+        assertEquals(ARM_LEAD_MS, armLeadMsForScheme("content", smart = true, directStream = true))
+        assertEquals(ARM_LEAD_MS, armLeadMsForScheme("bitchord", smart = false, directStream = true))
+    }
+
+    @Test
+    fun `directPreloadBytes uses wider AutoMix prefix only on unmetered connections`() {
+        assertEquals(AUTOMIX_DIRECT_PRELOAD_BYTES, directPreloadBytes(automixEnabled = true, metered = false))
+        assertEquals(AUTOMIX_DIRECT_PRELOAD_BYTES, directPreloadBytes(automixEnabled = true, metered = null))
+        assertEquals(DIRECT_PRELOAD_BASE_BYTES, directPreloadBytes(automixEnabled = true, metered = true))
+        assertEquals(DIRECT_PRELOAD_BASE_BYTES, directPreloadBytes(automixEnabled = false, metered = false))
     }
 
     @Test

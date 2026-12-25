@@ -1435,7 +1435,7 @@ class CrossfadeController(
         val incomingRate = if (degraded) 1.0 else plan.incomingPlaybackRate
         val renderStyle = if (degraded) Render(style = TransitionStyle.EQUAL_POWER) else renderFor(plan, advanced)
         val rampMs = if (beatMs > 0L) rampStepsFor(outgoingRate) * beatMs else 0L
-        val armLeadMs = armLeadMsForScheme(scheme, smart = true)
+        val armLeadMs = armLeadMsForScheme(scheme, smart = true, directStream = DirectSourceGate.isActive())
         if (remaining > armLeadMs + rampMs) return
 
         begin(
@@ -1731,6 +1731,9 @@ class CrossfadeController(
         val after = into.nextMediaItemIndex
         val afterId = if (after in 0 until out.mediaItemCount) out.getMediaItemAt(after).mediaId else null
         onArmIncoming(inItem, afterId)
+        // Ensure Direct Source Stream admits the incoming track immediately so
+        // the standby loader never stalls waiting on ReadAheadController's poll.
+        if (DirectSourceGate.isActive()) DirectSourceGate.openNext(inItem.mediaId)
         // Buffers without sounding. Started for real in [startFade].
         into.playWhenReady = false
         into.prepare()
@@ -4795,16 +4798,28 @@ internal const val ARM_LEAD_MS = 4_000L
  */
 internal const val REMOTE_ARM_LEAD_MS = 10_000L
 
+/**
+ * Extra arm-ahead headroom when Direct Source Stream is active, where Hi-Res
+ * addon streams (e.g., 24-bit/96 kHz FLAC) preload only a bounded prefix and
+ * may need network range-seeks to reach [TransitionPlan.incomingCueTime].
+ */
+internal const val DIRECT_STREAM_ARM_LEAD_MS = 15_000L
+
 internal const val ARM_TIMEOUT_MS = 12_000L
 
 /** Extra buffer past [armLeadMs] before arming times out. */
 internal const val ARM_TIMEOUT_MARGIN_MS = 6_000L
 
-internal fun armLeadMsForScheme(scheme: String?, smart: Boolean): Long {
+internal fun armLeadMsForScheme(
+    scheme: String?,
+    smart: Boolean,
+    directStream: Boolean = false,
+): Long {
     if (!smart || scheme.isNullOrBlank()) return ARM_LEAD_MS
     val isLocal = scheme.equals("file", ignoreCase = true) ||
         scheme.equals("content", ignoreCase = true)
-    return if (isLocal) ARM_LEAD_MS else REMOTE_ARM_LEAD_MS
+    if (isLocal) return ARM_LEAD_MS
+    return if (directStream) DIRECT_STREAM_ARM_LEAD_MS else REMOTE_ARM_LEAD_MS
 }
 
 internal fun armDeadlineOffsetMs(armLeadMs: Long, rampMs: Long): Long =
