@@ -2221,4 +2221,7 @@
     <string name="automix_preview_perf_efficient">1T · Tylko rytm</string>
     <string name="automix_preview_perf_balanced">Rytm + Wokal</string>
     <string name="automix_preview_perf_performance">Pełny · Priorytet</string>
+    <string name="stop_after_this_track">Zatrzymaj po tym utworze</string>
+    <string name="cancel_stop_after_track">Anuluj zatrzymanie po utworze</string>
+    <string name="after_selected_track">Po %1$s</string>
 </resources>

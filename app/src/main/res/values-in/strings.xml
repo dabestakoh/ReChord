@@ -2130,4 +2130,7 @@
     <string name="automix_preview_perf_efficient">1T · Beat saja</string>
     <string name="automix_preview_perf_balanced">Beat + Vokal</string>
     <string name="automix_preview_perf_performance">Penuh · Prioritas</string>
+    <string name="stop_after_this_track">Berhenti setelah lagu ini</string>
+    <string name="cancel_stop_after_track">Batalkan berhenti setelah lagu</string>
+    <string name="after_selected_track">Setelah %1$s</string>
 </resources>

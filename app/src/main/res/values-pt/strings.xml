@@ -2168,4 +2168,7 @@
     <string name="automix_preview_perf_efficient">1T · Só batida</string>
     <string name="automix_preview_perf_balanced">Batida + Voz</string>
     <string name="automix_preview_perf_performance">Completo · Prioridade</string>
+    <string name="stop_after_this_track">Parar após esta faixa</string>
+    <string name="cancel_stop_after_track">Cancelar parada após a faixa</string>
+    <string name="after_selected_track">Após %1$s</string>
 </resources>

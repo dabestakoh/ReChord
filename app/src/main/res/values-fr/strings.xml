@@ -2164,4 +2164,7 @@
     <string name="automix_preview_perf_efficient">1T · Rythme seul</string>
     <string name="automix_preview_perf_balanced">Rythme + Voix</string>
     <string name="automix_preview_perf_performance">Complet · Priorité</string>
+    <string name="stop_after_this_track">Arrêter après ce titre</string>
+    <string name="cancel_stop_after_track">Annuler l\'arrêt après ce titre</string>
+    <string name="after_selected_track">Après %1$s</string>
 </resources>

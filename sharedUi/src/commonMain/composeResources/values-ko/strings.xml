@@ -125,6 +125,7 @@
         확인하세요.</string>
     <string name="new_playlist">새 재생목록</string>
     <string name="on_device">기기에 저장됨</string>
+    <string name="local_artists">로컬 아티스트</string>
     <string name="personalized_recommendations">맞춤 추천 받기</string>
     <string name="pinned">고정됨</string>
     <string name="play_next">다음에 재생</string>
@@ -377,4 +378,8 @@
     <string name="automix_chip_filter">필터</string>
     <string name="automix_chip_loudness">음량 맞춤</string>
     <string name="automix_chip_key_match">키 일치</string>
+    <string name="stop_after_badge">이후 중지</string>
+    <string name="stopping_after_this_song">이 곡 후 재생 중지</string>
+    <string name="stopping_after_track">%1$s 후 재생 중지</string>
+    <string name="cancel_stop_after">트랙 후 중지 취소</string>
 </resources>

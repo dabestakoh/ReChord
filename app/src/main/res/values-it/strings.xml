@@ -2102,4 +2102,7 @@
     <string name="automix_preview_perf_efficient">1T · Solo beat</string>
     <string name="automix_preview_perf_balanced">Beat + Voce</string>
     <string name="automix_preview_perf_performance">Completo · Priorità</string>
+    <string name="stop_after_this_track">Interrompi dopo questo brano</string>
+    <string name="cancel_stop_after_track">Annulla interruzione dopo il brano</string>
+    <string name="after_selected_track">Dopo %1$s</string>
 </resources>

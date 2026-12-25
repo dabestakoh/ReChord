@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Melde dich mit deinem Google-Konto an, um deine gelikten Songs, Playlists und den YouTube-Music-Verlauf zu sehen.</string>
     <string name="new_playlist">Neue Playlist</string>
     <string name="on_device">Auf dem Gerät</string>
+    <string name="local_artists">Lokale Künstler</string>
     <string name="personalized_recommendations">Erhalte personalisierte Empfehlungen</string>
     <string name="pinned">Angeheftet</string>
     <string name="play_next">Als Nächstes wiedergeben</string>
@@ -297,4 +298,8 @@
     <string name="automix_chip_filter">Filter</string>
     <string name="automix_chip_loudness">Lautstärke</string>
     <string name="automix_chip_key_match">Tonart passt</string>
+    <string name="stop_after_badge">Danach stoppen</string>
+    <string name="stopping_after_this_song">Stoppt nach diesem Titel</string>
+    <string name="stopping_after_track">Stoppt nach %1$s</string>
+    <string name="cancel_stop_after">Stopp nach Titel abbrechen</string>
 </resources>

@@ -2163,4 +2163,7 @@
     <string name="automix_preview_perf_efficient">1T · केवल बीट</string>
     <string name="automix_preview_perf_balanced">बीट + वोकल</string>
     <string name="automix_preview_perf_performance">पूर्ण · प्राथमिकता</string>
+    <string name="stop_after_this_track">इस ट्रैक के बाद रोकें</string>
+    <string name="cancel_stop_after_track">ट्रैक के बाद रोकना रद्द करें</string>
+    <string name="after_selected_track">%1$s के बाद</string>
 </resources>

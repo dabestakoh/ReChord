@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Zaloguj się na swoje konto Google, aby zobaczyć polubione piosenki, playlisty i historię YouTube Music.</string>
     <string name="new_playlist">Nowa playlista</string>
     <string name="on_device">Na urządzeniu</string>
+    <string name="local_artists">Lokalni wykonawcy</string>
     <string name="personalized_recommendations">Otrzymuj spersonalizowane rekomendacje</string>
     <string name="pinned">Przypięte</string>
     <string name="play_next">Odtwarzaj dalej</string>
@@ -297,4 +298,8 @@
     <string name="automix_chip_filter">Filtr</string>
     <string name="automix_chip_loudness">Głośność</string>
     <string name="automix_chip_key_match">Tonacja</string>
+    <string name="stop_after_badge">Stop po</string>
+    <string name="stopping_after_this_song">Zatrzyma się po tym utworze</string>
+    <string name="stopping_after_track">Zatrzyma się po %1$s</string>
+    <string name="cancel_stop_after">Anuluj zatrzymanie po utworze</string>
 </resources>

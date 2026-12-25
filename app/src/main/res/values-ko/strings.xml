@@ -2010,4 +2010,7 @@
     <string name="automix_preview_perf_efficient">1T · 비트만</string>
     <string name="automix_preview_perf_balanced">비트 + 보컬</string>
     <string name="automix_preview_perf_performance">전체 · 우선</string>
+    <string name="stop_after_this_track">이 트랙 후 재생 중지</string>
+    <string name="cancel_stop_after_track">트랙 후 중지 취소</string>
+    <string name="after_selected_track">%1$s 후</string>
 </resources>

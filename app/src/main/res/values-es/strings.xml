@@ -2135,4 +2135,7 @@
     <string name="automix_preview_perf_efficient">1H · Solo ritmo</string>
     <string name="automix_preview_perf_balanced">Ritmo + Voz</string>
     <string name="automix_preview_perf_performance">Completo · Prioridad</string>
+    <string name="stop_after_this_track">Detener después de esta pista</string>
+    <string name="cancel_stop_after_track">Cancelar detención tras pista</string>
+    <string name="after_selected_track">Después de %1$s</string>
 </resources>

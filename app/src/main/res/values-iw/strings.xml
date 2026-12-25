@@ -2168,4 +2168,7 @@
     <string name="automix_preview_perf_efficient">1T · קצב בלבד</string>
     <string name="automix_preview_perf_balanced">קצב + שירה</string>
     <string name="automix_preview_perf_performance">מלא · עדיפות</string>
+    <string name="stop_after_this_track">עצור אחרי הרצועה הזו</string>
+    <string name="cancel_stop_after_track">בטל עצירה אחרי הרצועה</string>
+    <string name="after_selected_track">אחרי %1$s</string>
 </resources>

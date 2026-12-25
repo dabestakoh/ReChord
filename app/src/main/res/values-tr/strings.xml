@@ -2120,4 +2120,7 @@
     <string name="automix_preview_perf_efficient">1T · Yalnızca ritim</string>
     <string name="automix_preview_perf_balanced">Ritim + Vokal</string>
     <string name="automix_preview_perf_performance">Tam · Öncelikli</string>
+    <string name="stop_after_this_track">Bu parçadan sonra durdur</string>
+    <string name="cancel_stop_after_track">Parçadan sonra durdurmayı iptal et</string>
+    <string name="after_selected_track">%1$s sonrası</string>
 </resources>

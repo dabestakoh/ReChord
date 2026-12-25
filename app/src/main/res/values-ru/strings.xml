@@ -2215,4 +2215,7 @@
     <string name="automix_preview_perf_efficient">1T · Только бит</string>
     <string name="automix_preview_perf_balanced">Бит + Вокал</string>
     <string name="automix_preview_perf_performance">Полный · Приоритет</string>
+    <string name="stop_after_this_track">Остановить после этого трека</string>
+    <string name="cancel_stop_after_track">Отменить остановку после трека</string>
+    <string name="after_selected_track">После %1$s</string>
 </resources>

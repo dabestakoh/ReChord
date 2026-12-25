@@ -2163,4 +2163,7 @@
     <string name="automix_preview_perf_efficient">1T · Nur Beat</string>
     <string name="automix_preview_perf_balanced">Beat + Gesang</string>
     <string name="automix_preview_perf_performance">Voll · Priorität</string>
+    <string name="stop_after_this_track">Nach diesem Titel stoppen</string>
+    <string name="cancel_stop_after_track">Stopp nach Titel abbrechen</string>
+    <string name="after_selected_track">Nach %1$s</string>
 </resources>

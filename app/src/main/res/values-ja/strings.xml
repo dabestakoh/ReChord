@@ -2131,4 +2131,7 @@
     <string name="automix_preview_perf_efficient">1T · ビートのみ</string>
     <string name="automix_preview_perf_balanced">ビート + ボーカル</string>
     <string name="automix_preview_perf_performance">フル · 優先</string>
+    <string name="stop_after_this_track">この曲の後に停止</string>
+    <string name="cancel_stop_after_track">曲後の停止をキャンセル</string>
+    <string name="after_selected_track">%1$s の後</string>
 </resources>
