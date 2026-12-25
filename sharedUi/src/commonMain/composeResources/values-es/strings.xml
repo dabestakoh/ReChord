@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Inicia sesión en tu cuenta de Google para ver tus canciones favoritas, playlists e historial de YouTube Music.</string>
     <string name="new_playlist">Nueva lista</string>
     <string name="on_device">En el dispositivo</string>
+    <string name="local_artists">Artistas locales</string>
     <string name="personalized_recommendations">Recibe recomendaciones personalizadas</string>
     <string name="pinned">Fijado</string>
     <string name="play_next">Reproducir después</string>
@@ -279,4 +280,8 @@
     <string name="lyrics_offset_global_description">Se aplica a todas las canciones sin reemplazar los ajustes por canción</string>
     <string name="lyrics_offset_global_combined">Todas %1$s · Total %2$s</string>
     <string name="lyrics_offset_song_combined">Esta canción %1$s · Total %2$s</string>
+    <string name="stop_after_badge">Detener tras</string>
+    <string name="stopping_after_this_song">Se detendrá tras esta canción</string>
+    <string name="stopping_after_track">Se detendrá tras %1$s</string>
+    <string name="cancel_stop_after">Cancelar detención tras pista</string>
 </resources>

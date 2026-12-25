@@ -263,7 +263,11 @@ internal fun rememberLiveAudioFidelity(): LiveAudioFidelity {
         assessment = assessment,
         formatLine = formatLine,
         bitPerfectMode = bitPerfectMode,
-        blockReason = blockReason.takeIf { bitPerfectMode != BitPerfectMode.OFF },
+        blockReason = BitPerfectOutput.visibleBlockReason(
+            reason = blockReason,
+            bitPerfectMode = bitPerfectMode,
+            hasActiveTrack = hasActiveTrack,
+        ),
         nerdStats = nerdStats,
         outputStatus = outputStatus,
         bitPerfect = bitPerfect,
@@ -911,7 +915,7 @@ fun AudioPipelineDialog(
                 PipelineRow(stringResource(R.string.pipeline_device_name), bitPerfect.deviceName ?: deviceName)
                 PipelineRow("Route", routeLabel)
                 if (blockReason != null) {
-                    PipelineRow("Direct USB", directUsbBlockReasonText(blockReason))
+                    PipelineRow("Bit-Perfect", directUsbBlockReasonText(blockReason))
                 }
                 if (verifiedDedicated) {
                     PipelineRow(
