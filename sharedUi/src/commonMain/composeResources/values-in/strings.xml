@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Masuk ke akun Google Anda untuk melihat lagu yang disukai, playlist, dan riwayat YouTube Music Anda.</string>
     <string name="new_playlist">Playlist baru</string>
     <string name="on_device">Di Perangkat</string>
+    <string name="local_artists">Artis Lokal</string>
     <string name="personalized_recommendations">Dapatkan rekomendasi yang dipersonalisasi</string>
     <string name="pinned">Disematkan</string>
     <string name="play_next">Putar berikutnya</string>
@@ -279,4 +280,8 @@
     <string name="lyrics_offset_global_description">Berlaku untuk semua lagu tanpa mengganti penyesuaian per lagu</string>
     <string name="lyrics_offset_global_combined">Semua lagu %1$s · Total %2$s</string>
     <string name="lyrics_offset_song_combined">Lagu ini %1$s · Total %2$s</string>
+    <string name="stop_after_badge">Berhenti</string>
+    <string name="stopping_after_this_song">Berhenti setelah lagu ini</string>
+    <string name="stopping_after_track">Berhenti setelah %1$s</string>
+    <string name="cancel_stop_after">Batalkan berhenti setelah lagu</string>
 </resources>
