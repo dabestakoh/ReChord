@@ -2210,4 +2210,9 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">Diapason standard (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">Décaler C5 à 528 Hz (+15,6 cents, A4 ≈ 444 Hz)</string>
+    <string name="seekbar_style">Style de la barre de progression</string>
+    <string name="seekbar_style_subtitle">Style de la barre de progression du lecteur par défaut</string>
+    <string name="seekbar_style_capsule">Capsule</string>
+    <string name="seekbar_style_bold">Gras</string>
+    <string name="seekbar_style_classic">Classique</string>
 </resources>

@@ -2087,4 +2087,9 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">Standard concert pitch (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">Shift C5 to 528 Hz (+15.6 cents, A4 ≈ 444 Hz)</string>
+    <string name="seekbar_style">Progress bar style</string>
+    <string name="seekbar_style_subtitle">Style of the Default player progress bar</string>
+    <string name="seekbar_style_capsule">Capsule</string>
+    <string name="seekbar_style_bold">Bold</string>
+    <string name="seekbar_style_classic">Classic</string>
 </resources>

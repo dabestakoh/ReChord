@@ -2177,4 +2177,9 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">標準ピッチ (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">C5を528 Hzにシフト (+15.6セント、A4 ≈ 444 Hz)</string>
+    <string name="seekbar_style">プログレスバーのスタイル</string>
+    <string name="seekbar_style_subtitle">デフォルトプレーヤーのプログレスバーのスタイル</string>
+    <string name="seekbar_style_capsule">カプセル</string>
+    <string name="seekbar_style_bold">ボールド</string>
+    <string name="seekbar_style_classic">クラシック</string>
 </resources>

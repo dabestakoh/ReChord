@@ -2166,4 +2166,9 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">Standard concert pitch (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">Shift C5 to 528 Hz (+15.6 cents, A4 ≈ 444 Hz)</string>
+    <string name="seekbar_style">İlerleme çubuğu stili</string>
+    <string name="seekbar_style_subtitle">Varsayılan oynatıcı ilerleme çubuğu stili</string>
+    <string name="seekbar_style_capsule">Kapsül</string>
+    <string name="seekbar_style_bold">Kalın</string>
+    <string name="seekbar_style_classic">Klasik</string>
 </resources>

@@ -2209,4 +2209,9 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">Standard concert pitch (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">Shift C5 to 528 Hz (+15.6 cents, A4 ≈ 444 Hz)</string>
+    <string name="seekbar_style">प्रगति बार शैली</string>
+    <string name="seekbar_style_subtitle">डिफ़ॉल्ट प्लेयर प्रगति बार की शैली</string>
+    <string name="seekbar_style_capsule">कैप्सूल</string>
+    <string name="seekbar_style_bold">बोल्ड</string>
+    <string name="seekbar_style_classic">क्लासिक</string>
 </resources>

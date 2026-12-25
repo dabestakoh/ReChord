@@ -2181,4 +2181,9 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">Afinación estándar (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">Ajustar C5 a 528 Hz (+15,6 cents, A4 ≈ 444 Hz)</string>
+    <string name="seekbar_style">Estilo de la barra de progreso</string>
+    <string name="seekbar_style_subtitle">Estilo de la barra de progreso del reproductor predeterminado</string>
+    <string name="seekbar_style_capsule">Cápsula</string>
+    <string name="seekbar_style_bold">Negrita</string>
+    <string name="seekbar_style_classic">Clásico</string>
 </resources>

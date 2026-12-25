@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.PlayerTheme
+import com.music.bitchord.data.settings.SeekbarStyle
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,6 +42,115 @@ class LayoutSettingsWiringTest {
             override fun apply() {
                 map.putAll(pending)
             }
+        }
+    }
+
+    @Test
+    fun `seekbar style applies and persists with the default layout settings`() {
+        val prefsField = AppSettings::class.java.getDeclaredField("prefs").apply { isAccessible = true }
+        val previousPrefs = runCatching { prefsField.get(AppSettings) }.getOrNull()
+        val previousStyle = AppSettings.seekbarStyle.value
+        val prefs = MemoryPrefs()
+        try {
+            prefsField.set(AppSettings, prefs)
+            AppSettings.applyNowPlayingLayoutSettings(
+                layout = NowPlayingLayout.DEFAULT,
+                defaultHideVolume = false,
+                vinylHideVolume = false,
+                posterHideVolume = false,
+                fullBleed = true,
+                theme = PlayerTheme.DEFAULT,
+                coverOverCellular = false,
+                canvasAutoHide = false,
+                seekbarStyle = SeekbarStyle.CLASSIC,
+            )
+            assertTrue(AppSettings.seekbarStyle.value == SeekbarStyle.CLASSIC)
+            assertTrue(prefs.getString("seekbar_style", null) == "CLASSIC")
+        } finally {
+            if (previousPrefs != null) prefsField.set(AppSettings, previousPrefs)
+            AppSettings.seekbarStyle.value = previousStyle
+        }
+    }
+
+    @Test
+    fun `applyNowPlayingLayoutSettings persists native aspect and seekbar style together`() {
+        val prefsField = AppSettings::class.java.getDeclaredField("prefs").apply { isAccessible = true }
+        val previousPrefs = runCatching { prefsField.get(AppSettings) }.getOrNull()
+        val previousNativeAspect = AppSettings.nativeAspectArtwork.value
+        val previousStyle = AppSettings.seekbarStyle.value
+        val previousLayout = AppSettings.nowPlayingLayout.value
+        val previousFullBleed = AppSettings.fullBleedArtwork.value
+        val previousTheme = AppSettings.playerTheme.value
+        val previousCellular = AppSettings.canvasOverCellular.value
+        val previousAutoHide = AppSettings.spotifyCanvasAutoHide.value
+        val previousEffectiveAutoHide = AppSettings.effectiveSpotifyCanvasAutoHide.value
+        val prefs = MemoryPrefs()
+        try {
+            prefsField.set(AppSettings, prefs)
+            AppSettings.applyNowPlayingLayoutSettings(
+                layout = NowPlayingLayout.DEFAULT,
+                defaultHideVolume = false,
+                vinylHideVolume = false,
+                posterHideVolume = false,
+                fullBleed = false,
+                theme = PlayerTheme.DEFAULT,
+                coverOverCellular = false,
+                canvasAutoHide = false,
+                nativeAspect = true,
+                seekbarStyle = SeekbarStyle.BOLD,
+            )
+            assertTrue(AppSettings.nativeAspectArtwork.value)
+            assertTrue(AppSettings.seekbarStyle.value == SeekbarStyle.BOLD)
+            assertTrue(prefs.getBoolean("native_aspect_artwork", false))
+            assertTrue(prefs.getString("seekbar_style", null) == "BOLD")
+
+            AppSettings.applyNowPlayingLayoutSettings(
+                layout = NowPlayingLayout.DEFAULT,
+                defaultHideVolume = false,
+                vinylHideVolume = false,
+                posterHideVolume = false,
+                fullBleed = true,
+                theme = PlayerTheme.DEFAULT,
+                coverOverCellular = false,
+                canvasAutoHide = false,
+                nativeAspect = false,
+                seekbarStyle = SeekbarStyle.CLASSIC,
+            )
+            assertFalse(AppSettings.nativeAspectArtwork.value)
+            assertTrue(AppSettings.seekbarStyle.value == SeekbarStyle.CLASSIC)
+            assertFalse(prefs.getBoolean("native_aspect_artwork", true))
+            assertTrue(prefs.getString("seekbar_style", null) == "CLASSIC")
+        } finally {
+            if (previousPrefs != null) prefsField.set(AppSettings, previousPrefs)
+            AppSettings.nativeAspectArtwork.value = previousNativeAspect
+            AppSettings.seekbarStyle.value = previousStyle
+            AppSettings.nowPlayingLayout.value = previousLayout
+            AppSettings.fullBleedArtwork.value = previousFullBleed
+            AppSettings.playerTheme.value = previousTheme
+            AppSettings.canvasOverCellular.value = previousCellular
+            AppSettings.spotifyCanvasAutoHide.value = previousAutoHide
+            AppSettings.effectiveSpotifyCanvasAutoHide.value = previousEffectiveAutoHide
+        }
+    }
+
+    @Test
+    fun `setSeekbarStyle updates live state and persists immediately`() {
+        val prefsField = AppSettings::class.java.getDeclaredField("prefs").apply { isAccessible = true }
+        val previousPrefs = runCatching { prefsField.get(AppSettings) }.getOrNull()
+        val previousStyle = AppSettings.seekbarStyle.value
+        val prefs = MemoryPrefs()
+        try {
+            prefsField.set(AppSettings, prefs)
+            AppSettings.setSeekbarStyle(SeekbarStyle.BOLD)
+            assertTrue(AppSettings.seekbarStyle.value == SeekbarStyle.BOLD)
+            assertTrue(prefs.getString("seekbar_style", null) == "BOLD")
+
+            AppSettings.setSeekbarStyle(SeekbarStyle.CLASSIC)
+            assertTrue(AppSettings.seekbarStyle.value == SeekbarStyle.CLASSIC)
+            assertTrue(prefs.getString("seekbar_style", null) == "CLASSIC")
+        } finally {
+            if (previousPrefs != null) prefsField.set(AppSettings, previousPrefs)
+            AppSettings.seekbarStyle.value = previousStyle
         }
     }
 

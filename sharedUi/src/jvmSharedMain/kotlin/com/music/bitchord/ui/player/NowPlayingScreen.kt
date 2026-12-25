@@ -3668,6 +3668,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                     NerdAndAutomixStats(
                                         song = song,
                                         modifier = Modifier.fillMaxWidth(),
+                                        reserveSpace = true,
                                     )
                                 }
                             } else {
@@ -4970,15 +4971,10 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                             .padding(horizontal = 10.dp, vertical = 8.dp)
                                             .graphicsLayer {
                                                 alpha = (1f - p() * 2f).coerceIn(0f, 1f) * spotifyChromeAlpha
-                                                val drop = if (showNerdStats) {
-                                                    // Lift the Best Part pill above the overlaid Stats for Nerds foot.
-                                                    -34.dp.toPx()
+                                                val drop = BANNER_FOOT_DROP.toPx() * if (spotifyCanvasPresentation) {
+                                                    1f - p()
                                                 } else {
-                                                    BANNER_FOOT_DROP.toPx() * if (spotifyCanvasPresentation) {
-                                                        1f - p()
-                                                    } else {
-                                                        bannerShown()
-                                                    }
+                                                    bannerShown()
                                                 }
                                                 val share = sleeveFootShare(bannerShown(), spotifyCanvasPresentation, compactPortrait)
                                                 val scale = cardScale()
@@ -4992,28 +4988,6 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                     ) {
                                         BestPartPill(song, position, playerHaze, onSeek, overlayOpen = { overlayOpen.value })
                                     }
-                                }
-                            }
-                        }
-
-                        // Stats for Nerds rides over the foot of the artwork without
-                        // taking layout height: the old band under the cover is now
-                        // part of the cover, so the credits live in the deck instead.
-                        if (showNerdStats) {
-                            WhileShown({ !collapsePastHalf && !lyricsOpen && !queueOpen }) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .align(Alignment.BottomCenter)
-                                        .padding(bottom = artTitleGap + 4.dp)
-                                        .graphicsLayer {
-                                            alpha = (1f - p() * 2f).coerceIn(0f, 1f) * spotifyChromeAlpha
-                                        },
-                                ) {
-                                    NerdAndAutomixStats(
-                                        song = song,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
                                 }
                             }
                         }
@@ -5600,6 +5574,14 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                             modifier = Modifier
                                 .align(Alignment.Center)
                                 .padding(horizontal = 8.dp),
+                        )
+                    }
+                    if (showNerdStats) {
+                        Spacer(Modifier.height(if (compactPortrait) 2.dp else 4.dp))
+                        NerdAndAutomixStats(
+                            song = song,
+                            modifier = Modifier.fillMaxWidth(),
+                            reserveSpace = true,
                         )
                     }
 

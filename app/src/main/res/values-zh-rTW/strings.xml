@@ -2176,4 +2176,9 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">Standard concert pitch (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">Shift C5 to 528 Hz (+15.6 cents, A4 ≈ 444 Hz)</string>
+    <string name="seekbar_style">進度條樣式</string>
+    <string name="seekbar_style_subtitle">預設播放器進度條的樣式</string>
+    <string name="seekbar_style_capsule">膠囊</string>
+    <string name="seekbar_style_bold">粗體</string>
+    <string name="seekbar_style_classic">經典</string>
 </resources>

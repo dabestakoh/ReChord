@@ -207,6 +207,7 @@ import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.PlayerTheme
+import com.music.bitchord.data.settings.SeekbarStyle
 import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.ui.player.LyricsStyleSample
@@ -846,6 +847,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
     var fullBleed by rememberSaveable { mutableStateOf(AppSettings.fullBleedArtwork.value) }
     var nativeAspect by rememberSaveable { mutableStateOf(AppSettings.nativeAspectArtwork.value) }
     var theme by rememberSaveable { mutableStateOf(AppSettings.playerTheme.value) }
+    var seekbarStyle by rememberSaveable { mutableStateOf(AppSettings.seekbarStyle.value) }
     var cellular by rememberSaveable { mutableStateOf(AppSettings.canvasOverCellular.value) }
     var autoHide by rememberSaveable { mutableStateOf(AppSettings.spotifyCanvasAutoHide.value) }
     val coversEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
@@ -876,7 +878,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
         onApply = {
             AppSettings.applyNowPlayingLayoutSettings(
                 it, defaultHide, vinylHide, posterHide, fullBleed, theme, cellular, autoHide, tapeDeckHide,
-                speakerHide, nativeAspect,
+                speakerHide, nativeAspect, seekbarStyle,
             )
             onChosen()
         },
@@ -998,6 +1000,17 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                         options = PlayerTheme.entries.map { it.localizedLabel() },
                         selectedIndex = theme.ordinal,
                         onSelect = { theme = PlayerTheme.entries[it] },
+                        modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 8.dp),
+                    )
+                    SettingsRow(
+                        icon = SfIcons.Tune,
+                        title = stringResource(R.string.seekbar_style),
+                        subtitle = stringResource(R.string.seekbar_style_subtitle),
+                    )
+                    SegmentedControl(
+                        options = SeekbarStyle.entries.map { it.localizedLabel() },
+                        selectedIndex = seekbarStyle.ordinal,
+                        onSelect = { seekbarStyle = SeekbarStyle.entries[it] },
                         modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 8.dp),
                     )
                     if (!localOnly) {

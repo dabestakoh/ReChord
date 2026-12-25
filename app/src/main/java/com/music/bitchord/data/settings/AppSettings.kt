@@ -979,6 +979,7 @@ object AppSettings {
 
     /** Shows the track's total duration at the end of the player scrubber. */
     val showTotalDuration = MutableStateFlow(false)
+    val seekbarStyle = MutableStateFlow(SeekbarStyle.CAPSULE)
 
     /**
      * What the main player stands on below the artwork.
@@ -1729,6 +1730,9 @@ object AppSettings {
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
         detailMeshBackground.value = prefs.getBoolean(KEY_DETAIL_MESH_BACKGROUND, true)
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
+        seekbarStyle.value = SeekbarStyle.entries
+            .firstOrNull { it.name == prefs.getString(KEY_SEEKBAR_STYLE, null) }
+            ?: SeekbarStyle.CAPSULE
         // The old legacy mesh switch answers until a theme has been picked.
         val savedLayout = prefs.getString(KEY_NOW_PLAYING_LAYOUT, null)
         nowPlayingLayout.value = NowPlayingLayout.entries.firstOrNull { it.name == savedLayout }
@@ -2931,6 +2935,7 @@ object AppSettings {
         tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value,
         speakerHideVolume: Boolean = hideSpeakerVolumeBar.value,
         nativeAspect: Boolean = nativeAspectArtwork.value,
+        seekbarStyle: SeekbarStyle = this.seekbarStyle.value,
     ) {
         prefs.edit()
             .putString(KEY_NOW_PLAYING_LAYOUT, layout.name)
@@ -2942,6 +2947,7 @@ object AppSettings {
             .putBoolean(KEY_FULL_BLEED_ARTWORK, fullBleed)
             .putBoolean(KEY_NATIVE_ASPECT_ARTWORK, nativeAspect)
             .putString(KEY_PLAYER_THEME, theme.name)
+            .putString(KEY_SEEKBAR_STYLE, seekbarStyle.name)
             .putBoolean(KEY_CANVAS_OVER_CELLULAR, coverOverCellular)
             .putBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, canvasAutoHide)
             .apply()
@@ -2953,10 +2959,17 @@ object AppSettings {
         fullBleedArtwork.value = fullBleed
         nativeAspectArtwork.value = nativeAspect
         playerTheme.value = theme
+        this.seekbarStyle.value = seekbarStyle
         canvasOverCellular.value = coverOverCellular
         spotifyCanvasAutoHide.value = canvasAutoHide
         updateEffectiveSpotifyCanvasSettings()
         nowPlayingLayout.value = layout
+    }
+
+    fun setSeekbarStyle(value: SeekbarStyle) {
+        if (seekbarStyle.value == value) return
+        seekbarStyle.value = value
+        prefs.edit().putString(KEY_SEEKBAR_STYLE, value.name).apply()
     }
 
     fun setNowPlayingLayout(value: NowPlayingLayout) {
@@ -4373,6 +4386,7 @@ object AppSettings {
     private const val KEY_NOW_PLAYING_LAYOUT = "now_playing_layout"
     private const val KEY_LYRICS_STYLE = "lyrics_style"
     private const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
+    private const val KEY_SEEKBAR_STYLE = "seekbar_style"
     private const val KEY_PLAYER_THEME = "player_theme"
     private const val KEY_LEGACY_MESH_GRADIENT = "legacy_mesh_gradient"
     private const val KEY_LAST_PLAYER_SCREEN = "last_player_screen"

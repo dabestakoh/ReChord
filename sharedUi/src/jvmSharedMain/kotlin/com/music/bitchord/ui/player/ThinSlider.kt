@@ -37,6 +37,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -46,6 +47,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.settings.MixBlend
+import com.music.bitchord.data.settings.SeekbarStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -111,6 +113,7 @@ fun ThinSlider(
      * touches never jump the volume.
      */
     dragOnly: Boolean = false,
+    style: SeekbarStyle = SeekbarStyle.CAPSULE,
 ) {
     // In the player the defaults follow the current sleeve; outside it the
     // composition local is white, preserving the original generic slider.
@@ -118,14 +121,15 @@ fun ThinSlider(
     val inactiveTint = inactiveColor ?: LocalPlayerAccent.current.copy(alpha = 0.26f)
     val markerTint = markerColor ?: LocalPlayerAccent.current.copy(alpha = 0.5f)
     var dragging by remember { mutableStateOf(false) }
-    val height by animateDpAsState(
-        targetValue = if (dragging) activeHeight else idleHeight,
+    val trackHeight by animateDpAsState(
+        targetValue = seekbarTrackHeight(style, dragging, idleHeight, activeHeight),
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow,
         ),
         label = "sliderHeight",
     )
+    val canvasHeight = if (style == SeekbarStyle.CLASSIC) 18.dp else trackHeight
     // The sheen gets a minimum beat even when the switch resolves instantly —
     // a cached offset can land in a few hundred milliseconds — so its entry,
     // its sweep and its hand-over to the progress bar always play out as one
@@ -176,7 +180,7 @@ fun ThinSlider(
             .height(activeHeight + 22.dp)
             // Volume bars use relative horizontal drag only so accidental taps
             // or vertical swipes never jump volume; scrubbers keep tap + drag.
-            .pointerInput(dragOnly) {
+            .pointerInput(dragOnly, style) {
                 if (dragOnly) {
                     var currentLevel = 0f
                     detectHorizontalDragGestures(
@@ -202,12 +206,16 @@ fun ThinSlider(
                         latestOnValueChange(currentLevel)
                     }
                 } else {
+                    // One gesture loop for both taps and drags. Two separate detectors
+                    // — a drag one plus a tap one — meant taps never landed: the drag
+                    // detector took the pointer and a tap has no drag to report.
+                    val inset = if (style == SeekbarStyle.CLASSIC) 8.dp.toPx() else 0f
+                    fun fractionFor(x: Float): Float =
+                        seekbarFractionForX(x, size.width.toFloat(), inset)
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         dragging = true
-                        if (size.width > 0) {
-                            latestOnValueChange((down.position.x / size.width).coerceIn(0f, 1f))
-                        }
+                        latestOnValueChange(fractionFor(down.position.x))
 
                         while (true) {
                             val event = awaitPointerEvent()
@@ -216,8 +224,8 @@ fun ThinSlider(
                                 pointer.consume()
                                 break
                             }
-                            if (pointer.positionChanged() && size.width > 0) {
-                                latestOnValueChange((pointer.position.x / size.width).coerceIn(0f, 1f))
+                            if (pointer.positionChanged()) {
+                                latestOnValueChange(fractionFor(pointer.position.x))
                                 pointer.consume()
                             }
                         }
@@ -232,11 +240,22 @@ fun ThinSlider(
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(height)
+                .height(canvasHeight)
                 .vibrantChrome(vibrant),
         ) {
-            val radius = CornerRadius(size.height / 2f)
-            drawRoundRect(color = inactiveTint, cornerRadius = radius)
+            val trackPx = trackHeight.toPx()
+            val trackCenterY = size.height / 2f
+            val trackTop = trackCenterY - trackPx / 2f
+            val thumbRadius = seekbarThumbRadius(style, dragging).toPx()
+            val inset = if (style == SeekbarStyle.CLASSIC) thumbRadius else 0f
+            val trackWidth = (size.width - inset * 2f).coerceAtLeast(0f)
+            val radius = CornerRadius(trackPx / 2f)
+            drawRoundRect(
+                color = inactiveTint,
+                topLeft = Offset(inset, trackTop),
+                size = Size(trackWidth, trackPx),
+                cornerRadius = radius,
+            )
             // Between the two track colours, and drawn *under* the played fill:
             // once the playhead reaches the window the transition is no longer
             // upcoming, and the ordinary progress colour taking it over is what
@@ -247,8 +266,8 @@ fun ThinSlider(
             // It is painted across the bar's own capsule, so its ends dissolve
             // into the track instead of sitting on it as a second pill.
             shownWindow?.takeIf { windowAlpha > 0f }?.let { window ->
-                val from = size.width * window.start.coerceIn(0f, 1f)
-                val to = size.width * window.endInclusive.coerceIn(0f, 1f)
+                val from = inset + trackWidth * window.start.coerceIn(0f, 1f)
+                val to = inset + trackWidth * window.endInclusive.coerceIn(0f, 1f)
                 val span = to - from
                 if (span > 0f) {
                     val feather = (span * WINDOW_FEATHER_SHARE)
@@ -271,7 +290,8 @@ fun ThinSlider(
                             startX = from,
                             endX = to,
                         ),
-                        size = size,
+                        topLeft = Offset(inset, trackTop),
+                        size = Size(trackWidth, trackPx),
                         cornerRadius = radius,
                     )
                 }
@@ -289,16 +309,25 @@ fun ThinSlider(
             // capsule's minimum width rides the same factor, so the nub at
             // zero progress retires with the fill instead of sitting as a
             // dot under the sheen.
-            val filled = size.width * fraction * fillFactor
+            val filled = trackWidth * fraction * fillFactor
             if (filled > 0f) {
                 val alpha = if (dragging) activeTint.alpha else mixPulse?.alpha(activeTint.alpha) ?: activeTint.alpha
                 drawRoundRect(
                     color = activeTint.copy(alpha = alpha),
+                    topLeft = Offset(inset, trackTop),
                     size = Size(
-                        filled.coerceAtLeast(size.height * fillFactor).coerceAtMost(size.width),
-                        size.height,
+                        filled.coerceAtLeast(trackPx * fillFactor).coerceAtMost(trackWidth),
+                        trackPx,
                     ),
                     cornerRadius = radius,
+                )
+            }
+            if (style == SeekbarStyle.CLASSIC && fillFactor > 0.01f) {
+                val centerX = inset + trackWidth * base
+                drawCircle(
+                    color = activeTint.copy(alpha = (activeTint.alpha * fillFactor).coerceIn(0f, 1f)),
+                    radius = thumbRadius,
+                    center = Offset(centerX, trackCenterY),
                 )
             }
         }
@@ -320,7 +349,7 @@ fun ThinSlider(
             exit = fadeOut(tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing)),
         ) {
             // Outside the dodge, so in plain white rather than its grey ink.
-            MixSheen(height = height, color = if (vibrant) Color.White.copy(alpha = 0.92f) else activeTint)
+            MixSheen(height = trackHeight, color = if (vibrant) Color.White.copy(alpha = 0.92f) else activeTint)
         }
     }
 }
@@ -341,6 +370,28 @@ internal fun stepRelativeSlider(
 }
 
 private const val SHEEN_BAND_FRACTION = 0.34f
+
+internal fun seekbarTrackHeight(
+    style: SeekbarStyle,
+    dragging: Boolean,
+    idleHeight: Dp,
+    activeHeight: Dp,
+): Dp = when (style) {
+    SeekbarStyle.CAPSULE -> if (dragging) activeHeight else idleHeight
+    SeekbarStyle.BOLD -> if (dragging) activeHeight else maxOf(idleHeight, 9.dp)
+    SeekbarStyle.CLASSIC -> if (dragging) 6.dp else 4.dp
+}
+
+internal fun seekbarThumbRadius(style: SeekbarStyle, dragging: Boolean): Dp = when (style) {
+    SeekbarStyle.CLASSIC -> if (dragging) 8.dp else 6.dp
+    SeekbarStyle.CAPSULE, SeekbarStyle.BOLD -> 0.dp
+}
+
+/** Maps a horizontal touch coordinate to progress, accounting for the Classic thumb inset. */
+internal fun seekbarFractionForX(x: Float, width: Float, inset: Float): Float {
+    val span = width - inset * 2f
+    return if (span <= 0f) 0f else ((x - inset) / span).coerceIn(0f, 1f)
+}
 
 /** Share of the Automix window each feathered end takes, before the limits below. */
 private const val WINDOW_FEATHER_SHARE = 0.4f

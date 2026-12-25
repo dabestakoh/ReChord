@@ -200,6 +200,7 @@ import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.PlayerTheme
+import com.music.bitchord.data.settings.SeekbarStyle
 import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.ui.player.LyricsStyleSample
@@ -577,6 +578,15 @@ internal fun PlayerTheme.description(): String = stringResource(
         PlayerTheme.DEFAULT -> R.string.player_theme_default_subtitle
         PlayerTheme.LEGACY -> R.string.player_theme_legacy_subtitle
         PlayerTheme.SIMPLE -> R.string.player_theme_simple_subtitle
+    },
+)
+
+@Composable
+internal fun SeekbarStyle.localizedLabel(): String = stringResource(
+    when (this) {
+        SeekbarStyle.CAPSULE -> R.string.seekbar_style_capsule
+        SeekbarStyle.BOLD -> R.string.seekbar_style_bold
+        SeekbarStyle.CLASSIC -> R.string.seekbar_style_classic
     },
 )
 
