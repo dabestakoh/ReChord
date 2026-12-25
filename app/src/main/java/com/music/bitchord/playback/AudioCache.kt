@@ -1724,7 +1724,8 @@ object AudioCache {
                 // Safe to fill for the same reason in both cases: either nothing
                 // outranks YouTube and read-ahead is the only writer, or a
                 // source has been pinned and every writer now resolves to it.
-                val cacheBytes = (!substitutable || warmed != null) && !pinnedToYouTube
+                val manifestStream = StreamChoice.of(next)?.let { StreamContainer.isManifest(it.url) } == true
+                val cacheBytes = (!substitutable || warmed != null) && !pinnedToYouTube && !manifestStream
                 if (warmed != null) fallbackWarm?.cancel()
                 if (cacheBytes) {
                     launch(TrackLog.about(next)) {
@@ -1857,6 +1858,7 @@ object AudioCache {
                     if (addon == null) DirectSourceGate.startedOnYouTube(id, upcoming.target)
                 }
             }
+            if (StreamChoice.of(id)?.let { StreamContainer.isManifest(it.url) } == true) return@launch
             val preloadBytes = directPreloadBytes(
                 automixEnabled = AppSettings.smartFadeEnabled.value,
                 metered = AppSettings.meteredConnection.value,
