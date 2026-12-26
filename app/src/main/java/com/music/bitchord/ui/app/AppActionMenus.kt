@@ -1141,6 +1141,19 @@ private fun AppBrowseMenuBody(
                 )
             }
         },
+        onEditAlbumTags = target.browseId?.takeIf { LocalGroups.isAlbum(it) }?.let { albumBrowseId ->
+            {
+                val songs = target.songs.ifEmpty {
+                    LocalGroups.songsOf(albumBrowseId, LocalLibraryIndex.songs.value)
+                }
+                shell.browseActions = null
+                LocalMusicDialogRequests.openAlbumTagEditor(
+                    title = target.title,
+                    subtitle = target.subtitle.orEmpty(),
+                    songs = songs,
+                )
+            }
+        },
         onChangeCover = when {
             offlineEditable != null -> {
                 { shell.browseActions = null; LocalMusicDialogRequests.playlistCoverTarget.value = offlineEditable.browseId }

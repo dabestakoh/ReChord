@@ -1817,6 +1817,12 @@
     <string name="playback_fade_subtitle">Smoothly fades volume when starting, pausing, or skipping tracks</string>
     <string name="change_artwork">Change artwork</string>
     <string name="change_album_art">Change album art</string>
+    <string name="edit_album_tags">Edit album tags</string>
+    <string name="batch_tags_mixed_placeholder">Multiple values (unchanged)</string>
+    <string name="batch_tags_saving_progress">Saving %1$d / %2$d…</string>
+    <string name="batch_tags_saved_files">Updated tags for %1$d tracks</string>
+    <string name="batch_tags_saved_app_only">Saved app-only tags for %1$d tracks</string>
+    <string name="batch_tags_saved_mixed">Updated %1$d files (%2$d saved app-only)</string>
     <string name="change_cover">Change cover</string>
     <string name="reset_cover">Reset cover</string>
     <string name="choose_from_device">Choose from device</string>

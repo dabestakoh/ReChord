@@ -2214,4 +2214,10 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">Standard concert pitch (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">Shift C5 to 528 Hz (+15.6 cents, A4 ≈ 444 Hz)</string>
+    <string name="edit_album_tags">Editar tags do álbum</string>
+    <string name="batch_tags_mixed_placeholder">Vários valores (inalterado)</string>
+    <string name="batch_tags_saving_progress">Salvando %1$d / %2$d…</string>
+    <string name="batch_tags_saved_files">Tags atualizadas para %1$d faixas</string>
+    <string name="batch_tags_saved_app_only">Tags salvas apenas no app para %1$d faixas</string>
+    <string name="batch_tags_saved_mixed">%1$d arquivos atualizados (%2$d salvos apenas no app)</string>
 </resources>

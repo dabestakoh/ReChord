@@ -2177,4 +2177,10 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">標準ピッチ (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">C5を528 Hzにシフト (+15.6セント、A4 ≈ 444 Hz)</string>
+    <string name="edit_album_tags">アルバムのタグを編集</string>
+    <string name="batch_tags_mixed_placeholder">複数の値（変更なし）</string>
+    <string name="batch_tags_saving_progress">保存中 %1$d / %2$d…</string>
+    <string name="batch_tags_saved_files">%1$d曲のタグを更新しました</string>
+    <string name="batch_tags_saved_app_only">%1$d曲のタグをアプリ内のみに保存しました</string>
+    <string name="batch_tags_saved_mixed">%1$d件のファイルを更新しました（%2$d件はアプリ内のみ）</string>
 </resources>

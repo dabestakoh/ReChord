@@ -2176,4 +2176,10 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">Standard concert pitch (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">Shift C5 to 528 Hz (+15.6 cents, A4 ≈ 444 Hz)</string>
+    <string name="edit_album_tags">編輯專輯標籤</string>
+    <string name="batch_tags_mixed_placeholder">多個值（未變更）</string>
+    <string name="batch_tags_saving_progress">正在儲存 %1$d / %2$d…</string>
+    <string name="batch_tags_saved_files">已更新 %1$d 首曲目的標籤</string>
+    <string name="batch_tags_saved_app_only">已為 %1$d 首曲目僅在應用程式內儲存標籤</string>
+    <string name="batch_tags_saved_mixed">已更新 %1$d 個檔案（%2$d 個僅在應用程式內儲存）</string>
 </resources>

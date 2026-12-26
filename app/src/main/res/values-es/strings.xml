@@ -2181,4 +2181,10 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">Afinación estándar (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">Ajustar C5 a 528 Hz (+15,6 cents, A4 ≈ 444 Hz)</string>
+    <string name="edit_album_tags">Editar etiquetas del álbum</string>
+    <string name="batch_tags_mixed_placeholder">Varios valores (sin cambios)</string>
+    <string name="batch_tags_saving_progress">Guardando %1$d / %2$d…</string>
+    <string name="batch_tags_saved_files">Etiquetas actualizadas para %1$d pistas</string>
+    <string name="batch_tags_saved_app_only">Etiquetas guardadas solo en la app para %1$d pistas</string>
+    <string name="batch_tags_saved_mixed">%1$d archivos actualizados (%2$d guardados solo en la app)</string>
 </resources>
