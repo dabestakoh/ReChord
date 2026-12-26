@@ -296,6 +296,7 @@ internal class AppShellState(
     var offlinePlaylistTarget by mutableStateOf<List<Song>>(emptyList())
     var creatingOfflinePlaylist by mutableStateOf(false)
     var showSpotifyImportDialog by mutableStateOf(false)
+    var pendingImportLink by mutableStateOf<String?>(null)
     var browseActions by mutableStateOf<BrowseTarget?>(null)
     var browseMenuOrigin by mutableStateOf<HeldItem?>(null)
     var browseMenuAnchor by mutableStateOf<Rect?>(null)
@@ -533,7 +534,8 @@ internal fun localPlaylistShelfItems(
     ShelfItem(
         title = playlist.title,
         subtitle = stringResource(R.string.local_playlist_subtitle, playlist.songs.size),
-        thumbnailUrl = playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+        thumbnailUrl = playlist.coverUrl?.takeIf { it.isNotBlank() }
+            ?: playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
         videoId = null,
         browseId = playlist.browseId,
     )
