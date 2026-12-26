@@ -8,7 +8,7 @@ Start here before changing which output a track uses. Code lives in `app/src/mai
 |---|---|
 | `route/OutputRoutePlanner` | Pure function: device, settings and stream format become an ordered plan. The only place that decides eligibility. |
 | `route/RouteMemory` | Failures learned while the app runs. |
-| `route/OutputSupervisor` | One per sink: walks the plan, never retries a failed candidate within a stream. |
+| `route/OutputSupervisor` | One per sink: walks the plan, never retries a failed candidate within a stream, apart from the fresh claims `UsbRetryPolicy` gives Direct USB. |
 | `route/DeviceProfiles` | Per-device quirks as data (depth order, progress timeout). |
 | `BitPerfectOutput` | Gathers device facts, opens the chosen candidate, publishes status and volume. |
 | `BitPerfectAudioSink` | Holds decoded PCM until the device confirms it; replays it into the next candidate. |
@@ -51,11 +51,11 @@ Steering (`DirectRouting`):
 ## Recovery
 
 1. A candidate that refuses to open is recorded and the next one is tried in the same call.
-2. Each transport's watchdog requires real playback progress (1.5 s for AudioTrack and AAudio). Written but unplayed audio does not count.
+2. Each transport's watchdog requires real playback progress (1.5 s for AudioTrack and AAudio; 2.5 s for Direct USB, `UsbProgressWatchdog`). Written but unplayed audio does not count.
 3. On a fault the sink closes the device at its last confirmed frame and replays the rest into the next candidate, waiting for Android to reclaim a released USB DAC (`UsbHandback`, at most 3 s).
    A Direct USB open that fails after claiming the DAC also waits, at least 500 ms, before the next candidate. A track that starts during a handback waits too.
-   Direct USB that fails while playing, or whose parked DAC cannot retune, is claimed once more per stream after a 500 ms settle (250 ms steps while the previous release finishes), without waiting for Android. That claim tries the next wider container at the same rate first when it holds every bit. A rejected rate, or a DAC no longer attached, gets no retry.
-4. With no candidate left, normal output takes the same retained audio. So does a track whose outputs have not confirmed audio within 4 s of playing time since the first fault.
+   Direct USB that fails to open, to retune or while playing is claimed again on the same DAC, by kind of failure (`UsbFailureClass`), never by vendor or model. See **Direct USB retries** below. After a fault while playing, that claim tries the next wider container at the same rate first when it holds every bit. A rejected rate, a missing permission or a DAC no longer attached gets no retry.
+4. With no candidate left, normal output takes the same retained audio. So does a track whose outputs have not confirmed audio within 4 s of playing time since the first fault (7 s while Direct USB is wanted and its DAC is attached). The next track tries Direct USB again.
 5. A changed policy (mode, settings or permission changed under an open Direct USB stream) is not a fault: the stream is planned again from the confirmed frame (see "Policy changes" below); normal output follows only when the new plan has nothing to open.
 
 ### Direct USB core (`usbdac` v0.2.6) & DSD passthrough
@@ -66,7 +66,7 @@ Steering (`DirectRouting`):
   - **USB Compatibility Mode:** `Standard` (`QuirkPolicy.VERIFIED_ONLY`, default) / `Extended` (`QuirkPolicy.SOURCE_BACKED`, 222 ALSA quirks + legacy native DSD tables).
   - **USB Buffer Profile:** `Balanced` (default — `usbdac` SDK `UsbQueueProfile.BALANCED`: 16 ms / 8 transfers / `transferPeriodUs = null` / `adaptiveQueue = true` with ALSA feedback-period capping and automatic growth to 30–32 ms on loss, paired with a 500 ms target / 1,000 ms capacity software ring) / `Low Latency` (`UsbQueueProfile.LOW_LATENCY`, 250/500 ms ring) / `Low CPU` (`UsbQueueProfile.LOW_CPU`, 1,000/1,500 ms ring).
   - **Strict DAC Verification:** `Off` (default — `ClockReadbackPolicy.ALLOW_UNUSABLE_AFTER_SUCCESSFUL_SET` + `allowUnsynchronizedAsync = true`, allowing quirky dongles to play cleanly as `Direct Output` while still rejecting positive rate mismatches) / `On`.
-- **In-place seek flush, session parking & safe handback:** Same-format seeks on an open Direct USB stream flush `DacStream` in-place (`cancelInFlightOnFlush = true`, zero USB teardown/retune). Format changes with **Sample rate switching = Keep DAC** call `UsbdacDirectTransport.park()`, closing only the active `DacStream` while keeping the `DacSession` alive up to 5 s for instant rate switching and cached `DacCapabilities`. Full closes track `DacSession.usbHandBack` so any subsequent open waits for async USB retirement instead of hitting `BUSY`, and after stopping the stream use `HandBack.RESTORE_ORIGINAL` on all still-attached closes (restoring each DAC's pre-ReChord hardware level without ever forcing `0.0 dB` onto DACs with dedicated hardware volume stages) and `HandBack.KEEP` only when detached or lost. Open-time and mid-stream `TRANSFER`, `CLOCK_UNVERIFIED`, and explicit-feedback failures stay transient (`FailureKind.IO`) and count toward per-DAC auto-Extended escalation rather than locking out the DAC.
+- **In-place seek flush, session parking & safe handback:** Same-format seeks on an open Direct USB stream flush `DacStream` in-place (`cancelInFlightOnFlush = true`, zero USB teardown/retune). Format changes with **Sample rate switching = Keep DAC** call `UsbdacDirectTransport.park()`, closing only the active `DacStream` while keeping the `DacSession` alive up to 15 s for instant rate switching and cached `DacCapabilities`. Full closes track `DacSession.usbHandBack` so any subsequent open waits for async USB retirement instead of hitting `BUSY`, and after stopping the stream use `HandBack.RESTORE_ORIGINAL` on all still-attached closes (restoring each DAC's pre-ReChord hardware level without ever forcing `0.0 dB` onto DACs with dedicated hardware volume stages) and `HandBack.KEEP` only when detached or lost. Open-time and mid-stream `TRANSFER`, `CLOCK_UNVERIFIED`, and explicit-feedback failures stay transient (`FailureKind.IO`) and count toward per-DAC auto-Extended escalation rather than locking out the DAC.
 - **8-check verification & diagnostics:** `UsbdacTelemetry` maps `BitPerfectState`, `BitPerfectBlocker`, UAC version, clock path, feedback/pacing mode, and `lostFrames`/`underruns` into `TransportVerification` and fixed-token `AppDiagnostics.recordUsb(...)` events (`DacSession.events`).
 
 ## Memory
@@ -74,11 +74,35 @@ Steering (`DirectRouting`):
 | Failure | Blocked until |
 |---|---|
 | Format rejected | a routing setting changes, the device is re-attached, or the app restarts |
-| Stalled once | 5 minutes |
+| Stalled once (not Direct USB) | 5 minutes |
+| Direct USB failed on 3 tracks in a row | 5 minutes at a time, one try without retries when nothing else can play |
 | Stalled again | as for a rejected format |
 | Anything else | 30 seconds, never again within the same stream, and forgotten when a new stream starts |
 
-A failure blocked "as for a rejected format" is also saved for non-USB-Direct outputs (`DacMemory`), until an app or Android update or **Reset saved DAC settings**. One-off failures are never saved. Direct USB (`USB_DIRECT`) failures stay in-process only (`RouteMemory` + live `DacCapabilities`) and are never saved to disk (older saved ones are ignored), so setting toggles, firmware quirks, or replugs never poison a DAC permanently. A Direct USB failure after its retry counts as an in-process stall, and changing **Sample rate switching**, **USB DAC compatibility**, or **Strict USB clock check** clears Direct USB entries. Positive-only Direct USB capability summaries (`PersistedPcmCapabilities`, `PersistedDsdCapabilities`, hardware-volume availability, confirmed working PCM rates, and winning lossless upward wire depths such as `16→24`, `16→32`, `24→32`) are cached per DAC in `rechord_dac_capabilities` with a USB interface descriptor fingerprint and app version check so cold starts and retunes already know what the DAC supports without ever saving failures; switching USB Compatibility Mode, updating ReChord, changing a dongle's hardware UAC mode, or **Reset saved DAC settings** clears the cache automatically. The probed capabilities of a built-in output are cached in `rechord_dac_capabilities`.
+A failure blocked "as for a rejected format" is also saved for non-USB-Direct outputs (`DacMemory`), until an app or Android update or **Reset saved DAC settings**. One-off failures are never saved. Direct USB (`USB_DIRECT`) failures stay in-process only (`RouteMemory` + live `DacCapabilities`) and are never saved to disk (older saved ones are ignored), so setting toggles, firmware quirks, or replugs never poison a DAC permanently. A Direct USB failure after its retries is forgotten at the next track, 10 s of steady playback clears the count of failed tracks, and changing **Sample rate switching**, **USB DAC compatibility**, or **Strict USB clock check** clears Direct USB entries. Positive-only Direct USB capability summaries (`PersistedPcmCapabilities`, `PersistedDsdCapabilities`, hardware-volume availability, confirmed working PCM rates, and winning lossless upward wire depths such as `16→24`, `16→32`, `24→32`) are cached per DAC in `rechord_dac_capabilities` with a USB interface descriptor fingerprint and app version check so cold starts and retunes already know what the DAC supports without ever saving failures; switching USB Compatibility Mode, updating ReChord, changing a dongle's hardware UAC mode, or **Reset saved DAC settings** clears the cache automatically. The probed capabilities of a built-in output are cached in `rechord_dac_capabilities`.
+
+### Direct USB retries
+
+| Kind (`UsbFailureClass`) | Examples | Fresh claims |
+|---|---|---|
+| `GONE` | device lost, `os error 19`, while Android still lists the DAC | up to 3, after 0.5, 1 and 2 s |
+| `NOT_READY` | transfer or control error, `os error 110`, a stall found by the watchdog | same |
+| `CONTENTION` | busy, claim or open failed | same |
+| `CLOCK` | clock not confirmed | same |
+| `VOLUME` | a known volume control did not answer | 1, then the fixed-volume approval |
+| `FORMAT`, `DENIED` | rate not offered; no permission or approval | none |
+| `OTHER` | anything else | 1 |
+
+At most 8 per track, and all within the 7 s limit (`UsbRetryPolicy.BUDGET_MS`). 10 s of confirmed audio gives the DAC its retries back. Two `NOT_READY` or `CLOCK` open failures also switch an undecided DAC to Extended compatibility for the next claim.
+
+- **Progress.** `UsbProgressWatchdog` counts only time in which audio was queued and should have moved, so a pause, a network stall or a sleeping phone is never a fault. A drain that does not finish in its own length plus 2 s ends the track when only a moment is left, and is a fault otherwise.
+- **Volume.** A stream starts at -40 dB or quieter. `HardwareVolumeWriter` repeats a failed level or mute write after 150, 400 and 1,000 ms. Only a DAC then still at the starting level counts as a fault (`VOLUME`).
+- **Learned facts** (hardware volume present, Extended after failures) apply at the next open. Only the listener's own choices reopen a stream that plays (`UsbdacSessionOptions.honours`).
+- **Upgrades.** A better copy found mid-track replaces the stream with a short gap; the DAC stays claimed. It waits while the DAC is being opened, and never happens in a party.
+
+### Keeping the phone awake on Direct USB
+
+The wake lock (`UsbdacWakeLock`) and the silent keep-alive track (`UsbdacSilentKeepAlive`, checked every 5 s) are held while playing, across a rate change, while waiting for data (at most 5 minutes) and while Direct USB is claimed again. They are let go when the listener pauses, the queue ends, another app takes the audio, the DAC leaves or another output takes over. `BitPerfectOutputs.pausedByListener` tells a pause from a wait, and the 60 s idle release counts from the pause. `RecoveryWakeLease` (15 s at most) covers any output while the player is stopped to recover from an error or be rebuilt.
 
 ## DAC volume and saved settings
 
@@ -93,7 +117,7 @@ ReChord's volume applies to Direct USB and to the Android 14+ bit-perfect mixer 
 - **Android 14+ bit-perfect mixer (`ANDROID_MIXER`):** Seeds directly from Android's live `STREAM_MUSIC` level (`100%` = unity `1.0` bit-exact, muted = `0%`, fixed-volume endpoints = `100%`) using Android's `STREAM_MUSIC` decibel curve (`getStreamVolumeDb`), honoring the same one-time lower-only handoff when switching directly from Direct USB and preserving an in-session slider adjustment across same-device rate switches until Android's `STREAM_MUSIC` changes externally.
 - A USB output opening for a new DAC, driver, rate or wire depth (container and valid bits; a 16-bit track on a kept 24-bit setup is no change), or after the DAC was released while idle or given to normal output, first plays silence (**Lead-in silence**, saved per DAC: off, 0.5 s by default, 1 s or 2 s). Position and verification start with the music. Same-format track changes and seeks add none.
 - Direct USB, Android 14+ bit-perfect mixer and AAudio exclusive release the device after 60 s of the listener's pause. When another app takes the audio they release after 0.5 s (so Android's bit-perfect mixer does not mute other apps), and claim again only once the audio has been ReChord's for 1 s (at once if the listener presses play). A sound that only asks ReChord to duck does not release it. On Android 14+ mixer teardown, `AudioTrack.release()` runs before clearing/restoring preferred mixer attributes, and mono tracks promote losslessly to stereo when a USB DAC exposes only stereo bit-perfect profiles.
-- **Sample rate switching** (Direct USB, saved per DAC). **Keep DAC**, the default, keeps the `DacStream` open on same-format seeks (in-place flush) and parks a stopped stream on format changes: the interfaces stay claimed for up to 5 s and the next open only retunes them, confirming the volume first. Normal output, a policy change, detach, idle release, faults and the timeout close it fully. A failed retune claims the DAC afresh and is not saved as a failure. **Reconnect** releases the DAC on format changes and stops.
+- **Sample rate switching** (Direct USB, saved per DAC). **Keep DAC**, the default, keeps the `DacStream` open on same-format seeks (in-place flush) and parks a stopped stream on format changes: the interfaces stay claimed for up to 15 s and the next open only retunes them, confirming the volume first. Normal output, a policy change, detach, idle release, faults and the timeout close it fully. A failed retune claims the DAC afresh and is not saved as a failure. **Reconnect** releases the DAC on format changes and stops.
 - A DAC without a saved driver uses the default driver.
 - The driver, lead-in, rate switching, media volume and failures are read under the model's name, where the latest choice is, whether or not the serial number is readable. Identical DACs share them. Direct USB and mixer levels are read under the DAC's own name first.
 - A declined USB permission is not saved.

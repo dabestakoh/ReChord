@@ -23,6 +23,13 @@ internal class FocusHandoff(
     var playerPaused: Boolean = false
         private set
 
+    /** The queue ended, or the player was stopped. */
+    @Volatile
+    private var finished = false
+
+    /** Nothing is meant to be playing, as opposed to playback waiting for data. */
+    val stopped: Boolean get() = playerPaused || finished
+
     @Volatile
     var listenerActions = 0
         private set
@@ -41,6 +48,10 @@ internal class FocusHandoff(
             }
         }
         if (!wasTaken && taken) onTaken()
+    }
+
+    fun onPlaybackState(state: Int) {
+        finished = state == Player.STATE_ENDED || state == Player.STATE_IDLE
     }
 
     fun onSuppression(reason: Int) {

@@ -45,6 +45,19 @@ class FocusHandoffTest {
     }
 
     @Test
+    fun aWaitForDataIsNotAStopButTheEndOfTheQueueIs() {
+        focus.onPlaybackState(Player.STATE_READY)
+        focus.onPlaybackState(Player.STATE_BUFFERING)
+        assertFalse(focus.stopped)
+        focus.onPlaybackState(Player.STATE_ENDED)
+        assertTrue(focus.stopped)
+        focus.onPlaybackState(Player.STATE_BUFFERING)
+        assertFalse(focus.stopped)
+        focus.onPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        assertTrue(focus.stopped)
+    }
+
+    @Test
     fun onTakenCallbackFiresOncePerFocusLossTransition() {
         var callbacks = 0
         val tracked = FocusHandoff(onTaken = { callbacks++ })

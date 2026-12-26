@@ -304,7 +304,10 @@ class UsbdacSessionHostTest {
 
         val busy = UsbdacSessionHost.mapException(DacException(DacErrorCode.BUSY, "busy"), claimed = false)
         assertEquals(FailureKind.IO, busy.kind)
-        assertTrue(busy.retrySame)
+        // How often it is tried again is the retry policy's to say.
+        assertFalse(busy.retrySame)
+        assertTrue(busy.awaitsHandback)
+        assertEquals(UsbFailureClass.CONTENTION, busy.usbFailure)
         assertEquals(UsbdacDirectTransport.CLOSING_MESSAGE, busy.message)
 
         val streamLost = UsbdacDirectTransport.mapStreamFailure(DacException(DacErrorCode.DEVICE_LOST, "unplugged"))
@@ -313,6 +316,15 @@ class UsbdacSessionHostTest {
         val streamIo = UsbdacDirectTransport.mapStreamFailure(DacException(DacErrorCode.OPEN_FAILED, "transient"))
         assertEquals(FailureKind.IO, streamIo.kind)
         assertFalse(streamIo.disconnected)
+
+        // No device, yet Android still lists the DAC: it is re-enumerating, not unplugged.
+        val noDevice = DacException(DacErrorCode.TRANSFER, "No such device (os error 19)")
+        val returning = UsbdacDirectTransport.mapStreamFailure(noDevice) { true }
+        assertEquals(FailureKind.IO, returning.kind)
+        assertFalse(returning.disconnected)
+        assertEquals(UsbFailureClass.GONE, returning.usbFailure)
+        assertTrue(UsbdacDirectTransport.mapStreamFailure(noDevice) { false }.disconnected)
+        assertTrue(UsbdacDirectTransport.mapStreamFailure(DacException(DacErrorCode.DEVICE_LOST, "gone")) { true }.disconnected)
     }
 
     @Test
@@ -645,18 +657,47 @@ class UsbdacSessionHostTest {
     }
 
     @Test
-    fun exclusiveUnavailableMapsToTransientRetrySameAndFailureKindMatchesStreamMapper() {
+    fun exclusiveUnavailableIsTransientContentionAndFailureKindMatchesStreamMapper() {
         val mapped = UsbdacSessionHost.mapException(
             DacException(DacErrorCode.EXCLUSIVE_UNAVAILABLE, "in use"),
             claimed = false,
         )
         assertEquals(FailureKind.IO, mapped.kind)
         assertEquals(UsbdacDirectTransport.CLOSING_MESSAGE, mapped.message)
-        assertTrue(mapped.retrySame)
+        assertFalse(mapped.retrySame)
+        assertTrue(mapped.awaitsHandback)
+        assertEquals(UsbFailureClass.CONTENTION, mapped.usbFailure)
         assertEquals(
             UsbdacSessionHost.failureKindFor(DacErrorCode.CLOCK_UNVERIFIED),
             UsbdacDirectTransport.mapStreamFailure(DacException(DacErrorCode.CLOCK_UNVERIFIED, "clock")).kind,
         )
+    }
+
+    @Test
+    fun onlyTheListenersChoicesEndAnOpenStream() {
+        val open = UsbdacSessionOptions()
+        assertTrue(open.honours(open.copy(preserveFixedStartupVolume = true, requireHardwareVolume = false)))
+        val learned = open.copy(compatibilityMode = UsbCompatibilityMode.EXTENDED, compatibilityLearned = true)
+        assertTrue(open.honours(learned))
+        assertFalse(open.honours(learned.copy(compatibilityLearned = false)))
+        assertFalse(open.honours(open.copy(strictClockVerification = true)))
+        assertFalse(open.honours(open.copy(bufferProfile = UsbBufferProfile.LOW_CPU)))
+    }
+
+    @Test
+    fun theKernelsReasonDecidesWhereItIsMoreExactThanTheCode() {
+        val gone = UsbdacSessionHost.mapException(
+            DacException(DacErrorCode.CONTROL, "control transfer: No such device (os error 19)"),
+            claimed = true,
+        )
+        assertEquals(FailureKind.ROUTE_CHANGED, gone.kind)
+        assertEquals(UsbFailureClass.GONE, gone.usbFailure)
+        val slow = UsbdacSessionHost.mapException(
+            DacException(DacErrorCode.CONTROL, "Connection timed out (os error 110)"),
+            claimed = true,
+        )
+        assertEquals(FailureKind.IO, slow.kind)
+        assertEquals(UsbFailureClass.NOT_READY, slow.usbFailure)
     }
 
     @Test
