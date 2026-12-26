@@ -65,6 +65,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -286,6 +287,8 @@ fun DetailScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    shelfGridState: LazyGridState? = null,
+    shelfListState: LazyListState? = null,
     activeShelf: HomeShelf? = null,
     onActiveShelfChange: (HomeShelf?) -> Unit = {},
     /**
@@ -1641,7 +1644,7 @@ fun DetailScreen(
         searching = searching, query = shelfQuery, onQueryChange = { shelfQuery = it }, onCloseSearch = closeSearch,
         autoFocusSearch = focusShelfSearch, onSearchFocused = { focusShelfSearch = false }, currentSong = currentSong,
         isPlaying = isPlaying, downloadedTint = downloadedTint, onSongClick = onSongClick, onSongLongPress = onSongLongPress,
-        onSongSwipe = onSongSwipe, contentPadding = contentPadding,
+        onSongSwipe = onSongSwipe, contentPadding = contentPadding, providedListState = shelfListState,
     )
 } else {
     val resolvedShelf = if (localArtistPage && localArtistAlbumsShelf != null && targetShelf.title == localArtistAlbumsShelf.title) {
@@ -1666,6 +1669,7 @@ fun DetailScreen(
         applyShelfSort = !localArtistPage,
         alphabet = artistAlbumAlphabet,
         fallbackSongsFor = { item -> item.browseId?.let { localArtistAlbumById[it]?.songs }.orEmpty() },
+        providedGridState = shelfGridState,
     )
 }
 }

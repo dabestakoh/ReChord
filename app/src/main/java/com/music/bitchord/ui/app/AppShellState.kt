@@ -326,6 +326,8 @@ internal class AppShellState(
 
     val localFolderStates: MutableMap<String, LocalFolderState> = mutableMapOf()
     val detailListStates: MutableMap<String, LazyListState> = mutableMapOf()
+    val artistShelfGridStates: MutableMap<String, LazyGridState> = mutableMapOf()
+    val artistShelfListStates: MutableMap<String, LazyListState> = mutableMapOf()
     val pageKeysSeen: MutableSet<String> = mutableSetOf()
     val floatingBarsHeight: MutableIntState = mutableIntStateOf(0)
 
