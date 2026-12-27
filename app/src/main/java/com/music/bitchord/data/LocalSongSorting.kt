@@ -503,6 +503,7 @@ internal fun List<Song>.sortedForDetailPage(
     alphabet: LocalAlphabet = LocalAlphabet(Locale.getDefault(), ignoreThe = false),
     defaultDateOrderNewestFirst: Boolean = true,
 ): List<Song> {
+    if (sort == SongSort.DEFAULT || size <= 1) return this
     val byTitle = titleComparator(alphabet)
     val albumSorts = canonicalAlbumSorts(this)
     val artistSorts = canonicalArtistSorts(this)

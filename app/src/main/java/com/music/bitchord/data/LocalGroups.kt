@@ -588,6 +588,7 @@ object LocalGroups {
         songs: List<Song>,
         volumeLabels: Map<String, String> = emptyMap(),
         externalFallback: String = "External Storage",
+        alreadySorted: Boolean = false,
     ) = LocalGroup(
         browseId = directoryPageId(folderId, path),
         title = path.externalRoot(volumeLabels, externalFallback)?.takeIf { path == it.first }?.second
@@ -596,7 +597,7 @@ object LocalGroups {
             else path.substringBeforeLast('/', "").readablePath(volumeLabels, externalFallback),
         thumbnailUrl = bestCover(songs),
         type = BrowseType.PLAYLIST,
-        songs = songs.sortedForFolder(),
+        songs = if (alreadySorted) songs else songs.sortedForFolder(),
     )
 
     fun genresOf(
@@ -685,6 +686,7 @@ object LocalGroups {
     private val sortedSongsCache = BoundedLruCache<String, List<Song>>(12)
     private val letterPositionsCache = BoundedLruCache<String, Map<String, Int>>(32)
     private val collageCoversCache = BoundedLruCache<String, List<String>>(256)
+    private val folderTreeCache = BoundedLruCache<String, FolderTreeNode>(16)
 
     private fun listPrefix(songs: List<Song>): String {
         val firstId = songs.firstOrNull()?.videoId.orEmpty()
@@ -703,6 +705,7 @@ object LocalGroups {
     private fun groupByIdCap(songCount: Int): Int = if (songCount >= LARGE_LIBRARY_THRESHOLD) 500 else 2_000
     private fun letterPositionsCap(songCount: Int): Int = if (songCount >= LARGE_LIBRARY_THRESHOLD) 8 else 32
     private fun collageCoversCap(songCount: Int): Int = if (songCount >= LARGE_LIBRARY_THRESHOLD) 256 else 512
+    private fun folderTreeCap(songCount: Int): Int = if (songCount >= LARGE_LIBRARY_THRESHOLD) 4 else 16
 
     private fun trimCachesIfNeeded(songCount: Int = 0) {
         groupTabCache.trimToSize(groupTabCap(songCount))
@@ -711,6 +714,7 @@ object LocalGroups {
         groupByIdCache.trimToSize(groupByIdCap(songCount))
         letterPositionsCache.trimToSize(letterPositionsCap(songCount))
         collageCoversCache.trimToSize(collageCoversCap(songCount))
+        folderTreeCache.trimToSize(folderTreeCap(songCount))
     }
 
     /**
@@ -725,6 +729,7 @@ object LocalGroups {
         sortedGroupTabCache.removeIf { k, _ -> !k.startsWith(activeKeyPrefix) }
         sortedSongsCache.removeIf { k, _ -> !k.startsWith(activeKeyPrefix) }
         collageCoversCache.removeIf { k, _ -> !k.startsWith(activeKeyPrefix) }
+        folderTreeCache.removeIf { k, _ -> !k.startsWith(activeKeyPrefix) }
         groupByIdCache.removeIf { _, v -> v.first != activePrefix }
     }
 
@@ -735,6 +740,7 @@ object LocalGroups {
         sortedSongsCache.clear()
         letterPositionsCache.clear()
         collageCoversCache.clear()
+        folderTreeCache.clear()
     }
 
     internal fun peekLetterPositions(cacheKey: String): Map<String, Int>? =
@@ -746,21 +752,80 @@ object LocalGroups {
     ): Map<String, Int> =
         letterPositionsCache.getOrPut(cacheKey, maxEntries = letterPositionsCap(0), compute = compute)
 
+    internal fun peekCachedCollageCovers(
+        browseId: String,
+        songs: List<Song>,
+        byDateAdded: Boolean,
+        limit: Int = 4,
+    ): List<String>? {
+        val key = listScopedKey(songs, "$browseId:$byDateAdded:$limit")
+        return collageCoversCache[key]?.takeIf { cached -> cached.none(LocalArtwork::isKnownMissing) }
+    }
+
     internal fun getOrComputeCollageCovers(
-        group: LocalGroup,
+        browseId: String,
+        songs: List<Song>,
         byDateAdded: Boolean,
         limit: Int = 4,
     ): List<String> {
-        val key = listScopedKey(group.songs, "${group.browseId}:$byDateAdded:$limit")
+        val key = listScopedKey(songs, "$browseId:$byDateAdded:$limit")
         collageCoversCache[key]?.takeIf { cached -> cached.none(LocalArtwork::isKnownMissing) }?.let { return it }
         val covers = latestUniqueCovers(
-            songs = group.songs,
+            songs = songs,
             newestFirst = false,
             byDateAdded = byDateAdded,
             limit = limit,
         )
         collageCoversCache.put(key, covers, maxEntries = collageCoversCap(0))
         return covers
+    }
+
+    internal fun getOrComputeCollageCovers(
+        group: LocalGroup,
+        byDateAdded: Boolean,
+        limit: Int = 4,
+    ): List<String> = getOrComputeCollageCovers(
+        browseId = group.browseId,
+        songs = group.songs,
+        byDateAdded = byDateAdded,
+        limit = limit,
+    )
+
+    private fun folderTreeKey(
+        folderId: String,
+        dirPath: String,
+        allSongs: List<Song>,
+        volumeLabels: Map<String, String>,
+        externalFallback: String,
+        internalLabel: String,
+    ): String {
+        val norm = dirPath.replace('\\', '/').trimEnd('/').ifEmpty { "/" }
+        return listScopedKey(allSongs, "$folderId|$norm|${volumeLabels.hashCode()}|$externalFallback|$internalLabel")
+    }
+
+    internal fun peekCachedFolderTree(
+        folderId: String,
+        dirPath: String,
+        allSongs: List<Song>,
+        volumeLabels: Map<String, String> = emptyMap(),
+        externalFallback: String = "External Storage",
+        internalLabel: String = "Internal Storage",
+    ): FolderTreeNode? =
+        folderTreeCache[folderTreeKey(folderId, dirPath, allSongs, volumeLabels, externalFallback, internalLabel)]
+
+    internal fun getOrComputeFolderTree(
+        folderId: String,
+        dirPath: String,
+        allSongs: List<Song>,
+        volumeLabels: Map<String, String> = emptyMap(),
+        externalFallback: String = "External Storage",
+        internalLabel: String = "Internal Storage",
+    ): FolderTreeNode {
+        trimCachesIfNeeded(allSongs.size)
+        val key = folderTreeKey(folderId, dirPath, allSongs, volumeLabels, externalFallback, internalLabel)
+        return folderTreeCache.getOrPut(key, maxEntries = folderTreeCap(allSongs.size)) {
+            folderTreeOf(folderId, dirPath, allSongs, volumeLabels, externalFallback, internalLabel)
+        }
     }
 
     internal fun peekCachedTabGroups(songs: List<Song>, key: String): List<LocalGroup>? =
@@ -962,7 +1027,7 @@ object LocalGroups {
             if (directAtCommon.isEmpty() && childDirs.isNotEmpty()) {
                 for (childPath in childDirs) {
                     val recursive = songsUnderDir(childPath, byDir)
-                    roots += folderNodeGroup(folderId, childPath, recursive, volumeLabels, externalFallback)
+                    roots += folderNodeGroup(folderId, childPath, recursive, volumeLabels, externalFallback, alreadySorted = true)
                 }
             } else {
                 roots += folderNodeGroup(folderId, common, allInVol, volumeLabels, externalFallback)
@@ -984,12 +1049,19 @@ object LocalGroups {
         internalLabel: String = "Internal Storage",
     ): FolderTreeNode {
         val norm = dirPath.replace('\\', '/').trimEnd('/').ifEmpty { "/" }
-        val byDir = allSongs.groupBy { it.directory() }.filterKeys { it != null }.mapKeys { it.key!! }
-        val directSongs = byDir[norm].orEmpty().sortedForFolder()
-        val allRecursive = songsUnderDir(norm, byDir)
+        val prefix = if (norm == "/") "/" else "$norm/"
+        val byDir = HashMap<String, ArrayList<Song>>()
+        for (song in allSongs) {
+            val dir = song.directory() ?: continue
+            if (dir == norm || dir.startsWith(prefix)) {
+                byDir.getOrPut(dir) { ArrayList() }.add(song)
+            }
+        }
+        val directSongs = byDir[norm].orEmpty().sortedForFolder(sameDirectory = true)
         val childPaths = immediateChildDirPaths(norm, byDir.keys)
+        val allRecursive = if (childPaths.isEmpty()) directSongs else songsUnderDir(norm, byDir)
         val childGroups = childPaths.map { child ->
-            folderNodeGroup(folderId, child, songsUnderDir(child, byDir), volumeLabels, externalFallback)
+            folderNodeGroup(folderId, child, songsUnderDir(child, byDir), volumeLabels, externalFallback, alreadySorted = true)
         }.sortedWith { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.title, b.title) }
 
         val breadcrumbs = buildBreadcrumbs(norm, volumeLabels, externalFallback, internalLabel)
@@ -1009,13 +1081,38 @@ object LocalGroups {
     fun directoryPathOf(browseId: String?): String? =
         browseId?.let(::parse)?.takeIf { it.kind == FOLDER }?.name
 
+    /** Pure breadcrumb builder for [dirPath] so Frame 1 renders breadcrumbs without scanning songs. */
+    internal fun breadcrumbsForPath(
+        dirPath: String,
+        volumeLabels: Map<String, String> = emptyMap(),
+        externalFallback: String = "External Storage",
+        internalLabel: String = "Internal Storage",
+    ): List<Pair<String, String>> {
+        val norm = dirPath.replace('\\', '/').trimEnd('/').ifEmpty { "/" }
+        return buildBreadcrumbs(norm, volumeLabels, externalFallback, internalLabel)
+    }
+
     private fun songsUnderDir(dirPath: String, byDir: Map<String, List<Song>>): List<Song> {
         val prefix = if (dirPath == "/") "/" else "$dirPath/"
+        var matchedDirs = 0
+        var singleList: List<Song>? = null
         val out = ArrayList<Song>()
         for ((d, list) in byDir) {
-            if (d == dirPath || d.startsWith(prefix)) out.addAll(list)
+            if (d == dirPath || d.startsWith(prefix)) {
+                matchedDirs++
+                if (matchedDirs == 1) {
+                    singleList = list
+                } else {
+                    if (matchedDirs == 2) out.addAll(singleList!!)
+                    out.addAll(list)
+                }
+            }
         }
-        return out.sortedForFolder()
+        return when (matchedDirs) {
+            0 -> emptyList()
+            1 -> singleList!!.sortedForFolder(sameDirectory = true)
+            else -> out.sortedForFolder(sameDirectory = false)
+        }
     }
 
     private fun immediateChildDirPaths(parent: String, allDirs: Collection<String>): List<String> {
@@ -1079,7 +1176,8 @@ object LocalGroups {
         songs: List<Song>,
         volumeLabels: Map<String, String>,
         externalFallback: String,
-    ): LocalGroup = folder(folderId, path, songs, volumeLabels, externalFallback)
+        alreadySorted: Boolean = false,
+    ): LocalGroup = folder(folderId, path, songs, volumeLabels, externalFallback, alreadySorted = alreadySorted)
 
     /** The directory a device file sits in, or null when its path isn't known. */
     internal fun directoryOf(song: Song): String? = song.directory()
@@ -1190,21 +1288,47 @@ private fun List<Song>.sortedByTitle(): List<Song> {
  * grouped by natural directory path, then `Disc → Track → Natural Filename → Title`
  * when tracks carry disc/track tags, or `Natural Filename → Title` when untagged.
  */
-internal fun List<Song>.sortedForFolder(): List<Song> {
+internal fun List<Song>.sortedForFolder(sameDirectory: Boolean = false): List<Song> {
     if (size <= 1) return this
-    return sortedWith(
-        Comparator<Song> { a, b ->
-            LocalAlphabet.compareNaturalPathIgnoreCase(
-                LocalGroups.directoryOf(a).orEmpty(),
-                LocalGroups.directoryOf(b).orEmpty(),
-            )
-        }
-            .thenBy { it.trackNumber == null && it.localDiscNumber == null }
-            .thenBy { it.localDiscNumber ?: 1 }
-            .thenBy { it.trackNumber ?: Int.MAX_VALUE }
-            .thenComparator { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.normalizedFilename(), b.normalizedFilename()) }
-            .thenComparator { a, b -> LocalAlphabet.compareNaturalIgnoreCase(a.title, b.title) },
+    class FolderSortKey(
+        val song: Song,
+        val dir: String,
+        val untagged: Boolean,
+        val disc: Int,
+        val track: Int,
+        val filename: String,
     )
+    val keyed = ArrayList<FolderSortKey>(size)
+    for (song in this) {
+        keyed.add(
+            FolderSortKey(
+                song = song,
+                dir = if (sameDirectory) "" else LocalGroups.directoryOf(song).orEmpty(),
+                untagged = song.trackNumber == null && song.localDiscNumber == null,
+                disc = song.localDiscNumber ?: 1,
+                track = song.trackNumber ?: Int.MAX_VALUE,
+                filename = song.normalizedFilename(),
+            ),
+        )
+    }
+    keyed.sortWith { a, b ->
+        if (!sameDirectory) {
+            val dirCmp = LocalAlphabet.compareNaturalPathIgnoreCase(a.dir, b.dir)
+            if (dirCmp != 0) return@sortWith dirCmp
+        }
+        val tagCmp = a.untagged.compareTo(b.untagged)
+        if (tagCmp != 0) return@sortWith tagCmp
+        val discCmp = a.disc.compareTo(b.disc)
+        if (discCmp != 0) return@sortWith discCmp
+        val trackCmp = a.track.compareTo(b.track)
+        if (trackCmp != 0) return@sortWith trackCmp
+        val fileCmp = LocalAlphabet.compareNaturalIgnoreCase(a.filename, b.filename)
+        if (fileCmp != 0) return@sortWith fileCmp
+        LocalAlphabet.compareNaturalIgnoreCase(a.song.title, b.song.title)
+    }
+    return ArrayList<Song>(keyed.size).apply {
+        for (entry in keyed) add(entry.song)
+    }
 }
 
 /**

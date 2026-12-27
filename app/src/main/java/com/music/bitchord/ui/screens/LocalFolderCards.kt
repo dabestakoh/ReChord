@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,12 +79,16 @@ import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.graphics.rememberCompactArtworkRequest
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.theme.ArtworkPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Immutable
 internal data class ResolvedGroupArtwork(
     val collageCovers: List<String>,
     val singleCover: String?,
 )
+
+private const val SYNC_COLLAGE_LIMIT = 400
 
 /**
  * Single canonical collage & cover resolution shared by Local Music rows,
@@ -96,17 +101,37 @@ internal fun rememberLocalGroupArtwork(
     includeRemoteFallback: Boolean = true,
 ): ResolvedGroupArtwork {
     val negativeRev by LocalArtwork.negativeCacheRevision.collectAsStateWithLifecycle()
-    val collage = remember(group.browseId, group.songs, allowCollage, negativeRev) {
-        if (allowCollage) {
-            LocalGroups.getOrComputeCollageCovers(
-                group = group,
-                byDateAdded = LocalGroups.isDirectory(group.browseId),
-                limit = 4,
-            )
-        } else {
+    val byDateAdded = LocalGroups.isDirectory(group.browseId)
+    val songsKey = System.identityHashCode(group.songs)
+    val syncCollage = remember(group.browseId, songsKey, group.songs.size, allowCollage, byDateAdded, negativeRev) {
+        if (!allowCollage) {
             emptyList()
+        } else {
+            LocalGroups.peekCachedCollageCovers(group.browseId, group.songs, byDateAdded, limit = 4)
+                ?: if (group.songs.size <= SYNC_COLLAGE_LIMIT) {
+                    LocalGroups.getOrComputeCollageCovers(group, byDateAdded = byDateAdded, limit = 4)
+                } else {
+                    null
+                }
         }
     }
+    val asyncCollage by produceState(
+        initialValue = syncCollage.orEmpty(),
+        key1 = group.browseId,
+        key2 = songsKey,
+        key3 = Triple(allowCollage, byDateAdded, negativeRev),
+    ) {
+        if (syncCollage != null) {
+            value = syncCollage
+        } else if (!allowCollage) {
+            value = emptyList()
+        } else {
+            value = withContext(Dispatchers.Default) {
+                LocalGroups.getOrComputeCollageCovers(group, byDateAdded = byDateAdded, limit = 4)
+            }
+        }
+    }
+    val collage = syncCollage ?: asyncCollage
     val singleCover = collage.firstOrNull()?.takeUnless(LocalArtwork::isKnownMissing)
         ?: group.coverArt(includeRemoteFallback = includeRemoteFallback)
     return ResolvedGroupArtwork(collageCovers = collage, singleCover = singleCover)

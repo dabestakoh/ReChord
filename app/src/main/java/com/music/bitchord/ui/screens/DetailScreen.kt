@@ -594,11 +594,17 @@ fun DetailScreen(
     } else com.music.bitchord.data.LocalLibraryIndex.ScanProgress()
     // The initial index can be large, so prepare it off-thread. Once that
     // snapshot has appeared, a menu change only sorts the same in-memory rows.
+    // Identity orders (SongSort.DEFAULT with no folderSort, or Recently/Most Played)
+    // require no sorting and are immediately available on Frame 1.
     val hasPreparedThisInput = remember(recentSongs) { mutableStateOf(false) }
-    val cachedSorted = LocalGroups.peekCachedSortedSongs(recentSongs, sortCacheKey)
-        ?: if ((!scanProgress.isActive && recentSongs.size <= 400) || hasPreparedThisInput.value) {
-            computeSorted(recentSongs)
-        } else null
+    val isIdentityOrder = preservePlayedOrder || (folderSort == null && songSort == SongSort.DEFAULT)
+    val cachedSorted = when {
+        isIdentityOrder -> recentSongs
+        else -> LocalGroups.peekCachedSortedSongs(recentSongs, sortCacheKey)
+            ?: if ((!scanProgress.isActive && recentSongs.size <= 400) || hasPreparedThisInput.value) {
+                computeSorted(recentSongs)
+            } else null
+    }
     val preparedLocalSongs = if (localPage && recentSongs.isNotEmpty()) {
         rememberPreparedLocalRows(sortCacheKey, recentSongs, cachedSorted, ::computeSorted)
     } else null
@@ -636,11 +642,9 @@ fun DetailScreen(
     }
     // What a numbered row shows regardless of [songSort] — an album's track
     // numbers are the sleeve's own and must not relabel themselves to match
-    // wherever a sort put the row. An album grouped off a device's files
-    // numbers from its tags where they say, since a release with a track
-    // missing must not renumber the rest.
-    val originalTrackNumbers = remember(rawSongs, folder != null) {
-        if (folder != null) emptyMap()
+    // wherever a sort put the row. Only album pages render track numbers.
+    val originalTrackNumbers = remember(rawSongs, folder != null, page.type) {
+        if (folder != null || page.type != BrowseType.ALBUM) emptyMap()
         else {
             val byTag = rawSongs.useTrackTags()
             rawSongs.withIndex().associate { (i, s) -> s.videoId to ((if (byTag) s.trackNumber else null) ?: (i + 1)) }
@@ -688,12 +692,14 @@ fun DetailScreen(
     val isLocalPlaylist = OfflinePlaylists.isOfflinePlaylist(page.browseId) && !OfflinePlaylists.isLikedPage(page.browseId)
     val isLocalDirectory = localDirectoryPath != null
     val hasCustomPlaylistCover = isLocalPlaylist && OfflinePlaylists.get(page.browseId)?.customCoverUrl() != null
-    val collageCovers = remember(isLocalPlaylist, hasCustomPlaylistCover, isLocalDirectory, rawSongs, folderTree, negativeRev) {
-        val src = folderTree?.allRecursiveSongs ?: rawSongs
-        if ((isLocalPlaylist && !hasCustomPlaylistCover) || isLocalDirectory) {
-            LocalGroups.latestUniqueCovers(src, newestFirst = false, byDateAdded = isLocalDirectory, limit = 4)
-        } else emptyList()
-    }
+    val collageCovers = rememberDetailCollageCovers(
+        browseId = page.browseId,
+        enabled = (isLocalPlaylist && !hasCustomPlaylistCover) || isLocalDirectory,
+        byDateAdded = isLocalDirectory,
+        rawSongs = rawSongs,
+        folderTree = folderTree,
+        negativeRev = negativeRev,
+    )
     val isLocalRootLibrary = isLocalDeviceRoot || isLocalCategory ||
         page.browseId == "local:smb" || page.browseId == "local:webdav" || page.browseId == "local:jellyfin"
     val isLikedOfflinePage = OfflinePlaylists.isLikedPage(page.browseId)
@@ -756,31 +762,11 @@ fun DetailScreen(
             value = query
         }
     }
-    // With nothing typed this is the whole list, on a device folder too. A state
-    // that is produced keeps its last value while the next is computed, so the
-    // first letter finds the full list still standing here for the frame it takes
-    // to filter it; held empty, it read as "Nothing matches" for that frame.
-    // The first value is worked out once: the parameter would be evaluated on every
-    // recomposition and thrown away, a full copy of a big library each time.
-    val needsIndexedMatches = folder == null || effectiveQuery.isNotBlank()
-    val firstMatches = remember {
-        if (!needsIndexedMatches) emptyList()
-        else if (effectiveQuery.isBlank()) songs.withIndex().toList()
-        else songs.matching(effectiveQuery)
-    }
-    val matches by produceState(
-        initialValue = firstMatches,
-        key1 = songs,
-        key2 = effectiveQuery,
-        key3 = needsIndexedMatches,
-    ) {
-        if (!needsIndexedMatches) {
-            value = emptyList()
-            return@produceState
-        }
-        fun compute() = if (effectiveQuery.isBlank()) songs.withIndex().toList() else songs.matching(effectiveQuery)
-        value = if (songs.size > 400) withContext(Dispatchers.Default) { compute() } else compute()
-    }
+    // Only build IndexedValue search matches when a search query is actually typed.
+    // Unfiltered folders/playlists/albums read `songs` directly on Frame 1 with zero
+    // extra allocations or async delay, preventing "Nothing here matches \"\"" flashes.
+    val searchMatches = rememberDetailSearchMatches(songs, effectiveQuery)
+    val matches = searchMatches.matches
     val hubPlaylists = folder?.playlists.orEmpty()
     val hubSearchResult by produceState(
         initialValue = LocalHubSearchResult(),
@@ -796,12 +782,18 @@ fun DetailScreen(
             }
         }
     }
-    // What a tap plays: derived strictly from `matches` whenever `matches` drives
-    // the visible list so async `produceState` recomputation on >400-track playlists
-    // can never pair a tapped row from `matches` with a different index in `songs`.
-    val queue = remember(songs, matches, needsIndexedMatches) {
-        if (!needsIndexedMatches) songs else matches.map { it.value }
-    }
+    val displayedTracks = rememberDisplayedDetailTracks(
+        songs = songs,
+        matches = matches,
+        activeTree = folderTree,
+        effectiveQuery = effectiveQuery,
+        rawSongsNotEmpty = rawSongs.isNotEmpty(),
+        localSongsPreparing = localSongsPreparing,
+        matchesSettled = searchMatches.settled,
+    )
+    // What a tap plays: derived strictly from `matches` whenever a query filters
+    // the visible list, or directly from `songs` when unfiltered.
+    val queue = if (effectiveQuery.isBlank()) songs else displayedTracks.displayedSongs
     // A tap on a search result inside any playlist (online, downloaded, local)
     // or library folder plays that song and carries on through the full running
     // order, not only through the narrowed search hits.
@@ -824,7 +816,9 @@ fun DetailScreen(
     // Albums or Artists tabs, which list groups. Present from the moment the search
     // opens, playing the whole list while nothing is typed.
     val searchPlays = pinSearch && folder?.state?.tab?.isTrackList != false
-    val localSongKeys = remember(queue) { uniqueKeys(queue) { "local-song:${it.videoId}" } }
+    val localSongKeys = remember(queue, folder != null) {
+        if (folder != null) uniqueKeys(queue) { "local-song:${it.videoId}" } else emptyList()
+    }
     // Resolve the highlighted track only when the queue or current song changes,
     // not whenever the lazy list recomposes while scrolling.
     val currentQueueRow = remember(queue, currentSong) { playingRowMatcher(queue, currentSong) }
@@ -1147,7 +1141,10 @@ fun DetailScreen(
                 val hasAlbumAbout = !page.description.isNullOrBlank() && page.type == BrowseType.ALBUM
                 val hasTabNote = (folder?.tabs?.size ?: 0) <= 1 && !searching && queue.isNotEmpty() &&
                     tab in setOf(LocalFolderTab.RECENTLY_ADDED, LocalFolderTab.RECENTLY_PLAYED, LocalFolderTab.MOST_PLAYED)
-                val showTreePrefix = localDirectoryPath != null && folderTree != null && !searching && onOpenLocalGroup != null
+                val folderBreadcrumbs = rememberFolderBreadcrumbs(
+                    localDirectoryPath, folderTree, volumeLabels, externalFallbackLabel, internalStorageLabel,
+                )
+                val showTreePrefix = localDirectoryPath != null && !searching && onOpenLocalGroup != null
                 val listLayoutSpec = computeDetailListLayoutSpec(
                     searching = searching,
                     hasAlbumAbout = hasAlbumAbout,
@@ -1157,7 +1154,7 @@ fun DetailScreen(
                     hasBackgroundStatus = folder?.onManageFolders != null,
                     hasCreatePlaylistRow = tab == LocalFolderTab.PLAYLISTS && !searching && folder?.onCreatePlaylist != null,
                     hasImportPlaylistRow = tab == LocalFolderTab.PLAYLISTS && !searching && folder?.onImportPlaylist != null,
-                    hasBreadcrumbsRow = showTreePrefix && (folderTree?.breadcrumbs?.size ?: 0) > 1,
+                    hasBreadcrumbsRow = showTreePrefix && folderBreadcrumbs.size > 1,
                     childFolderCount = if (showTreePrefix) (folderTree?.childFolders?.size ?: 0) else 0,
                 )
                 val tabsRowIndex = listLayoutSpec.tabsRowIndex
@@ -1247,14 +1244,15 @@ fun DetailScreen(
                     }
                 } else {
                     val playlistPullState = rememberPullToRefreshState()
-                    val headerSongs = remember(folderTree, songs, songSort, trackAlphabet, newestFirstDateOrder) {
-                        val recursive = folderTree?.allRecursiveSongs ?: return@remember songs
-                        if (songSort == SongSort.DEFAULT) {
-                            recursive
-                        } else {
-                            recursive.sortedForDetail(songSort, trackAlphabet, newestFirstDateOrder)
-                        }
-                    }
+                    val headerSongs = rememberHeaderFolderSongs(
+                        browseId = page.browseId,
+                        folderTree = folderTree,
+                        rawSongs = rawSongs,
+                        songs = songs,
+                        songSort = songSort,
+                        trackAlphabet = trackAlphabet,
+                        newestFirstDateOrder = newestFirstDateOrder,
+                    )
                     val headerBundle = DetailHeaderBundle(
                         isArtistLayout = isArtistLayout,
                         page = page,
@@ -1416,7 +1414,9 @@ fun DetailScreen(
                 songSort = songSort,
                 rawSongs = rawSongs,
                 queue = queue,
-                matches = matches,
+                displayedTracks = displayedTracks,
+                folderBreadcrumbs = folderBreadcrumbs,
+                localDirectoryPath = localDirectoryPath,
                 originalTrackNumbers = originalTrackNumbers,
                 trackedOnlineIds = trackedOnlineIds,
                 folder = folder,

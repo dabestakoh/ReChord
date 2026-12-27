@@ -1159,7 +1159,12 @@ private fun BrowseType.localizedLabel(): String? = when (this) {
  */
 @Composable
 internal fun List<Song>.playtime(): String? {
-    val minutes = remember(this) { sumOf { it.durationMillis() } / 60_000 }
+    val minutes = remember(
+        System.identityHashCode(this),
+        size,
+        firstOrNull()?.videoId,
+        lastOrNull()?.videoId,
+    ) { sumOf { it.durationMillis() } / 60_000 }
     return when {
         minutes <= 0 -> null
         minutes < 60 -> stringResource(R.string.minutes_short, minutes.toInt())

@@ -113,4 +113,22 @@ class ModelsTest {
         val albums = HomeShelf("Albums & singles", (1..10).map { album("a$it") })
         assertEquals(listOf(listenAgain), listOf(listenAgain).withoutRepeatsOf(listOf(recents, albums)))
     }
+
+    @Test
+    fun durationMillisParsesValidAndRejectsInvalidStrings() {
+        assertEquals(0L, (null as String?).durationMillis())
+        assertEquals(0L, "".durationMillis())
+        assertEquals(0L, "   ".durationMillis())
+        assertEquals(0L, "0:00".durationMillis())
+        assertEquals(225_000L, "3:45".durationMillis())
+        assertEquals(3_723_000L, " 1 : 02 : 03 ".durationMillis())
+        assertEquals(55_000L, "1:-5".durationMillis())
+        assertEquals(0L, "-1:00".durationMillis())
+        assertEquals(0L, "123".durationMillis())
+        assertEquals(0L, "1:2:3:4".durationMillis())
+        assertEquals(0L, "3:ab".durationMillis())
+        assertEquals(0L, "3:".durationMillis())
+        assertEquals(0L, ":30".durationMillis())
+        assertEquals(0L, "999999999999999999999:00".durationMillis())
+    }
 }
