@@ -356,6 +356,112 @@ object DownloadStore {
         return actual.equals(expected, ignoreCase = true)
     }
 
+    /** Batch-queried metadata for one MediaStore audio row. */
+    internal data class MediaStoreFileInfo(
+        val displayName: String?,
+        val dateModifiedSeconds: Long?,
+        val sizeBytes: Long?,
+    )
+
+    private const val MEDIA_STORE_BATCH_CHUNK_SIZE = 400
+    private const val EXTERNAL_AUDIO_URI_PREFIX = "content://media/external/audio/media/"
+
+    /**
+     * Extracts the numeric row ID from a standard MediaStore external audio URI
+     * (`content://media/external/audio/media/<id>`), or returns null for non-MediaStore,
+     * SAF, `file://`, or malformed URIs.
+     */
+    internal fun extractMediaStoreAudioId(uriString: String): Long? {
+        if (!uriString.startsWith(EXTERNAL_AUDIO_URI_PREFIX, ignoreCase = true)) return null
+        val tail = uriString.substring(EXTERNAL_AUDIO_URI_PREFIX.length)
+            .substringBefore('?')
+            .substringBefore('#')
+        if (tail.isEmpty() || tail.any { !it.isDigit() }) return null
+        return tail.toLongOrNull()?.takeIf { it >= 0L }
+    }
+
+    /**
+     * Whether a batch-queried MediaStore row confirms the file is present and matches
+     * [expectedDisplayName]. Zero-byte rows fall back to [exists] rather than being
+     * trusted or pruned directly.
+     */
+    internal fun isBatchMediaStoreHitValid(
+        info: MediaStoreFileInfo?,
+        expectedDisplayName: String?,
+    ): Boolean {
+        if (info == null) return false
+        if (info.sizeBytes != null && info.sizeBytes <= 0L) return false
+        return matchesMediaStoreDisplayName(info.displayName, expectedDisplayName)
+    }
+
+    /**
+     * Resolves existence and basic metadata for many MediaStore audio URIs in chunked
+     * `_ID IN (...)` queries instead of 2+ sequential Binder IPCs per track.
+     *
+     * Any URI absent from the returned map (non-MediaStore URIs, query errors, or
+     * deleted rows) must fall back to [exists] so valid files are never falsely pruned.
+     */
+    internal fun batchQueryMediaStore(
+        context: Context,
+        uriStrings: Collection<String>,
+    ): Map<String, MediaStoreFileInfo> {
+        if (uriStrings.isEmpty()) return emptyMap()
+        val urisById = LinkedHashMap<Long, MutableList<String>>()
+        for (uriString in uriStrings) {
+            val id = extractMediaStoreAudioId(uriString) ?: continue
+            urisById.getOrPut(id) { mutableListOf() }.add(uriString)
+        }
+        if (urisById.isEmpty()) return emptyMap()
+
+        val result = HashMap<String, MediaStoreFileInfo>(urisById.size)
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.SIZE,
+        )
+        val allIds = urisById.keys.toList()
+        for (chunk in allIds.chunked(MEDIA_STORE_BATCH_CHUNK_SIZE)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            val selection = "${MediaStore.MediaColumns._ID} IN ($placeholders)"
+            val args = Array(chunk.size) { chunk[it].toString() }
+            runCatching {
+                context.contentResolver.query(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    projection,
+                    selection,
+                    args,
+                    null,
+                )?.use { cursor ->
+                    val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+                    val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                    val modIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+                    val sizeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                    if (idIdx < 0) return@use
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(idIdx)
+                        val displayName = if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                            cursor.getString(nameIdx)?.takeIf(String::isNotBlank)
+                        } else null
+                        val dateModified = if (modIdx >= 0 && !cursor.isNull(modIdx)) {
+                            cursor.getLong(modIdx).takeIf { it > 0L }
+                        } else null
+                        val sizeBytes = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                            cursor.getLong(sizeIdx)
+                        } else null
+                        val info = MediaStoreFileInfo(
+                            displayName = displayName,
+                            dateModifiedSeconds = dateModified,
+                            sizeBytes = sizeBytes,
+                        )
+                        urisById[id]?.forEach { origUri -> result[origUri] = info }
+                    }
+                }
+            }
+        }
+        return result
+    }
+
     /**
      * Whether [uri] still names a file that is there.
      *

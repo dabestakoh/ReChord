@@ -859,6 +859,37 @@ object Downloads {
      * has just been shown to be false is not worth keeping to be shown false
      * again on the next play.
      */
+    internal data class CopiesUriIndex(
+        val sourceCopies: Map<String, List<SavedCopy>>,
+        val copiesByUri: Map<String, List<Pair<String, SavedCopy>>>,
+    )
+
+    @Volatile
+    private var cachedCopiesIndex: CopiesUriIndex? = null
+
+    @Volatile
+    private var cachedSavedUriSet: Pair<Map<String, String>, Set<String>>? = null
+
+    internal fun copiesIndexFor(allCopies: Map<String, List<SavedCopy>>): CopiesUriIndex {
+        val existing = cachedCopiesIndex
+        if (existing != null && existing.sourceCopies === allCopies) return existing
+        val byUri = HashMap<String, MutableList<Pair<String, SavedCopy>>>(allCopies.size)
+        for ((id, list) in allCopies) {
+            for (copy in list) {
+                byUri.getOrPut(copy.uri) { mutableListOf() }.add(id to copy)
+            }
+        }
+        return CopiesUriIndex(allCopies, byUri).also { cachedCopiesIndex = it }
+    }
+
+    private fun savedUriSetFor(saved: Map<String, String>): Set<String> {
+        val existing = cachedSavedUriSet
+        if (existing != null && existing.first === saved) return existing.second
+        val uris = HashSet<String>(saved.size).apply { addAll(saved.values) }
+        cachedSavedUriSet = saved to uris
+        return uris
+    }
+
     fun verifiedSavedUri(
         videoId: String,
         expectedTitle: String? = null,
@@ -870,6 +901,7 @@ object Downloads {
         val artistToCheck = expectedArtist?.takeIf { it.isNotBlank() } ?: meta?.artist
         val allCopies = _savedCopies.value
         val allMeta = _savedMetadata.value
+        val copiesIndex = copiesIndexFor(allCopies)
         val copies = allCopies[videoId].orEmpty()
         if (copies.isNotEmpty()) {
             for (copy in copies) {
@@ -888,6 +920,7 @@ object Downloads {
                         customTagged = skipIdentityCheck,
                         allCopies = allCopies,
                         allMeta = allMeta,
+                        sharedCopiesForUri = copiesIndex.copiesByUri[copy.uri].orEmpty(),
                     )
                 ) {
                     Log.w(TAG, "$videoId copy ${copy.uri} mismatches '$titleToCheck'; unlinking pointer only")
@@ -914,6 +947,7 @@ object Downloads {
                 customTagged = skipIdentityCheck,
                 allCopies = allCopies,
                 allMeta = allMeta,
+                sharedCopiesForUri = copiesIndex.copiesByUri[recorded].orEmpty(),
             )
         ) {
             Log.w(TAG, "$videoId saved uri $recorded mismatches '$titleToCheck'; unlinking pointer only")
@@ -936,13 +970,15 @@ object Downloads {
         expectedArtist: String? = null,
     ): String? {
         if (isMissingLocalFile(localUri)) return null
+        val savedMap = _saved.value
         val allCopies = _savedCopies.value
         val allMeta = _savedMetadata.value
-        val isTrackedDownload = videoId in _saved.value ||
+        val copiesIndex = copiesIndexFor(allCopies)
+        val isTrackedDownload = videoId in savedMap ||
             videoId in allCopies ||
             videoId in allMeta ||
-            _saved.value.values.any { it == localUri } ||
-            allCopies.values.any { list -> list.any { it.uri == localUri } } ||
+            localUri in copiesIndex.copiesByUri ||
+            localUri in savedUriSetFor(savedMap) ||
             extractOfflinePackageDir(decodePercentSafe(localUri.substringBefore('?').substringBefore('#'))) != null ||
             localUri.contains("/files/downloads/", ignoreCase = true)
         if (!isTrackedDownload) return localUri
@@ -961,6 +997,7 @@ object Downloads {
                 customTagged = skipIdentityCheck,
                 allCopies = allCopies,
                 allMeta = allMeta,
+                sharedCopiesForUri = copiesIndex.copiesByUri[localUri].orEmpty(),
             )
         ) {
             Log.w(TAG, "$videoId localUri $localUri mismatches '$titleToCheck'; unlinking pointer only")
@@ -2154,16 +2191,20 @@ object Downloads {
         uri: Uri,
         knownDisplayName: String?,
         dateModifiedHintSec: Long?,
+        preQueriedDisplayName: String? = null,
+        preQueriedDateModifiedSec: Long? = null,
     ): DownloadFileProbe {
-        val cacheKey = "$uriString|${dateModifiedHintSec ?: 0L}"
+        val effectiveHintSec = dateModifiedHintSec ?: preQueriedDateModifiedSec
+        val cacheKey = "$uriString|${effectiveHintSec ?: 0L}"
         downloadProbeCache[cacheKey]?.let { return it }
-        var displayName = knownDisplayName?.takeIf { it.isNotBlank() }
-        var dateModifiedSec: Long? = null
+        var displayName = preQueriedDisplayName?.takeIf { it.isNotBlank() }
+            ?: knownDisplayName?.takeIf { it.isNotBlank() }
+        var dateModifiedSec: Long? = preQueriedDateModifiedSec?.takeIf { it > 0L }
         val file = uri.takeIf { it.scheme == "file" }?.path?.let(::File)?.takeIf { it.isFile && it.canRead() }
         if (file != null) {
             if (displayName == null) displayName = file.name
             dateModifiedSec = file.lastModified().takeIf { it > 0L }?.div(1_000L)
-        } else if (uri.scheme == "content") {
+        } else if (uri.scheme == "content" && (displayName == null || dateModifiedSec == null)) {
             runCatching {
                 context.contentResolver.query(
                     uri,
@@ -2223,24 +2264,36 @@ object Downloads {
         knownDisplayName: String?,
         indexedByUri: Map<String, Song>,
         indexedByPath: Map<String, Song>,
+        mediaStoreInfo: DownloadStore.MediaStoreFileInfo? = null,
     ): Song {
         val filePath = uri.takeIf { it.scheme == "file" }?.path
         val indexed = indexedByUri[uriString] ?: filePath?.let { indexedByPath[it] }
         val probe = if (indexed == null) {
-            probeUnindexedDownload(context, uriString, uri, knownDisplayName, dateModifiedSeconds)
+            probeUnindexedDownload(
+                context = context,
+                uriString = uriString,
+                uri = uri,
+                knownDisplayName = knownDisplayName,
+                dateModifiedHintSec = dateModifiedSeconds,
+                preQueriedDisplayName = mediaStoreInfo?.displayName,
+                preQueriedDateModifiedSec = mediaStoreInfo?.dateModifiedSeconds,
+            )
         } else null
         val fast = probe?.fastTags
         val (badgeSr, badgeBps) = parseDownloadFormatSpecs(downloadFormat)
         val sr = indexed?.localSampleRateHz ?: fast?.sampleRateHz ?: badgeSr
         val bps = indexed?.localBitsPerSample ?: fast?.bitsPerSample ?: badgeBps
-        val rawExt = com.music.bitchord.data.AudioFileFormats.extensionOf(filePath ?: probe?.displayName)
+        val rawExt = com.music.bitchord.data.AudioFileFormats.extensionOf(filePath ?: probe?.displayName ?: mediaStoreInfo?.displayName)
         val formatToken = indexed?.localFormat
             ?: com.music.bitchord.data.AudioFileFormats.displayFormat(rawExt, fast?.codec)
             ?: downloadFormat?.substringBefore('•')?.trim()?.takeIf { it.isNotEmpty() }
             ?: rawExt.takeIf { it.isNotBlank() }
         val isHiRes = indexed?.sourceHiRes == true ||
             FastAudioTagReader.isHiResAudio(rawExt.ifBlank { formatToken }, sr, bps, fast?.codec ?: formatToken, fast?.isLossless)
-        val resolvedModifiedSec = dateModifiedSeconds ?: indexed?.localDateModifiedSeconds ?: probe?.dateModifiedSeconds
+        val resolvedModifiedSec = dateModifiedSeconds
+            ?: indexed?.localDateModifiedSeconds
+            ?: probe?.dateModifiedSeconds
+            ?: mediaStoreInfo?.dateModifiedSeconds
         // Only store full filesystem paths in `localPath` — never a bare display filename,
         // which would pollute folder grouping and directory watchers.
         val resolvedPath = filePath ?: indexed?.localPath
@@ -2267,7 +2320,8 @@ object Downloads {
             localChannels = indexed?.localChannels ?: fast?.channels,
             localFormat = formatToken,
             localFileSizeBytes = indexed?.localFileSizeBytes
-                ?: filePath?.let { java.io.File(it).length().takeIf { len -> len > 0L } },
+                ?: filePath?.let { java.io.File(it).length().takeIf { len -> len > 0L } }
+                ?: mediaStoreInfo?.sizeBytes?.takeIf { it > 0L },
             localReplayGainTrackDb = indexed?.localReplayGainTrackDb ?: fast?.replayGainTrackDb,
             localReplayGainAlbumDb = indexed?.localReplayGainAlbumDb ?: fast?.replayGainAlbumDb,
             localReplayGainTrackPeak = indexed?.localReplayGainTrackPeak ?: fast?.replayGainTrackPeak,
@@ -2280,12 +2334,11 @@ object Downloads {
     suspend fun getDownloadedSongs(context: Context): List<Song> = withContext(Dispatchers.IO) {
         val metaMap = _savedMetadata.value
         val allCopies = _savedCopies.value
+        val copiesIndex = copiesIndexFor(allCopies)
         val displayNamesByUri = displayNamesByUri(allCopies)
         val (indexedByUri, indexedByPath) = buildIndexedLookup()
-        val result = mutableListOf<Song>()
-        val seenUris = mutableSetOf<String>()
-        val migratedAddedByUri = mutableMapOf<String, Long>()
-        val migratedFormatByUri = mutableMapOf<String, String>()
+        val candidates = ArrayList<SavedSongMetadata>(metaMap.size)
+        val seenUris = HashSet<String>(metaMap.size)
 
         for ((_, meta) in metaMap) {
             val copyFolder = allCopies[meta.videoId]?.firstOrNull { it.uri == meta.uri }?.relativeFolder
@@ -2299,6 +2352,7 @@ object Downloads {
                     customTagged = meta.customTagged,
                     allCopies = allCopies,
                     allMeta = metaMap,
+                    sharedCopiesForUri = copiesIndex.copiesByUri[meta.uri].orEmpty(),
                 )
             ) {
                 Log.w(TAG, "${meta.videoId} downloaded uri ${meta.uri} mismatches '${meta.title}'; unlinking pointer only")
@@ -2309,44 +2363,71 @@ object Downloads {
             // are deliberately recorded as two ids for one file. Verify and
             // materialise that file once, not once per alias.
             if (!seenUris.add(meta.uri)) continue
+            candidates.add(meta)
+        }
+
+        val mediaStoreBatch = DownloadStore.batchQueryMediaStore(context, candidates.map { it.uri })
+        val verified = ArrayList<Triple<SavedSongMetadata, Uri, DownloadStore.MediaStoreFileInfo?>>(candidates.size)
+        for (meta in candidates) {
             val uri = meta.uri.toUri()
-            if (DownloadStore.exists(context, uri, displayNamesByUri[meta.uri])) {
-                val fileModifiedMillis = uri.takeIf { it.scheme == "file" }
-                    ?.path
-                    ?.let(::File)
-                    ?.lastModified()
-                    ?.takeIf { it > 0 }
-                val (dateAddedSeconds, dateModifiedSeconds) = resolvedDownloadDates(
-                    persistedAddedSeconds = meta.dateAddedSeconds,
-                    fileModifiedMillis = fileModifiedMillis,
-                )
-                if (meta.dateAddedSeconds == null && dateAddedSeconds != null) {
-                    migratedAddedByUri[meta.uri] = dateAddedSeconds
-                }
-                val downloadFormat = meta.downloadFormat
-                    ?: legacyYoutubeDownloadBadge(context, uri)?.also {
-                        migratedFormatByUri[meta.uri] = it
-                    }
-                result.add(
-                    buildDownloadedSong(
-                        context = context,
-                        videoId = meta.videoId,
-                        meta = meta,
-                        uriString = meta.uri,
-                        uri = uri,
-                        downloadFormat = downloadFormat,
-                        dateAddedSeconds = dateAddedSeconds,
-                        dateModifiedSeconds = dateModifiedSeconds,
-                        knownDisplayName = displayNamesByUri[meta.uri],
-                        indexedByUri = indexedByUri,
-                        indexedByPath = indexedByPath,
-                    ),
-                )
+            val expectedDisplayName = displayNamesByUri[meta.uri]
+            val batchInfo = mediaStoreBatch[meta.uri]
+            val exists = DownloadStore.isBatchMediaStoreHitValid(batchInfo, expectedDisplayName) ||
+                DownloadStore.exists(context, uri, expectedDisplayName)
+            if (exists) {
+                verified.add(Triple(meta, uri, batchInfo))
             } else {
                 // Prune only the missing copy; if another copy of this song
                 // survives in another folder, keep the song alive.
                 metaMap.filterValues { it.uri == meta.uri }.keys.forEach { forgetCopy(it, meta.uri) }
             }
+        }
+
+        val migratedAddedByUri = mutableMapOf<String, Long>()
+        val migratedFormatByUri = mutableMapOf<String, String>()
+        val probeSemaphore = Semaphore(4)
+        val built = coroutineScope {
+            verified.map { (meta, uri, batchInfo) ->
+                async(Dispatchers.IO) {
+                    probeSemaphore.withPermit {
+                        val fileModifiedMillis = uri.takeIf { it.scheme == "file" }
+                            ?.path
+                            ?.let(::File)
+                            ?.lastModified()
+                            ?.takeIf { it > 0 }
+                        val (dateAddedSeconds, dateModifiedSeconds) = resolvedDownloadDates(
+                            persistedAddedSeconds = meta.dateAddedSeconds,
+                            fileModifiedMillis = fileModifiedMillis,
+                        )
+                        val migratedAdded = if (meta.dateAddedSeconds == null) dateAddedSeconds else null
+                        val migratedFormat = if (meta.downloadFormat == null) {
+                            legacyYoutubeDownloadBadge(context, uri)
+                        } else null
+                        val downloadFormat = meta.downloadFormat ?: migratedFormat
+                        val song = buildDownloadedSong(
+                            context = context,
+                            videoId = meta.videoId,
+                            meta = meta,
+                            uriString = meta.uri,
+                            uri = uri,
+                            downloadFormat = downloadFormat,
+                            dateAddedSeconds = dateAddedSeconds,
+                            dateModifiedSeconds = dateModifiedSeconds,
+                            knownDisplayName = displayNamesByUri[meta.uri],
+                            indexedByUri = indexedByUri,
+                            indexedByPath = indexedByPath,
+                            mediaStoreInfo = batchInfo,
+                        )
+                        Triple(song, meta.uri to migratedAdded, meta.uri to migratedFormat)
+                    }
+                }
+            }.map { it.await() }
+        }
+        val result = ArrayList<Song>(built.size)
+        for ((song, addedPair, formatPair) in built) {
+            result.add(song)
+            addedPair.second?.let { migratedAddedByUri[addedPair.first] = it }
+            formatPair.second?.let { migratedFormatByUri[formatPair.first] = it }
         }
         if (migratedAddedByUri.isNotEmpty() || migratedFormatByUri.isNotEmpty()) {
             record(
@@ -2383,14 +2464,16 @@ object Downloads {
             val metadata = _savedMetadata.value
             val saved = _saved.value
             val allCopies = _savedCopies.value
+            val copiesIndex = copiesIndexFor(allCopies)
             val displayNames = displayNamesByUri(allCopies)
             val (indexedByUri, indexedByPath) = buildIndexedLookup()
             val metadataByUri = metadata.values.associateBy { it.uri }
             val seenUris = HashSet<String>()
+            val candidates = ArrayList<Triple<String, String, SavedSongMetadata>>(record.videoIds.size)
 
-            record.videoIds.mapNotNull { videoId ->
-                val uriString = saved[videoId] ?: metadata[videoId]?.uri ?: return@mapNotNull null
-                val meta = metadata[videoId] ?: metadataByUri[uriString] ?: return@mapNotNull null
+            for (videoId in record.videoIds) {
+                val uriString = saved[videoId] ?: metadata[videoId]?.uri ?: continue
+                val meta = metadata[videoId] ?: metadataByUri[uriString] ?: continue
                 val copyFolder = allCopies[videoId]?.firstOrNull { it.uri == uriString }?.relativeFolder
                 if (isCorruptedDownloadPointer(
                         videoId = videoId,
@@ -2402,43 +2485,69 @@ object Downloads {
                         customTagged = meta.customTagged,
                         allCopies = allCopies,
                         allMeta = metadata,
+                        sharedCopiesForUri = copiesIndex.copiesByUri[uriString].orEmpty(),
                     )
                 ) {
                     Log.w(TAG, "$videoId collection uri $uriString mismatches '${meta.title}'; unlinking pointer only")
                     forgetCopy(videoId, uriString, removeAcrossAllIds = false)
-                    return@mapNotNull null
+                    continue
                 }
-                if (!seenUris.add(uriString)) return@mapNotNull null
+                if (!seenUris.add(uriString)) continue
+                candidates.add(Triple(videoId, uriString, meta))
+            }
+
+            val mediaStoreBatch = DownloadStore.batchQueryMediaStore(context, candidates.map { it.second })
+            val verified = ArrayList<Pair<Triple<String, String, SavedSongMetadata>, DownloadStore.MediaStoreFileInfo?>>(candidates.size)
+            for (candidate in candidates) {
+                val (_, uriString, _) = candidate
                 val uri = uriString.toUri()
-                if (!DownloadStore.exists(context, uri, displayNames[uriString])) {
+                val expectedDisplayName = displayNames[uriString]
+                val batchInfo = mediaStoreBatch[uriString]
+                val exists = DownloadStore.isBatchMediaStoreHitValid(batchInfo, expectedDisplayName) ||
+                    DownloadStore.exists(context, uri, expectedDisplayName)
+                if (!exists) {
                     // Both a video id and its catalogue replacement can name
                     // this file. Prune every alias now that the one disk check
                     // has established that the shared file is gone.
                     saved.filterValues { it == uriString }.keys.forEach(::forget)
-                    return@mapNotNull null
+                    continue
                 }
-                val fileModifiedMillis = uri.takeIf { it.scheme == "file" }
-                    ?.path
-                    ?.let(::File)
-                    ?.lastModified()
-                    ?.takeIf { it > 0 }
-                val (dateAddedSeconds, dateModifiedSeconds) = resolvedDownloadDates(
-                    persistedAddedSeconds = meta.dateAddedSeconds,
-                    fileModifiedMillis = fileModifiedMillis,
-                )
-                buildDownloadedSong(
-                    context = context,
-                    videoId = videoId,
-                    meta = meta,
-                    uriString = uriString,
-                    uri = uri,
-                    downloadFormat = meta.downloadFormat ?: legacyYoutubeDownloadBadge(context, uri),
-                    dateAddedSeconds = dateAddedSeconds,
-                    dateModifiedSeconds = dateModifiedSeconds,
-                    knownDisplayName = displayNames[uriString],
-                    indexedByUri = indexedByUri,
-                    indexedByPath = indexedByPath,
-                )
+                verified.add(candidate to batchInfo)
+            }
+
+            val probeSemaphore = Semaphore(4)
+            coroutineScope {
+                verified.map { (candidate, batchInfo) ->
+                    val (videoId, uriString, meta) = candidate
+                    async(Dispatchers.IO) {
+                        probeSemaphore.withPermit {
+                            val uri = uriString.toUri()
+                            val fileModifiedMillis = uri.takeIf { it.scheme == "file" }
+                                ?.path
+                                ?.let(::File)
+                                ?.lastModified()
+                                ?.takeIf { it > 0 }
+                            val (dateAddedSeconds, dateModifiedSeconds) = resolvedDownloadDates(
+                                persistedAddedSeconds = meta.dateAddedSeconds,
+                                fileModifiedMillis = fileModifiedMillis,
+                            )
+                            buildDownloadedSong(
+                                context = context,
+                                videoId = videoId,
+                                meta = meta,
+                                uriString = uriString,
+                                uri = uri,
+                                downloadFormat = meta.downloadFormat ?: legacyYoutubeDownloadBadge(context, uri),
+                                dateAddedSeconds = dateAddedSeconds,
+                                dateModifiedSeconds = dateModifiedSeconds,
+                                knownDisplayName = displayNames[uriString],
+                                indexedByUri = indexedByUri,
+                                indexedByPath = indexedByPath,
+                                mediaStoreInfo = batchInfo,
+                            )
+                        }
+                    }
+                }.map { it.await() }
             }
         }
 

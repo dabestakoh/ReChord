@@ -506,10 +506,23 @@ internal fun SessionQueue.rebuildBoundedContextAfterParty() {
     if (crossfade?.isTransitioning() != true) applyDeferredBoundedQueueEdit()
 }
 
+internal fun resolveHistoryCanonicalIndices(
+    canonical: List<Song>,
+    history: List<Song>,
+): List<Int> {
+    if (history.isEmpty()) return emptyList()
+    val canonicalIndexByKey = HashMap<String, Int>(canonical.size)
+    canonical.forEachIndexed { idx, song ->
+        canonicalIndexByKey.putIfAbsent(song.contextEntryKey(), idx)
+    }
+    return history.map { song -> canonicalIndexByKey[song.contextEntryKey()] ?: -1 }
+}
+
 internal fun SessionQueue.boundedMediaItems(plan: BoundedContextPlan, window: QueueWindow): List<MediaItem> {
     val canonical = plan.canonicalContext
-    val history = plan.history.map { song ->
-        boundedMediaItem(song, canonical.indexOfFirst { it.contextEntryKey() == song.contextEntryKey() }, window.cycleId)
+    val historyIndices = resolveHistoryCanonicalIndices(canonical, plan.history)
+    val history = plan.history.mapIndexed { idx, song ->
+        boundedMediaItem(song, historyIndices[idx], window.cycleId)
     }
     val current = boundedMediaItem(plan.current, plan.currentCanonicalIndex, window.cycleId)
     val user = plan.userQueue.map { it.copy(queueEntryId = it.queueEntryId ?: UUID.randomUUID().toString()).toMediaItem() }
