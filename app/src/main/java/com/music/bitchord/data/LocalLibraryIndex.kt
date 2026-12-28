@@ -547,7 +547,8 @@ internal object LocalLibraryIndex {
                 if (activeJob === job) activeJob = null
                 if (cause is CancellationException && scanGeneration.get() == gen + 1 &&
                     cancelledSourceKey == sourceKey() && !mutableClearing.value &&
-                    mutableSongs.value.isEmpty() && cached?.entries.isNullOrEmpty() && pendingSave?.entries.isNullOrEmpty()
+                    mutableSongs.value.isEmpty() && cached?.entries.isNullOrEmpty() && pendingSave?.entries.isNullOrEmpty() &&
+                    !LocalLibraryStore.hasPersistedNonEmptyIndex(appContext)
                 ) {
                     AppSettings.setLocalMusicScanMode(LocalMusicScanMode.NOT_CONFIGURED)
                 }
@@ -721,6 +722,13 @@ internal object LocalLibraryIndex {
         pendingSave = saved
         if (writeDiskSnapshot(context, saved, canCommit = canCommit)) {
             pendingSave = null
+            if (saved.entries.size >= LARGE_LIBRARY_RAM_THRESHOLD) {
+                // Drop the duplicate disk-index mirror immediately on large libraries so
+                // post-scan duplicate detection and artwork prewarming keep maximum heap headroom.
+                synchronized(jobsLock) {
+                    if (pendingSave == null) cached = null
+                }
+            }
             return
         }
         saveRetry = indexScope.launch {

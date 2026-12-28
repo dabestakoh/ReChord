@@ -891,6 +891,10 @@ object LocalGroups {
     }
 
     private val VOLUME_ID_REGEX = Regex("(?i)[0-9a-f]{4}-[0-9a-f]{4}")
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
+
+    private fun normalizeAlbumTitle(albumName: String?): String? =
+        albumName?.trim()?.takeIf { it.isNotEmpty() }?.replace(MULTI_SPACE_REGEX, " ")?.lowercase(Locale.ROOT)
 
     private fun Song.albumRoot(): String =
         directory()?.let { path ->
@@ -900,44 +904,54 @@ object LocalGroups {
         }.orEmpty()
 
     /**
-     * Computes stable release keys for [songs] (HiBy-style compilation grouping):
-     * - Tracks sharing the same `(albumTitle, albumRoot)` (with `CD1`/`CD2`/`Disc N` collapsed)
-     *   stay together in one album when they are untagged, tagged `Various Artists` (or aliases),
-     *   or share a single explicit `ALBUMARTIST`.
-     * - Only when the same flat `(albumTitle, albumRoot)` contains 2+ distinct explicit non-VA
-     *   `ALBUMARTIST` tags (e.g. `Greatest Hits` by Queen and `Greatest Hits` by Bon Jovi in one
-     *   flat folder) are they split by explicit album artist.
+     * Computes stable release keys for [songs]:
+     * - Single-folder albums keep their exact `(normalizedAlbumTitle, discriminator, albumRoot)` key
+     *   so existing `browseId`s, pins, history, and VA/untagged/mixed-folder grouping stay unchanged.
+     * - When the exact same `(normalizedAlbumTitle, explicitNonVaAlbumArtist)` spans 2+ distinct
+     *   `albumRoot()` folders, those tracks merge under `(normalizedAlbumTitle, explicitArtist, "")`
+     *   instead of splitting into duplicate album entries.
      */
     private fun releaseKeysFor(songs: List<Song>): java.util.IdentityHashMap<Song, String> {
         val explicitArtistsByFolderAlbum = HashMap<String, MutableSet<String>>()
+        val rootsByExplicitAlbum = HashMap<String, MutableSet<String>>()
         for (song in songs) {
-            val titleLower = song.albumName?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT) ?: continue
+            val titleLower = normalizeAlbumTitle(song.albumName) ?: continue
             val explicit = normalizeAlbumArtist(song.localAlbumArtist)
                 ?.takeUnless { it == VARIOUS_ARTISTS }
                 ?.lowercase(Locale.ROOT)
                 ?: continue
-            val folderAlbumKey = "${titleLower.length}:$titleLower|${song.albumRoot()}"
+            val root = song.albumRoot()
+            val folderAlbumKey = "${titleLower.length}:$titleLower|$root"
             explicitArtistsByFolderAlbum.getOrPut(folderAlbumKey) { HashSet(2) }.add(explicit)
+            val explicitAlbumKey = "${titleLower.length}:$titleLower|$explicit"
+            rootsByExplicitAlbum.getOrPut(explicitAlbumKey) { HashSet(2) }.add(root)
         }
         val keys = java.util.IdentityHashMap<Song, String>(songs.size)
         for (song in songs) {
-            val titleLower = song.albumName?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
+            val titleLower = normalizeAlbumTitle(song.albumName)
             if (titleLower == null) {
                 keys[song] = "untagged"
                 continue
             }
             val root = song.albumRoot()
             val folderAlbumKey = "${titleLower.length}:$titleLower|$root"
-            val needsArtistSplit = (explicitArtistsByFolderAlbum[folderAlbumKey]?.size ?: 0) > 1
-            val discriminator = if (needsArtistSplit) {
-                normalizeAlbumArtist(song.localAlbumArtist)
-                    ?.takeUnless { it == VARIOUS_ARTISTS }
-                    ?.lowercase(Locale.ROOT)
-                    .orEmpty()
+            val explicit = normalizeAlbumArtist(song.localAlbumArtist)
+                ?.takeUnless { it == VARIOUS_ARTISTS }
+                ?.lowercase(Locale.ROOT)
+            val owner = explicit ?: if (song.localAlbumArtist.isNullOrBlank()) {
+                explicitArtistsByFolderAlbum[folderAlbumKey]?.singleOrNull()
             } else {
-                ""
+                null
             }
-            keys[song] = listOf(titleLower, discriminator, root).joinToString("") { "${it.length}:$it" }
+            val isSplitExplicitAlbum = owner != null &&
+                (rootsByExplicitAlbum["${titleLower.length}:$titleLower|$owner"]?.size ?: 0) > 1
+            if (isSplitExplicitAlbum) {
+                keys[song] = listOf(titleLower, owner!!, "").joinToString("") { "${it.length}:$it" }
+            } else {
+                val needsArtistSplit = (explicitArtistsByFolderAlbum[folderAlbumKey]?.size ?: 0) > 1
+                val discriminator = if (needsArtistSplit) explicit.orEmpty() else ""
+                keys[song] = listOf(titleLower, discriminator, root).joinToString("") { "${it.length}:$it" }
+            }
         }
         return keys
     }

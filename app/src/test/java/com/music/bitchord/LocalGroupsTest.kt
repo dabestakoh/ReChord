@@ -757,4 +757,77 @@ class LocalGroupsTest {
         assertEquals(expectedAlbums, LocalGroups.albumCountOf(library))
         assertEquals(expectedAlbumArtists, LocalGroups.albumArtistCountOf(library))
     }
+
+    @Test
+    fun explicitAlbumAndAlbumArtist_mergesAcrossSeparateFoldersAndNormalizedWhitespace() {
+        val tracks = listOf(
+            Song(
+                videoId = "a1",
+                title = "Track 1",
+                artist = "Daft Punk",
+                thumbnailUrl = null,
+                albumName = "Random Access Memories",
+                localAlbumArtist = "Daft Punk",
+                trackNumber = 1,
+                localPath = "/storage/emulated/0/Music/Daft Punk/Part 1/01.flac",
+            ),
+            Song(
+                videoId = "a2",
+                title = "Track 2",
+                artist = "Daft Punk feat. Pharrell",
+                thumbnailUrl = null,
+                albumName = "Random  Access  Memories ",
+                localAlbumArtist = "daft punk",
+                trackNumber = 2,
+                localPath = "/storage/emulated/0/Downloads/RAM Bonus/02.flac",
+            ),
+        )
+        val albums = LocalGroups.albumsOf("local:all", tracks, emptyList())
+        assertEquals(1, albums.size)
+        assertEquals("Random Access Memories", albums.single().title)
+        assertEquals("Daft Punk", albums.single().subtitle)
+        assertEquals(
+            listOf("a1", "a2"),
+            LocalGroups.songsOf(albums.single().browseId, tracks, useCachedGroup = false).map { it.videoId },
+        )
+    }
+
+    @Test
+    fun partlyTaggedFolderPlusSecondFolderWithSameExplicitArtist_staysOneAlbum() {
+        val tracks = listOf(
+            Song(
+                videoId = "q1",
+                title = "Track 1",
+                artist = "Queen",
+                thumbnailUrl = null,
+                albumName = "A Night at the Opera",
+                localAlbumArtist = "Queen",
+                trackNumber = 1,
+                localPath = "/storage/emulated/0/Music/Queen/Opera/01.flac",
+            ),
+            Song(
+                videoId = "q2",
+                title = "Track 2",
+                artist = "Queen",
+                thumbnailUrl = null,
+                albumName = "A Night at the Opera",
+                localAlbumArtist = null,
+                trackNumber = 2,
+                localPath = "/storage/emulated/0/Music/Queen/Opera/02.flac",
+            ),
+            Song(
+                videoId = "q3",
+                title = "Track 3",
+                artist = "Queen",
+                thumbnailUrl = null,
+                albumName = "A Night at the Opera",
+                localAlbumArtist = "Queen",
+                trackNumber = 3,
+                localPath = "/storage/emulated/0/Downloads/Bonus/03.flac",
+            ),
+        )
+        val albums = LocalGroups.albumsOf("local:all", tracks, emptyList())
+        assertEquals(1, albums.size)
+        assertEquals(3, LocalGroups.songsOf(albums.single().browseId, tracks, useCachedGroup = false).size)
+    }
 }

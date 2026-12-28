@@ -22,6 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,7 +54,9 @@ fun SpeedPitchDialog(
     val pitchSemitones by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
     val concertTuning by AppSettings.concertTuning.collectAsStateWithLifecycle()
     val bitPerfect by BitPerfectOutput.status.collectAsStateWithLifecycle()
-    val isDefault = PlaybackTuning.isDefault(speed, pitchSemitones, concertTuning)
+    var draftSpeed by remember(speed) { mutableFloatStateOf(speed) }
+    var draftPitch by remember(pitchSemitones) { mutableFloatStateOf(pitchSemitones) }
+    val isDefault = PlaybackTuning.isDefault(draftSpeed, draftPitch, concertTuning)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -90,17 +95,19 @@ fun SpeedPitchDialog(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = PlaybackTuning.formatSpeed(speed),
+                            text = PlaybackTuning.formatSpeed(draftSpeed),
                             style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                     Slider(
-                        value = speed.coerceIn(PlaybackTuning.SPEED_MIN, PlaybackTuning.SPEED_MAX),
+                        value = draftSpeed.coerceIn(PlaybackTuning.SPEED_MIN, PlaybackTuning.SPEED_MAX),
                         onValueChange = { raw ->
-                            val snapped = (raw * 20f).roundToInt() / 20f
-                            AppSettings.setPlaybackSpeed(snapped)
+                            draftSpeed = (raw * 20f).roundToInt() / 20f
+                        },
+                        onValueChangeFinished = {
+                            AppSettings.setPlaybackSpeed(draftSpeed)
                         },
                         valueRange = PlaybackTuning.SPEED_MIN..PlaybackTuning.SPEED_MAX,
                         steps = 29,
@@ -110,7 +117,7 @@ fun SpeedPitchDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         PlaybackTuning.SPEED_PRESETS.forEach { preset ->
-                            val selected = abs(speed - preset) < 0.01f
+                            val selected = abs(draftSpeed - preset) < 0.01f
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -125,7 +132,10 @@ fun SpeedPitchDialog(
                                         else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                         shape = RoundedCornerShape(8.dp),
                                     )
-                                    .clickable { AppSettings.setPlaybackSpeed(preset) }
+                                    .clickable {
+                                        draftSpeed = preset
+                                        AppSettings.setPlaybackSpeed(preset)
+                                    }
                                     .padding(vertical = 6.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -158,20 +168,22 @@ fun SpeedPitchDialog(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = PlaybackTuning.formatSemitones(pitchSemitones),
+                            text = PlaybackTuning.formatSemitones(draftPitch),
                             style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                     Slider(
-                        value = pitchSemitones.coerceIn(
+                        value = draftPitch.coerceIn(
                             PlaybackTuning.PITCH_SEMITONES_MIN,
                             PlaybackTuning.PITCH_SEMITONES_MAX,
                         ),
                         onValueChange = { raw ->
-                            val snapped = (raw * 2f).roundToInt() / 2f
-                            AppSettings.setPlaybackPitchSemitones(snapped)
+                            draftPitch = (raw * 2f).roundToInt() / 2f
+                        },
+                        onValueChangeFinished = {
+                            AppSettings.setPlaybackPitchSemitones(draftPitch)
                         },
                         valueRange = PlaybackTuning.PITCH_SEMITONES_MIN..PlaybackTuning.PITCH_SEMITONES_MAX,
                         steps = 47,
@@ -244,7 +256,13 @@ fun SpeedPitchDialog(
         },
         dismissButton = {
             if (!isDefault) {
-                TextButton(onClick = { AppSettings.resetPlaybackTuning() }) {
+                TextButton(
+                    onClick = {
+                        draftSpeed = PlaybackTuning.SPEED_DEFAULT
+                        draftPitch = 0f
+                        AppSettings.resetPlaybackTuning()
+                    },
+                ) {
                     Text(stringResource(R.string.speed_pitch_reset), maxLines = 1, softWrap = false)
                 }
             }

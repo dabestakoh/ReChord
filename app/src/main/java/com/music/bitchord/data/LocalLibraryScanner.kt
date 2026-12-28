@@ -41,6 +41,18 @@ internal object LocalLibraryScanner {
     private const val CHECKPOINT_EVERY_NEW = 2_000
     private const val CHECKPOINT_INTERVAL_MS = 10_000L
 
+    private const val LOW_HEAP_MB_THRESHOLD = 256L
+
+    internal fun recommendedWorkerCount(processors: Int, maxHeapMb: Long): Int =
+        if (maxHeapMb in 1L..LOW_HEAP_MB_THRESHOLD) 2 else processors.coerceIn(2, 6)
+
+    internal fun shouldGuardSilentEmptyScan(
+        isSilentCheck: Boolean,
+        hadPreviousEntries: Boolean,
+        hasLiveSongs: Boolean,
+        hasPersistedIndex: Boolean,
+    ): Boolean = isSilentCheck && (hadPreviousEntries || hasLiveSongs || hasPersistedIndex)
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val indexWorkers = Dispatchers.IO.limitedParallelism(
         Runtime.getRuntime().availableProcessors().coerceIn(2, 6),
@@ -219,6 +231,22 @@ internal object LocalLibraryScanner {
         val previousKeys = previous?.publishedSongs().orEmpty().mapTo(HashSet()) { LocalLibraryIndex.songStableKey(it) }
         if (total == 0) {
             ensureGeneration()
+            if (shouldGuardSilentEmptyScan(
+                    isSilentCheck = isSilentCheck,
+                    hadPreviousEntries = oldEntries.isNotEmpty(),
+                    hasLiveSongs = LocalLibraryIndex.songs.value.isNotEmpty(),
+                    hasPersistedIndex = LocalLibraryStore.hasPersistedNonEmptyIndex(context),
+                )
+            ) {
+                LocalLibraryIndex.updateScanProgress(
+                    gen,
+                    LocalLibraryIndex.ScanProgress(
+                        phase = LocalLibraryIndex.ScanPhase.UNAVAILABLE,
+                        revokedFolders = discovery.revokedSafFolders,
+                    ),
+                )
+                return
+            }
             val emptySaved = LocalIndexSavedV2(key, discovery.mediaStoreSignature, emptyList())
             if (emptySaved != previous || LocalLibraryIndex.hasPendingSave()) {
                 LocalLibraryIndex.persistIndex(context, emptySaved) { !isCancelledNow() }
@@ -392,7 +420,11 @@ internal object LocalLibraryScanner {
         }
 
         try {
-            val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+            val maxHeapMb = Runtime.getRuntime().maxMemory() / (1024L * 1024L)
+            val workerCount = recommendedWorkerCount(
+                processors = Runtime.getRuntime().availableProcessors(),
+                maxHeapMb = maxHeapMb,
+            )
             val nextIndex = AtomicInteger(0)
             coroutineScope {
                 List(workerCount) {
@@ -537,6 +569,8 @@ internal object LocalLibraryScanner {
         }
 
         val finalEntries = orderedResults.filterNotNull()
+        orderedResults.fill(null)
+        priorEntryAt.fill(null)
         val rawSongs = finalEntries.map { it.song }
         val cueExpansion = if (discovery.cueFiles.isNotEmpty() && rawSongs.isNotEmpty()) {
             PlaylistFileParser.planCueExpansionsForLibrary(context, discovery.cueFiles, rawSongs)

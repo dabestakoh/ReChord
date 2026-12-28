@@ -159,22 +159,24 @@ internal fun BoxScope.AppTopChromeBar(
                 (header * fadeRamp)).coerceIn(0f, 1f)
         }
     }
-    if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
-        BottomFadeScrim(
-            pageColor = chromePageColor,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .rotate(180f)
-                .graphicsLayer { alpha = topFadeAlpha },
-        )
-    } else {
-        TopFadeBlur(
-            hazeState = shell.hazeState,
-            pageColor = chromePageColor,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .graphicsLayer { alpha = topFadeAlpha },
-        )
+    if (shouldShowTopChromeFade(shell.reorderTarget != null)) {
+        if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
+            BottomFadeScrim(
+                pageColor = chromePageColor,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .rotate(180f)
+                    .graphicsLayer { alpha = topFadeAlpha },
+            )
+        } else {
+            TopFadeBlur(
+                hazeState = shell.hazeState,
+                pageColor = chromePageColor,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer { alpha = topFadeAlpha },
+            )
+        }
     }
 
     if (shell.reorderTarget == null) {
@@ -962,3 +964,6 @@ internal fun bottomScrimMaxWidth(width: Dp, height: Dp): Dp =
 /** -1 signals landscape side-by-side mode so the A–Z rail aligns level with the bottom edge of the Now Playing pill. */
 internal fun railBarsPx(width: Dp, height: Dp, measured: Int): Int =
     if (landscapeChrome(width, height)) -1 else measured
+
+/** Hides the top chrome fade blur while [ReorderPlaylistPage] renders its own top bar inside the haze source. */
+internal fun shouldShowTopChromeFade(reorderActive: Boolean): Boolean = !reorderActive

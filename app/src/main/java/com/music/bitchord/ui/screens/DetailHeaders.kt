@@ -611,12 +611,18 @@ private fun ReleaseHeader(
                             tint = palette.onBackgroundVariant,
                             modifier = Modifier.matchParentSize(),
                         )
-                        if (singleCoverUrl != null) {
+                        if (singleCoverUrl != null && !artFailed) {
                             AsyncImage(
                                 model = rememberHighResArtRequest(singleCoverUrl, maxPx = sleeveMaxPx),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                onState = { artFailed = it is AsyncImagePainter.State.Error },
+                                onState = {
+                                    artFailed = nextArtFailedState(
+                                        currentFailed = artFailed,
+                                        isError = it is AsyncImagePainter.State.Error,
+                                        isSuccess = it is AsyncImagePainter.State.Success,
+                                    )
+                                },
                                 modifier = Modifier.matchParentSize(),
                             )
                         }
@@ -841,7 +847,13 @@ private fun ReleaseHeader(
                                 model = rememberHighResArtRequest(singleCoverUrl, maxPx = sleeveMaxPx),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                onState = { artFailed = it is AsyncImagePainter.State.Error },
+                                onState = {
+                                    artFailed = nextArtFailedState(
+                                        currentFailed = artFailed,
+                                        isError = it is AsyncImagePainter.State.Error,
+                                        isSuccess = it is AsyncImagePainter.State.Success,
+                                    )
+                                },
                                 modifier = Modifier.matchParentSize(),
                             )
                         }
@@ -907,12 +919,18 @@ private fun ReleaseHeader(
                         tint = palette.onBackgroundVariant,
                         modifier = Modifier.matchParentSize(),
                     )
-                    if (singleCoverUrl != null) {
+                    if (singleCoverUrl != null && !artFailed) {
                         AsyncImage(
                             model = rememberHighResArtRequest(singleCoverUrl, maxPx = sleeveMaxPx),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            onState = { artFailed = it is AsyncImagePainter.State.Error },
+                            onState = {
+                                artFailed = nextArtFailedState(
+                                    currentFailed = artFailed,
+                                    isError = it is AsyncImagePainter.State.Error,
+                                    isSuccess = it is AsyncImagePainter.State.Success,
+                                )
+                            },
                             modifier = Modifier.matchParentSize(),
                         )
                     }
@@ -935,7 +953,13 @@ private fun ReleaseHeader(
                 model = rememberHighResArtRequest(effectiveArtistPhoto, maxPx = HEADER_ART_PX),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                onState = { artFailed = it is AsyncImagePainter.State.Error },
+                onState = {
+                    artFailed = nextArtFailedState(
+                        currentFailed = artFailed,
+                        isError = it is AsyncImagePainter.State.Error,
+                        isSuccess = it is AsyncImagePainter.State.Success,
+                    )
+                },
                 modifier = Modifier.size(if (compactLandscape) 48.dp else 64.dp).clip(CircleShape),
             )
         }
@@ -1951,5 +1975,20 @@ internal fun AboutSection(
         }
         footer?.invoke()
     }
+}
+
+/**
+ * Keeps [currentFailed] latched across Loading/Empty transitions so swapping from a
+ * full-bleed AsyncImage to the fallback sleeve cannot bounce artFailed back to false
+ * and trigger an infinite flicker loop when an album has no artwork.
+ */
+internal fun nextArtFailedState(
+    currentFailed: Boolean,
+    isError: Boolean,
+    isSuccess: Boolean,
+): Boolean = when {
+    isError -> true
+    isSuccess -> false
+    else -> currentFailed
 }
 

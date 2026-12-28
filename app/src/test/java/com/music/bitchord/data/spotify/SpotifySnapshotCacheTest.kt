@@ -153,4 +153,65 @@ class SpotifySnapshotCacheTest {
         assertFalse(SpotifySnapshotCache.needsMissingRetry(outdatedAllMatched))
         assertFalse(SpotifySnapshotCache.needsMissingRetry(currentWithMissing))
     }
+
+    @Test
+    fun shouldFlushMatchUpdateEmitsImmediatelyForFirstMatchAndSmallPlaylists() {
+        // First completed match always flushes so UI unlocks immediately.
+        assertTrue(
+            SpotifySnapshotCache.shouldFlushMatchUpdate(
+                pendingTotal = 100,
+                completedSinceEmit = 1,
+                emittedAny = false,
+                elapsedSinceEmitMs = 10L,
+            ),
+        )
+        // Small playlist (e.g. 3 songs) flushes every track immediately even under 350ms.
+        assertTrue(
+            SpotifySnapshotCache.shouldFlushMatchUpdate(
+                pendingTotal = 3,
+                completedSinceEmit = 1,
+                emittedAny = true,
+                elapsedSinceEmitMs = 50L,
+            ),
+        )
+        // Large playlist batches subsequent tracks until batch size or interval.
+        assertFalse(
+            SpotifySnapshotCache.shouldFlushMatchUpdate(
+                pendingTotal = 100,
+                completedSinceEmit = 2,
+                emittedAny = true,
+                elapsedSinceEmitMs = 100L,
+            ),
+        )
+        assertTrue(
+            SpotifySnapshotCache.shouldFlushMatchUpdate(
+                pendingTotal = 100,
+                completedSinceEmit = 12,
+                emittedAny = true,
+                elapsedSinceEmitMs = 100L,
+            ),
+        )
+        assertTrue(
+            SpotifySnapshotCache.shouldFlushMatchUpdate(
+                pendingTotal = 100,
+                completedSinceEmit = 1,
+                emittedAny = true,
+                elapsedSinceEmitMs = 350L,
+            ),
+        )
+    }
+
+    @Test
+    fun firstPlayableDetailIndexSkipsUnresolvedSpotifyTracksForPlayAndShuffle() {
+        val pending = Song(videoId = "${com.music.bitchord.data.model.SPOTIFY_PENDING_PREFIX}track1", title = "Pending", artist = "A", thumbnailUrl = null, fromAutoplay = false)
+        val missing = Song(videoId = "${com.music.bitchord.data.model.SPOTIFY_MISSING_PREFIX}track2", title = "Missing", artist = "B", thumbnailUrl = null, fromAutoplay = false)
+        val ready1 = Song(videoId = "yt_abc", title = "Ready 1", artist = "C", thumbnailUrl = null, fromAutoplay = false)
+        val ready2 = Song(videoId = "yt_def", title = "Ready 2", artist = "D", thumbnailUrl = null, fromAutoplay = false)
+        val mixed = listOf(pending, missing, ready1, ready2)
+
+        assertEquals(2, com.music.bitchord.ui.app.firstPlayableDetailIndex(mixed, shuffle = false))
+        assertEquals(3, com.music.bitchord.ui.app.firstPlayableDetailIndex(mixed, shuffle = true) { 1 })
+        assertEquals(null, com.music.bitchord.ui.app.firstPlayableDetailIndex(listOf(pending, missing), shuffle = false))
+        assertEquals(null, com.music.bitchord.ui.app.firstPlayableDetailIndex(listOf(pending, missing), shuffle = true))
+    }
 }

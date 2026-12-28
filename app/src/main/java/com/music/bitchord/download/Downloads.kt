@@ -37,6 +37,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1551,6 +1552,7 @@ object Downloads {
                 copies = { it - forgetIds },
                 meta = { it - forgetIds },
             )
+            pruneEmptyCollections(forgetIds)
         }
         if (removedUris.isNotEmpty()) {
             com.music.bitchord.data.LocalLibraryCoordinator.onDownloadsDeleted(context, removedUris)
@@ -1670,9 +1672,19 @@ object Downloads {
             copies = { it - videoId },
             meta = { it - videoId },
         )
+        pruneEmptyCollections(setOf(videoId))
     }
 
     private fun forgetCopy(videoId: String, uri: String, removeAcrossAllIds: Boolean = false) {
+        val touchedIds = LinkedHashSet<String>().apply { add(videoId) }
+        if (removeAcrossAllIds) {
+            _savedCopies.value.forEach { (id, list) ->
+                if (list.any { it.uri == uri }) touchedIds.add(id)
+            }
+            _saved.value.forEach { (id, savedUri) ->
+                if (savedUri == uri) touchedIds.add(id)
+            }
+        }
         record(
             copies = { current ->
                 if (!removeAcrossAllIds) {
@@ -1718,6 +1730,7 @@ object Downloads {
                 }
             },
         )
+        pruneEmptyCollections(touchedIds)
     }
 
     fun forgetMissing(videoId: String) {
@@ -1810,33 +1823,163 @@ object Downloads {
      * A file another downloaded release also lists stays, since deleting it
      * would take it out of that release as well.
      */
-    suspend fun deleteCollection(context: Context, id: String): Boolean {
+    /**
+     * Computes URIs that must stay on disk when deleting collection [collectionId]:
+     * any URI still referenced by a `(videoId, uri)` pair NOT being removed by this collection delete.
+     */
+    internal fun urisKeptAfterCollectionDelete(
+        collectionId: String,
+        targetVideoIds: Set<String>,
+        protectedUris: Set<String>,
+        copiesSnap: Map<String, List<SavedCopy>>,
+        savedSnap: Map<String, String>,
+    ): Set<String> {
+        val removable = HashSet<Pair<String, String>>()
+        for (vid in targetVideoIds) {
+            val copies = copiesSnap[vid].orEmpty()
+            copies.filter { it.collectionId == collectionId && it.uri !in protectedUris }
+                .forEach { removable.add(vid to it.uri) }
+            if (copies.isEmpty()) {
+                savedSnap[vid]?.takeIf { it !in protectedUris }?.let { removable.add(vid to it) }
+            }
+        }
+        val keptUris = HashSet<String>()
+        copiesSnap.forEach { (vid, list) ->
+            list.forEach { if ((vid to it.uri) !in removable) keptUris.add(it.uri) }
+        }
+        savedSnap.forEach { (vid, uri) ->
+            if ((vid to uri) !in removable) keptUris.add(uri)
+        }
+        return keptUris
+    }
+
+    suspend fun deleteCollection(context: Context, id: String): Boolean = withContext(Dispatchers.IO) {
         if (id == com.music.bitchord.data.YtMusicRepository.LIKED_MUSIC) AppSettings.setDownloadLikedSongs(false)
         val record = _collections.value[id]
         val protectedUris = otherCollectionUris(id, _collections.value, _saved.value, _savedCopies.value)
+        val copiesSnap = _savedCopies.value
+        val savedSnap = _saved.value
+        val targetVideoIds = record?.videoIds.orEmpty().toSet()
+        val keptUris = urisKeptAfterCollectionDelete(id, targetVideoIds, protectedUris, copiesSnap, savedSnap)
+
+        val unlinkPairs = LinkedHashSet<Pair<String, String>>()
+        val detachCollectionPairs = LinkedHashSet<Pair<String, String>>()
+        val removeAcrossAllUris = LinkedHashSet<String>()
+        val forgetLegacyIds = LinkedHashSet<String>()
+        val removedUris = LinkedHashSet<String>()
+        val attemptedDeleteUris = HashSet<String>()
         var any = false
-        record?.videoIds.orEmpty().forEach { videoId ->
-            val allCopies = _savedCopies.value[videoId].orEmpty()
+
+        for (videoId in targetVideoIds) {
+            val allCopies = copiesSnap[videoId].orEmpty()
             val ownedCopies = allCopies.filter { it.collectionId == id }
             if (ownedCopies.isNotEmpty()) {
-                ownedCopies.forEach { copy ->
+                for (copy in ownedCopies) {
                     if (copy.uri in protectedUris) {
-                        // Another collection still references this exact file: unlink only this collection's record.
-                        forgetCopy(videoId, copy.uri, removeAcrossAllIds = false)
-                    } else if (delete(context, videoId, copy.uri)) {
+                        // Another collection still references this deduplicated file: keep the file
+                        // tracked under null collectionId (instead of dropping its copy/metadata)
+                        // so the other collection keeps working and never loses its track.
+                        detachCollectionPairs.add(videoId to copy.uri)
+                    } else if (copy.uri in keptUris) {
+                        unlinkPairs.add(videoId to copy.uri)
                         any = true
+                    } else {
+                        val alreadyAttempted = !attemptedDeleteUris.add(copy.uri)
+                        val deleted = if (alreadyAttempted) {
+                            copy.uri in removedUris
+                        } else {
+                            val resolvedPath = com.music.bitchord.data.LocalLibraryCoordinator
+                                .resolveMediaStorePath(context, copy.uri)
+                            val ok = DownloadStore.delete(context, copy.uri.toUri())
+                            if (ok) {
+                                removedUris.add(copy.uri)
+                                if (resolvedPath != null) removedUris.add(resolvedPath)
+                            }
+                            ok
+                        }
+                        if (deleted) any = true
+                        if (deleted || !DownloadStore.exists(context, copy.uri.toUri(), null)) {
+                            unlinkPairs.add(videoId to copy.uri)
+                            removeAcrossAllUris.add(copy.uri)
+                        } else {
+                            detachCollectionPairs.add(videoId to copy.uri)
+                        }
                     }
                 }
             } else if (allCopies.isEmpty()) {
                 // Legacy pre-SavedCopy entry without per-collection metadata (never touch standalone collectionId=null SavedCopies).
-                val primaryUri = _saved.value[videoId]
+                val primaryUri = savedSnap[videoId]
                 if (primaryUri != null && primaryUri !in protectedUris) {
-                    if (delete(context, videoId)) any = true
+                    var shouldForget = false
+                    if (primaryUri in keptUris) {
+                        any = true
+                        shouldForget = true
+                    } else {
+                        val alreadyAttempted = !attemptedDeleteUris.add(primaryUri)
+                        val deleted = if (alreadyAttempted) {
+                            primaryUri in removedUris
+                        } else {
+                            val resolvedPath = com.music.bitchord.data.LocalLibraryCoordinator
+                                .resolveMediaStorePath(context, primaryUri)
+                            val ok = DownloadStore.delete(context, primaryUri.toUri())
+                            if (ok) {
+                                removedUris.add(primaryUri)
+                                if (resolvedPath != null) removedUris.add(resolvedPath)
+                            }
+                            ok
+                        }
+                        if (deleted) any = true
+                        shouldForget = deleted || !DownloadStore.exists(context, primaryUri.toUri(), null)
+                    }
+                    if (shouldForget) forgetLegacyIds.add(videoId)
                 }
             }
         }
+
+        if (unlinkPairs.isNotEmpty() || detachCollectionPairs.isNotEmpty() ||
+            removeAcrossAllUris.isNotEmpty() || forgetLegacyIds.isNotEmpty()
+        ) {
+            record(
+                copies = { current ->
+                    val updated = LinkedHashMap<String, List<SavedCopy>>(current.size)
+                    current.forEach { (vid, list) ->
+                        if (vid in forgetLegacyIds) return@forEach
+                        val mapped = list.mapNotNull { copy ->
+                            when {
+                                copy.uri in removeAcrossAllUris || (vid to copy.uri) in unlinkPairs -> null
+                                (vid to copy.uri) in detachCollectionPairs && copy.collectionId == id ->
+                                    copy.copy(collectionId = null)
+                                else -> copy
+                            }
+                        }
+                        if (mapped.isNotEmpty()) updated[vid] = mapped
+                    }
+                    updated
+                },
+                meta = { current ->
+                    val copiesAfter = _savedCopies.value
+                    val updated = LinkedHashMap<String, SavedSongMetadata>(current.size)
+                    current.forEach { (vid, entry) ->
+                        if (vid in forgetLegacyIds) return@forEach
+                        val remaining = copiesAfter[vid].orEmpty()
+                        val primary = remaining.firstOrNull()
+                        val entryRemoved = entry.uri in removeAcrossAllUris || (vid to entry.uri) in unlinkPairs
+                        when {
+                            entryRemoved && primary == null -> Unit
+                            entryRemoved && primary != null -> updated[vid] = entry.copy(uri = primary.uri)
+                            else -> updated[vid] = entry
+                        }
+                    }
+                    updated
+                },
+            )
+        }
         forgetCollection(id)
-        return any
+        if (targetVideoIds.isNotEmpty()) pruneEmptyCollections(targetVideoIds)
+        if (removedUris.isNotEmpty()) {
+            com.music.bitchord.data.LocalLibraryCoordinator.onDownloadsDeleted(context, removedUris)
+        }
+        any
     }
 
     /** Every file URI referenced by any downloaded collection other than [excludingId] (excluding copies owned solely by [excludingId]). */
@@ -1928,6 +2071,38 @@ object Downloads {
      * songs: the rule is worth stating on a known folder rather than only on
      * whatever this process happens to have recorded.
      */
+    internal fun pruneEmptyCollectionsMap(
+        collections: Map<String, SavedCollection>,
+        touchedVideoIds: Set<String>,
+        onDisk: Map<String, String>,
+        activeCollectionIds: Set<String> = emptySet(),
+    ): Map<String, SavedCollection> {
+        if (collections.isEmpty() || touchedVideoIds.isEmpty()) return collections
+        val toRemove = collections.values.filter { record ->
+            record.id !in activeCollectionIds &&
+                record.videoIds.any { it in touchedVideoIds } &&
+                record.videoIds.none { it in onDisk }
+        }.map { it.id }
+        if (toRemove.isEmpty()) return collections
+        return collections - toRemove.toSet()
+    }
+
+    private fun pruneEmptyCollections(touchedVideoIds: Set<String>) {
+        if (touchedVideoIds.isEmpty() || _collections.value.isEmpty()) return
+        val onDisk = _saved.value
+        val activeIds = _active.value.keys
+        val activeCollections = if (activeIds.isEmpty()) {
+            emptySet()
+        } else {
+            _requested.value.entries
+                .filter { (_, ids) -> ids.any { it in activeIds } }
+                .mapTo(HashSet()) { it.key }
+        }
+        recordCollections { current ->
+            pruneEmptyCollectionsMap(current, touchedVideoIds, onDisk, activeCollections)
+        }
+    }
+
     fun savedReleases(onDisk: Map<String, String> = _saved.value): List<SavedCollection> {
         if (_collections.value.isEmpty()) return emptyList()
         return _collections.value.values
@@ -2331,12 +2506,15 @@ object Downloads {
     }
 
     /** Returns all downloaded songs whose files still exist on disk. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     suspend fun getDownloadedSongs(context: Context): List<Song> = withContext(Dispatchers.IO) {
         val metaMap = _savedMetadata.value
         val allCopies = _savedCopies.value
         val copiesIndex = copiesIndexFor(allCopies)
         val displayNamesByUri = displayNamesByUri(allCopies)
         val (indexedByUri, indexedByPath) = buildIndexedLookup()
+
+        val corruptedUnlinks = LinkedHashSet<Pair<String, String>>()
         val candidates = ArrayList<SavedSongMetadata>(metaMap.size)
         val seenUris = HashSet<String>(metaMap.size)
 
@@ -2356,7 +2534,7 @@ object Downloads {
                 )
             ) {
                 Log.w(TAG, "${meta.videoId} downloaded uri ${meta.uri} mismatches '${meta.title}'; unlinking pointer only")
-                forgetCopy(meta.videoId, meta.uri, removeAcrossAllIds = false)
+                corruptedUnlinks.add(meta.videoId to meta.uri)
                 continue
             }
             // A downloaded music video and the catalogue track it resolved to
@@ -2368,6 +2546,7 @@ object Downloads {
 
         val mediaStoreBatch = DownloadStore.batchQueryMediaStore(context, candidates.map { it.uri })
         val verified = ArrayList<Triple<SavedSongMetadata, Uri, DownloadStore.MediaStoreFileInfo?>>(candidates.size)
+        val missingPairs = LinkedHashSet<Pair<String, String>>()
         for (meta in candidates) {
             val uri = meta.uri.toUri()
             val expectedDisplayName = displayNamesByUri[meta.uri]
@@ -2379,7 +2558,9 @@ object Downloads {
             } else {
                 // Prune only the missing copy; if another copy of this song
                 // survives in another folder, keep the song alive.
-                metaMap.filterValues { it.uri == meta.uri }.keys.forEach { forgetCopy(it, meta.uri) }
+                metaMap.filterValues { it.uri == meta.uri }.keys.forEach { vid ->
+                    missingPairs.add(vid to meta.uri)
+                }
             }
         }
 
@@ -2429,18 +2610,42 @@ object Downloads {
             addedPair.second?.let { migratedAddedByUri[addedPair.first] = it }
             formatPair.second?.let { migratedFormatByUri[formatPair.first] = it }
         }
-        if (migratedAddedByUri.isNotEmpty() || migratedFormatByUri.isNotEmpty()) {
+        val pairsToUnlink = if (corruptedUnlinks.isEmpty()) missingPairs else corruptedUnlinks + missingPairs
+        if (pairsToUnlink.isNotEmpty() || migratedAddedByUri.isNotEmpty() || migratedFormatByUri.isNotEmpty()) {
             record(
-                copies = { it },
-                meta = { current ->
-                    current.mapValues { (_, saved) ->
-                        saved.copy(
-                            dateAddedSeconds = saved.dateAddedSeconds
-                                ?: migratedAddedByUri[saved.uri],
-                            downloadFormat = saved.downloadFormat
-                                ?: migratedFormatByUri[saved.uri],
-                        )
+                copies = { current ->
+                    if (pairsToUnlink.isEmpty()) {
+                        current
+                    } else {
+                        val updated = LinkedHashMap<String, List<SavedCopy>>(current.size)
+                        current.forEach { (vid, list) ->
+                            val filtered = list.filterNot { (vid to it.uri) in pairsToUnlink }
+                            if (filtered.isNotEmpty()) updated[vid] = filtered
+                        }
+                        updated
                     }
+                },
+                meta = { current ->
+                    val copiesAfter = _savedCopies.value
+                    val updated = LinkedHashMap<String, SavedSongMetadata>(current.size)
+                    current.forEach { (vid, saved) ->
+                        if ((vid to saved.uri) in pairsToUnlink) {
+                            val primary = copiesAfter[vid].orEmpty().firstOrNull()
+                            if (primary != null) {
+                                updated[vid] = saved.copy(
+                                    uri = primary.uri,
+                                    dateAddedSeconds = saved.dateAddedSeconds ?: migratedAddedByUri[primary.uri],
+                                    downloadFormat = saved.downloadFormat ?: migratedFormatByUri[primary.uri],
+                                )
+                            }
+                        } else {
+                            updated[vid] = saved.copy(
+                                dateAddedSeconds = saved.dateAddedSeconds ?: migratedAddedByUri[saved.uri],
+                                downloadFormat = saved.downloadFormat ?: migratedFormatByUri[saved.uri],
+                            )
+                        }
+                    }
+                    updated
                 },
             )
         }

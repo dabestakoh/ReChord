@@ -2336,12 +2336,11 @@ class PlaybackService : MediaLibraryService() {
             // raw value over it would drop the incoming track back to its own
             // tempo halfway through a blend. The controller re-reads the setting
             // when it restores the rate, so the change still lands.
-            kotlinx.coroutines.flow.combine(AppSettings.playbackSpeed, AppSettings.playbackPitchSemitones, AppSettings.concertTuning) { s, st, tuning ->
-                androidx.media3.common.PlaybackParameters(s, com.music.bitchord.playback.PlaybackTuning.effectivePitch(st, tuning))
-            }.collect { params ->
-                if (crossfade?.isTransitioning() == true) return@collect
-                crossfade?.applyPlaybackParameters(params) ?: eachPlayer { it.playbackParameters = params }
-            }
+            playbackParametersFlow(AppSettings.playbackSpeed, AppSettings.playbackPitchSemitones, AppSettings.concertTuning)
+                .collect { params ->
+                    if (crossfade?.isTransitioning() == true) return@collect
+                    crossfade?.applyPlaybackParameters(params) ?: eachPlayer { if (it.playbackParameters != params) it.playbackParameters = params }
+                }
         }
         scope.launch {
             lyricsSettingChanges(

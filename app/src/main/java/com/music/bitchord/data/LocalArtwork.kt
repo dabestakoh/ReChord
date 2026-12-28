@@ -165,9 +165,28 @@ internal object LocalArtwork {
     internal fun clearKnownMissingForTest() = LocalArtworkNegativeCache.clearForTest()
 
     private const val PREWARM_BATCH = 12
+    private const val PREWARM_LOW_HEAP_BATCH = 4
     private const val PREWARM_CONCURRENCY_IDLE = 2
     private const val PREWARM_CONCURRENCY_PLAYING = 1
     private const val PREWARM_PLAYING_PACE_MS = 20L
+    private const val LOW_HEAP_MB_THRESHOLD = 256L
+
+    internal fun prewarmWorkerCount(playbackActive: Boolean, maxHeapMb: Long): Int =
+        if (playbackActive || maxHeapMb in 1L..LOW_HEAP_MB_THRESHOLD) {
+            PREWARM_CONCURRENCY_PLAYING
+        } else {
+            PREWARM_CONCURRENCY_IDLE
+        }
+
+    internal fun hasHeapHeadroomForPrewarm(usedBytes: Long, maxBytes: Long): Boolean {
+        if (maxBytes <= 0L) return true
+        val lowHeap = maxBytes <= LOW_HEAP_MB_THRESHOLD * 1024L * 1024L
+        return if (lowHeap) {
+            usedBytes * 100L < maxBytes * 65L
+        } else {
+            usedBytes < maxBytes - maxBytes / 4L
+        }
+    }
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val prewarmDispatcher = Dispatchers.IO.limitedParallelism(PREWARM_CONCURRENCY_IDLE)
     private val thumbnailLocks = Array(32) { Mutex() }
@@ -203,7 +222,8 @@ internal object LocalArtwork {
         if (isLowBatteryOrPowerSave(context)) return false
         val runtime = Runtime.getRuntime()
         val limit = runtime.maxMemory()
-        if (runtime.totalMemory() - runtime.freeMemory() >= limit - limit / 4) return false
+        val used = runtime.totalMemory() - runtime.freeMemory()
+        if (!hasHeapHeadroomForPrewarm(used, limit)) return false
         val power = context.getSystemService(android.os.PowerManager::class.java)
         return android.os.Build.VERSION.SDK_INT < 29 ||
             power == null || power.currentThermalStatus < android.os.PowerManager.THERMAL_STATUS_LIGHT
@@ -239,8 +259,10 @@ internal object LocalArtwork {
         val aborted = AtomicBoolean(false)
         val doneCount = AtomicInteger(0)
         val nextIndex = AtomicInteger(0)
-        val maxConcurrency = if (playbackActive) PREWARM_CONCURRENCY_PLAYING else PREWARM_CONCURRENCY_IDLE
+        val maxHeapMb = Runtime.getRuntime().maxMemory() / (1024L * 1024L)
+        val maxConcurrency = prewarmWorkerCount(playbackActive = playbackActive, maxHeapMb = maxHeapMb)
         val workerCount = maxConcurrency.coerceAtMost(missing.size)
+        val lowHeap = maxHeapMb in 1L..LOW_HEAP_MB_THRESHOLD
         try {
             coroutineScope {
                 (0 until workerCount).map {
@@ -252,7 +274,7 @@ internal object LocalArtwork {
                             val url = missing[index]
                             yield()
                             awaitScrollIdle()
-                            val checkStride = if (playbackActive) 4 else PREWARM_BATCH
+                            val checkStride = if (playbackActive || lowHeap) PREWARM_LOW_HEAP_BATCH else PREWARM_BATCH
                             if (index % checkStride == 0 && !canWarmArtwork(context)) {
                                 aborted.set(true)
                                 break

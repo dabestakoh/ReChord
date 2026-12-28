@@ -698,7 +698,9 @@ class CrossfadeController(
         softSpeedJob = null
         if (hadActiveRamp) active().volume = 1f
         for (player in listOf(active(), standby()).distinct()) {
-            player.playbackParameters = params
+            if (player.playbackParameters != params) {
+                player.playbackParameters = params
+            }
         }
     }
 

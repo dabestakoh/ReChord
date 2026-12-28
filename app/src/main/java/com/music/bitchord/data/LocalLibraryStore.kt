@@ -60,6 +60,30 @@ internal object LocalLibraryStore {
     private fun fileV2(context: Context) = AtomicFile(File(context.filesDir, INDEX_V2_NAME))
     private fun fileV1(context: Context) = File(context.filesDir, INDEX_V1_NAME)
 
+    fun hasPersistedNonEmptyIndex(context: Context): Boolean = runCatching {
+        fileHasIndexedEntries(File(context.filesDir, INDEX_V2_NAME)) ||
+            fileHasIndexedEntries(fileV1(context))
+    }.getOrDefault(false)
+
+    private fun fileHasIndexedEntries(file: File): Boolean {
+        if (!file.isFile || file.length() == 0L) return false
+        // Fast streaming check for at least one persisted Song ("videoId") without allocating a JSON DOM.
+        val needle = "\"videoId\"".toByteArray(Charsets.UTF_8)
+        file.inputStream().buffered(8 * 1024).use { input ->
+            var matched = 0
+            while (true) {
+                val b = input.read()
+                if (b == -1) return false
+                if (b.toByte() == needle[matched]) {
+                    matched++
+                    if (matched == needle.size) return true
+                } else {
+                    matched = if (b.toByte() == needle[0]) 1 else 0
+                }
+            }
+        }
+    }
+
     @OptIn(ExperimentalSerializationApi::class)
     fun readFromDisk(context: Context, currentSourceKey: () -> String): LocalIndexSavedV2? {
         val v2 = try {
@@ -68,7 +92,10 @@ internal object LocalLibraryStore {
                     json.decodeFromStream(LocalIndexSavedV2.serializer(), buffered)
                 }
             }
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            if (e !is java.io.FileNotFoundException) {
+                Log.w("LocalLibraryStore", "Failed to read local index v2: ${e::class.simpleName}")
+            }
             null
         }
         if (v2 != null) return v2

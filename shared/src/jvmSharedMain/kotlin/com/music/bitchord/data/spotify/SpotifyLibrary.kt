@@ -22,6 +22,7 @@ import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
 
 /** A Spotify playlist's page id in the detail stack: this plus the playlist id (or [SpotifyLibrary.LIKED_ID]). */
 const val SPOTIFY_PAGE_PREFIX = "spotify:playlist:"
@@ -231,6 +232,12 @@ object SpotifyLibrary {
         }
     }
 
+    private val gqlClient by lazy {
+        Http.client.newBuilder()
+            .callTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
+
     private fun gql(operation: String, hash: String, variables: JsonObject, headers: Map<String, String>): JsonObject {
         val body = buildJsonObject {
             put("variables", variables)
@@ -247,7 +254,7 @@ object SpotifyLibrary {
             .post(body.toString().toRequestBody(mediaType))
             .apply { headers.forEach { (name, value) -> header(name, value) } }
             .build()
-        val text = Http.client.newCall(request).execute().use { response ->
+        val text = gqlClient.newCall(request).execute().use { response ->
             val payload = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 throw IllegalStateException("Spotify $operation failed (${response.code})")
