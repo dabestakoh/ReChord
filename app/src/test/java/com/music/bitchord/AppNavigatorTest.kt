@@ -253,6 +253,64 @@ class AppNavigatorTest {
     }
 
     @Test
+    fun whatIsOpenedAfterTheChangeIsKeptWithoutTheOldPagesBeneathIt() = with(Tabs()) {
+        navigator.push(AppRoute.History)
+        pages.push("old album")
+        navigator.forgetTrails()
+        pages.push("artist")
+        navigator.push(AppRoute.Replay)
+        pages.push("album")
+
+        navigator.switchTab(HOME, LIBRARY)
+        navigator.switchTab(LIBRARY, HOME)
+        assertEquals(listOf("artist", "album"), open)
+        assertEquals(listOf<AppRoute>(AppRoute.Replay), navigator.entries.map { it.route })
+
+        // Back steps through what is left in the order it was opened.
+        assertNull(navigator.visibleRoute())
+        assertTrue(navigator.pop())
+        assertEquals(AppRoute.Replay, navigator.visibleRoute())
+        assertTrue(navigator.pop())
+        assertNull(navigator.visibleRoute())
+        assertEquals(listOf("artist"), open)
+        assertTrue(navigator.pop())
+        assertFalse(navigator.pop())
+    }
+
+    @Test
+    fun anOldPageClosedOrDeletedIsNotCountedAgainstTheNewOnes() = with(Tabs()) {
+        pages.push("old playlist")
+        pages.push("old album")
+        navigator.forgetTrails()
+        assertTrue(navigator.pop())
+        pages.push("artist")
+        navigator.push(AppRoute.History)
+        pages.push("album")
+        pages.remove("old playlist", navigator::onPageRemoved)
+
+        navigator.switchTab(HOME, LIBRARY)
+        navigator.switchTab(LIBRARY, HOME)
+        assertEquals(listOf("artist", "album"), open)
+        assertTrue(navigator.pop())
+        assertEquals(AppRoute.History, navigator.visibleRoute())
+    }
+
+    @Test
+    fun settingsOpenDuringTheChangeStillClosesWithTheTab() = with(Tabs()) {
+        pages.push("old album")
+        navigator.push(AppRoute.Settings)
+        navigator.forgetTrails()
+        assertEquals(AppRoute.Settings, navigator.visibleRoute())
+        navigator.push(AppRoute.Spotify)
+        pages.push("spotify:playlist")
+
+        navigator.switchTab(HOME, LIBRARY)
+        navigator.switchTab(LIBRARY, HOME)
+        assertTrue(open.isEmpty())
+        assertTrue(navigator.entries.isEmpty())
+    }
+
+    @Test
     fun aPageDeletedBeneathARouteLeavesTheAlbumOverItOnTop() = with(Tabs()) {
         pages.push("playlist")
         navigator.push(AppRoute.History)

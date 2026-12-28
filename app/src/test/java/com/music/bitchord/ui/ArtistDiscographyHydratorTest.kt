@@ -53,7 +53,7 @@ class ArtistDiscographyHydratorTest {
 
     @Test
     fun aLoadLandsOnAPageWaitingUnderAnotherTab() = hydrating { hydrator ->
-        pages.park(HOME, 1)
+        pages.park(HOME, from = 0, until = 1)
         answer.complete(listOf(song("top"), song("deep cut")))
 
         assertFalse(cancelled)
@@ -67,7 +67,7 @@ class ArtistDiscographyHydratorTest {
         pages.pop()
         assertFalse(cancelled)
 
-        pages.park(HOME, 1)
+        pages.park(HOME, from = 0, until = 1)
         pages.dropAllParked()
         assertTrue(cancelled)
         assertTrue(hydrator.loading.value.isEmpty())

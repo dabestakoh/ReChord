@@ -399,7 +399,6 @@ private fun BitChordApp(
         visibleEntryPresent = visibleEntry != null,
         detail = detail,
         topDetail = topDetail,
-        detailStack = detailStack,
         currentFeed = chrome.currentFeed,
         updateNotice = updateNotice,
         nowPlayingLayout = nowPlayingLayout,

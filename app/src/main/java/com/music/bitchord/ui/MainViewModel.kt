@@ -367,7 +367,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     /** Every release page held, on screen or under another tab. */
-    val heldPageIds: Set<String> get() = releasePages.ids()
+    val heldPageIds: StateFlow<Set<String>> = releasePages.heldIds
 
     /** UI-side continuation fetches that can be handed to the playback service. */
     private val fillInJobs = mutableMapOf<String, Job>()

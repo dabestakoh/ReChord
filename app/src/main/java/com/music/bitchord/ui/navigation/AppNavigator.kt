@@ -94,8 +94,8 @@ class AppNavigator(
     private val detailDepth: () -> Int,
     private val popDetail: () -> Boolean,
     private val clearDetails: () -> Unit,
-    /** Sets the lowest `keep` release pages aside under a tab; none stay open. */
-    private val parkDetails: (tab: Int, keep: Int) -> Unit = { _, _ -> clearDetails() },
+    /** Sets the release pages at `from` up to `until` aside under a tab; none stay open. */
+    private val parkDetails: (tab: Int, from: Int, until: Int) -> Unit = { _, _, _ -> clearDetails() },
     /** Opens the release pages set aside under a tab, in place of any open. */
     private val restoreDetails: (tab: Int) -> Unit = {},
     /** Forgets the release pages set aside under a tab, or under all of them for null. */
@@ -107,10 +107,12 @@ class AppNavigator(
     private val parked = mutableStateMapOf<Int, List<RouteEntry>>()
 
     /**
-     * Whether what is open was opened for a listener or a mode since left. It
-     * stays up until it is walked away from, but is not worth coming back to.
+     * How many of the lowest routes and release pages on the stack were opened
+     * for a listener or a mode since left. They stay up until they are walked
+     * away from, but only what was opened over them is worth coming back to.
      */
-    private var outdated = false
+    private var staleRoutes = 0
+    private var stalePages = 0
 
     // Seeded from the clock rather than zero: page state is saved under these
     // ids, and that survives process death while this navigator does not, so a
@@ -163,7 +165,8 @@ class AppNavigator(
                 true
             }
         }
-        if (stack.isEmpty() && detailDepth() == 0) outdated = false
+        staleRoutes = minOf(staleRoutes, stack.size)
+        stalePages = minOf(stalePages, detailDepth())
         return popped
     }
 
@@ -171,7 +174,8 @@ class AppNavigator(
     fun clear() {
         stack.clear()
         clearDetails()
-        outdated = false
+        staleRoutes = 0
+        stalePages = 0
     }
 
     /**
@@ -181,21 +185,25 @@ class AppNavigator(
      *
      * Settings and Downloads are about the app rather than the tab they were
      * opened over, so they and whatever was opened from them are closed on the
-     * way out: a tab is never come back to with Settings covering it.
+     * way out: a tab is never come back to with Settings covering it. So are
+     * the pages [forgetTrails] left standing.
      */
     fun switchTab(from: Int, to: Int, fresh: Boolean = false): Int {
         if (from == to) {
             if (fresh) clear()
             return to
         }
-        if (outdated) clear()
         val cut = stack.indexOfFirst { it.route == AppRoute.Settings || it.route == AppRoute.Downloads }
-        val left = if (cut < 0) stack.toList() else stack.take(cut)
-        val keep = if (cut < 0) detailDepth() else stack[cut].detailDepth
+        val routesEnd = if (cut < 0) stack.size else cut
+        val pagesEnd = if (cut < 0) detailDepth() else stack[cut].detailDepth
+        val left = stack.take(routesEnd).drop(staleRoutes)
+            .map { it.copy(detailDepth = it.detailDepth - stalePages) }
         val arriving = parked.remove(to).orEmpty()
         stack.clear()
-        parkDetails(from, keep)
+        parkDetails(from, stalePages, pagesEnd)
         parked[from] = left
+        staleRoutes = 0
+        stalePages = 0
         if (fresh) {
             dropParkedDetails(to)
         } else {
@@ -207,12 +215,13 @@ class AppNavigator(
 
     /**
      * Who is listening, or to what, has changed: forgets what every other tab
-     * was left on, and this one too once it is left.
+     * was left on, and what is open on this one too once it is left.
      */
     fun forgetTrails() {
         parked.clear()
         dropParkedDetails(null)
-        outdated = stack.isNotEmpty() || detailDepth() > 0
+        staleRoutes = stack.size
+        stalePages = detailDepth()
     }
 
     /** Clears everything, then opens [routes] from the bare tab. */
@@ -232,6 +241,7 @@ class AppNavigator(
             val entry = stack[i]
             if (entry.detailDepth > depth) stack[i] = entry.copy(detailDepth = depth)
         }
+        stalePages = minOf(stalePages, depth)
     }
 
     /**
@@ -244,6 +254,7 @@ class AppNavigator(
         fun RouteEntry.lowered() = if (detailDepth > index) copy(detailDepth = detailDepth - 1) else this
         if (tab == null) {
             for (i in stack.indices) stack[i] = stack[i].lowered()
+            if (index < stalePages) stalePages -= 1
         } else {
             parked[tab]?.let { trail -> parked[tab] = trail.map { it.lowered() } }
         }

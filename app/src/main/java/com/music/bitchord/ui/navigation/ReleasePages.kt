@@ -111,9 +111,9 @@ class ReleasePages<P : Any>(private val idOf: (P) -> String) {
         refreshHeldIds()
     }
 
-    /** Sets the lowest [keep] open pages aside under [tab], leaving nothing open. */
-    fun park(tab: Int, keep: Int) {
-        parked[tab] = _open.value.take(keep)
+    /** Sets the open pages at [from] up to [until] aside under [tab], leaving nothing open. */
+    fun park(tab: Int, from: Int, until: Int) {
+        parked[tab] = _open.value.take(until).drop(from)
         _open.value = emptyList()
         refreshHeldIds()
     }
