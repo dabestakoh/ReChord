@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -52,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.NowPlayingLayout
+import com.music.bitchord.data.settings.SeekbarStyle
 import com.music.bitchord.sharedui.resources.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -90,12 +92,17 @@ fun NowPlayingLayoutPicker(
     hideVolumeFor: ((NowPlayingLayout) -> Boolean)? = null,
     options: (@Composable (NowPlayingLayout) -> Unit)? = null,
     defaultArtworkFullBleed: Boolean? = null,
+    defaultArtworkNativeAspect: Boolean? = null,
     defaultPlayerTheme: PlayerTheme? = null,
+    defaultSeekbarStyle: SeekbarStyle? = null,
     availableHeight: androidx.compose.ui.unit.Dp? = null,
 ) {
     val layouts = NowPlayingLayout.entries
     val pages = rememberPagerState(initialPage = initialPage.ordinal) { layouts.size }
     val scope = rememberCoroutineScope()
+    // One artwork read shared by every layout card; cards no longer each run their
+    // own palette analysis when they enter composition during a swipe.
+    val sharedArtworkAccent = rememberArtworkPlayerAnalysis(artwork as? String).accent
 
     val layoutLabels = layouts.map { nowPlayingLayoutLabel(it) }
     val layoutTabs: @Composable (Modifier) -> Unit = { tabModifier ->
@@ -115,8 +122,7 @@ fun NowPlayingLayoutPicker(
         ) {
             TextButton(onClick = onDismiss) { Text(stringResource(Res.string.cancel)) }
             Button(
-                onClick = { onApply(layouts[pages.settledPage]) },
-                enabled = !pages.isScrollInProgress,
+                onClick = { onApply(layouts[pages.targetPage]) },
             ) { Text(stringResource(Res.string.apply_layout)) }
         }
     }
@@ -144,6 +150,7 @@ fun NowPlayingLayoutPicker(
                         pageSize = PageSize.Fixed(cardWidth),
                         contentPadding = PaddingValues(horizontal = ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)),
                         pageSpacing = 14.dp,
+                        beyondViewportPageCount = 1,
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxSize(),
                     ) { page ->
@@ -154,9 +161,12 @@ fun NowPlayingLayoutPicker(
                             LayoutPreview(
                                 layout = layouts[page],
                                 artwork = artwork,
+                                artworkAccent = sharedArtworkAccent,
                                 hideVolume = hideVolumeFor?.invoke(layouts[page]),
                                 fullBleed = defaultArtworkFullBleed,
+                                nativeAspect = defaultArtworkNativeAspect,
                                 playerTheme = defaultPlayerTheme,
+                                seekbarStyle = defaultSeekbarStyle,
                                 modifier = Modifier.fillMaxSize(),
                                 landscape = true,
                                 highlighted = pages.currentPage == page,
@@ -208,6 +218,7 @@ fun NowPlayingLayoutPicker(
                             pageSize = PageSize.Fixed(cardHeight),
                             contentPadding = PaddingValues(vertical = ((maxHeight - cardHeight) / 2).coerceAtLeast(0.dp)),
                             pageSpacing = 10.dp,
+                            beyondViewportPageCount = 1,
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.fillMaxSize(),
                         ) { page ->
@@ -218,9 +229,12 @@ fun NowPlayingLayoutPicker(
                                 LayoutPreview(
                                     layout = layouts[page],
                                     artwork = artwork,
+                                    artworkAccent = sharedArtworkAccent,
                                     hideVolume = hideVolumeFor?.invoke(layouts[page]),
                                     fullBleed = defaultArtworkFullBleed,
+                                    nativeAspect = defaultArtworkNativeAspect,
                                     playerTheme = defaultPlayerTheme,
+                                    seekbarStyle = defaultSeekbarStyle,
                                     modifier = Modifier.fillMaxSize(),
                                     landscape = true,
                                     highlighted = pages.currentPage == page,
@@ -269,14 +283,18 @@ fun NowPlayingLayoutPicker(
                         pageSize = PageSize.Fixed(cardWidth),
                         contentPadding = PaddingValues(horizontal = ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)),
                         pageSpacing = 12.dp,
+                        beyondViewportPageCount = 1,
                         modifier = Modifier.fillMaxWidth(),
                     ) { page ->
                         LayoutPreview(
                             layout = layouts[page],
                             artwork = artwork,
+                            artworkAccent = sharedArtworkAccent,
                             hideVolume = hideVolumeFor?.invoke(layouts[page]),
                             fullBleed = defaultArtworkFullBleed,
+                            nativeAspect = defaultArtworkNativeAspect,
                             playerTheme = defaultPlayerTheme,
+                            seekbarStyle = defaultSeekbarStyle,
                             modifier = Modifier.fillMaxWidth().height(cardHeight),
                             highlighted = pages.currentPage == page,
                         )
@@ -310,8 +328,9 @@ private val LANDSCAPE_PREVIEW_RATIO = STAGE_LONG_SIDE / STAGE_SHORT_SIDE
 
 @Composable
 private fun LayoutPreview(
-    layout: NowPlayingLayout, artwork: Any?, hideVolume: Boolean?,
-    fullBleed: Boolean?, playerTheme: PlayerTheme?, modifier: Modifier,
+    layout: NowPlayingLayout, artwork: Any?, artworkAccent: Color?, hideVolume: Boolean?,
+    fullBleed: Boolean?, nativeAspect: Boolean?, playerTheme: PlayerTheme?, modifier: Modifier,
+    seekbarStyle: SeekbarStyle? = null,
     landscape: Boolean = false, highlighted: Boolean = false,
 ) {
     val savedHideVolume by PlayerSettings.hideVolumeBarFor(layout).collectAsStateWithLifecycle()
@@ -320,7 +339,7 @@ private fun LayoutPreview(
     val tint = MaterialTheme.colorScheme.primary
     val ink = MaterialTheme.colorScheme.onSurface
     val track = Song("layout-preview", nowPlayingLayoutLabel(layout), "", artwork as? String)
-    val palette = rememberArtworkPlayerAnalysis(track.thumbnailUrl).accent ?: tint
+    val palette = artworkAccent ?: tint
     val line = stringResource(Res.string.lyrics_style_sample)
     Layout(
         modifier = modifier.clip(shape).background(MaterialTheme.colorScheme.surface)
@@ -351,7 +370,9 @@ private fun LayoutPreview(
                         windowWidth = maxWidth, windowHeight = maxHeight, layoutPreview = true,
                         previewHideVolume = volumeHidden,
                         previewFullBleedArtwork = fullBleed,
+                        previewNativeAspectArtwork = nativeAspect,
                         previewPlayerTheme = playerTheme,
+                        previewSeekbarStyle = seekbarStyle,
                     )
                 } else androidx.compose.runtime.CompositionLocalProvider(LocalPlayerAccent provides palette) {
                     AlternateNowPlaying(

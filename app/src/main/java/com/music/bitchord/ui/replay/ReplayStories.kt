@@ -2,6 +2,7 @@ package com.music.bitchord.ui.replay
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +57,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -144,6 +147,12 @@ fun ReplayStories(
     )
     val scope = rememberCoroutineScope()
     var held by remember { mutableStateOf(false) }
+    // Controls fade out while the card is held, and back in on release.
+    val controlsAlpha = animateFloatAsState(
+        targetValue = if (held) 0f else 1f,
+        animationSpec = tween(180),
+        label = "replayControls",
+    )
     val progress = remember { Animatable(0f) }
     val current by remember(pages) { derivedStateOf { pagerState.settledPage.coerceIn(pages.indices) } }
 
@@ -242,6 +251,7 @@ fun ReplayStories(
                 onStep = ::step,
                 onClose = onClose,
                 onShare = onShare,
+                controlsAlpha = controlsAlpha,
                 palette = palette,
                 artwork = artwork,
                 page = page,
@@ -291,6 +301,7 @@ private fun Stage(
     onStep: (Boolean) -> Unit,
     onClose: () -> Unit,
     onShare: (ReplayStoryPage) -> Unit,
+    controlsAlpha: State<Float>,
     palette: MeshPalette,
     artwork: String?,
     page: ReplayStoryPage,
@@ -355,7 +366,14 @@ private fun Stage(
             modifier = Modifier.fillMaxSize(),
             key = { index -> pages.getOrNull(index)?.name ?: index },
         ) { index ->
-            pages.getOrNull(index)?.let { StoryPage(page = it, summary = summary, onShare = onShare) }
+            pages.getOrNull(index)?.let {
+                StoryPage(
+                    page = it,
+                    summary = summary,
+                    onShare = onShare,
+                    controlsAlpha = controlsAlpha,
+                )
+            }
         }
 
         StoryChrome(
@@ -364,6 +382,7 @@ private fun Stage(
             current = current,
             progress = progress.value,
             onClose = onClose,
+            controlsAlpha = controlsAlpha,
         )
     }
 }
@@ -383,9 +402,16 @@ private fun StoryChrome(
     current: Int,
     progress: Float,
     onClose: () -> Unit,
+    controlsAlpha: State<Float>,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp)
+                .graphicsLayer { alpha = controlsAlpha.value },
+            horizontalArrangement = Arrangement.End,
+        ) {
             Icon(
                 imageVector = Icons.Rounded.Close,
                 contentDescription = stringResource(R.string.close_replay),
@@ -398,7 +424,10 @@ private fun StoryChrome(
             )
         }
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.graphicsLayer { alpha = controlsAlpha.value },
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             repeat(count) { index ->
                 Segment(
                     fraction = when {
@@ -468,6 +497,7 @@ private fun StoryPage(
     page: ReplayStoryPage,
     summary: ReplaySummary,
     onShare: (ReplayStoryPage) -> Unit,
+    controlsAlpha: State<Float>,
 ) {
     Column(
         Modifier
@@ -499,7 +529,10 @@ private fun StoryPage(
         // happen. It sends *this* card — the one being looked at — because that
         // is the one that prompted the tap; the whole-Replay picture is what the
         // button at the foot of the Replay page produces.
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Row(
+            Modifier.fillMaxWidth().graphicsLayer { alpha = controlsAlpha.value },
+            horizontalArrangement = Arrangement.End,
+        ) {
             Box(
                 Modifier
                     .size(44.dp)

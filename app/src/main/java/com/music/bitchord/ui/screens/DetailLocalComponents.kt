@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,12 +56,15 @@ import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
 import com.music.bitchord.R
+import com.music.bitchord.data.LocalAlphabet
+import com.music.bitchord.data.LocalArtwork
 import com.music.bitchord.data.LocalGroup
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.LocalMusicViewPrefs
+import com.music.bitchord.data.settings.SongSort
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.longPressMenuClickable
 import com.music.bitchord.ui.components.menuAnchor
@@ -239,6 +243,7 @@ internal fun rememberLocalDetailScrollHandlers(
 }
 
 private const val SYNC_FOLDER_TREE_LIMIT = 1_500
+private const val SYNC_DETAIL_COLLAGE_LIMIT = 400
 
 @Composable
 internal fun rememberFolderTree(
@@ -250,17 +255,27 @@ internal fun rememberFolderTree(
     internalStorageLabel: String,
 ): LocalGroups.FolderTreeNode? {
     if (localDirectoryPath == null) return null
+    val rootId = localRoot ?: "local:all"
+    val sourceIdentity = System.identityHashCode(source)
     val syncTree = remember(
         localDirectoryPath,
-        localRoot,
-        source,
+        rootId,
+        sourceIdentity,
+        source.size,
         volumeLabels,
         externalFallbackLabel,
         internalStorageLabel,
     ) {
-        if (source.size <= SYNC_FOLDER_TREE_LIMIT) {
-            LocalGroups.folderTreeOf(
-                folderId = localRoot ?: "local:all",
+        LocalGroups.peekCachedFolderTree(
+            folderId = rootId,
+            dirPath = localDirectoryPath,
+            allSongs = source,
+            volumeLabels = volumeLabels,
+            externalFallback = externalFallbackLabel,
+            internalLabel = internalStorageLabel,
+        ) ?: if (source.size <= SYNC_FOLDER_TREE_LIMIT) {
+            LocalGroups.getOrComputeFolderTree(
+                folderId = rootId,
                 dirPath = localDirectoryPath,
                 allSongs = source,
                 volumeLabels = volumeLabels,
@@ -277,16 +292,17 @@ internal fun rememberFolderTree(
         initialValue = retained,
         keys = arrayOf(
             localDirectoryPath,
-            localRoot,
-            source,
+            rootId,
+            sourceIdentity,
+            source.size,
             volumeLabels,
             externalFallbackLabel,
             internalStorageLabel,
         ),
     ) {
         val computed = withContext(Dispatchers.Default) {
-            LocalGroups.folderTreeOf(
-                folderId = localRoot ?: "local:all",
+            LocalGroups.getOrComputeFolderTree(
+                folderId = rootId,
                 dirPath = localDirectoryPath,
                 allSongs = source,
                 volumeLabels = volumeLabels,
@@ -298,6 +314,243 @@ internal fun rememberFolderTree(
         value = computed
     }
     return asyncTree
+}
+
+@Composable
+internal fun rememberFolderBreadcrumbs(
+    localDirectoryPath: String?,
+    folderTree: LocalGroups.FolderTreeNode?,
+    volumeLabels: Map<String, String>,
+    externalFallbackLabel: String,
+    internalStorageLabel: String,
+): List<Pair<String, String>> = remember(
+    localDirectoryPath,
+    folderTree,
+    volumeLabels,
+    externalFallbackLabel,
+    internalStorageLabel,
+) {
+    folderTree?.breadcrumbs ?: localDirectoryPath?.let {
+        LocalGroups.breadcrumbsForPath(
+            dirPath = it,
+            volumeLabels = volumeLabels,
+            externalFallback = externalFallbackLabel,
+            internalLabel = internalStorageLabel,
+        )
+    }.orEmpty()
+}
+
+@Immutable
+internal data class DetailSearchMatches(
+    val matches: List<IndexedValue<Song>>,
+    val settled: Boolean,
+)
+
+@Composable
+internal fun rememberDetailSearchMatches(
+    songs: List<Song>,
+    effectiveQuery: String,
+): DetailSearchMatches {
+    val activeQuery = effectiveQuery.trim()
+    if (activeQuery.isEmpty()) {
+        return DetailSearchMatches(matches = emptyList(), settled = true)
+    }
+    val songsIdentity = System.identityHashCode(songs)
+    val syncMatches = remember(songsIdentity, songs.size, activeQuery) {
+        if (songs.size <= SYNC_DETAIL_COLLAGE_LIMIT) songs.matching(activeQuery) else null
+    }
+    if (syncMatches != null) {
+        return DetailSearchMatches(matches = syncMatches, settled = true)
+    }
+    val requestKey = Triple(songsIdentity, songs.size, activeQuery)
+    var retained by remember {
+        mutableStateOf<Pair<Triple<Int, Int, String>?, List<IndexedValue<Song>>>>(null to emptyList())
+    }
+    val state by produceState(
+        initialValue = retained,
+        key1 = requestKey,
+    ) {
+        val computed = withContext(Dispatchers.Default) { songs.matching(activeQuery) }
+        val result = requestKey to computed
+        retained = result
+        value = result
+    }
+    return DetailSearchMatches(
+        matches = state.second,
+        settled = state.first == requestKey,
+    )
+}
+
+@Immutable
+internal data class DisplayedDetailTracks(
+    val displayedSongs: List<Song>,
+    val displayedKeys: List<String>,
+    val showNoMatches: Boolean,
+)
+
+/**
+ * Pure projection for the non-tabbed DetailScreen track list (folders, albums, playlists).
+ * Avoids rebuilding HashSets, mapped lists, and duplicate-disambiguated keys on every
+ * LazyColumn recomposition, and never surfaces "Nothing here matches" on a blank query
+ * or while tracks/matches are still settling.
+ */
+internal fun resolveDisplayedDetailTracks(
+    songs: List<Song>,
+    matches: List<IndexedValue<Song>>,
+    activeTree: LocalGroups.FolderTreeNode?,
+    effectiveQuery: String,
+    rawSongsNotEmpty: Boolean,
+    localSongsPreparing: Boolean,
+    matchesSettled: Boolean,
+): DisplayedDetailTracks {
+    val displayedSongs = when {
+        effectiveQuery.isNotBlank() -> matches.map { it.value }
+        activeTree != null && activeTree.childFolders.isNotEmpty() -> {
+            if (activeTree.directSongs.isEmpty()) {
+                emptyList()
+            } else {
+                val directIds = activeTree.directSongs.mapTo(HashSet(activeTree.directSongs.size)) { it.videoId }
+                songs.filter { it.videoId in directIds }
+            }
+        }
+        else -> songs
+    }
+    val displayedKeys = ArrayList<String>(displayedSongs.size).apply {
+        val seen = HashMap<String, Int>(displayedSongs.size)
+        for (song in displayedSongs) {
+            val base = song.setVideoId?.takeIf(String::isNotBlank) ?: song.videoId
+            val occurrence = seen[base] ?: 0
+            seen[base] = occurrence + 1
+            add(if (occurrence == 0) base else "$base#$occurrence")
+        }
+    }
+    val showNoMatches = effectiveQuery.isNotBlank() &&
+        matchesSettled &&
+        !localSongsPreparing &&
+        displayedSongs.isEmpty() &&
+        rawSongsNotEmpty
+    return DisplayedDetailTracks(
+        displayedSongs = displayedSongs,
+        displayedKeys = displayedKeys,
+        showNoMatches = showNoMatches,
+    )
+}
+
+@Composable
+internal fun rememberDisplayedDetailTracks(
+    songs: List<Song>,
+    matches: List<IndexedValue<Song>>,
+    activeTree: LocalGroups.FolderTreeNode?,
+    effectiveQuery: String,
+    rawSongsNotEmpty: Boolean,
+    localSongsPreparing: Boolean,
+    matchesSettled: Boolean,
+): DisplayedDetailTracks = remember(
+    System.identityHashCode(songs),
+    songs.size,
+    System.identityHashCode(matches),
+    matches.size,
+    activeTree,
+    effectiveQuery,
+    rawSongsNotEmpty,
+    localSongsPreparing,
+    matchesSettled,
+) {
+    resolveDisplayedDetailTracks(
+        songs = songs,
+        matches = matches,
+        activeTree = activeTree,
+        effectiveQuery = effectiveQuery,
+        rawSongsNotEmpty = rawSongsNotEmpty,
+        localSongsPreparing = localSongsPreparing,
+        matchesSettled = matchesSettled,
+    )
+}
+
+@Composable
+internal fun rememberDetailCollageCovers(
+    browseId: String,
+    enabled: Boolean,
+    byDateAdded: Boolean,
+    rawSongs: List<Song>,
+    folderTree: LocalGroups.FolderTreeNode?,
+    negativeRev: Int,
+): List<String> {
+    if (!enabled) return emptyList()
+    // Prefer rawSongs (already sharing list identity with the Folders tab's collage cache)
+    // so opening a folder hits in 0 ms on Frame 1 and does not recompute when folderTree resolves.
+    val src = rawSongs.ifEmpty { folderTree?.allRecursiveSongs.orEmpty() }
+    if (src.isEmpty()) return emptyList()
+    val srcIdentity = System.identityHashCode(src)
+    val syncCovers = remember(browseId, srcIdentity, src.size, byDateAdded, negativeRev) {
+        LocalGroups.peekCachedCollageCovers(browseId, src, byDateAdded = byDateAdded, limit = 4)
+            ?: if (src.size <= SYNC_DETAIL_COLLAGE_LIMIT) {
+                LocalGroups.getOrComputeCollageCovers(browseId, src, byDateAdded = byDateAdded, limit = 4)
+            } else {
+                null
+            }
+    }
+    if (syncCovers != null) return syncCovers
+    var retained by remember(browseId) { mutableStateOf<List<String>>(emptyList()) }
+    val asyncCovers by produceState(
+        initialValue = retained,
+        keys = arrayOf<Any>(browseId, srcIdentity, src.size, byDateAdded, negativeRev),
+    ) {
+        val computed = withContext(Dispatchers.Default) {
+            LocalGroups.getOrComputeCollageCovers(browseId, src, byDateAdded = byDateAdded, limit = 4)
+        }
+        retained = computed
+        value = computed
+    }
+    return asyncCovers
+}
+
+private fun sameTrackWindow(a: List<Song>, b: List<Song>): Boolean =
+    a === b || (a.size == b.size && a.firstOrNull()?.videoId == b.firstOrNull()?.videoId && a.lastOrNull()?.videoId == b.lastOrNull()?.videoId)
+
+@Composable
+internal fun rememberHeaderFolderSongs(
+    browseId: String,
+    folderTree: LocalGroups.FolderTreeNode?,
+    rawSongs: List<Song>,
+    songs: List<Song>,
+    songSort: SongSort,
+    trackAlphabet: LocalAlphabet,
+    newestFirstDateOrder: Boolean,
+): List<Song> {
+    val recursive = folderTree?.allRecursiveSongs ?: return songs
+    if (songSort == SongSort.DEFAULT) {
+        return if (sameTrackWindow(recursive, songs)) songs else recursive
+    }
+    if (sameTrackWindow(recursive, rawSongs)) {
+        return songs
+    }
+    val cacheKey = "hdr|$browseId|${songSort.name}|${trackAlphabet.cacheKey}|$newestFirstDateOrder"
+    val recursiveIdentity = System.identityHashCode(recursive)
+    val syncSorted = remember(recursiveIdentity, recursive.size, cacheKey) {
+        LocalGroups.peekCachedSortedSongs(recursive, cacheKey)
+            ?: if (recursive.size <= SYNC_DETAIL_COLLAGE_LIMIT) {
+                LocalGroups.getOrComputeSortedSongs(recursive, cacheKey) {
+                    recursive.sortedForDetail(songSort, trackAlphabet, newestFirstDateOrder)
+                }
+            } else {
+                null
+            }
+    }
+    if (syncSorted != null) return syncSorted
+    val asyncSorted by produceState(
+        initialValue = songs,
+        key1 = recursiveIdentity,
+        key2 = recursive.size,
+        key3 = cacheKey,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            LocalGroups.getOrComputeSortedSongs(recursive, cacheKey) {
+                recursive.sortedForDetail(songSort, trackAlphabet, newestFirstDateOrder)
+            }
+        }
+    }
+    return asyncSorted
 }
 
 private const val COLLAGE_TILE_LOADING = 0
@@ -325,20 +578,21 @@ internal fun ArtworkCollageSleeve(
     onAllFailed: (() -> Unit)? = null,
     fallback: @Composable () -> Unit = {},
 ) {
+    val negativeRev by com.music.bitchord.data.LocalArtwork.negativeCacheRevision.collectAsStateWithLifecycle()
     val c0 = covers.getOrNull(0)
     val c1 = covers.getOrNull(1)
     val c2 = covers.getOrNull(2)
     val c3 = covers.getOrNull(3)
-    var s0 by remember(c0, decodePx) {
+    var s0 by remember(c0, decodePx, negativeRev) {
         mutableIntStateOf(if (c0.takeIfKnownArtwork() == null) COLLAGE_TILE_ERROR else COLLAGE_TILE_LOADING)
     }
-    var s1 by remember(c1, decodePx) {
+    var s1 by remember(c1, decodePx, negativeRev) {
         mutableIntStateOf(if (c1.takeIfKnownArtwork() == null) COLLAGE_TILE_ERROR else COLLAGE_TILE_LOADING)
     }
-    var s2 by remember(c2, decodePx) {
+    var s2 by remember(c2, decodePx, negativeRev) {
         mutableIntStateOf(if (c2.takeIfKnownArtwork() == null) COLLAGE_TILE_ERROR else COLLAGE_TILE_LOADING)
     }
-    var s3 by remember(c3, decodePx) {
+    var s3 by remember(c3, decodePx, negativeRev) {
         mutableIntStateOf(if (c3.takeIfKnownArtwork() == null) COLLAGE_TILE_ERROR else COLLAGE_TILE_LOADING)
     }
     val allLoaded = s0 == COLLAGE_TILE_LOADED && s1 == COLLAGE_TILE_LOADED &&

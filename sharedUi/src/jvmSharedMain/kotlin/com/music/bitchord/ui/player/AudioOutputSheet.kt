@@ -97,6 +97,7 @@ internal fun AudioOutputSheet(
     val cast by PlayerPlatform.host.castState.collectAsStateWithLifecycle()
     val watch by PlayerPlatform.host.watchOutput.collectAsStateWithLifecycle()
     val party by PlayerPlatform.host.party.collectAsStateWithLifecycle()
+    val localOnlyMode by PlayerSettings.localOnlyMode.collectAsStateWithLifecycle()
     // A watch comes and goes; ask again each time the drawer opens.
     LaunchedEffect(Unit) { PlayerPlatform.host.refreshWatchOutput() }
 
@@ -130,21 +131,23 @@ internal fun AudioOutputSheet(
             if (watch.available || watch.active) {
                 WatchRow(watch = watch, onClick = { PlayerPlatform.host.selectWatchOutput() })
             }
-            if (cast.supported) {
+            if (cast.supported && castEntryVisible(localOnlyMode)) {
                 CastRow(
                     cast = cast,
                     enabled = castAllowed || cast.connectedName != null,
                     onClick = onOpenCast,
                 )
             }
-            AudioOutputOptionRow(
-                icon = Icons.Rounded.Groups,
-                title = stringResource(Res.string.listen_together),
-                subtitle = party.code?.takeIf { party.inParty }?.let {
-                    stringResource(Res.string.listen_together_in_party, it)
-                } ?: stringResource(Res.string.listen_together_subtitle),
-                onClick = onListenTogether,
-            )
+            if (listenTogetherEntryVisible(localOnlyMode)) {
+                AudioOutputOptionRow(
+                    icon = Icons.Rounded.Groups,
+                    title = stringResource(Res.string.listen_together),
+                    subtitle = party.code?.takeIf { party.inParty }?.let {
+                        stringResource(Res.string.listen_together_in_party, it)
+                    } ?: stringResource(Res.string.listen_together_subtitle),
+                    onClick = onListenTogether,
+                )
+            }
             PlayerPlatform.host.SpatialAudioControl()
         }
 
@@ -542,6 +545,7 @@ private fun VolumeRow(routeKey: Any) {
             },
             idleHeight = 6.dp,
             activeHeight = 10.dp,
+            dragOnly = true,
             modifier = Modifier.weight(1f),
         )
     }

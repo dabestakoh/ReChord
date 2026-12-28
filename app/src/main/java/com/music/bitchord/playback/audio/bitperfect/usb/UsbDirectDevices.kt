@@ -27,8 +27,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import com.music.bitchord.data.AppDiagnostics
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.playback.AudioRouting
 import java.lang.ref.WeakReference
 
 /**
@@ -58,6 +60,7 @@ internal object UsbDirectDevices {
     private var requestedFromForeground: Boolean = false
     private val declined = HashSet<Int>()
     private val descriptors = HashMap<Int, ByteArray>()
+    private val describePlaybackCache = HashMap<Int, Boolean>()
     private var resumedActivityRef: WeakReference<Activity>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingPrompt: Runnable? = null
@@ -105,14 +108,36 @@ internal object UsbDirectDevices {
         return if (!activity.isFinishing && !activity.isDestroyed) activity else null
     }
 
+    private var leftAtMs: Long? = null
+
+    /** Ids and times only: the name and serial of a DAC stay out of the log. */
+    private fun noteConnection(context: Context, device: UsbDevice, attached: Boolean) {
+        runCatching {
+            if (!isAudioPlaybackDevice(device)) return
+            val now = SystemClock.elapsedRealtime()
+            val ids = "%04x:%04x".format(java.util.Locale.ROOT, device.vendorId, device.productId)
+            if (attached) {
+                val away = leftAtMs?.let { ", ${(now - it) / 100 / 10.0} s after one left" }.orEmpty()
+                val allowed = manager(context)?.hasPermission(device) == true
+                AppDiagnostics.recordPlayback("USB DAC attached: $ids, permission=${if (allowed) "yes" else "no"}$away")
+            } else {
+                leftAtMs = now
+                AppDiagnostics.recordPlayback("USB DAC detached: $ids", urgent = true)
+            }
+        }
+    }
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             @Suppress("DEPRECATION")
             val device = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
             when (intent.action) {
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    // First: what it was can no longer be read once the saved answer is dropped.
+                    noteConnection(context, device, attached = false)
                     synchronized(this@UsbDirectDevices) {
                         descriptors.remove(device.deviceId)
+                        describePlaybackCache.remove(device.deviceId)
                         declined.remove(device.deviceId)
                         if (requestedDeviceId == device.deviceId) {
                             requestedDeviceId = null
@@ -133,6 +158,7 @@ internal object UsbDirectDevices {
                             requestedFromForeground = false
                         }
                     }
+                    noteConnection(context, device, attached = true)
                     // Always notify observers so BitPerfectOutput and OutputTriggers see the new DAC.
                     // When Direct USB is active without permission yet, schedule a debounced prompt
                     // fallback in case Android 14-17 does not launch UsbAttachActivity on a hot-swap.
@@ -155,6 +181,7 @@ internal object UsbDirectDevices {
                         if (granted) declined.remove(device.deviceId) else declined.add(device.deviceId)
                     }
                     Log.i(TAG, "USB permission for ${device.productName}: $granted")
+                    AppDiagnostics.recordPlayback("USB permission for the DAC: ${if (granted) "granted" else "refused"}")
                     if (granted) onChanged?.invoke()
                 }
             }
@@ -196,7 +223,22 @@ internal object UsbDirectDevices {
                 if (ep.direction == UsbConstants.USB_DIR_OUT) hasIsoOut = true else hasIsoIn = true
             }
         }
-        return hasAudioStreaming && (hasIsoOut || !hasIsoIn)
+        if (hasAudioStreaming && (hasIsoOut || !hasIsoIn)) return true
+        if (hasAudioStreaming && hasIsoIn) return false
+        // Multi-configuration UAC3 BADD or vendor-class DACs may expose playback on a
+        // non-default configuration. Skip plain non-audio peripherals (hubs, HID, storage)
+        // unless they carry multiple configurations, and cache the descriptor check per deviceId.
+        val maybeMultiConfigOrVendor = device.configurationCount > 1 ||
+            device.deviceClass == UsbConstants.USB_CLASS_VENDOR_SPEC
+        if (!maybeMultiConfigOrVendor) return false
+        synchronized(this) {
+            describePlaybackCache[device.deviceId]?.let { return it }
+        }
+        val described = UsbdacSessionHost.describe(device) != null
+        synchronized(this) {
+            describePlaybackCache[device.deviceId] = described
+        }
+        return described
     }
 
     private fun hasIsoOutAudioEndpoint(device: UsbDevice): Boolean {
@@ -230,6 +272,7 @@ internal object UsbDirectDevices {
     @Synchronized
     fun schedulePermissionRequest(context: Context, delayMs: Long? = null) {
         if (AppSettings.effectiveBitPerfectMode() != BitPerfectMode.USB_DIRECT) return
+        if (AudioRouting.isCarMode || AudioRouting.remoteSpeakerActive) return
         if (pendingPrompt != null) return
         val app = context.applicationContext
         val wasForeground = currentForegroundActivity() != null
@@ -237,6 +280,7 @@ internal object UsbDirectDevices {
         val task = Runnable {
             synchronized(this@UsbDirectDevices) { pendingPrompt = null }
             if (AppSettings.effectiveBitPerfectMode() != BitPerfectMode.USB_DIRECT) return@Runnable
+            if (AudioRouting.isCarMode || AudioRouting.remoteSpeakerActive) return@Runnable
             val foreground = currentForegroundActivity()
             // If we were in the foreground when the DAC attached and our Activity just paused,
             // Android's own system USB attach dialog is already on top; avoid stacking a second one.
@@ -250,6 +294,7 @@ internal object UsbDirectDevices {
     /** Asks Android for permission to the attached DAC, once per attachment unless [force] is true. */
     @Synchronized
     fun requestPermission(context: Context, force: Boolean = false) {
+        if (!force && (AudioRouting.isCarMode || AudioRouting.remoteSpeakerActive)) return
         val effectiveContext = (context as? Activity) ?: currentForegroundActivity() ?: context
         val callerIsForeground = effectiveContext is Activity
         val manager = manager(effectiveContext) ?: return
@@ -321,15 +366,27 @@ internal object UsbDirectDevices {
     }
 
     /**
+     * Single source of truth for enabling [UsbAttachActivity]: enabled only when Direct USB
+     * is active AND neither Android Auto projection nor a remote speaker (Cast / Wear OS) owns playback.
+     */
+    fun syncAttachPrompt(context: Context) {
+        val enabled = AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT &&
+            !AudioRouting.isCarMode &&
+            !AudioRouting.remoteSpeakerActive
+        setAttachPromptEnabled(context, enabled)
+    }
+
+    /**
      * Enables or disables [UsbAttachActivity] so Android prompts for exclusive
      * USB DAC access on external attach only while Direct USB mode is active.
      */
     fun setAttachPromptEnabled(context: Context, enabled: Boolean) {
-        attachPromptEnabled = enabled
+        val effective = enabled && !AudioRouting.isCarMode && !AudioRouting.remoteSpeakerActive
+        attachPromptEnabled = effective
         runCatching {
             val app = context.applicationContext
             val component = ComponentName(app, UsbAttachActivity::class.java)
-            val desired = if (enabled) {
+            val desired = if (effective) {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             } else {
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED
@@ -350,8 +407,7 @@ internal object UsbDirectDevices {
      * background-service dialog restrictions without touching MainActivity.
      */
     fun installForegroundPrompt(app: Application) {
-        val direct = AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT
-        setAttachPromptEnabled(app, direct)
+        syncAttachPrompt(app)
         app.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityResumed(activity: Activity) {
@@ -359,8 +415,10 @@ internal object UsbDirectDevices {
                     synchronized(this@UsbDirectDevices) {
                         resumedActivityRef = WeakReference(activity)
                     }
-                    val isDirect = AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT
-                    setAttachPromptEnabled(activity, isDirect)
+                    syncAttachPrompt(activity)
+                    val isDirect = AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT &&
+                        !AudioRouting.isCarMode &&
+                        !AudioRouting.remoteSpeakerActive
                     if (isDirect) {
                         init(activity)
                         // Short delay lets any just-answered system permission broadcast deliver

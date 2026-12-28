@@ -547,9 +547,15 @@ object AudioCache {
             .filter { it != preferred }
         if (isOffline()) {
             val jioEnabled = isJioSaavnEnabled()
+            val qobuzEnabled = isQobuzEnabled()
             val addonEnabled = hasEnabledAddon()
             return siblings.firstOrNull { key ->
-                isComplete(key) && isAllowedCachedOrigin(cachedOriginOf(key), jioEnabled, allowOther = addonEnabled)
+                isComplete(key) && isAllowedCachedOrigin(
+                    origin = cachedOriginOf(key),
+                    jioSaavnEnabled = jioEnabled,
+                    allowOther = addonEnabled,
+                    qobuzEnabled = qobuzEnabled,
+                )
             }
         }
         if (preferred != videoId) return null
@@ -560,14 +566,19 @@ object AudioCache {
         origin: Origin?,
         jioSaavnEnabled: Boolean,
         allowOther: Boolean,
+        qobuzEnabled: Boolean = false,
     ): Boolean = when (origin) {
         Origin.JIOSAAVN -> jioSaavnEnabled
+        Origin.QOBUZ -> qobuzEnabled
         Origin.OTHER -> allowOther
         Origin.YOUTUBE, null -> true
     }
 
     private fun isJioSaavnEnabled(): Boolean =
         SourceRegistry.configs.value.any { it.kind == SourceKind.JIOSAAVN && it.enabled }
+
+    private fun isQobuzEnabled(): Boolean =
+        SourceRegistry.configs.value.any { it.kind == SourceKind.QOBUZ && it.enabled && it.isComplete }
 
     private fun hasEnabledAddon(): Boolean =
         SourceRegistry.configs.value.any { it.kind == SourceKind.ADDON && it.enabled }
@@ -684,7 +695,7 @@ object AudioCache {
      * while the track plays from JioSaavn or an addon, and not for read-ahead
      * of a track the queue never reached.
      */
-    enum class Origin { YOUTUBE, JIOSAAVN, OTHER }
+    enum class Origin { YOUTUBE, JIOSAAVN, QOBUZ, OTHER }
 
     /** One track in the Cached songs folder. */
     data class CachedSong(
@@ -856,6 +867,7 @@ object AudioCache {
         val host = runCatching { Uri.parse(servedUrl).host }.getOrNull()?.lowercase(Locale.ROOT).orEmpty()
         if (host.endsWith("googlevideo.com") || host.endsWith("youtube.com")) return Origin.YOUTUBE
         if (host.endsWith("saavncdn.com") || host.endsWith("jiosaavn.com")) return Origin.JIOSAAVN
+        if (host.contains("qobuz")) return Origin.QOBUZ
         val upgrade = QualityUpgrade.forcedStream(uri)
         val configId = when {
             upgrade != null -> upgrade.sourceConfigId
@@ -863,7 +875,11 @@ object AudioCache {
             else -> StreamChoice.of(mediaId)?.sourceConfigId
         }
         val kind = configId?.let { SourceRegistry.config(it)?.kind }
-        return if (kind == SourceKind.JIOSAAVN) Origin.JIOSAAVN else Origin.OTHER
+        return when (kind) {
+            SourceKind.JIOSAAVN -> Origin.JIOSAAVN
+            SourceKind.QOBUZ -> Origin.QOBUZ
+            else -> Origin.OTHER
+        }
     }
 
     /** Writes what the folder shows about a track into [mutations]. */
@@ -1279,6 +1295,7 @@ object AudioCache {
         get() = when (this) {
             Origin.YOUTUBE -> SourceKind.YOUTUBE.label
             Origin.JIOSAAVN -> SourceKind.JIOSAAVN.label
+            Origin.QOBUZ -> SourceKind.QOBUZ.label
             Origin.OTHER -> "Addon"
         }
 
@@ -1707,7 +1724,8 @@ object AudioCache {
                 // Safe to fill for the same reason in both cases: either nothing
                 // outranks YouTube and read-ahead is the only writer, or a
                 // source has been pinned and every writer now resolves to it.
-                val cacheBytes = (!substitutable || warmed != null) && !pinnedToYouTube
+                val manifestStream = StreamChoice.of(next)?.let { StreamContainer.isManifest(it.url) } == true
+                val cacheBytes = (!substitutable || warmed != null) && !pinnedToYouTube && !manifestStream
                 if (warmed != null) fallbackWarm?.cancel()
                 if (cacheBytes) {
                     launch(TrackLog.about(next)) {
@@ -1774,7 +1792,11 @@ object AudioCache {
         }
     }
 
-    private var directJob: Job? = null
+    @Volatile private var directJob: Job? = null
+    @Volatile private var directMediaId: String? = null
+
+    /** Media id currently being prefetched by [prefetchDirect], or null if idle. Main-thread callers. */
+    fun directPrefetchMediaId(): String? = if (directJob?.isActive == true) directMediaId else null
 
     /**
      * Direct Source Stream's read-ahead: one track, the next, started once the
@@ -1782,9 +1804,10 @@ object AudioCache {
      *
      * Resolves the track the way playback will — the addon first, YouTube when
      * no addon has it — pins the answer in [StreamChoice] so the player's own
-     * open lands on the same stream, and caches the first [PRELOAD_BYTES] of
-     * it. Only the head: the player reads the rest itself a few seconds later,
-     * so fetching more here would only download it twice.
+     * open lands on the same stream, and caches the opening prefix chosen by
+     * [directPreloadBytes] (4 MB on unmetered AutoMix, 1 MB otherwise). Only the
+     * head: the player reads the rest itself a few seconds later, so fetching
+     * more here would only download it twice.
      *
      * The pin is skipped when something is already pinned. The player may
      * have got there first and settled on YouTube after the addon timed out,
@@ -1802,8 +1825,10 @@ object AudioCache {
             id in Downloads.saved.value || OriginalVersion.isPinned(id) ||
             StreamChoice.substitutesRefused(id)) {
             directJob = null
+            directMediaId = null
             return
         }
+        directMediaId = id
         directJob = scope.launch(TrackLog.about(id)) {
             val previous = StreamChoice.of(id)
             if (previous == null || StreamChoice.isYouTube(id)) {
@@ -1833,7 +1858,12 @@ object AudioCache {
                     if (addon == null) DirectSourceGate.startedOnYouTube(id, upcoming.target)
                 }
             }
-            fetch(id, 0, PRELOAD_BYTES)
+            if (StreamChoice.of(id)?.let { StreamContainer.isManifest(it.url) } == true) return@launch
+            val preloadBytes = directPreloadBytes(
+                automixEnabled = AppSettings.smartFadeEnabled.value,
+                metered = AppSettings.meteredConnection.value,
+            )
+            fetch(id, 0, preloadBytes)
         }
     }
 
@@ -1841,6 +1871,7 @@ object AudioCache {
     fun cancelDirect() {
         directJob?.cancel()
         directJob = null
+        directMediaId = null
     }
 
     /**
@@ -2748,3 +2779,15 @@ internal fun cachedContainerOf(magic: ByteArray): Pair<String, String>? {
         else -> null
     }
 }
+
+internal const val DIRECT_PRELOAD_BASE_BYTES = 1L * 1024 * 1024
+internal const val AUTOMIX_DIRECT_PRELOAD_BYTES = 4L * 1024 * 1024
+
+/**
+ * Direct Source Stream's preload prefix for the next track. When AutoMix is on
+ * and the connection is unmetered, preloads a 4 MB head so Hi-Res FLAC streams
+ * cover their header, seek table, and opening cue window without fetching the
+ * whole file; stays at 1 MB on metered connections or when AutoMix is off.
+ */
+internal fun directPreloadBytes(automixEnabled: Boolean, metered: Boolean?): Long =
+    if (automixEnabled && metered != true) AUTOMIX_DIRECT_PRELOAD_BYTES else DIRECT_PRELOAD_BASE_BYTES

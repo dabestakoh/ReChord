@@ -191,6 +191,16 @@ class AdvancedAutomixPlannerTest {
     }
 
     @Test
+    fun aSlowerIncomingSongPastTwelvePercentUsesFilterInsteadOfStretching() {
+        val current = track("a", 120.0, "C major", vocal = 0.1)
+        val next = track("b", 100.0, "C major", vocal = 0.1)
+        val plan = plan(current, next, advanced = true)
+        assertEquals(TransitionStyle.DJ_FILTER, plan.transitionStyle)
+        assertEquals(1.0, plan.incomingPlaybackRate)
+        assertEquals(1.0, plan.outgoingPlaybackRate)
+    }
+
+    @Test
     fun aBlendNeverEchoes() {
         val current = track("a", 120.0, "C major", vocal = 0.9)
         val next = track("b", 120.0, "C major", vocal = 0.9)

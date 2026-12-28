@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.music.bitchord.playback.toneCurve
 import com.music.bitchord.playback.manualCurve
+import com.music.bitchord.playback.parametricCurve
 
 /**
  * The effects both players carry, one set each, and which set belongs to the
@@ -53,6 +54,8 @@ internal class SessionDsp(
     private val context: Context? = null,
     /** The player the session is on, read on the main thread. */
     private val player: () -> ExoPlayer?,
+    /** Notified when the user toggles ReChord's in-app Spatial Audio setting. */
+    private val onSpatialAudioChanged: () -> Unit = {},
 ) {
     /** The stages built into one player's sink. */
     class Chain(
@@ -150,7 +153,11 @@ internal class SessionDsp(
      */
     fun observeSettings() {
         scope.launch {
-            AppSettings.spatialAudio.collect { applySpatialAudioEnabled() }
+            var initialized = false
+            AppSettings.spatialAudio.collect {
+                applySpatialAudioEnabled()
+                if (initialized) onSpatialAudioChanged() else initialized = true
+            }
         }
         scope.launch {
             AppSettings.loudnessNormalization.collect {
@@ -194,7 +201,7 @@ internal class SessionDsp(
             // equaliser reads the settings it wants directly — because seven
             // sources of one curve is seven chances to destructure them in the
             // wrong order.
-            combine<Any, Unit>(
+            combine<Any?, Unit>(
                 AppSettings.equalizerEnabled,
                 AppSettings.equalizerMode,
                 AppSettings.equalizerToneX,
@@ -205,6 +212,8 @@ internal class SessionDsp(
                 AppSettings.equalizerPreampDb,
                 AppSettings.equalizerAutoPreamp,
                 AppSettings.equalizerLimiter,
+                AppSettings.equalizerPeqProfiles,
+                AppSettings.equalizerActivePeqId,
             ) { }.collect { applyEqualizer() }
         }
     }
@@ -220,6 +229,10 @@ internal class SessionDsp(
             EqualizerMode.MANUAL -> manualCurve(
                 bandsDb = AppSettings.equalizerBands.value,
                 manualPreampDb = AppSettings.equalizerPreampDb.value,
+                autoPreamp = AppSettings.equalizerAutoPreamp.value,
+            )
+            EqualizerMode.PARAMETRIC -> parametricCurve(
+                profile = AppSettings.activePeqProfile(),
                 autoPreamp = AppSettings.equalizerAutoPreamp.value,
             )
         }

@@ -231,18 +231,26 @@ object InnerTubeXResolver {
         premiumHighQuality: Boolean = false,
     ): Extracted? {
         syncSession()
+        val effectiveExcluded = excludedFor(videoId) + skipClients
         val stream = extractor.extract(
             videoId = videoId,
-            hints = ContentHints(isUploaded = true.takeIf { uploaded })
+            hints = ContentHints(
+                isUploaded = true.takeIf { uploaded },
+                playbackClientOverrideId = selectPremiumClientOverride(
+                    requireM4a = requireM4a,
+                    premiumHighQuality = premiumHighQuality,
+                    uploaded = uploaded,
+                    excludedClients = effectiveExcluded,
+                ),
+            )
                 .withPremium(premiumHighQuality)
                 .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
-            excludedClients = excludedFor(videoId) + skipClients,
-            audioQuality = when {
-                premiumHighQuality -> AudioQuality.HIGH
-                requireM4a -> AudioQuality.MP4
-                maxKbps <= LOW_KBPS -> AudioQuality.LOW
-                else -> AudioQuality.AUTO
-            },
+            excludedClients = effectiveExcluded,
+            audioQuality = selectAudioQuality(
+                maxKbps = maxKbps,
+                requireM4a = requireM4a,
+                premiumHighQuality = premiumHighQuality,
+            ),
             clientPlaybackNonce = generateClientPlaybackNonce(),
         ) ?: return null
         check(stream.sabrBootstrap == null) { "SABR is not supported by this playback engine" }
@@ -260,6 +268,38 @@ object InnerTubeXResolver {
         if (minted.size >= MAX_REMEMBERED) minted.clear()
         minted[extracted.url] = extracted
         return extracted
+    }
+
+    /**
+     * InnerTubeX (v0.13.2) only activates its automatic authenticated `WEB_REMIX` Premium path
+     * when `audioQuality == AudioQuality.HIGH` (which prefers Opus `itag 774` `.webm` over AAC
+     * `itag 141` `.m4a`), whereas `AudioQuality.MP4` without an override drops to logged-out
+     * `VISIONOS` (`authEligible=false`). When a Premium download requires `.m4a` (Public Music /
+     * MediaStore), pin `WEB_REMIX` explicitly alongside `AudioQuality.MP4` so `WEB_REMIX` runs
+     * authenticated and selects its highest-bitrate `audio/mp4` (`itag 141`, ~256 kbps AAC).
+     */
+    internal fun selectPremiumClientOverride(
+        requireM4a: Boolean,
+        premiumHighQuality: Boolean,
+        uploaded: Boolean,
+        excludedClients: Set<String> = emptySet(),
+    ): String? {
+        if (!requireM4a || !premiumHighQuality || uploaded) return null
+        val webRemixExcluded = excludedClients.any {
+            it == PREMIUM_M4A_CLIENT_ID || it.startsWith("${PREMIUM_M4A_CLIENT_ID}_")
+        }
+        return if (webRemixExcluded) null else PREMIUM_M4A_CLIENT_ID
+    }
+
+    internal fun selectAudioQuality(
+        maxKbps: Int,
+        requireM4a: Boolean,
+        premiumHighQuality: Boolean,
+    ): AudioQuality = when {
+        requireM4a -> AudioQuality.MP4
+        premiumHighQuality -> AudioQuality.HIGH
+        maxKbps <= LOW_KBPS -> AudioQuality.LOW
+        else -> AudioQuality.AUTO
     }
 
     /** A music video's picture: a video-only stream, and the identity its fetch has to wear. */
@@ -443,6 +483,7 @@ object InnerTubeXResolver {
 
     internal const val PLAYER_CONFIG_URL =
         "https://raw.githubusercontent.com/MetrolistGroup/faraday/master/registry/player_configs.json"
+    private const val PREMIUM_M4A_CLIENT_ID = "WEB_REMIX"
     private const val LOW_KBPS = 64
     private const val EXCLUDE_MS = 10 * 60 * 1000L
     private const val MAX_REMEMBERED = 64

@@ -74,6 +74,9 @@ class BeatTracker(
     )
 
     @Volatile private var session: OrtSession? = null
+
+    /** Whether the model is held in memory now. */
+    val isLoaded: Boolean get() = session != null
     @Volatile private var sessionThreads = 0
     private val rwLock = ReentrantReadWriteLock()
 
@@ -99,6 +102,9 @@ class BeatTracker(
                     if (!file.isFile || file.length() == 0L) return@runCatching
                     OrtSession.SessionOptions().use { options ->
                         options.setIntraOpNumThreads(threads)
+                        if (threads <= 1) {
+                            options.addConfigEntry("session.intra_op.allow_spinning", "0")
+                        }
                         options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                         // ORT's arena allocator keeps every block it has ever needed, which for this
                         // graph is tens of megabytes of native heap retained for the life of the

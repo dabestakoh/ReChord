@@ -3,6 +3,7 @@ package com.music.bitchord.data.lyrics
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonObject
@@ -492,5 +493,75 @@ class LyricsProvidersTest {
         assertTrue(LyricsMatcher.timestampsFitDuration(fits, durationMs = 180_000L))
         assertFalse(LyricsMatcher.timestampsFitDuration(tooLong, durationMs = 180_000L))
         assertTrue(LyricsMatcher.timestampsFitDuration(plain, durationMs = 180_000L))
+    }
+
+    @Test
+    fun lyricsPlusParsesInlineIsBackgroundSyllablesIntoBackgroundVocalLine() {
+        val payload = """
+            {
+              "type": "Word",
+              "lyrics": [
+                {
+                  "time": 10000,
+                  "duration": 3000,
+                  "text": "Hold on (don't let go)",
+                  "syllabus": [
+                    {"time": 10000, "duration": 400, "text": "Hold ", "isBackground": false},
+                    {"time": 10400, "duration": 500, "text": "on", "isBackground": false},
+                    {"time": 11200, "duration": 400, "text": "don't ", "isBackground": true},
+                    {"time": 11600, "duration": 400, "text": "let ", "isBackground": true},
+                    {"time": 12000, "duration": 600, "text": "go", "isBackground": true}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val lines = LyricsPlus.decode(payload)!!.filterNot { it.isGap }
+        assertEquals(1, lines.size)
+        assertEquals("Hold on", lines[0].text)
+        assertEquals(listOf("Hold", "on"), lines[0].words.map { it.text })
+        val bg = lines[0].background
+        assertNotNull(bg, "Expected isBackground syllables to populate LyricLine.background")
+        assertEquals("don't let go", bg.text)
+        assertEquals(11_200L, bg.timeMs)
+        assertEquals(listOf("don't", "let", "go"), bg.words.map { it.text })
+    }
+
+    @Test
+    fun lyricsPlusAttachesStandaloneBackgroundLineToPrecedingLeadLine() {
+        val payload = """
+            {
+              "type": "Word",
+              "lyrics": [
+                {
+                  "time": 20000,
+                  "duration": 2000,
+                  "text": "Stay with me",
+                  "syllabus": [
+                    {"time": 20000, "duration": 500, "text": "Stay "},
+                    {"time": 20500, "duration": 500, "text": "with "},
+                    {"time": 21000, "duration": 800, "text": "me"}
+                  ]
+                },
+                {
+                  "time": 21500,
+                  "duration": 1500,
+                  "text": "oh yeah",
+                  "isBackground": true,
+                  "syllabus": [
+                    {"time": 21500, "duration": 600, "text": "oh ", "isBackground": true},
+                    {"time": 22100, "duration": 700, "text": "yeah", "isBackground": true}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val lines = LyricsPlus.decode(payload)!!.filterNot { it.isGap }
+        assertEquals(1, lines.size)
+        assertEquals("Stay with me", lines[0].text)
+        val bg = lines[0].background
+        assertNotNull(bg, "Expected standalone isBackground line to attach to lead line")
+        assertEquals("oh yeah", bg.text)
+        assertEquals(21_500L, bg.timeMs)
     }
 }

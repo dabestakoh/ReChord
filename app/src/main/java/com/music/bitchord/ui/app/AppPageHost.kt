@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
@@ -129,11 +130,13 @@ import com.music.bitchord.ui.screens.SearchElsewhere
 import com.music.bitchord.ui.screens.SearchScreen
 import com.music.bitchord.ui.screens.SegmentedControl
 import com.music.bitchord.ui.screens.SettingsChoicePage
+import com.music.bitchord.ui.screens.SettingsChoiceKind
 import com.music.bitchord.ui.screens.SettingsScreen
 import com.music.bitchord.ui.screens.SourcesScreen
 import com.music.bitchord.ui.screens.SpotifyLibraryScreen
 import com.music.bitchord.ui.screens.WearOsScreen
 import com.music.bitchord.ui.screens.libraryDeviceItems
+import com.music.bitchord.ui.screens.libraryFavoriteLocalArtistItems
 import com.music.bitchord.ui.screens.libraryLinks
 import com.music.bitchord.ui.screens.rememberLocalFolderConfig
 import com.music.bitchord.ui.screens.detailSortKey
@@ -241,6 +244,16 @@ internal fun AppPageHost(
                 shell.detailListStates.getOrPut(key) { LazyListState() }
             }
         }
+        val shelfKey = navigator.visibleEntry(detailStack.size)
+            ?.takeIf { it.route is AppRoute.ArtistShelf }
+            ?.let { AppDestination.Route(it).key }
+            .orEmpty()
+        val pageShelfGridState = remember(shelfKey) {
+            if (shelfKey.isEmpty()) null else shell.artistShelfGridStates.getOrPut(shelfKey) { LazyGridState() }
+        }
+        val pageShelfListState = remember(shelfKey) {
+            if (shelfKey.isEmpty()) null else shell.artistShelfListStates.getOrPut(shelfKey) { LazyListState() }
+        }
         PageDestinationSlot(
             barsMotion = artworkMotion && transition.targetState == EnterExitState.Visible,
             destination = destination,
@@ -282,6 +295,8 @@ internal fun AppPageHost(
                     activeLocalPage = activeLocalPage,
                     detailActiveShelf = detailActiveShelf,
                     pageDetailListState = pageDetailListState,
+                    artistShelfGridState = pageShelfGridState,
+                    artistShelfListState = pageShelfListState,
                     detailSongSorts = detailSongSorts,
                     folderSortOf = folderSortOf,
                     folderViewTypeOf = folderViewTypeOf,
@@ -565,6 +580,8 @@ private fun AppReleaseDetailPage(
     activeLocalPage: DetailPage?,
     detailActiveShelf: HomeShelf?,
     pageDetailListState: LazyListState,
+    artistShelfGridState: LazyGridState?,
+    artistShelfListState: LazyListState?,
     detailSongSorts: Map<String, SongSort>,
     folderSortOf: (String) -> LocalMusicSort,
     folderViewTypeOf: (String) -> LibraryViewType,
@@ -638,18 +655,47 @@ private fun AppReleaseDetailPage(
             actions = actions,
         )
     }
-    val reordering = shell.reorderTarget?.takeIf { it.effectiveBrowseId() == page.browseId }
+    val reordering = shell.reorderTarget?.takeIf {
+        it.playlistId.removePrefix(CUSTOM_ORDER_PLAYLIST_PREFIX) == page.browseId ||
+            it.effectiveBrowseId() == page.browseId
+    }
+    val artistAllSongsLoading by viewModel.artistAllSongsLoading.collectAsStateWithLifecycle()
     DetailScreen(
         page = page,
         currentSong = player.song,
         isPlaying = player.isPlaying,
         listState = pageDetailListState,
+        shelfGridState = artistShelfGridState,
+        shelfListState = artistShelfListState,
         activeShelf = detailActiveShelf,
         onActiveShelfChange = { shelf ->
             if (shelf != null) navigator.push(AppRoute.ArtistShelf(page.browseId, shelf))
             else navigator.pop()
         },
-        onSongClick = playDetailSongs,
+        allArtistSongsLoading = page.browseId in artistAllSongsLoading,
+        onLoadAllArtistSongs = { viewModel.loadAllArtistSongs(page.browseId) },
+        onSongClick = { songs, index ->
+            val clicked = songs.getOrNull(index)
+            if (clicked?.videoId?.startsWith(com.music.bitchord.data.model.SPOTIFY_MISSING_PREFIX) == true &&
+                SpotifySnapshotCache.isSpotifyPlaylist(page.browseId)
+            ) {
+                shell.showQueueNotice(context.getString(R.string.retrying_match))
+                viewModel.retrySpotifyTrackMatch(page.browseId, clicked) { result ->
+                    result.fold(
+                        onSuccess = { matched ->
+                            if (matched == null) {
+                                shell.showQueueNotice(context.getString(R.string.match_retry_not_found))
+                            }
+                        },
+                        onFailure = {
+                            shell.showQueueNotice(context.getString(R.string.failed))
+                        },
+                    )
+                }
+            } else {
+                playDetailSongs(songs, index)
+            }
+        },
         onSongLongPress = { shell.openSongMenu(withAlbum(it)) },
         onSongSwipe = { actions.onSongSwipe(withAlbum(it)) },
         onPlay = { songs ->
@@ -686,7 +732,11 @@ private fun AppReleaseDetailPage(
         onArtistClick = { id, name -> viewModel.openDetail(id, name, "Artist", null, BrowseType.ARTIST) },
         onAddSuggested = { song -> viewModel.addSuggestedSong(page.browseId, song) },
         onToggleLibrary = if (signedIn) { { viewModel.toggleLibrary(page.browseId) } } else null,
-        onToggleSubscription = if (signedIn) { { viewModel.toggleSubscription(page.browseId) } } else null,
+        onToggleSubscription = when {
+            LocalGroups.isArtist(page.browseId) -> { { viewModel.toggleLocalArtistFavorite(page.browseId) } }
+            signedIn -> { { viewModel.toggleSubscription(page.browseId) } }
+            else -> null
+        },
         releaseLibrary = releaseLibrary,
         onLoadReleaseLibrary = viewModel::loadReleaseLibrary,
         onToggleReleaseLibrary = if (signedIn) viewModel::toggleReleaseLibrary else null,
@@ -1009,7 +1059,6 @@ private fun SearchTabContent(
     val typeaheadResults by viewModel.typeaheadResults.collectAsStateWithLifecycle()
     val addonHistory by viewModel.addonSearchHistory.collectAsStateWithLifecycle()
     val searchLoadingMore by viewModel.searchLoadingMore.collectAsStateWithLifecycle()
-    val searchScrollReset by viewModel.searchScrollReset.collectAsStateWithLifecycle()
     val addonCeiling = AppSettings.ceilingFor(
         wifi = AppSettings.audioQualityWifi.collectAsStateWithLifecycle().value,
         cellular = AppSettings.audioQualityCellular.collectAsStateWithLifecycle().value,
@@ -1028,8 +1077,6 @@ private fun SearchTabContent(
         loadingMore = searchLoadingMore,
         onLoadMore = viewModel::loadMoreSearchResults,
         listState = shell.searchListState,
-        scrollResetTrigger = searchScrollReset,
-        onScrollReset = viewModel::onSearchScrollReset,
         focusRequested = shell.searchFocusRequested,
         onFocusHandled = { shell.searchFocusRequested = false },
         onSongClick = { songs, index ->
@@ -1231,6 +1278,9 @@ private fun LibraryTabContent(
 ) {
     val context = LocalContext.current
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
+    val favoriteLocalArtists by AppSettings.favoriteLocalArtists.collectAsStateWithLifecycle()
+    val localSongs by com.music.bitchord.data.LocalLibraryIndex.songs.collectAsStateWithLifecycle()
+    val favoriteLocalArtistItems = libraryFavoriteLocalArtistItems(favoriteLocalArtists, localSongs)
     val navigator = viewModel.navigator
     LibraryScreen(
         signedIn = signedIn,
@@ -1249,7 +1299,10 @@ private fun LibraryTabContent(
             }
         },
         onImportSpotifyPlaylist = { shell.showSpotifyImportDialog = true },
-        onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
+        onShowAll = { shelf ->
+            navigator.push(AppRoute.LibraryShowAll(shelf))
+            shell.libraryShowAllGridState.requestScrollToItem(0)
+        },
         replay = {
             LibraryReplayEntry(
                 cards = replayCards,
@@ -1270,6 +1323,7 @@ private fun LibraryTabContent(
         contentPadding = listPadding,
         links = libraryLinks(localOnly = localOnly),
         deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems,
+        favoriteLocalArtists = favoriteLocalArtistItems,
         localOnly = localOnly,
     )
 }
@@ -1357,6 +1411,7 @@ internal fun SettingsAndIntegrationRoute(
                 onEditSource = { editingSource = it },
                 onImportSources = { importingSources = true },
                 onChooseSourceQuality = { choosingSourceQuality = it },
+                onOpenQobuzAccount = { showQobuzAccount = true },
                 onEditWebDav = { showWebDavEditor = true },
                 onEditSmb = { showSmbEditor = true },
                 onEditJellyfin = { showJellyfinEditor = true },
@@ -1425,7 +1480,7 @@ internal fun SettingsAndIntegrationRoute(
                 onListenTogether = { navigator.push(AppRoute.ListenTogether) },
                 onWearOs = { navigator.push(AppRoute.WearOs) },
                 onSpotifyCanvasAuth = { showSpotifyCanvasAuth = true },
-                onAppLanguage = { showAppLanguage = true },
+                onAppLanguage = { navigator.push(AppRoute.SettingsChoice(SettingsChoiceKind.APP_LANGUAGE)) },
                 onEditSignatureApi = { editingSignatureApi = true },
                 onOpenAudioPipeline = { showAudioPipeline = true },
                 onConfirmJioSaavn = { confirmJioSaavn = true },
@@ -1561,23 +1616,42 @@ internal fun DetailReorderContent(
         palette = palette,
         contentPadding = PaddingValues(bottom = bottomPadding),
         onClose = onClose,
-        onResetOrder = if (
-            reordering.browseId == YtMusicRepository.LIKED_MUSIC &&
-            viewModel.hasCustomLikedOrder()
-        ) {
-            {
-                onSetSaving(true)
-                viewModel.resetLikedOrder(
-                    onOrderRestored = { natural ->
-                        onReordered(YtMusicRepository.LIKED_MUSIC, natural)
-                    },
-                ) {
-                    onSetSaving(false)
-                    onClearIfSame()
+        onResetOrder = when {
+            reordering.browseId == YtMusicRepository.LIKED_MUSIC && viewModel.hasCustomLikedOrder() -> {
+                {
+                    onSetSaving(true)
+                    viewModel.resetLikedOrder(
+                        onOrderRestored = { natural ->
+                            onReordered(YtMusicRepository.LIKED_MUSIC, natural)
+                        },
+                    ) {
+                        onSetSaving(false)
+                        onClearIfSame()
+                    }
                 }
             }
-        } else null,
+            viewModel.hasCustomPlaylistOrder(reordering.customOrderBrowseId()) -> {
+                {
+                    val browseId = reordering.customOrderBrowseId()
+                    onSetSaving(true)
+                    viewModel.resetCustomPlaylistOrder(
+                        browseId = browseId,
+                        onOrderRestored = { natural ->
+                            onReordered(browseId, natural)
+                        },
+                    ) {
+                        onSetSaving(false)
+                        onClearIfSame()
+                    }
+                }
+            }
+            else -> null
+        },
         onSave = { original, reordered ->
+            val browseId = reordering.customOrderBrowseId()
+            val isLocalCustomOrder =
+                SpotifySnapshotCache.isSpotifyPlaylist(browseId) ||
+                    reordering.playlistId.startsWith(CUSTOM_ORDER_PLAYLIST_PREFIX)
             if (OfflinePlaylists.isOfflinePlaylist(reordering.playlistId)) {
                 onSetSaving(true)
                 scope.launch {
@@ -1587,7 +1661,7 @@ internal fun DetailReorderContent(
                     onSetSaving(false)
                     onNotice(context.getString(if (saved) R.string.playlist_reordered else R.string.reorder_failed))
                     if (saved) {
-                        onReordered(reordering.effectiveBrowseId(), reordered)
+                        onReordered(browseId, reordered)
                         onClearIfSame()
                     }
                 }
@@ -1604,7 +1678,17 @@ internal fun DetailReorderContent(
                     onSetSaving(false)
                     onNotice(context.getString(if (saved) R.string.playlist_reordered else R.string.reorder_failed))
                     if (saved) {
-                        onReordered(reordering.effectiveBrowseId(), reordered)
+                        onReordered(browseId, reordered)
+                        onClearIfSame()
+                    }
+                }
+            } else if (isLocalCustomOrder) {
+                onSetSaving(true)
+                viewModel.saveCustomPlaylistOrder(browseId, reordered) { saved ->
+                    onSetSaving(false)
+                    onNotice(context.getString(if (saved) R.string.playlist_reordered else R.string.reorder_failed))
+                    if (saved) {
+                        onReordered(browseId, reordered)
                         onClearIfSame()
                     }
                 }
@@ -1614,7 +1698,7 @@ internal fun DetailReorderContent(
                     onSetSaving(false)
                     onNotice(context.getString(if (saved) R.string.playlist_reordered else R.string.reorder_failed))
                     if (saved) {
-                        onReordered(reordering.effectiveBrowseId(), reordered)
+                        onReordered(browseId, reordered)
                         onClearIfSame()
                     }
                 }
@@ -1623,11 +1707,20 @@ internal fun DetailReorderContent(
     )
 }
 
+internal const val CUSTOM_ORDER_PLAYLIST_PREFIX = "custom_order:"
+
+internal fun UserPlaylist.customOrderBrowseId(): String =
+    if (playlistId.startsWith(CUSTOM_ORDER_PLAYLIST_PREFIX)) {
+        playlistId.removePrefix(CUSTOM_ORDER_PLAYLIST_PREFIX)
+    } else {
+        effectiveBrowseId()
+    }
+
 internal fun localReorderTarget(
     target: BrowseTarget,
     importEditable: LocalPlaylist?,
 ): Pair<UserPlaylist, List<Song>>? {
-    val offline = OfflinePlaylists.get(target.browseId)?.takeIf { !it.isLiked && it.songs.size > 1 }
+    val offline = OfflinePlaylists.get(target.browseId)?.takeIf { it.songs.size > 1 }
     if (offline != null) {
         return UserPlaylist(
             playlistId = offline.browseId,
@@ -1636,13 +1729,27 @@ internal fun localReorderTarget(
             thumbnailUrl = target.thumbnailUrl,
         ) to offline.songs
     }
-    val imported = importEditable?.takeIf { it.songs.size > 1 } ?: return null
+    val imported = importEditable?.takeIf { it.songs.size > 1 }
+    if (imported != null) {
+        return UserPlaylist(
+            playlistId = imported.browseId,
+            title = imported.title,
+            subtitle = "",
+            thumbnailUrl = target.thumbnailUrl,
+        ) to imported.songs
+    }
+    val browseId = target.browseId ?: return null
+    val isCustomOrderEligible = target.type == BrowseType.PLAYLIST &&
+        target.songs.size > 1 &&
+        (SpotifySnapshotCache.isSpotifyPlaylist(browseId) ||
+            PlaylistSnapshotCache.isPlaylist(browseId))
+    if (!isCustomOrderEligible) return null
     return UserPlaylist(
-        playlistId = imported.browseId,
-        title = imported.title,
-        subtitle = "",
+        playlistId = "$CUSTOM_ORDER_PLAYLIST_PREFIX$browseId",
+        title = target.title,
+        subtitle = target.subtitle,
         thumbnailUrl = target.thumbnailUrl,
-    ) to imported.songs
+    ) to target.songs
 }
 
 internal fun mainContentModifier(

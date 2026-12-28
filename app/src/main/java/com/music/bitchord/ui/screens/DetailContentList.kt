@@ -323,13 +323,14 @@ internal fun LazyListScope.detailSongsContent(
     localRoot: String?,
     isLocalHub: Boolean,
     searching: Boolean,
-    targetShowAllLocalSongs: Boolean,
     query: String,
     effectiveQuery: String,
     songSort: SongSort,
     rawSongs: List<Song>,
     queue: List<Song>,
-    matches: List<IndexedValue<Song>>,
+    displayedTracks: DisplayedDetailTracks,
+    folderBreadcrumbs: List<Pair<String, String>>,
+    localDirectoryPath: String?,
     originalTrackNumbers: Map<String, Int>,
     trackedOnlineIds: Set<String>,
     folder: LocalFolder?,
@@ -356,7 +357,7 @@ internal fun LazyListScope.detailSongsContent(
     tabTransitionModifier: Modifier,
     onReselectFolderTab: (LocalFolderTab) -> Unit,
     onSelectFolderTab: (LocalFolderTab) -> Unit,
-    onShowAllLocalArtistSongs: () -> Unit,
+    onShowAllArtistSongs: () -> Unit,
     onSongClick: (List<Song>, Int) -> Unit,
     playFromLibrary: (List<Song>, Int) -> Unit,
     onSongLongPress: (Song) -> Unit,
@@ -459,46 +460,51 @@ internal fun LazyListScope.detailSongsContent(
                         onSongLongPress = onSongLongPress,
                         onSongSwipe = onSongSwipe,
                     )
-                } else if (isArtist || (localArtistPage && !searching && !targetShowAllLocalSongs)) {
+                } else if ((isArtist || localArtistPage) && !searching) {
                     // An artist's full song list would bury the album shelves, so
                     // it pages sideways four at a time and stops at twenty.
-                    item(key = "artist-songs-pager") {
-                        val sourceSongs = if (localArtistPage) queue else state.data
-                        val top = sourceSongs.take(MAX_ARTIST_SONGS)
-                        val isCurrentRow = playingRowMatcher(top, currentSong)
-                        SectionHeading(
-                            title = stringResource(if (isArtist) R.string.top_songs else R.string.songs),
-                            palette = palette,
-                            onShowAll = if (localArtistPage && sourceSongs.size > MAX_ARTIST_SONGS) {
-                                { onShowAllLocalArtistSongs() }
-                            } else null,
-                            horizontalPadding = ARTIST_CONTENT_GUTTER,
-                            modifier = Modifier.padding(end = gutter),
-                        )
-                        BoxWithConstraints {
-                            val columnWidth = trackColumnWidth(maxWidth - gutter)
-                            val topSongsState = rememberLazyListState()
-                            LazyRow(
-                                state = topSongsState,
-                                contentPadding = PaddingValues(
-                                    start = ARTIST_CONTENT_GUTTER,
-                                    end = ARTIST_CONTENT_GUTTER + gutter,
-                                ),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                flingBehavior = rememberSnapFlingBehavior(lazyListState = topSongsState),
-                            ) {
-                                items(top.chunked(SONGS_PER_COLUMN)) { column ->
-                                    Column(Modifier.width(columnWidth)) {
-                                        column.forEach { song ->
-                                            CompactSongRow(
-                                                song = song,
-                                                palette = palette,
-                                                onClick = { onSongClick(top, top.indexOf(song)) },
-                                                onLongPress = { onSongLongPress(song) },
-                                                downloadedTint = downloadedTint,
-                                                isCurrent = isCurrentRow(song),
-                                                isPlaying = isCurrentRow(song) && isPlaying,
-                                            )
+                    val sourceSongs = if (localArtistPage) queue else state.data
+                    val canShowAllSongs = sourceSongs.size > MAX_ARTIST_SONGS ||
+                        (isArtist && page.sections.any { s -> s.items.any { it.browseId?.startsWith("MPREb") == true } })
+                    if (sourceSongs.isNotEmpty()) {
+                        item(key = "artist-songs-hdr") {
+                            SectionHeading(
+                                title = stringResource(if (isArtist) R.string.top_songs else R.string.songs),
+                                palette = palette,
+                                onShowAll = if (canShowAllSongs) onShowAllArtistSongs else null,
+                                actionLabel = stringResource(R.string.all_songs),
+                                horizontalPadding = ARTIST_CONTENT_GUTTER,
+                                modifier = Modifier.padding(end = gutter),
+                            )
+                        }
+                        item(key = "artist-songs-pager") {
+                            val top = sourceSongs.take(MAX_ARTIST_SONGS)
+                            val isCurrentRow = playingRowMatcher(top, currentSong)
+                            BoxWithConstraints(Modifier.animateItem()) {
+                                val columnWidth = trackColumnWidth(maxWidth - gutter)
+                                val topSongsState = rememberLazyListState()
+                                LazyRow(
+                                    state = topSongsState,
+                                    contentPadding = PaddingValues(
+                                        start = ARTIST_CONTENT_GUTTER,
+                                        end = ARTIST_CONTENT_GUTTER + gutter,
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    flingBehavior = rememberSnapFlingBehavior(lazyListState = topSongsState),
+                                ) {
+                                    items(top.chunked(SONGS_PER_COLUMN)) { column ->
+                                        Column(Modifier.width(columnWidth)) {
+                                            column.forEach { song ->
+                                                CompactSongRow(
+                                                    song = song,
+                                                    palette = palette,
+                                                    onClick = { onSongClick(top, top.indexOf(song)) },
+                                                    onLongPress = { onSongLongPress(song) },
+                                                    downloadedTint = downloadedTint,
+                                                    isCurrent = isCurrentRow(song),
+                                                    isPlaying = isCurrentRow(song) && isPlaying,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -506,26 +512,19 @@ internal fun LazyListScope.detailSongsContent(
                         }
                     }
                 } else {
-                    if (localArtistPage && !searching && targetShowAllLocalSongs) {
-                        item(key = "local-artist-all-songs-hdr") {
-                            SectionHeading(
-                                title = stringResource(R.string.songs),
-                                palette = palette,
-                                horizontalPadding = ARTIST_CONTENT_GUTTER,
-                            )
-                        }
-                    }
-
-                    // Nested Folder Tree: breadcrumbs + immediate child subfolders above direct tracks.
+                    // Nested Folder Tree: breadcrumbs (available synchronously on Frame 1) +
+                    // immediate child subfolders above direct tracks.
                     val activeTree = folderTree
-                    if (activeTree != null && !searching && onOpenLocalGroup != null) {
-                        if (activeTree.breadcrumbs.size > 1) {
+                    val activeDirPath = activeTree?.path
+                        ?: localDirectoryPath?.replace('\\', '/')?.trimEnd('/')?.ifEmpty { "/" }
+                    if (!searching && onOpenLocalGroup != null) {
+                        if (folderBreadcrumbs.size > 1 && activeDirPath != null) {
                             item(key = "folder-breadcrumbs") {
                                 FolderBreadcrumbsRow(
-                                    breadcrumbs = activeTree.breadcrumbs,
+                                    breadcrumbs = folderBreadcrumbs,
                                     palette = palette,
                                     onSelectPath = { targetPath, targetLabel ->
-                                        if (targetPath != activeTree.path) {
+                                        if (targetPath != activeDirPath) {
                                             // Pass empty songs so MainViewModel loads recursive tracks via songsOf off-thread
                                             // instead of scanning the whole library on the UI thread inside the tap handler.
                                             onOpenLocalGroup(
@@ -533,7 +532,7 @@ internal fun LazyListScope.detailSongsContent(
                                                     browseId = LocalGroups.directoryPageId(localRoot ?: "local:all", targetPath),
                                                     title = targetLabel,
                                                     subtitle = "",
-                                                    thumbnailUrl = LocalGroups.bestCover(activeTree.allRecursiveSongs),
+                                                    thumbnailUrl = LocalGroups.bestCover(activeTree?.allRecursiveSongs ?: rawSongs),
                                                     type = BrowseType.PLAYLIST,
                                                     songs = emptyList(),
                                                 ),
@@ -543,7 +542,7 @@ internal fun LazyListScope.detailSongsContent(
                                 )
                             }
                         }
-                        if (activeTree.childFolders.isNotEmpty()) {
+                        if (activeTree != null && activeTree.childFolders.isNotEmpty()) {
                             items(activeTree.childFolders, key = { "child-dir:${it.browseId}" }) { child ->
                                 LocalChildFolderRow(
                                     group = child,
@@ -564,13 +563,8 @@ internal fun LazyListScope.detailSongsContent(
                     // already the largest thing on the page — Apple Music
                     // numbers those rows instead, and so does this.
                     val numbered = page.type == BrowseType.ALBUM
-                    val displayedMatches = if (activeTree != null && effectiveQuery.isBlank()) {
-                        val directUris = activeTree.directSongs.mapTo(HashSet()) { it.videoId }
-                        matches.filter { it.value.videoId in directUris }
-                    } else matches
-                    // Always derive displayedQueue from displayedMatches so tapped row identity
-                    // and queue position can never desync during async >400-track recomputes.
-                    val displayedQueue = displayedMatches.map { it.value }
+                    val displayedQueue = displayedTracks.displayedSongs
+                    val displayedKeys = displayedTracks.displayedKeys
                     val normalizedBrowseId = page.browseId.removePrefix(
                         com.music.bitchord.download.Downloads.PLAYLIST_PREFIX,
                     )
@@ -583,32 +577,22 @@ internal fun LazyListScope.detailSongsContent(
                     val showDiscHeaders = numbered && localPage &&
                         (songSort == SongSort.DEFAULT || songSort == SongSort.TRACK_NUMBER || songSort == SongSort.TRACK_NUMBER_DESC) &&
                         effectiveQuery.isBlank() &&
-                        displayedMatches.map { it.value.localDiscNumber ?: 1 }.distinct().size >= 2
+                        displayedQueue.map { it.localDiscNumber ?: 1 }.distinct().size >= 2
                     val isCurrentRow = currentQueueRow
-                    if (displayedMatches.isEmpty() && state.data.isNotEmpty() && (activeTree == null || activeTree.childFolders.isEmpty())) {
+                    if (displayedTracks.showNoMatches) {
                         item(key = "no-matches") {
                             MessageState(stringResource(R.string.nothing_matches, query))
                         }
                     }
-                    val displayedKeys = ArrayList<String>(displayedMatches.size).apply {
-                        val seen = HashMap<String, Int>(displayedMatches.size)
-                        for (entry in displayedMatches) {
-                            val base = entry.value.setVideoId?.takeIf(String::isNotBlank) ?: entry.value.videoId
-                            val occurrence = seen[base] ?: 0
-                            seen[base] = occurrence + 1
-                            add(if (occurrence == 0) base else "$base#$occurrence")
-                        }
-                    }
                     itemsIndexed(
-                        items = displayedMatches,
+                        items = displayedQueue,
                         key = { position, _ -> displayedKeys[position] },
                         contentType = { _, _ -> "track" },
-                    ) { position, entry ->
-                        val song = entry.value
+                    ) { position, song ->
                         val isCurrent = isCurrentRow(song)
                         if (showDiscHeaders) {
                             val disc = song.localDiscNumber ?: 1
-                            val prevDisc = if (position > 0) (displayedMatches[position - 1].value.localDiscNumber ?: 1) else null
+                            val prevDisc = if (position > 0) (displayedQueue[position - 1].localDiscNumber ?: 1) else null
                             if (position == 0 || disc != prevDisc) {
                                 Text(
                                     text = stringResource(R.string.local_disc_header, disc),
@@ -658,7 +642,7 @@ internal fun LazyListScope.detailSongsContent(
                             searchPlayingStyle = true,
                             showInPlaylistBadge = !hideInPlaylistBadge,
                         )
-                        if (position < displayedMatches.lastIndex) {
+                        if (position < displayedQueue.lastIndex) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(
                                     start = if (numbered) NUMBERED_ROW_DIVIDER_INSET else ROW_DIVIDER_INSET,

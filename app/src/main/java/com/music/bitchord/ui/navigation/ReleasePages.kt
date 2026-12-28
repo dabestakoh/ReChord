@@ -24,12 +24,25 @@ class ReleasePages<P : Any>(private val idOf: (P) -> String) {
 
     private val parked = mutableMapOf<Int, List<P>>()
 
+    private val _heldIds = MutableStateFlow<Set<String>>(emptySet())
+
+    /**
+     * The id of every page held, open or parked. For what is kept or loaded on
+     * a page's behalf: once an id is gone from here, no tab can come back to it.
+     */
+    val heldIds: StateFlow<Set<String>> = _heldIds.asStateFlow()
+
+    /** To be called wherever a page is added, taken away or dropped. */
+    private fun refreshHeldIds() {
+        _heldIds.value = all().mapTo(HashSet(), idOf)
+    }
+
     /** Every page held: the open trail first, then each parked one. */
     fun all(): List<P> = _open.value + parked.values.flatten()
 
-    fun ids(): Set<String> = all().mapTo(HashSet(), idOf)
+    fun ids(): Set<String> = _heldIds.value
 
-    operator fun contains(id: String): Boolean = all().any { idOf(it) == id }
+    operator fun contains(id: String): Boolean = id in _heldIds.value
 
     /** The lowest copy of a page on the open trail, or on a parked one if it isn't open. */
     fun first(id: String): P? = all().firstOrNull { idOf(it) == id }
@@ -61,22 +74,26 @@ class ReleasePages<P : Any>(private val idOf: (P) -> String) {
 
     fun push(page: P) {
         _open.value += page
+        refreshHeldIds()
     }
 
     /** Takes the top page off the open trail; false when there is none. */
     fun pop(): Boolean {
         if (_open.value.isEmpty()) return false
         _open.value = _open.value.dropLast(1)
+        refreshHeldIds()
         return true
     }
 
     fun clear() {
         _open.value = emptyList()
+        refreshHeldIds()
     }
 
     /** Rearranges the open trail itself, rather than what is on its pages. */
     fun updateOpen(transform: (List<P>) -> List<P>) {
         _open.value = transform(_open.value)
+        refreshHeldIds()
     }
 
     /**
@@ -91,22 +108,29 @@ class ReleasePages<P : Any>(private val idOf: (P) -> String) {
         }
         _open.value = _open.value.without(null)
         parked.entries.forEach { it.setValue(it.value.without(it.key)) }
+        refreshHeldIds()
     }
 
     /** Sets the lowest [keep] open pages aside under [tab], leaving nothing open. */
     fun park(tab: Int, keep: Int) {
         parked[tab] = _open.value.take(keep)
         _open.value = emptyList()
+        refreshHeldIds()
     }
 
     /** Opens what was parked under [tab], in place of whatever is open. */
     fun restore(tab: Int) {
         _open.value = parked.remove(tab).orEmpty()
+        refreshHeldIds()
     }
 
     fun dropParked(tab: Int) {
         parked.remove(tab)
+        refreshHeldIds()
     }
 
-    fun dropAllParked() = parked.clear()
+    fun dropAllParked() {
+        parked.clear()
+        refreshHeldIds()
+    }
 }

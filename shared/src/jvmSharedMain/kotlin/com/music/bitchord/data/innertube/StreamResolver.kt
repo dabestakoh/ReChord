@@ -765,12 +765,49 @@ object StreamResolver {
             // while an MP4 that won't probe is a bad afternoon on Google's side.
             var offered = false
 
+            // Probe YouTube Music Premium high-bitrate audio (256 kbps AAC/Opus) on
+            // uncapped High/Lossless downloads for signed-in accounts. If InnerTubeX
+            // returns a probed stream whose container fits the destination, reuse it
+            // directly (avoiding a second round-trip for signed-in non-Premium users).
+            val shouldProbePremium = PremiumAudioPolicy.shouldProbeForDownload(
+                signedIn = !Innertube.cookie.isNullOrBlank(),
+                maxKbps = maxKbps,
+                isUserUpload = UploadedTracks.contains(videoId),
+            )
+            var found: Stream? = null
+            if (shouldProbePremium) {
+                val premiumCandidate = innerTubeXStream(
+                    videoId = videoId,
+                    maxKbps = maxKbps,
+                    requireM4a = requireM4a,
+                    uploaded = false,
+                    escalateToUpload = false,
+                    premiumHighQuality = true,
+                )
+                if (premiumCandidate != null && PremiumAudioPolicy.isAcceptedDownloadExtension(
+                        extension = premiumCandidate.downloadExtension,
+                        requireM4a = requireM4a,
+                        isPremiumTier = PremiumAudioPolicy.isPremiumTier(premiumCandidate.kbps),
+                    )
+                ) {
+                    found = premiumCandidate
+                }
+            }
+
             // InnerTubeX hands back its best rung of the container asked for, and
             // has no ceiling of its own. Within the setting's ceiling it is the
             // answer; above it (best Opus over Standard's 128kbps) extraction
             // below can pick the lower rung, and this is kept as the fallback.
-            val found = innerTubeXStreamAllowingUploads(videoId, maxKbps, requireM4a)
-                ?.takeIf { if (requireM4a) it.downloadExtension == "m4a" else it.downloadExtension == "webm" }
+            if (found == null) {
+                found = innerTubeXStreamAllowingUploads(videoId, maxKbps, requireM4a)
+                    ?.takeIf {
+                        PremiumAudioPolicy.isAcceptedDownloadExtension(
+                            extension = it.downloadExtension,
+                            requireM4a = requireM4a,
+                            isPremiumTier = false,
+                        )
+                    }
+            }
             if (found != null) {
                 offered = true
                 if (found.kbps <= maxKbps) return@withContext found

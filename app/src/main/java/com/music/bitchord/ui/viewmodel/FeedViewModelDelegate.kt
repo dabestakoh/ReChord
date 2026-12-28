@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -118,6 +119,28 @@ internal class FeedViewModelDelegate(
     private var mixesJob: Job? = null
     private var exploreRequested = false
     private var topPicksSlotShown: String? = null
+    private var lastObservedBlockedKeys: Set<String> = emptySet()
+    private val prependedShelfTitles = HashSet<String>()
+
+    init {
+        scope.launch {
+            combine(
+                AppSettings.filterAiMusic,
+                AppSettings.aiFilterAllowlist,
+            ) { enabled, allowlist -> enabled to allowlist }
+                .drop(1)
+                .collect {
+                    featuredDirty = true
+                    if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) {
+                        return@collect
+                    }
+                    if (_home.value is UiState.Success || homeLoadGeneration.get() > 0L) {
+                        loadHome()
+                    }
+                    _selectedMoodGenre.value?.let(::openMoodGenre)
+                }
+        }
+    }
 
     fun markFeaturedDirty() {
         featuredDirty = true
@@ -147,6 +170,14 @@ internal class FeedViewModelDelegate(
 
     fun onHomeShown() {
         if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) return
+        val currentBlocked = SessionTasteFeedback.blockedArtistKeys()
+        if (currentBlocked != lastObservedBlockedKeys) {
+            lastObservedBlockedKeys = currentBlocked
+            featuredDirty = true
+            if (_home.value is UiState.Success) {
+                loadHome()
+            }
+        }
         if (homeStale) {
             homeStale = false
             if (_home.value is UiState.Success) refreshHomeRecents()
@@ -169,6 +200,47 @@ internal class FeedViewModelDelegate(
                     candidate.kind != TopPickKind.CONTINUE_LISTENING &&
                     SessionTasteFeedback.normalizeArtist(candidate.artistName ?: candidate.subtitle) == cooledArtist)
         }
+    }
+
+    /**
+     * Permanently toggles "Don't recommend artist" for [artistName].
+     * Returns `true` when the artist is now blocked, `false` when unblocked.
+     */
+    fun toggleBlockArtist(artistName: String): Boolean {
+        val nowBlocked = if (SessionTasteFeedback.isArtistBlocked(artistName)) {
+            SessionTasteFeedback.unblockArtist(artistName)
+            featuredDirty = true
+            false
+        } else {
+            val blockedKey = SessionTasteFeedback.blockArtist(artistName)
+            if (blockedKey.isNotBlank()) {
+                // Home is filtered in place below, so this block needs no reload,
+                // while keeping any earlier Settings unblock pending for onHomeShown().
+                lastObservedBlockedKeys = lastObservedBlockedKeys + blockedKey
+                featuredDirty = true
+                val blockedSet = setOf(blockedKey)
+                _topPicks.value?.let { current ->
+                    _topPicks.value = current.filterNot { candidate ->
+                        candidate.kind != TopPickKind.CONTINUE_LISTENING &&
+                            SessionTasteFeedback.matchesArtistText(candidate.artistName ?: candidate.subtitle, blockedSet)
+                    }
+                }
+                (_home.value as? UiState.Success)?.data?.let { shelves ->
+                    val blockedKeys = SessionTasteFeedback.blockedArtistKeys()
+                    _home.value = UiState.Success(
+                        shelves.mapNotNull { shelf ->
+                            if (shelf.title.lowercase(Locale.ROOT) in prependedShelfTitles) {
+                                shelf
+                            } else {
+                                filterBlockedHomeShelf(shelf, blockedKeys)
+                            }
+                        },
+                    )
+                }
+            }
+            blockedKey.isNotBlank()
+        }
+        return nowBlocked
     }
 
     private fun refreshHomeRecents() {
@@ -318,10 +390,14 @@ internal class FeedViewModelDelegate(
         _topPicksLoading.value = _topPicks.value == null
         loadTopPicks(identity, rebuild = false)
         scope.launch {
+            val tasteReady = async(Dispatchers.IO) {
+                com.music.bitchord.data.stats.PersistentTasteStore.switchListener(identity)
+            }
             launch {
                 try {
                     YtMusicRepository.home()
                         .onSuccess { feed ->
+                            tasteReady.await()
                             if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
                             homeContinuation = feed.continuation
                             publishHomeShelves(feed.shelves)
@@ -353,6 +429,7 @@ internal class FeedViewModelDelegate(
                 launch {
                     try {
                         YtMusicRepository.homeSupplement(browseId).onSuccess { shelves ->
+                            tasteReady.await()
                             if (isCurrentHomeLoad(identity, generation)) publishHomeShelves(shelves)
                         }
                     } finally {
@@ -512,6 +589,7 @@ internal class FeedViewModelDelegate(
             dismissedSeedKeys = SessionTasteFeedback.dismissedSeedKeys(),
             artistAffinities = SessionTasteFeedback.artistAffinities(),
             cooledArtists = SessionTasteFeedback.cooledArtists(),
+            blockedArtists = SessionTasteFeedback.blockedArtistKeys(),
             timeOfDayVideoIds = tod.videoIds,
             timeOfDayArtists = tod.artistKeys,
         )
@@ -529,26 +607,37 @@ internal class FeedViewModelDelegate(
         val existing = (_home.value as? UiState.Success)?.data.orEmpty()
         if (prepend) {
             val replacing = shelves.map { it.title.lowercase(Locale.ROOT) }.toSet()
+            prependedShelfTitles.addAll(replacing)
             homeSeenTitles.addAll(replacing)
             _home.value = UiState.Success(shelves + existing.filterNot {
                 it.title.lowercase(Locale.ROOT) in replacing
             })
             return
         }
+        val blocked = SessionTasteFeedback.blockedArtistKeys()
+        lastObservedBlockedKeys = blocked
         val added = shelves.withoutRepeatsOf(existing)
             .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
+            .mapNotNull { filterBlockedHomeShelf(it, blocked) }
         if (added.isNotEmpty()) _home.value = UiState.Success(existing + added.map(TopPicks::diversifyQuickPicks))
     }
 
     private suspend fun refreshHome(identity: String?) = coroutineScope {
+        val tasteReady = async(Dispatchers.IO) {
+            com.music.bitchord.data.stats.PersistentTasteStore.switchListener(identity)
+        }
         val recent = if (signedIn.value) async { YtMusicRepository.homeRecentlyPlayed() } else null
         if (topPicksJob?.isActive != true) loadTopPicks(identity, rebuild = true)
         YtMusicRepository.home().onSuccess { feed ->
+            tasteReady.await()
             if (identity != listenerKey()) return@onSuccess
             homeContinuation = feed.continuation
             homeSeenTitles.clear()
+            val blocked = SessionTasteFeedback.blockedArtistKeys()
+            lastObservedBlockedKeys = blocked
             val shelves = feed.shelves.withoutRepeatsOf(emptyList())
                 .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
+                .mapNotNull { filterBlockedHomeShelf(it, blocked) }
             if (shelves.isNotEmpty()) _home.value = UiState.Success(shelves.map(TopPicks::diversifyQuickPicks))
         }
         recent?.await()?.onSuccess { shelf ->
@@ -565,9 +654,11 @@ internal class FeedViewModelDelegate(
             YtMusicRepository.moreHome(token).onSuccess { feed ->
                 if (identity == listenerKey()) {
                     val existing = (_home.value as? UiState.Success)?.data ?: emptyList()
-                    val added = feed.shelves.withoutRepeatsOf(existing)
+                    val blocked = SessionTasteFeedback.blockedArtistKeys()
+                    val rawAdded = feed.shelves.withoutRepeatsOf(existing)
                         .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
-                    homeContinuation = feed.continuation.takeIf { added.isNotEmpty() }
+                    val added = rawAdded.mapNotNull { filterBlockedHomeShelf(it, blocked) }
+                    homeContinuation = feed.continuation.takeIf { rawAdded.isNotEmpty() }
                     if (added.isNotEmpty()) _home.value = UiState.Success(existing + added.map(TopPicks::diversifyQuickPicks))
                 }
             }
@@ -578,4 +669,35 @@ internal class FeedViewModelDelegate(
     private companion object {
         const val TOP_PICKS_FILE = "top_picks_v5.json"
     }
+}
+
+/**
+ * Removes items credited to any artist in [blockedKeys] from a Home recommendation shelf.
+ * Returns `null` when filtering empties the shelf; returns [shelf] unchanged when [blockedKeys] is empty.
+ */
+internal fun filterBlockedHomeShelf(shelf: HomeShelf, blockedKeys: Set<String>): HomeShelf? {
+    if (blockedKeys.isEmpty()) return shelf
+    if (shelf.subjectBrowseId?.startsWith("UC") == true &&
+        SessionTasteFeedback.normalizeArtist(shelf.title) in blockedKeys
+    ) {
+        return null
+    }
+    val filtered = shelf.items.filterNot { item ->
+        val browseId = item.browseId
+        val isPlaylistOrMix = browseId != null && (
+            browseId.startsWith("VL") ||
+                browseId.startsWith("PL") ||
+                browseId.startsWith("RD")
+            )
+        if (isPlaylistOrMix) {
+            false
+        } else if (browseId?.startsWith("UC") == true &&
+            SessionTasteFeedback.normalizeArtist(item.title) in blockedKeys
+        ) {
+            true
+        } else {
+            SessionTasteFeedback.matchesArtistText(item.subtitle, blockedKeys)
+        }
+    }
+    return if (filtered.isEmpty()) null else shelf.copy(items = filtered)
 }

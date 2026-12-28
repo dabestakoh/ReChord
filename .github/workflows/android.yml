@@ -127,6 +127,7 @@ jobs:
       - name: Build signed production APKs (Phone with watch app + TV Universal)
         env:
           STATS_API_URL: ${{ vars.STATS_API_URL }}
+          DIAGNOSTICS_API_URL: ${{ vars.DIAGNOSTICS_API_URL }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleProdRelease :tv:assembleProdRelease \

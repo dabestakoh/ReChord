@@ -31,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,8 +50,10 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.R
 import com.music.bitchord.ui.replay.ShareAction
@@ -67,7 +70,8 @@ import kotlinx.coroutines.launch
  * The card is laid out at full story size and drawn into a layer that the
  * preview shows scaled down, and once its artwork has had a moment to arrive
  * that layer is read back as the picture. So what is sent is what was seen,
- * at the phone's own resolution, with nothing drawn twice by hand.
+ * at a fixed 1080 × 1920 pixels whatever the phone's screen density, with
+ * nothing drawn twice by hand.
  */
 @Composable
 fun ReplayYearShareSheet(year: ReplayYear, slide: YearSlide, onDismiss: () -> Unit) {
@@ -131,22 +135,29 @@ fun ReplayYearShareSheet(year: ReplayYear, slide: YearSlide, onDismiss: () -> Un
             } else {
                 // The card at full size, shrunk to the preview; the layer it is
                 // recorded into sits inside the shrinking, so it keeps every pixel.
-                val scale = maxWidth / CARD_WIDTH.dp
-                YearCardStill(
-                    year = year,
-                    slide = slide,
-                    modifier = Modifier
-                        .requiredSize(CARD_WIDTH.dp, CARD_HEIGHT.dp)
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                        .drawWithContent {
-                            layer.record { this@drawWithContent.drawContent() }
-                            drawLayer(layer)
-                        }
-                        .clipToBounds(),
-                )
+                // The fixed density makes that layer 1080 × 1920 pixels on every
+                // device instead of scaling with the screen's own density.
+                val density = LocalDensity.current
+                val scale = with(density) { maxWidth.toPx() } / CAPTURE_WIDTH_PX
+                CompositionLocalProvider(
+                    LocalDensity provides Density(CAPTURE_DENSITY, density.fontScale),
+                ) {
+                    YearCardStill(
+                        year = year,
+                        slide = slide,
+                        modifier = Modifier
+                            .requiredSize(CARD_WIDTH.dp, CARD_HEIGHT.dp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .drawWithContent {
+                                layer.record { this@drawWithContent.drawContent() }
+                                drawLayer(layer)
+                            }
+                            .clipToBounds(),
+                    )
+                }
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             }
         }
@@ -188,5 +199,9 @@ fun ReplayYearShareSheet(year: ReplayYear, slide: YearSlide, onDismiss: () -> Un
 /** The card's size as the picture is drawn, in dp: a phone's width, at the story's 9:16. */
 private const val CARD_WIDTH = 405f
 private const val CARD_HEIGHT = 720f
+
+/** Fixed pixel width of the recorded picture; at [CAPTURE_DENSITY] the height is 1920. */
+private const val CAPTURE_WIDTH_PX = 1080f
+private const val CAPTURE_DENSITY = CAPTURE_WIDTH_PX / CARD_WIDTH
 
 private const val SETTLE_MS = 1_200L

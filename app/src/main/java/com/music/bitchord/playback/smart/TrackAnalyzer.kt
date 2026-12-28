@@ -38,6 +38,7 @@ import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.AutomixPerformanceMode
+import com.music.bitchord.data.settings.AutomixStylePreset
 import com.music.bitchord.data.sources.SourceResolver
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.playback.AudioCache
@@ -128,6 +129,47 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
      * left unmeasured gets a plain crossfade, and is measured on a later tick
      * once the phone has cooled. A pass already running finishes.
      */
+    private val powerManager by lazy { context.getSystemService(PowerManager::class.java) }
+
+    private val isBatterySaver: Boolean get() = powerManager?.isPowerSaveMode == true
+
+    /** Fade (Low CPU) does not use beat grids or vocal masks, so skip both ONNX models. */
+    private val skipBeatOnnx: Boolean
+        get() = AppSettings.automixStylePreset.value == AutomixStylePreset.FADE
+
+    private val isLowRamDevice by lazy {
+        context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
+    }
+
+    /**
+     * Efficient / Battery Saver / low-RAM devices skip the heavy stereo open-unmix ONNX pass:
+     * DJ blends and filter transitions keep using the fast C++ DSP vocal mask, while tracks
+     * without synced lyrics intentionally step down from CPU-heavy LoopMix.
+     */
+    private val skipVocalOnnx: Boolean
+        get() = skipBeatOnnx ||
+            AppSettings.automixPerformanceMode.value == AutomixPerformanceMode.EFFICIENT ||
+            isBatterySaver ||
+            isLowRamDevice
+
+    /**
+     * Tracks that have already received one in-place ONNX upgrade attempt this session,
+     * preventing infinite retries when a model genuinely yields no beats or is unavailable.
+     */
+    private val upgradeAttempted = ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Whether [analysis] is missing an ONNX pass that the current mode/preset now allows,
+     * so a complete cached copy can upgrade it in place (at most once per session) without
+     * discarding the usable result.
+     */
+    private fun needsOnnxUpgrade(trackId: String, analysis: TrackAnalysis): Boolean =
+        analysis.isUsable &&
+            trackId !in upgradeAttempted && (
+                (!skipBeatOnnx && analysis.headBeats == null && analysis.tailBeats == null) ||
+                    (!skipVocalOnnx && analysis.vocalWindows.isEmpty())
+                )
+
     private val overheated: Boolean
         get() {
             thermalWatch
@@ -149,6 +191,9 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             am?.isLowRamDevice == true,
         )
     }
+
+    /** How many of the Smart mix models are held in memory now, for the memory report. */
+    val loadedModels: Int get() = listOf(tracker.isLoaded, vocals.isLoaded).count { it }
 
     private val resultsLock = Any()
     private val results = object : LinkedHashMap<String, TrackAnalysis>(32, 0.75f, true) {
@@ -184,6 +229,14 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             }
         }
         evicted.forEach { restoreAttempted.remove(it) }
+        // Release idle native ONNX sessions asynchronously so onTrimMemory() never blocks the
+        // main thread waiting on OrtSession's write lock during active inference.
+        sourceResolutionScope.launch {
+            vocals.release()
+            if (AppSettings.automixPerformanceMode.value == AutomixPerformanceMode.EFFICIENT || isLowRamDevice) {
+                tracker.release()
+            }
+        }
     }
     private val running = ConcurrentHashMap.newKeySet<String>()
     private val sourceAnalysisUris = ConcurrentHashMap<String, Uri>()
@@ -225,6 +278,9 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
 
     /** Tracks already looked for on disk this session; see [restoreOnce]. */
     private val restoreAttempted = ConcurrentHashMap.newKeySet<String>()
+
+    /** Tracks whose disk restore is currently running on IO; [request] waits before queuing a decode. */
+    private val restoreInFlight = ConcurrentHashMap.newKeySet<String>()
 
     /** Results that survive the process, so a track is measured once and stays measured. */
     private val store = AnalysisStore { context.filesDir }
@@ -293,10 +349,23 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // caller, so a track with nothing stored is looked for once per session
         // rather than on every tick.
         if (!restoreAttempted.add(trackId)) return
-        executor.execute {
-            val stored = store.load(trackId) ?: return@execute
-            Log.d(TAG, "Restored analysis for $trackId: bpm=${stored.bpm} conf=${stored.beatConfidence}")
-            putResultIfAbsent(trackId, stored)
+        restoreInFlight.add(trackId)
+        sourceResolutionScope.launch {
+            try {
+                if (stopped) {
+                    restoreAttempted.remove(trackId)
+                    return@launch
+                }
+                val stored = store.load(trackId) ?: return@launch
+                if (stopped) {
+                    restoreAttempted.remove(trackId)
+                    return@launch
+                }
+                Log.d(TAG, "Restored analysis for $trackId: bpm=${stored.bpm} conf=${stored.beatConfidence}")
+                putResultIfAbsent(trackId, stored)
+            } finally {
+                restoreInFlight.remove(trackId)
+            }
         }
     }
 
@@ -358,6 +427,9 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // earlier session short-circuits the whole path rather than being
         // re-earned from audio the cache may since have evicted.
         restoreOnce(trackId)
+        // Wait for the ~2ms IO disk restore to finish before submitting a heavy decode/ONNX
+        // task onto the executor; the next 250ms tick sees either the restored result or a miss.
+        if (trackId in restoreInFlight) return
 
         // A track playing off the device is not a download in progress. Every
         // byte of it is already there, and none of those bytes are in the cache:
@@ -404,6 +476,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         val supersedable = when {
             recorded == null -> false
             trackId in provisional -> usableComplete
+            needsOnnxUpgrade(trackId, recorded) -> usableComplete
             else -> !recorded.isUsable && untried
         }
         if (recorded != null && !supersedable) {
@@ -452,32 +525,36 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
                         else -> Process.THREAD_PRIORITY_DEFAULT
                     },
                 )
-                // [restoreOnce] queues onto this same single-threaded executor,
-                // so a stored result for this track has landed by now if there
-                // was one — but the decision to get here was taken a tick
-                // earlier, when it had not. Without this check a track measured
-                // in an earlier session is restored and then immediately spends
-                // seven seconds recomputing the identical numbers. A provisional
+                // [request] waits for [restoreOnce] on IO before submitting here,
+                // and a stored result may also have landed between ticks. Without
+                // this check a track measured in an earlier session could spend
+                // seconds recomputing the identical numbers. A provisional
                 // result is exempt: superseding one is the whole point of it.
                 val landed = getResult(trackId)
-                if (landed != null && landed.isUsable && trackId !in provisional) return@execute
+                val upgrading = landed != null && landed.isUsable && trackId !in provisional &&
+                    needsOnnxUpgrade(trackId, landed)
+                if (landed != null && landed.isUsable && trackId !in provisional && !upgrading) return@execute
                 // The queue this task sat in is single-threaded, so a party
                 // started while the track ahead of it was being measured. Every
                 // task behind that one turns into this return, which drains the
                 // backlog without needing to reach into the executor's queue.
                 if (stopped) return@execute
                 if (usableComplete) {
-                    val outcome = analyze(trackId, analysisUri, durationSeconds)
+                    if (upgrading) upgradeAttempted.add(trackId)
+                    // Snapshot skip flags once for this pass so mid-pass setting changes cannot
+                    // mix skipped and unskipped regions or misclassify persistence.
+                    val passSkipBeat = skipBeatOnnx
+                    val passSkipVocal = skipVocalOnnx
+                    val outcome = analyze(trackId, analysisUri, durationSeconds, passSkipBeat, passSkipVocal)
                     val whole = outcome.analysis
-                    if (whole != null) {
+                    val keepExisting = landed != null && landed.isUsable && trackId !in provisional
+                    if (whole != null && (whole.isUsable || !keepExisting)) {
                         putResult(trackId, whole)
                         provisional.remove(trackId)
                         shortDecodes.remove(trackId)
-                        // Only the whole-track pass is persisted. A head result
-                        // is missing everything past its window — the outro, the
-                        // mix-out anchor, the energy curve — and storing one
-                        // would freeze a deliberately partial answer in place of
-                        // the complete one that supersedes it minutes later.
+                        // Persist even partial (ONNX-skipped) whole-track analyses so low-RAM /
+                        // Efficient / Fade devices never re-decode every track on restart;
+                        // [needsOnnxUpgrade] upgrades them in place whenever full models are allowed.
                         store.save(trackId, whole)
                         restoreAttempted.add(trackId)
                     } else if (outcome.decodedShort &&
@@ -485,10 +562,10 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
                     ) {
                         // Bounded, so a container that is genuinely truncated
                         // isn't re-decoded on every tick for the rest of the
-                        // session. Any provisional head result already published
-                        // stays: a partial analysis beats an empty one.
+                        // session. Any provisional head result or usable partial
+                        // result already published stays: a partial analysis beats an empty one.
                         Log.w(TAG, "Giving up on $trackId after $MAX_SHORT_DECODE_ATTEMPTS short decodes")
-                        if (trackId !in provisional) {
+                        if (trackId !in provisional && !keepExisting) {
                             putResult(trackId, TrackAnalysis(
                                 status = TrackAnalysis.STATUS_READY,
                                 trackId = trackId,
@@ -499,10 +576,15 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
                 } else {
                     // Marked before it is published, so a reader on the playback
                     // thread can never see a provisional result that is not
-                    // flagged as one.
+                    // flagged as one. Never overwrite a full restored result.
                     analyzeHead(trackId, analysisUri, durationSeconds, headRendition!!)?.let { head ->
-                        provisional.add(trackId)
-                        putResult(trackId, head)
+                        synchronized(resultsLock) {
+                            val current = results[trackId]
+                            if (current == null || !current.isUsable || trackId in provisional) {
+                                provisional.add(trackId)
+                                results[trackId] = head
+                            }
+                        }
                     }
                 }
             } catch (error: Throwable) {
@@ -515,8 +597,10 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
                 // A failed head pass records nothing: the whole-track pass reads
                 // a different, complete file and deserves its own attempt.
                 // [headWorthTrying] has already made sure the head is not tried
-                // twice, so this cannot spin.
-                if (usableComplete) {
+                // twice, so this cannot spin. Never overwrite an existing usable
+                // non-provisional result when an in-place upgrade fails.
+                val hasUsable = getResult(trackId)?.isUsable == true && trackId !in provisional
+                if (usableComplete && !hasUsable) {
                     // Recorded as ready-but-empty so a track that cannot be
                     // analysed is not retried on every tick for the rest of the
                     // session.
@@ -713,7 +797,15 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         }
 
         val window = BeatTracker.WINDOW_SECONDS
-        val head = region(::openSource, 0.0, window, features = null, deriveFeatures = true)
+        val head = region(
+            ::openSource,
+            0.0,
+            window,
+            features = null,
+            deriveFeatures = true,
+            skipBeat = skipBeatOnnx,
+            skipVocal = skipVocalOnnx,
+        )
             ?: run {
                 // An abandoned decode comes back the same way a broken one
                 // does, and only one of the two is worth a warning: see
@@ -1145,7 +1237,13 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
      * produces a confident-looking analysis that is wrong by minutes rather than
      * merely absent, and the only one that counts as a strike.
      */
-    private fun analyze(trackId: String, uri: Uri, durationSeconds: Double): WholeTrack {
+    private fun analyze(
+        trackId: String,
+        uri: Uri,
+        durationSeconds: Double,
+        skipBeat: Boolean = skipBeatOnnx,
+        skipVocal: Boolean = skipVocalOnnx,
+    ): WholeTrack {
         val copy = copyToRead(trackId, uri, durationSeconds) ?: return WholeTrack(null)
         // Recorded before the outcome is known, because what this gates is
         // whether a *written-off* track is worth reopening, and the answer is
@@ -1209,7 +1307,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             // standing in. A result assembled out of a half-finished analysis
             // is worse than none.
             if (stopped) return WholeTrack(null)
-            region(openSource, from, to, features)?.let(regions::add)
+            region(openSource, from, to, features, skipBeat = skipBeat, skipVocal = skipVocal)?.let(regions::add)
         }
         if (stopped) return WholeTrack(null)
 
@@ -1409,6 +1507,8 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         endSeconds: Double,
         features: TrackFeatures.Features?,
         deriveFeatures: Boolean = false,
+        skipBeat: Boolean = skipBeatOnnx,
+        skipVocal: Boolean = skipVocalOnnx,
     ): Region? {
         val decoded = openSource()?.use { AudioDecoder.decodeRegionStereo(it, startSeconds, endSeconds) { stopped } }
             ?: run {
@@ -1437,9 +1537,9 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // process was dying. Same reasoning [derived] already had, one level further out.
         val inputs = regionInputs(stereo, seconds, deriveFeatures)
 
-        val vocalValues = if (features != null) vocalValues(stereo) else null
+        val vocalValues = if (features != null && !skipVocal) vocalValues(stereo) else null
         return Region(
-            grid = inputs.forModel?.let { tracker.track(it, offsetSeconds = actualStart) },
+            grid = if (!skipBeat) inputs.forModel?.let { tracker.track(it, offsetSeconds = actualStart) } else null,
             vocalMask = if (features != null && vocalValues != null) vocalMask(vocalValues, features, actualStart) else null,
             seconds = seconds,
             features = inputs.derived,
@@ -1668,6 +1768,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         headSkipLogged.clear()
         provisional.clear()
         restoreAttempted.clear()
+        restoreInFlight.clear()
         shortDecodes.clear()
         badRenditions.clear()
         triedRenditions.clear()

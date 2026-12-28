@@ -65,6 +65,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.Stable
@@ -333,10 +334,20 @@ private const val BACKING_FADE_LEAD = 1.6f
  */
 private val SUB_LYRIC_FONT_SIZE = 20.sp
 private val SUB_LYRIC_LINE_HEIGHT = 25.sp
+private val SUB_LYRIC_MULTI_ROMAN_FONT_SIZE = 17.sp
+private val SUB_LYRIC_MULTI_ROMAN_LINE_HEIGHT = 22.sp
+private val SUB_LYRIC_MULTI_TRANS_FONT_SIZE = 18.sp
+private val SUB_LYRIC_MULTI_TRANS_LINE_HEIGHT = 23.sp
 private val SUB_BACKING_FONT_SIZE = 16.sp
 private val SUB_BACKING_LINE_HEIGHT = 21.sp
+private val SUB_BACKING_MULTI_FONT_SIZE = 14.sp
+private val SUB_BACKING_MULTI_LINE_HEIGHT = 19.sp
 private const val SUB_LYRIC_ALPHA = 0.85f
+private const val SUB_LYRIC_ROMAN_MULTI_ALPHA = 0.74f
+private const val SUB_LYRIC_TRANS_MULTI_ALPHA = 0.86f
 private val SUB_LYRIC_TUCK = 6.dp
+private val SUB_LYRIC_STACK_GAP = 4.dp
+private val SUB_BACKING_STACK_GAP = 2.dp
 private const val SUB_LYRIC_OPEN_MS = 460
 private const val SUB_LYRIC_CLOSE_MS = 260
 
@@ -546,7 +557,12 @@ internal sealed interface LyricsTranslationUiState {
     data object SameLanguage : LyricsTranslationUiState
 }
 
-internal enum class LyricsDisplayMode { Original, Romanized, Translated }
+@Immutable
+data class LyricsSubTrack(
+    val lines: List<LyricLine>,
+    val alpha: Float,
+    val isRomanization: Boolean,
+)
 
 private const val TRANSLATION_MOTION_MS = 540
 private const val PARTICLES_PER_VOICE = 18
@@ -1952,15 +1968,14 @@ internal fun PosterLyricSpotlight(
     playhead: LyricPlayhead,
     isPlaying: Boolean,
     onOpenLyrics: () -> Unit,
-    subLines: List<LyricLine>? = null,
-    subAlpha: Float = 0.56f,
+    subTracks: List<LyricsSubTrack> = emptyList(),
     titleTargetCoords: (() -> androidx.compose.ui.layout.LayoutCoordinates?)? = null,
     landscape: Boolean = false,
     clickable: Boolean = true,
 ) {
     val clock = rememberLyricClock(trackKey, playhead, isPlaying)
-    val entries = remember(lines, subLines, subAlpha) {
-        posterPrepareLines(lines, subLines, subAlpha)
+    val entries = remember(lines, subTracks) {
+        posterPrepareLines(lines, subTracks)
     }
     val timed = remember(entries) {
         entries.any { it.line.timeMs > 0L || it.line.isWordSynced || it.line.sungUntilMs != null }
@@ -2364,10 +2379,10 @@ internal fun rememberPlayerControlsOnScroll(
 internal fun LyricsPanel(
     lines: List<LyricLine>,
     /**
-     * Romanized or translated copies of [lines], index for index, drawn small
-     * under each original line. Null shows the originals alone.
+     * Romanized and/or translated copies of [lines], index for index, drawn
+     * small under each original line. Empty shows the originals alone.
      */
-    subLines: List<LyricLine>? = null,
+    subTracks: List<LyricsSubTrack> = emptyList(),
     trackKey: String,
     playhead: LyricPlayhead,
     /** Whether a lookup for this track is still in flight. */
@@ -2404,7 +2419,19 @@ internal fun LyricsPanel(
     val lyricAccent = LocalPlayerAccent.current
     val panelPlaying = isPlaying && active
     val clock = rememberLyricClock(trackKey, playhead, isPlaying, active)
-    val subReveal = rememberSubLyricsReveal(subLines, trackKey)
+    val romanSubTrack = subTracks.firstOrNull { it.isRomanization }
+    val nonRomanSubTrack = subTracks.firstOrNull { !it.isRomanization }
+    val romanSubReveal = rememberSubLyricsReveal(romanSubTrack, trackKey)
+    val nonRomanSubReveal = rememberSubLyricsReveal(nonRomanSubTrack, trackKey)
+    var romanFirst by remember(trackKey) { mutableStateOf(true) }
+    if (subTracks.size >= 2) {
+        romanFirst = subTracks[0].isRomanization
+    }
+    val orderedSubReveals = if (romanFirst) {
+        listOf(romanSubReveal, nonRomanSubReveal)
+    } else {
+        listOf(nonRomanSubReveal, romanSubReveal)
+    }
 
     val isSynced = remember(lines) { lines.any { it.timeMs > 0L } }
     // Only a song that actually names a second voice is laid out as one. A
@@ -2994,7 +3021,6 @@ internal fun LyricsPanel(
                 // Lead and answering vocal are one row: they are one line of
                 // the song, they scale and dim together, and tapping either
                 // seeks to the same place.
-                val sub = subReveal.lines?.getOrNull(index)
                 val subStyle = style.copy(
                     fontSize = SUB_LYRIC_FONT_SIZE,
                     lineHeight = SUB_LYRIC_LINE_HEIGHT,
@@ -3068,36 +3094,78 @@ internal fun LyricsPanel(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     // A line the service handed back unchanged ("falling
-                    // down" in a Korean song) gets no second copy of itself.
-                    sub?.takeIf { it.text.differsFrom(line.text) }?.let { subLine ->
-                        PanelVoice(
-                            line = subLine,
-                            clock = clock,
-                            style = voiceStyle(subStyle, subLine.text, alignEnd, laneLocked = true),
-                            isActive = isActive,
-                            sung = sung,
-                            synced = isSynced,
-                            browsing = browsing,
-                            glowAlpha = 0f,
-                            room = 0.dp,
-                            alignEnd = alignEnd,
-                            laneLocked = true,
-                            rise = false,
-                            // Only the rows actually in front of the reader get the
-                            // particle pass. Sixty rows' worth of glyph boxes is a
-                            // layout walk per frame for text nobody is looking at.
-                            translationProgress = translationProgress.takeIf {
-                                if (isSynced) abs(index - focusLine) <= 1 else index < 4
-                            },
+                    // down" in a Korean song) gets no second copy of itself;
+                    // a second sub-line identical to the first is also dropped.
+                    val leadSubs = buildList<Triple<SubLyricsReveal, LyricsSubTrack, LyricLine>> {
+                        orderedSubReveals.forEach { reveal ->
+                            val track = reveal.track ?: return@forEach
+                            val subLine = track.lines.getOrNull(index) ?: return@forEach
+                            if (!subLine.text.differsFrom(line.text)) return@forEach
+                            if (any { !subLine.text.differsFrom(it.third.text) }) return@forEach
+                            add(Triple(reveal, track, subLine))
+                        }
+                    }
+                    if (leadSubs.isNotEmpty()) {
+                        val multiSub = leadSubs.size > 1
+                        // Tucked up into the lead's glow inset once as a single
+                        // container so two stacked sub-lines keep a clean
+                        // positive gap and can never overlap.
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .revealBelow(subReveal.progress)
-                                // Tucked up into the lead's glow inset so the
-                                // pair reads as one line in two scripts.
                                 .padding(start = GLOW_ROOM, end = GLOW_ROOM, bottom = GLOW_ROOM)
-                                .offset(y = -SUB_LYRIC_TUCK)
-                                .graphicsLayer { alpha = SUB_LYRIC_ALPHA },
-                        )
+                                .offset(y = -SUB_LYRIC_TUCK),
+                            verticalArrangement = Arrangement.spacedBy(SUB_LYRIC_STACK_GAP),
+                        ) {
+                            leadSubs.forEach { (reveal, track, subLine) ->
+                                val itemStyle = if (multiSub) {
+                                    if (track.isRomanization) {
+                                        subStyle.copy(
+                                            fontSize = SUB_LYRIC_MULTI_ROMAN_FONT_SIZE,
+                                            lineHeight = SUB_LYRIC_MULTI_ROMAN_LINE_HEIGHT,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    } else {
+                                        subStyle.copy(
+                                            fontSize = SUB_LYRIC_MULTI_TRANS_FONT_SIZE,
+                                            lineHeight = SUB_LYRIC_MULTI_TRANS_LINE_HEIGHT,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                } else {
+                                    subStyle
+                                }
+                                val itemAlpha = if (multiSub) {
+                                    if (track.isRomanization) SUB_LYRIC_ROMAN_MULTI_ALPHA else SUB_LYRIC_TRANS_MULTI_ALPHA
+                                } else {
+                                    SUB_LYRIC_ALPHA
+                                }
+                                PanelVoice(
+                                    line = subLine,
+                                    clock = clock,
+                                    style = voiceStyle(itemStyle, subLine.text, alignEnd, laneLocked = true),
+                                    isActive = isActive,
+                                    sung = sung,
+                                    synced = isSynced,
+                                    browsing = browsing,
+                                    glowAlpha = 0f,
+                                    room = 0.dp,
+                                    alignEnd = alignEnd,
+                                    laneLocked = true,
+                                    rise = false,
+                                    // Only the rows actually in front of the reader get the
+                                    // particle pass. Sixty rows' worth of glyph boxes is a
+                                    // layout walk per frame for text nobody is looking at.
+                                    translationProgress = translationProgress.takeIf {
+                                        if (isSynced) abs(index - focusLine) <= 1 else index < 4
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .revealBelow(reveal.progress)
+                                        .graphicsLayer { alpha = itemAlpha },
+                                )
+                            }
+                        }
                     }
                     line.background?.let { backing ->
                         Column(
@@ -3133,33 +3201,67 @@ internal fun LyricsPanel(
                                     .padding(start = GLOW_ROOM, end = GLOW_ROOM, bottom = GLOW_ROOM)
                                     .graphicsLayer { alpha = BACKING_ALPHA },
                             )
-                            sub?.background
-                                ?.takeIf { it.text.differsFrom(backing.text) }
-                                ?.let { subBacking ->
-                                    PanelVoice(
-                                        line = subBacking.withoutBracketPunctuation(),
-                                        clock = clock,
-                                        style = voiceStyle(subStyle.copy(
-                                            fontSize = SUB_BACKING_FONT_SIZE,
-                                            lineHeight = SUB_BACKING_LINE_HEIGHT,
-                                        ), subBacking.text, alignEnd, duet),
-                                        isActive = isActive,
-                                        sung = sung,
-                                        synced = isSynced,
-                                        browsing = browsing,
-                                        glowAlpha = 0f,
-                                        room = 0.dp,
-                                        alignEnd = alignEnd,
-                                        laneLocked = duet,
-                                        rise = false,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .revealBelow(subReveal.progress)
-                                            .padding(start = GLOW_ROOM, end = GLOW_ROOM, bottom = GLOW_ROOM)
-                                            .offset(y = -SUB_LYRIC_TUCK)
-                                            .graphicsLayer { alpha = BACKING_ALPHA * SUB_LYRIC_ALPHA },
-                                    )
+                            val backingSubs = buildList<Triple<SubLyricsReveal, LyricsSubTrack, LyricLine>> {
+                                orderedSubReveals.forEach { reveal ->
+                                    val track = reveal.track ?: return@forEach
+                                    val subBacking = track.lines.getOrNull(index)?.background ?: return@forEach
+                                    if (!subBacking.text.differsFrom(backing.text)) return@forEach
+                                    if (any { !subBacking.text.differsFrom(it.third.text) }) return@forEach
+                                    add(Triple(reveal, track, subBacking))
                                 }
+                            }
+                            if (backingSubs.isNotEmpty()) {
+                                val multiBacking = backingSubs.size > 1
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = GLOW_ROOM, end = GLOW_ROOM, bottom = GLOW_ROOM)
+                                        .offset(y = -SUB_LYRIC_TUCK),
+                                    verticalArrangement = Arrangement.spacedBy(SUB_BACKING_STACK_GAP),
+                                ) {
+                                    backingSubs.forEach { (reveal, track, subBacking) ->
+                                        val backingSubStyle = if (multiBacking) {
+                                            subStyle.copy(
+                                                fontSize = SUB_BACKING_MULTI_FONT_SIZE,
+                                                lineHeight = SUB_BACKING_MULTI_LINE_HEIGHT,
+                                                fontWeight = if (track.isRomanization) FontWeight.SemiBold else FontWeight.Bold,
+                                            )
+                                        } else {
+                                            subStyle.copy(
+                                                fontSize = SUB_BACKING_FONT_SIZE,
+                                                lineHeight = SUB_BACKING_LINE_HEIGHT,
+                                            )
+                                        }
+                                        val backingSubAlpha = if (multiBacking) {
+                                            BACKING_ALPHA * if (track.isRomanization) {
+                                                SUB_LYRIC_ROMAN_MULTI_ALPHA
+                                            } else {
+                                                SUB_LYRIC_TRANS_MULTI_ALPHA
+                                            }
+                                        } else {
+                                            BACKING_ALPHA * SUB_LYRIC_ALPHA
+                                        }
+                                        PanelVoice(
+                                            line = subBacking.withoutBracketPunctuation(),
+                                            clock = clock,
+                                            style = voiceStyle(backingSubStyle, subBacking.text, alignEnd, duet),
+                                            isActive = isActive,
+                                            sung = sung,
+                                            synced = isSynced,
+                                            browsing = browsing,
+                                            glowAlpha = 0f,
+                                            room = 0.dp,
+                                            alignEnd = alignEnd,
+                                            laneLocked = duet,
+                                            rise = false,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .revealBelow(reveal.progress)
+                                                .graphicsLayer { alpha = backingSubAlpha },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -3313,28 +3415,28 @@ private fun PanelVoice(
  */
 private class SubLyricsReveal(
     val progress: State<Float>,
-    lines: State<List<LyricLine>?>,
+    track: State<LyricsSubTrack?>,
 ) {
     /** Held through the collapse, so the words fold away rather than vanish. */
-    val lines: List<LyricLine>? by lines
+    val track: LyricsSubTrack? by track
 }
 
 @Composable
-private fun rememberSubLyricsReveal(target: List<LyricLine>?, trackKey: String): SubLyricsReveal {
+private fun rememberSubLyricsReveal(target: LyricsSubTrack?, trackKey: String): SubLyricsReveal {
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     // Keyed to the track: a new song arrives with nothing under it, and must
     // not fold the last song's translation away over its own opening lines.
     val shown = remember(trackKey) { mutableStateOf(target) }
     val progress = remember(trackKey) { Animatable(if (target != null) 1f else 0f) }
-    LaunchedEffect(target, trackKey, reduceAnimation) {
+    LaunchedEffect(target?.lines, trackKey, reduceAnimation) {
         if (reduceAnimation) {
             shown.value = target
             progress.snapTo(if (target != null) 1f else 0f)
             return@LaunchedEffect
         }
-        // Switching straight from romanized to translated closes the one
-        // before opening the other, so two scripts never share the gap.
-        if (shown.value != null && shown.value !== target && progress.value > 0f) {
+        // Switching one script out for another in the same slot closes the old
+        // copy before opening the replacement.
+        if (shown.value != null && shown.value?.lines !== target?.lines && progress.value > 0f) {
             progress.animateTo(0f, tween(SUB_LYRIC_CLOSE_MS, easing = FastOutSlowInEasing))
         }
         if (target != null) {
@@ -3420,6 +3522,94 @@ private fun String.stripParens(): String = replace("(", "").replace(")", "").tri
 /** The strip's fixed line box — about what Latin type at 16sp makes of itself. */
 private val STRIP_LINE_HEIGHT = 20.sp
 
+private const val STRIP_SPLIT_FALLBACK_DURATION_MS = 4_000L
+
+/**
+ * Splits an overflowing single-line strip lyric into sequential [LyricLine] chunks
+ * using the visual line-wrap [ranges] computed by [TextMeasurer], so each part
+ * flips smoothly like a new lyric line on beat without truncating or changing height.
+ */
+internal fun splitLyricLineByCharRanges(
+    line: LyricLine,
+    lineEndMs: Long?,
+    ranges: List<IntRange>,
+): List<LyricLine> {
+    if (line.isGap || ranges.size <= 1) return listOf(line)
+    val len = line.text.length
+    data class Slice(val range: IntRange, val text: String)
+    val slices = ranges.mapNotNull { raw ->
+        val start = raw.first.coerceIn(0, len)
+        val endExclusive = (raw.last + 1).coerceIn(start, len)
+        val trimmed = line.text.substring(start, endExclusive).trim()
+        if (trimmed.isEmpty()) null else Slice(start until endExclusive, trimmed)
+    }
+    if (slices.size <= 1) return listOf(line)
+
+    val resolvedEndMs = (line.words.lastOrNull()?.endMs ?: line.sungUntilMs ?: lineEndMs)
+        ?.takeIf { it > line.timeMs }
+        ?: (line.timeMs + STRIP_SPLIT_FALLBACK_DURATION_MS)
+    val totalDurationMs = (resolvedEndMs - line.timeMs).coerceAtLeast(1L)
+    val weights = slices.map { s -> s.text.count { !it.isWhitespace() }.coerceAtLeast(1) }
+    val totalWeight = weights.sum().coerceAtLeast(1)
+
+    val rawSpans = if (line.isWordSynced && line.timingSource == null) line.wordSpans else emptyList()
+    // If any word straddles a visual wrap boundary (e.g. a spaceless CJK word or
+    // single word wider than the strip), fall back to proportional line-synced
+    // timing so no chunk holds a word longer than its own text.
+    val useWordTiming = rawSpans.isNotEmpty() && rawSpans.all { span ->
+        slices.any { s -> span.first >= s.range.first && span.last <= s.range.last }
+    }
+    val spans = if (useWordTiming) rawSpans else emptyList()
+
+    val result = ArrayList<LyricLine>(slices.size)
+    var weightBefore = 0
+    var prevTimeMs = Long.MIN_VALUE
+    for (i in slices.indices) {
+        val slice = slices[i]
+        val proportionalStart = if (i == 0) {
+            line.timeMs
+        } else {
+            line.timeMs + (totalDurationMs * weightBefore / totalWeight)
+        }
+        val proportionalEnd = if (i == slices.lastIndex) {
+            resolvedEndMs
+        } else {
+            line.timeMs + (totalDurationMs * (weightBefore + weights[i]) / totalWeight)
+        }
+        weightBefore += weights[i]
+
+        val chunkWords = if (useWordTiming) {
+            line.words.filterIndexed { wordIdx, _ ->
+                val wordStart = spans[wordIdx].first
+                wordStart in slice.range
+            }
+        } else {
+            emptyList()
+        }
+        val rawStart = when {
+            i == 0 -> line.timeMs
+            chunkWords.isNotEmpty() -> chunkWords.first().startMs
+            else -> proportionalStart
+        }
+        val chunkTimeMs = if (i == 0) rawStart else maxOf(rawStart, prevTimeMs + 1L)
+        prevTimeMs = chunkTimeMs
+
+        val chunkSungUntil = when {
+            chunkWords.isNotEmpty() -> chunkWords.last().endMs
+            line.sungUntilMs != null -> maxOf(proportionalEnd, chunkTimeMs + 1L)
+            else -> null
+        }
+        result += LyricLine(
+            timeMs = chunkTimeMs,
+            text = slice.text,
+            words = chunkWords,
+            sungUntilMs = chunkSungUntil,
+            alignment = line.alignment,
+        )
+    }
+    return result
+}
+
 /** The single lyric line above the player controls. */
 @Composable
 private fun CurrentLyricLine(
@@ -3480,78 +3670,116 @@ private fun CurrentLyricLine(
         return
     }
 
-    val hasWordTiming = remember(lines) { lines.any { it.isWordSynced || it.sungUntilMs != null } }
-    val isGapNow by remember(lines, playhead) {
-        derivedStateOf {
-            val idx = lines.indexOfLast { it.timeMs <= playhead.positionMs }
-            val line = lines.getOrNull(idx)
-            line == null || line.isGap
-        }
-    }
-    val clockActive = hasWordTiming || isGapNow
-    val clock = rememberLyricClock(trackKey, playhead, isPlaying, active = clockActive)
-
-    val index by remember(lines, clock, playhead, clockActive) {
-        derivedStateOf {
-            val nowMs = if (clockActive) clock.longValue else playhead.positionMs
-            lines.indexOfLast { it.timeMs <= nowMs }
-        }
-    }
-    val current = lines.getOrNull(index)
-    // Before the first line, and through instrumental breaks, show the progressive 3-dot cue.
-    val instrumental = current == null || current.isGap
-    val gapStartMs = current?.timeMs ?: 0L
-    val gapUntilMs = remember(lines, index, instrumental, gapStartMs) {
-        if (!instrumental) {
-            gapStartMs + 1L
-        } else {
-            val searchFrom = (index + 1).coerceAtLeast(0)
-            var nextSung: Long? = null
-            for (i in searchFrom until lines.size) {
-                if (!lines[i].isGap) {
-                    nextSung = lines[i].timeMs
-                    break
-                }
-            }
-            nextSung ?: lines.getOrNull(searchFrom)?.timeMs ?: (gapStartMs + 4_000L)
-        }
-    }
-    val currentGapStart by rememberUpdatedState(gapStartMs)
-    val currentGapUntil by rememberUpdatedState(gapUntilMs)
-    val currentInstrumental by rememberUpdatedState(instrumental)
-    val instrumentalLabel = stringResource(Res.string.instrumental)
-    val text = if (instrumental) "" else current.text
-
-    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val lyricsBlur by PlayerSettings.lyricsBlur.collectAsStateWithLifecycle()
-    val stripSpec = lyricsStyleVisualSpec(
-        style = lyricsStyle,
-        subtle = true,
-        effects = !reduceAnimation,
-        blur = !lessBlur && renderEffectBlurSupported,
-        legacyBlurGlow = lyricsBlur,
-    )
-    val glow by animateFloatAsState(
-        targetValue = stripSpec.heldGlowAlpha,
-        animationSpec = tween(durationMillis = 420),
-        label = "stripLyricGlow",
-    )
-    val continuousGlow by animateFloatAsState(
-        targetValue = stripSpec.continuousGlowAlpha,
-        animationSpec = tween(durationMillis = 360),
-        label = "stripLyricContinuousGlow",
-    )
-
-    val ambientRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val stripRtl = if (instrumental) ambientRtl else isRtl(text)
-    val stripHeight = with(LocalDensity.current) { STRIP_LINE_HEIGHT.toDp() }
-    val accent = LocalPlayerAccent.current
-
-    CompositionLocalProvider(LocalLayoutDirection provides if (stripRtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-    Box(
+    BoxWithConstraints(
         modifier = modifier,
         contentAlignment = Alignment.CenterStart,
     ) {
+        val density = LocalDensity.current
+        val textMeasurer = rememberTextMeasurer()
+        val chevronReservePx = with(density) { (6.dp + 14.dp).roundToPx() }
+        val availableTextWidthPx = (constraints.maxWidth - chevronReservePx).coerceAtLeast(1)
+        val stripLines = remember(lines, availableTextWidthPx, stripStyle, textMeasurer) {
+            if (availableTextWidthPx <= 1) {
+                lines
+            } else {
+                buildList(lines.size) {
+                    for (i in lines.indices) {
+                        val line = lines[i]
+                        if (line.isGap) {
+                            add(line)
+                            continue
+                        }
+                        val styleForLine = voiceStyle(stripStyle, line.text, alignEnd = false, laneLocked = false)
+                        val measured = textMeasurer.measure(
+                            text = line.text,
+                            style = styleForLine,
+                            constraints = Constraints(maxWidth = availableTextWidthPx),
+                        )
+                        if (measured.lineCount <= 1) {
+                            add(line)
+                        } else {
+                            val ranges = (0 until measured.lineCount).map { lineIdx ->
+                                measured.getLineStart(lineIdx) until measured.getLineEnd(lineIdx, visibleEnd = true)
+                            }
+                            addAll(splitLyricLineByCharRanges(line, lines.getOrNull(i + 1)?.timeMs, ranges))
+                        }
+                    }
+                }
+            }
+        }
+        val hasSplitLines = stripLines.size > lines.size
+        val hasWordTiming = remember(stripLines) { stripLines.any { it.isWordSynced || it.sungUntilMs != null } }
+        val isGapNow by remember(stripLines, playhead) {
+            derivedStateOf {
+                val idx = stripLines.indexOfLast { it.timeMs <= playhead.positionMs }
+                val line = stripLines.getOrNull(idx)
+                line == null || line.isGap
+            }
+        }
+        val clockActive = hasWordTiming || isGapNow || hasSplitLines
+        val clock = rememberLyricClock(trackKey, playhead, isPlaying, active = clockActive)
+
+        val index by remember(stripLines, clock, playhead, clockActive) {
+            derivedStateOf {
+                val nowMs = if (clockActive) clock.longValue else playhead.positionMs
+                stripLines.indexOfLast { it.timeMs <= nowMs }
+            }
+        }
+        val current = stripLines.getOrNull(index)
+        // Before the first line, and through instrumental breaks, show the progressive 3-dot cue.
+        val instrumental = current == null || current.isGap
+        val gapStartMs = current?.timeMs ?: 0L
+        val gapUntilMs = remember(stripLines, index, instrumental, gapStartMs) {
+            if (!instrumental) {
+                gapStartMs + 1L
+            } else {
+                val searchFrom = (index + 1).coerceAtLeast(0)
+                var nextSung: Long? = null
+                for (i in searchFrom until stripLines.size) {
+                    if (!stripLines[i].isGap) {
+                        nextSung = stripLines[i].timeMs
+                        break
+                    }
+                }
+                nextSung ?: stripLines.getOrNull(searchFrom)?.timeMs ?: (gapStartMs + 4_000L)
+            }
+        }
+        val currentGapStart by rememberUpdatedState(gapStartMs)
+        val currentGapUntil by rememberUpdatedState(gapUntilMs)
+        val currentInstrumental by rememberUpdatedState(instrumental)
+        val instrumentalLabel = stringResource(Res.string.instrumental)
+        val text = if (instrumental) "" else current.text
+
+        val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+        val lyricsBlur by PlayerSettings.lyricsBlur.collectAsStateWithLifecycle()
+        val stripSpec = lyricsStyleVisualSpec(
+            style = lyricsStyle,
+            subtle = true,
+            effects = !reduceAnimation,
+            blur = !lessBlur && renderEffectBlurSupported,
+            legacyBlurGlow = lyricsBlur,
+        )
+        val glow by animateFloatAsState(
+            targetValue = stripSpec.heldGlowAlpha,
+            animationSpec = tween(durationMillis = 420),
+            label = "stripLyricGlow",
+        )
+        val continuousGlow by animateFloatAsState(
+            targetValue = stripSpec.continuousGlowAlpha,
+            animationSpec = tween(durationMillis = 360),
+            label = "stripLyricContinuousGlow",
+        )
+
+        val ambientRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val stripRtl = if (instrumental) ambientRtl else isRtl(text)
+        val stripHeight = with(density) { STRIP_LINE_HEIGHT.toDp() }
+        val accent = LocalPlayerAccent.current
+
+        CompositionLocalProvider(LocalLayoutDirection provides if (stripRtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.CenterStart,
+        ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start,
@@ -3671,6 +3899,7 @@ private fun CurrentLyricLine(
     }
     }
     }
+    }
 }
 
 /**
@@ -3694,6 +3923,11 @@ private fun LyricsUnavailableLine(trackKey: Any, modifier: Modifier = Modifier) 
         text = stringResource(Res.string.lyrics_not_available),
         style = MaterialTheme.typography.titleMedium.copy(
             shadow = Shadow(Color.Black.copy(alpha = 0.40f), Offset(0f, 1f), 5f),
+            lineHeight = STRIP_LINE_HEIGHT,
+            lineHeightStyle = LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.None,
+            ),
         ),
         color = LocalPlayerAccent.current,
         maxLines = 1,
@@ -3776,17 +4010,61 @@ private fun LyricsLoadingLine(modifier: Modifier = Modifier) {
     }
 }
 
+internal data class ResolvedLyricsLines(
+    val primary: List<LyricLine>,
+    val subTracks: List<LyricsSubTrack>,
+)
+
 /**
  * Everything the player shows about a lyric translation or romanization, and
  * the two toggles that ask for one — see [rememberLyricsTranslation].
  */
 internal fun resolveLyricsLines(
     original: List<LyricLine>,
-    activeSecondary: List<LyricLine>?,
+    romanized: List<LyricLine>?,
+    translated: List<LyricLine>?,
     swap: Boolean,
-): Pair<List<LyricLine>, List<LyricLine>?> {
-    if (activeSecondary == null) return original to null
-    return if (swap) activeSecondary to original else original to activeSecondary
+): ResolvedLyricsLines = when {
+    romanized != null && translated != null -> if (swap) {
+        ResolvedLyricsLines(
+            primary = translated,
+            subTracks = listOf(
+                LyricsSubTrack(original, alpha = 0.74f, isRomanization = false),
+                LyricsSubTrack(romanized, alpha = 0.62f, isRomanization = true),
+            ),
+        )
+    } else {
+        ResolvedLyricsLines(
+            primary = original,
+            subTracks = listOf(
+                LyricsSubTrack(romanized, alpha = 0.74f, isRomanization = true),
+                LyricsSubTrack(translated, alpha = 0.56f, isRomanization = false),
+            ),
+        )
+    }
+    translated != null -> if (swap) {
+        ResolvedLyricsLines(
+            primary = translated,
+            subTracks = listOf(LyricsSubTrack(original, alpha = 0.56f, isRomanization = false)),
+        )
+    } else {
+        ResolvedLyricsLines(
+            primary = original,
+            subTracks = listOf(LyricsSubTrack(translated, alpha = 0.56f, isRomanization = false)),
+        )
+    }
+    romanized != null -> if (swap) {
+        ResolvedLyricsLines(
+            primary = romanized,
+            subTracks = listOf(LyricsSubTrack(original, alpha = 0.74f, isRomanization = false)),
+        )
+    } else {
+        ResolvedLyricsLines(
+            primary = original,
+            subTracks = listOf(LyricsSubTrack(romanized, alpha = 0.74f, isRomanization = true)),
+        )
+    }
+    else -> ResolvedLyricsLines(primary = original, subTracks = emptyList())
 }
 
 internal class LyricsTranslationUi(
@@ -3794,8 +4072,8 @@ internal class LyricsTranslationUi(
     val primaryLines: List<LyricLine>,
     /** The lines the one-line strip reads: the originals, or their translation/romanization. */
     val displayedLyrics: List<LyricLine>,
-    /** Drawn small under each primary line in the panel; null for none. */
-    val subLines: List<LyricLine>?,
+    /** Drawn small under each primary line in the panel (0, 1, or 2 tracks). */
+    val subTracks: List<LyricsSubTrack>,
     val translationState: LyricsTranslationUiState,
     val romanizationState: LyricsTranslationUiState,
     val showingTranslation: Boolean,
@@ -3858,11 +4136,18 @@ internal fun rememberLyricsTranslation(
     var romanizationState by remember(trackId, translationLanguage, lyrics) {
         mutableStateOf<LyricsTranslationUiState>(LyricsTranslationUiState.Idle)
     }
-    var lyricsDisplayMode by remember(trackId, translationLanguage, lyrics) {
-        mutableStateOf(LyricsDisplayMode.Original)
+    var showingTranslation by remember(trackId, translationLanguage, lyrics) {
+        mutableStateOf(false)
     }
-    val showingTranslation = lyricsDisplayMode == LyricsDisplayMode.Translated
-    val showingRomanization = lyricsDisplayMode == LyricsDisplayMode.Romanized
+    var showingRomanization by remember(trackId, translationLanguage, lyrics) {
+        mutableStateOf(false)
+    }
+    var autoTranslateAttempted by remember(trackId, translationLanguage, lyrics) {
+        mutableStateOf(false)
+    }
+    var autoRomanizeAttempted by remember(trackId, translationLanguage, lyrics) {
+        mutableStateOf(false)
+    }
     var translationTransition by remember(trackId) { mutableIntStateOf(0) }
     var translationJob by remember(trackId, translationLanguage, lyrics) {
         mutableStateOf<Job?>(null)
@@ -3877,87 +4162,93 @@ internal fun rememberLyricsTranslation(
         }
     }
     val originalLines = lyrics.orEmpty()
-    val activeSecondary = when (lyricsDisplayMode) {
-        LyricsDisplayMode.Translated -> (translationState as? LyricsTranslationUiState.Ready)?.lines
-        LyricsDisplayMode.Romanized -> (romanizationState as? LyricsTranslationUiState.Ready)?.lines
-        LyricsDisplayMode.Original -> null
+    val activeTranslated = if (showingTranslation) {
+        (translationState as? LyricsTranslationUiState.Ready)?.lines
+    } else {
+        null
     }
-    val displayedLyrics = activeSecondary ?: originalLines
-    val (primaryLines, lyricsSubLines) = resolveLyricsLines(originalLines, activeSecondary, swapTranslated)
+    val activeRomanized = if (showingRomanization) {
+        (romanizationState as? LyricsTranslationUiState.Ready)?.lines
+    } else {
+        null
+    }
+    val displayedLyrics = activeTranslated ?: activeRomanized ?: originalLines
+    val resolvedLines = resolveLyricsLines(originalLines, activeRomanized, activeTranslated, swapTranslated)
     val translationScope = rememberCoroutineScope()
     LaunchedEffect(trackId, translationLanguage, lyrics, autoTranslate, autoRomanize) {
-        if (!autoTranslate && !autoRomanize) return@LaunchedEffect
         val source = lyrics.orEmpty()
         if (source.isEmpty()) return@LaunchedEffect
-        if (lyricsDisplayMode != LyricsDisplayMode.Original) return@LaunchedEffect
 
-        if (autoTranslate && translationState is LyricsTranslationUiState.Idle) {
+        if (autoTranslate && !autoTranslateAttempted && translationState is LyricsTranslationUiState.Idle) {
+            autoTranslateAttempted = true
             translationJob?.cancel()
             translationState = LyricsTranslationUiState.Loading
-            var translated = false
-            try {
-                val result = PlayerPlatform.host.translateLyrics(
-                    trackId = trackId,
-                    lines = source,
-                    targetLanguageTag = translationLanguage,
-                )
-                when (result) {
-                    is LyricsTranslationResult.Translated -> {
-                        translationState = LyricsTranslationUiState.Ready(result.lines)
-                        if (lyricsDisplayMode == LyricsDisplayMode.Original) {
-                            lyricsDisplayMode = LyricsDisplayMode.Translated
+            translationJob = translationScope.launch {
+                try {
+                    when (
+                        val result = PlayerPlatform.host.translateLyrics(
+                            trackId = trackId,
+                            lines = source,
+                            targetLanguageTag = translationLanguage,
+                        )
+                    ) {
+                        is LyricsTranslationResult.Translated -> {
+                            translationState = LyricsTranslationUiState.Ready(result.lines)
+                            showingTranslation = true
                             translationTransition++
                         }
-                        translated = true
+                        is LyricsTranslationResult.SameLanguage -> {
+                            translationState = LyricsTranslationUiState.SameLanguage
+                        }
+                        LyricsTranslationResult.Unavailable -> {
+                            translationState = LyricsTranslationUiState.Idle
+                        }
                     }
-                    is LyricsTranslationResult.SameLanguage -> {
-                        translationState = LyricsTranslationUiState.SameLanguage
-                    }
-                    LyricsTranslationResult.Unavailable -> {
+                } finally {
+                    if (translationState is LyricsTranslationUiState.Loading) {
                         translationState = LyricsTranslationUiState.Idle
                     }
                 }
-            } finally {
-                if (translationState is LyricsTranslationUiState.Loading) {
-                    translationState = LyricsTranslationUiState.Idle
-                }
             }
-            if (translated) return@LaunchedEffect
         }
 
-        if (!autoRomanize) return@LaunchedEffect
-        if (romanizationState !is LyricsTranslationUiState.Idle) return@LaunchedEffect
-        if (lyricsDisplayMode != LyricsDisplayMode.Original) return@LaunchedEffect
-        if (translationState is LyricsTranslationUiState.Loading) return@LaunchedEffect
-        romanizationJob?.cancel()
-        romanizationJob = translationScope.launch {
-            when (
-                val result = PlayerPlatform.host.romanizeLyrics(
-                    trackId = trackId,
-                    lines = source,
-                    targetLanguageTag = translationLanguage,
-                )
-            ) {
-                is LyricsRomanizationResult.Romanized -> {
-                    romanizationState = LyricsTranslationUiState.Ready(result.lines)
-                    if (lyricsDisplayMode == LyricsDisplayMode.Original) {
-                        lyricsDisplayMode = LyricsDisplayMode.Romanized
-                        translationTransition++
+        if (autoRomanize && !autoRomanizeAttempted && romanizationState is LyricsTranslationUiState.Idle) {
+            autoRomanizeAttempted = true
+            romanizationJob?.cancel()
+            romanizationState = LyricsTranslationUiState.Loading
+            romanizationJob = translationScope.launch {
+                try {
+                    when (
+                        val result = PlayerPlatform.host.romanizeLyrics(
+                            trackId = trackId,
+                            lines = source,
+                            targetLanguageTag = translationLanguage,
+                        )
+                    ) {
+                        is LyricsRomanizationResult.Romanized -> {
+                            romanizationState = LyricsTranslationUiState.Ready(result.lines)
+                            showingRomanization = true
+                            translationTransition++
+                        }
+                        LyricsRomanizationResult.AlreadyRomanized -> {
+                            romanizationState = LyricsTranslationUiState.SameLanguage
+                        }
+                        LyricsRomanizationResult.Unavailable -> {
+                            romanizationState = LyricsTranslationUiState.Idle
+                        }
+                    }
+                } finally {
+                    if (romanizationState is LyricsTranslationUiState.Loading) {
+                        romanizationState = LyricsTranslationUiState.Idle
                     }
                 }
-                LyricsRomanizationResult.AlreadyRomanized,
-                LyricsRomanizationResult.Unavailable -> Unit
             }
         }
     }
     val toggleTranslation: () -> Unit = toggleTranslation@{
-        when (val state = translationState) {
+        when (translationState) {
             is LyricsTranslationUiState.Ready -> {
-                lyricsDisplayMode = if (showingTranslation) {
-                    LyricsDisplayMode.Original
-                } else {
-                    LyricsDisplayMode.Translated
-                }
+                showingTranslation = !showingTranslation
                 translationTransition++
                 haptics.play(Haptic.Select)
             }
@@ -3970,33 +4261,36 @@ internal fun rememberLyricsTranslation(
                 val source = lyrics.orEmpty()
                 if (source.isEmpty()) return@toggleTranslation
                 haptics.play(Haptic.Tap)
+                autoTranslateAttempted = true
                 translationState = LyricsTranslationUiState.Loading
-                romanizationJob?.cancel()
-                if (romanizationState is LyricsTranslationUiState.Loading) {
-                    romanizationState = LyricsTranslationUiState.Idle
-                }
                 translationJob?.cancel()
                 translationJob = translationScope.launch {
-                    when (
-                        val result = PlayerPlatform.host.translateLyrics(
-                            trackId = trackId,
-                            lines = source,
-                            targetLanguageTag = translationLanguage,
-                        )
-                    ) {
-                        is LyricsTranslationResult.Translated -> {
-                            translationState = LyricsTranslationUiState.Ready(result.lines)
-                            lyricsDisplayMode = LyricsDisplayMode.Translated
-                            translationTransition++
-                            haptics.play(Haptic.ToggleOn)
+                    try {
+                        when (
+                            val result = PlayerPlatform.host.translateLyrics(
+                                trackId = trackId,
+                                lines = source,
+                                targetLanguageTag = translationLanguage,
+                            )
+                        ) {
+                            is LyricsTranslationResult.Translated -> {
+                                translationState = LyricsTranslationUiState.Ready(result.lines)
+                                showingTranslation = true
+                                translationTransition++
+                                haptics.play(Haptic.ToggleOn)
+                            }
+                            is LyricsTranslationResult.SameLanguage -> {
+                                translationState = LyricsTranslationUiState.SameLanguage
+                                PlayerPlatform.host.showMessage(alreadyInLanguageMessage)
+                            }
+                            LyricsTranslationResult.Unavailable -> {
+                                translationState = LyricsTranslationUiState.Idle
+                                PlayerPlatform.host.showMessage(translationUnavailableMessage)
+                            }
                         }
-                        is LyricsTranslationResult.SameLanguage -> {
-                            translationState = LyricsTranslationUiState.SameLanguage
-                            PlayerPlatform.host.showMessage(alreadyInLanguageMessage)
-                        }
-                        LyricsTranslationResult.Unavailable -> {
+                    } finally {
+                        if (translationState is LyricsTranslationUiState.Loading) {
                             translationState = LyricsTranslationUiState.Idle
-                            PlayerPlatform.host.showMessage(translationUnavailableMessage)
                         }
                     }
                 }
@@ -4004,13 +4298,9 @@ internal fun rememberLyricsTranslation(
         }
     }
     val toggleRomanization: () -> Unit = toggleRomanization@{
-        when (val state = romanizationState) {
+        when (romanizationState) {
             is LyricsTranslationUiState.Ready -> {
-                lyricsDisplayMode = if (showingRomanization) {
-                    LyricsDisplayMode.Original
-                } else {
-                    LyricsDisplayMode.Romanized
-                }
+                showingRomanization = !showingRomanization
                 translationTransition++
                 haptics.play(Haptic.Select)
             }
@@ -4023,33 +4313,36 @@ internal fun rememberLyricsTranslation(
                 val source = lyrics.orEmpty()
                 if (source.isEmpty()) return@toggleRomanization
                 haptics.play(Haptic.Tap)
+                autoRomanizeAttempted = true
                 romanizationState = LyricsTranslationUiState.Loading
-                translationJob?.cancel()
-                if (translationState is LyricsTranslationUiState.Loading) {
-                    translationState = LyricsTranslationUiState.Idle
-                }
                 romanizationJob?.cancel()
                 romanizationJob = translationScope.launch {
-                    when (
-                        val result = PlayerPlatform.host.romanizeLyrics(
-                            trackId = trackId,
-                            lines = source,
-                            targetLanguageTag = translationLanguage,
-                        )
-                    ) {
-                        is LyricsRomanizationResult.Romanized -> {
-                            romanizationState = LyricsTranslationUiState.Ready(result.lines)
-                            lyricsDisplayMode = LyricsDisplayMode.Romanized
-                            translationTransition++
-                            haptics.play(Haptic.ToggleOn)
+                    try {
+                        when (
+                            val result = PlayerPlatform.host.romanizeLyrics(
+                                trackId = trackId,
+                                lines = source,
+                                targetLanguageTag = translationLanguage,
+                            )
+                        ) {
+                            is LyricsRomanizationResult.Romanized -> {
+                                romanizationState = LyricsTranslationUiState.Ready(result.lines)
+                                showingRomanization = true
+                                translationTransition++
+                                haptics.play(Haptic.ToggleOn)
+                            }
+                            LyricsRomanizationResult.AlreadyRomanized -> {
+                                romanizationState = LyricsTranslationUiState.SameLanguage
+                                PlayerPlatform.host.showMessage(alreadyRomanizedMessage)
+                            }
+                            LyricsRomanizationResult.Unavailable -> {
+                                romanizationState = LyricsTranslationUiState.Idle
+                                PlayerPlatform.host.showMessage(romanizationUnavailableMessage)
+                            }
                         }
-                        LyricsRomanizationResult.AlreadyRomanized -> {
-                            romanizationState = LyricsTranslationUiState.SameLanguage
-                            PlayerPlatform.host.showMessage(alreadyRomanizedMessage)
-                        }
-                        LyricsRomanizationResult.Unavailable -> {
+                    } finally {
+                        if (romanizationState is LyricsTranslationUiState.Loading) {
                             romanizationState = LyricsTranslationUiState.Idle
-                            PlayerPlatform.host.showMessage(romanizationUnavailableMessage)
                         }
                     }
                 }
@@ -4066,6 +4359,8 @@ internal fun rememberLyricsTranslation(
             stringResource(Res.string.translating_lyrics_to, translationLanguageName)
         romanizationState is LyricsTranslationUiState.Loading ->
             stringResource(Res.string.romanizing_lyrics)
+        showingRomanization && showingTranslation ->
+            "${stringResource(Res.string.lyrics_romanized)} · ${stringResource(Res.string.lyrics_translated_to, translationLanguageName)}"
         showingTranslation ->
             stringResource(Res.string.lyrics_translated_to, translationLanguageName)
         showingRomanization ->
@@ -4081,9 +4376,9 @@ internal fun rememberLyricsTranslation(
     }
 
     return LyricsTranslationUi(
-        primaryLines = primaryLines,
+        primaryLines = resolvedLines.primary,
         displayedLyrics = displayedLyrics,
-        subLines = lyricsSubLines,
+        subTracks = resolvedLines.subTracks,
         translationState = translationState,
         romanizationState = romanizationState,
         showingTranslation = showingTranslation,

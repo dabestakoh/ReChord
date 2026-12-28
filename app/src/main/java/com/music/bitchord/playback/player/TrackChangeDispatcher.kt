@@ -73,6 +73,8 @@ internal interface TrackChangeDispatcherHost {
 internal class TrackChangeDispatcher(host: TrackChangeDispatcherHost) : TrackChangeDispatcherHost by host {
 
     private val remoteArtwork = RemoteArtworkResolver(host)
+    private var lastCurrentMediaId: String? = null
+    private var lastCurrentQueueEntryId: String? = null
 
     fun registerCurrentPlay() {
         player?.currentMediaItem?.mediaId?.let(PlaybackTracker::onPlaying)
@@ -115,7 +117,7 @@ internal class TrackChangeDispatcher(host: TrackChangeDispatcherHost) : TrackCha
         // A rendition discarded and fetched again comes back under the same
         // URI, so a size measured for the last track isn't kept past it.
         nerdStats.measuredBitrateCache.clear()
-        AudioOutputStatus.onTrackTransition()
+        AudioOutputStatus.onTrackTransition(mediaItem?.mediaId)
         // The entry this track is read from now counts as played — the only
         // kind the Cached songs folder lists. See [AudioCache.Origin].
         mediaItem?.let { AudioCache.notePlayed(it.toSong(), it.localConfiguration?.uri) }
@@ -291,13 +293,18 @@ internal class TrackChangeDispatcher(host: TrackChangeDispatcherHost) : TrackCha
         // in between is Discord's own arithmetic.
         presence.pushIfPlaying(exoPlayer)
 
-        // "Sleep after this song": the queue moving on by itself is the
-        // moment the track the user meant has finished. REPEAT counts
-        // too, or the timer would never fire with repeat-one on.
-        if (ended && SleepTimer.afterTrack.value) {
+        // "Sleep after this song" or "Stop after selected track": the queue
+        // moving on by itself is the moment the track the user meant has
+        // finished. REPEAT counts too, or the timer would never fire with
+        // repeat-one on.
+        val finishedMediaId = lastCurrentMediaId ?: prevSong?.videoId
+        val finishedQueueEntryId = lastCurrentQueueEntryId ?: prevSong?.queueEntryId
+        if (ended && SleepTimer.shouldStopAfter(finishedMediaId, finishedQueueEntryId)) {
             sleepPauseTarget(sessionPlayer, exoPlayer)?.pause()
             SleepTimer.cancel()
         }
+        lastCurrentMediaId = newSong?.videoId
+        lastCurrentQueueEntryId = newSong?.queueEntryId
         if (exoPlayer.isPlaying) registerCurrentPlay()
         queue.savePlaybackState(exoPlayer)
         readAhead.convertVideosAround(exoPlayer)

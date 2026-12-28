@@ -45,6 +45,7 @@ import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
+import com.music.bitchord.data.model.hasYouTubeIdentity
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicSort
@@ -359,19 +360,23 @@ internal fun rememberMediaPermissionStarter(
 
 @Composable
 internal fun rememberDetailChromePalette(topDetail: DetailPage?) = run {
+    val meshEnabled by AppSettings.detailMeshBackground.collectAsStateWithLifecycle()
+    val negativeRev by LocalArtwork.negativeCacheRevision.collectAsStateWithLifecycle()
     val appleArtVersion by AppleArtistArtRepository.updates.collectAsStateWithLifecycle()
-    val detailApple = remember(topDetail?.browseId, topDetail?.type, appleArtVersion) {
-        topDetail?.takeIf { it.type == BrowseType.ARTIST }
+    val detailApple = remember(topDetail?.browseId, topDetail?.type, appleArtVersion, meshEnabled) {
+        if (!meshEnabled) null
+        else topDetail?.takeIf { it.type == BrowseType.ARTIST }
             ?.let { AppleArtistArtRepository.cached(it.browseId) }
     }
-    val detailFallbackArt = remember(topDetail?.browseId, topDetail?.thumbnailUrl, topDetail?.songs) {
-        topDetail?.thumbnailUrl?.takeIf {
+    val detailFallbackArt = remember(topDetail?.browseId, topDetail?.thumbnailUrl, topDetail?.songs, meshEnabled, negativeRev) {
+        if (!meshEnabled) null
+        else topDetail?.thumbnailUrl?.takeIf {
             it.isNotBlank() && !LocalArtwork.isKnownMissing(it)
         } ?: (topDetail?.songs as? UiState.Success)?.data?.let(LocalGroups::bestCover)
     }
     rememberArtworkPalette(
-        imageUrl = detailApple?.heroUrl ?: detailFallbackArt,
-        keyColors = detailApple?.keyColors(),
+        imageUrl = if (meshEnabled) (detailApple?.heroUrl ?: detailFallbackArt) else null,
+        keyColors = if (meshEnabled) detailApple?.keyColors() else null,
     )
 }
 
@@ -388,6 +393,7 @@ internal fun rememberBackfilledPlayerSong(
         shell.linksLoading = false
         if (!playerShowing) return@LaunchedEffect
         val current = currentSong ?: return@LaunchedEffect
+        if (!current.hasYouTubeIdentity()) return@LaunchedEffect
         if (current.albumId != null && current.artistId != null) return@LaunchedEffect
         shell.linksLoading = true
         links = YtMusicRepository.trackLinks(current.videoId).getOrNull()
@@ -448,6 +454,10 @@ internal fun AppShellLifecycleEffects(
     LaunchedEffect(shell.selectedTab) {
         if (shell.selectedTab == TAB_LOCAL) viewModel.refreshLocalLibraryIfConfigured()
     }
+    val searchScrollReset by viewModel.searchScrollReset.collectAsStateWithLifecycle()
+    LaunchedEffect(searchScrollReset) {
+        if (searchScrollReset > 0) shell.searchListState.requestScrollToItem(0)
+    }
     LaunchedEffect(appForeground) {
         if (appForeground) viewModel.refreshTopPicksIfStale()
     }
@@ -458,11 +468,15 @@ internal fun AppShellLifecycleEffects(
             PlayerDeepLink.handled()
         }
     }
-    LaunchedEffect(shell.listenTogetherAfterPlayer, shell.showNowPlaying) {
+    LaunchedEffect(shell.listenTogetherAfterPlayer, shell.showNowPlaying, localOnly) {
         if (shell.listenTogetherAfterPlayer && !shell.showNowPlaying) {
-            withFrameNanos { }
-            navigator.pushAll(AppRoute.Settings, AppRoute.ListenTogether)
-            shell.listenTogetherAfterPlayer = false
+            if (localOnly) {
+                shell.listenTogetherAfterPlayer = false
+            } else {
+                withFrameNanos { }
+                navigator.pushAll(AppRoute.Settings, AppRoute.ListenTogether)
+                shell.listenTogetherAfterPlayer = false
+            }
         }
     }
     LaunchedEffect(appForeground) {
@@ -493,6 +507,8 @@ internal fun AppShellLifecycleEffects(
     }
     LaunchedEffect(localOnly) {
         if (localOnly) {
+            shell.activeJamInviteCode = null
+            shell.activeJamInviteServer = null
             if (shell.selectedTab == TAB_HOME) shell.selectedTab = TAB_LOCAL
             val currentSource = viewModel.searchSource.value
             if (currentSource != SearchSource.LIBRARY) {
@@ -507,13 +523,22 @@ internal fun AppShellLifecycleEffects(
         }
     }
     LaunchedEffect(localOnly, route) {
-        if (localOnly && (route == AppRoute.Explore || route == AppRoute.Radio)) {
+        if (localOnly && (
+                route == AppRoute.Explore ||
+                    route == AppRoute.Radio ||
+                    route == AppRoute.ListenTogether
+                )
+        ) {
             navigator.pop()
         }
     }
     val incomingJamInvite by JamInviteLink.pending.collectAsStateWithLifecycle()
-    LaunchedEffect(incomingJamInvite) {
+    LaunchedEffect(incomingJamInvite, localOnly) {
         val invite = incomingJamInvite ?: return@LaunchedEffect
+        if (localOnly) {
+            JamInviteLink.handled()
+            return@LaunchedEffect
+        }
         shell.activeJamInviteCode = invite.code
         shell.activeJamInviteServer = invite.serverUrl
         actions.dismissPlayer()
@@ -523,8 +548,8 @@ internal fun AppShellLifecycleEffects(
         navigator.reset(AppRoute.Settings, AppRoute.ListenTogether)
         JamInviteLink.handled()
     }
-    LaunchedEffect(signedIn, shell.activeJamInviteCode) {
-        if (signedIn && shell.activeJamInviteCode != null) {
+    LaunchedEffect(signedIn, shell.activeJamInviteCode, localOnly) {
+        if (!localOnly && signedIn && shell.activeJamInviteCode != null) {
             navigator.pushAll(AppRoute.Settings, AppRoute.ListenTogether)
         }
     }
@@ -583,6 +608,7 @@ internal fun AppShellLifecycleEffects(
         appForeground = appForeground,
         controller = controller,
         switchingAudioVersion = shell.switchingAudioVersion,
+        localOnly = localOnly,
         videoModeSong = player.song,
         queueIndex = player.queueIndex,
         convertedFromVideo = shell.convertedFromVideo,
@@ -590,6 +616,12 @@ internal fun AppShellLifecycleEffects(
         versionContext = context,
         viewModel = viewModel,
         showQueueNotice = shell::showQueueNotice,
+    )
+    LocalOnlyVideoExitEffect(
+        localOnly = localOnly,
+        fullVideoMode = shell.fullVideoModeState,
+        fullVideoSearching = shell.fullVideoSearchingState,
+        song = player.song,
     )
     AppExternalLinkEffect(
         context = context,
@@ -614,9 +646,12 @@ internal fun AppShellLifecycleEffects(
     val livePageKeys = navigator.allEntries.map { AppDestination.Route(it).key } +
         viewModel.heldPageIds.map { AppDestination.Release(it).key }
     LaunchedEffect(livePageKeys) {
-        val gone = shell.pageKeysSeen.filter { it !in livePageKeys }
+        val live = livePageKeys.toSet()
+        val gone = shell.pageKeysSeen.filter { it !in live }
         gone.forEach(shell.pageStates::removeState)
         shell.pageKeysSeen.removeAll(gone.toSet())
+        shell.artistShelfGridStates.keys.retainAll(live)
+        shell.artistShelfListStates.keys.retainAll(live)
     }
     LaunchedEffect(shell.yearStoryOpen) {
         if (shell.yearStoryOpen) controller?.pause()

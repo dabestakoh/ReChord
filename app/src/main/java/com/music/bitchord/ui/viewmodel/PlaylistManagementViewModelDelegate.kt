@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.viewmodel
 
 import android.app.Application
+import com.music.bitchord.data.CustomPlaylistOrderStore
 import com.music.bitchord.data.LikedOrderStore
 import com.music.bitchord.data.PlaylistMembershipIndex
 import com.music.bitchord.data.PlaylistMutationCoordinator
@@ -144,18 +145,119 @@ internal class PlaylistManagementViewModelDelegate(
         }
     }
 
+    private fun customOrderListenerFor(browseId: String, fallbackListener: String? = playlistCacheListener()): String =
+        if (com.music.bitchord.data.spotify.SpotifySnapshotCache.isSpotifyPlaylist(browseId)) {
+            "sp:" + com.music.bitchord.data.spotify.SpotifySnapshotCache.accountKey(AppSettings.spotifySpdcToken.value)
+        } else {
+            fallbackListener ?: "local"
+        }
+
     fun applyLikedOrderIfNeeded(
         browseId: String,
         listener: String?,
         songs: List<Song>,
     ): List<Song> {
-        if (browseId != YtMusicRepository.LIKED_MUSIC || listener == null) return songs
-        return LikedOrderStore.apply(app, listener, songs)
+        if (browseId == YtMusicRepository.LIKED_MUSIC) {
+            if (listener == null) return songs
+            return LikedOrderStore.apply(app, listener, songs)
+        }
+        return CustomPlaylistOrderStore.apply(app, customOrderListenerFor(browseId, listener), browseId, songs)
     }
 
     fun hasCustomLikedOrder(): Boolean {
         val listener = playlistCacheListener() ?: return false
         return LikedOrderStore.hasCustomOrder(app, listener)
+    }
+
+    fun retrySpotifyTrackMatch(
+        browseId: String,
+        song: Song,
+        onResult: (Result<Song?>) -> Unit = {},
+    ) {
+        val cookie = AppSettings.spotifySpdcToken.value
+        val playlistId = browseId.removePrefix(com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX)
+        val spotifyId = song.videoId.removePrefix(com.music.bitchord.data.model.SPOTIFY_MISSING_PREFIX)
+            .takeIf { it.isNotBlank() && it != song.videoId }
+            ?: return onResult(Result.success(null))
+        scope.launch {
+            val result = com.music.bitchord.data.spotify.SpotifySnapshotCache.retryTrackMatch(
+                app,
+                cookie,
+                playlistId,
+                spotifyId,
+            )
+            onResult(result)
+        }
+    }
+
+    fun hasCustomPlaylistOrder(browseId: String): Boolean =
+        CustomPlaylistOrderStore.hasCustomOrder(app, customOrderListenerFor(browseId), browseId)
+
+    fun saveCustomPlaylistOrder(
+        browseId: String,
+        reordered: List<Song>,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        val listener = customOrderListenerFor(browseId)
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                CustomPlaylistOrderStore.save(app, listener, browseId, reordered)
+            }
+            if (saved) {
+                releasePages.edit { page ->
+                    if (page.browseId == browseId && page.songs is UiState.Success) {
+                        page.copy(songs = UiState.Success(reordered))
+                    } else {
+                        page
+                    }
+                }
+            }
+            onResult(saved)
+        }
+    }
+
+    fun resetCustomPlaylistOrder(
+        browseId: String,
+        onOrderRestored: (List<Song>) -> Unit = {},
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        val listener = customOrderListenerFor(browseId)
+        val ytListener = playlistCacheListener()
+        scope.launch {
+            val natural = withContext(Dispatchers.IO) {
+                CustomPlaylistOrderStore.clear(app, listener, browseId)
+                when {
+                    com.music.bitchord.data.spotify.SpotifySnapshotCache.isSpotifyPlaylist(browseId) -> {
+                        val cookie = AppSettings.spotifySpdcToken.value
+                        val playlistId = browseId.removePrefix(com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX)
+                        com.music.bitchord.data.spotify.SpotifySnapshotCache
+                            .readPlaylist(app, cookie, playlistId)
+                            ?.toSongs()
+                    }
+                    ytListener != null -> {
+                        PlaylistSnapshotCache.read(app, ytListener, browseId)?.songs
+                    }
+                    else -> null
+                }
+            }
+            val resolvedNatural = natural ?: releasePages.first(browseId)
+                ?.let { (it.songs as? UiState.Success)?.data }
+                ?.takeIf { list -> list.any { it.playlistAddedOrdinal != null } }
+                ?.sortedBy { it.playlistAddedOrdinal ?: Long.MAX_VALUE }
+            if (resolvedNatural != null) {
+                releasePages.edit { page ->
+                    if (page.browseId == browseId && page.songs is UiState.Success) {
+                        page.copy(songs = UiState.Success(resolvedNatural))
+                    } else {
+                        page
+                    }
+                }
+                onOrderRestored(resolvedNatural)
+            } else if (ytListener != null && PlaylistSnapshotCache.isPlaylist(browseId)) {
+                PlaylistSnapshotCache.requestSync(app, ytListener, browseId, force = true)
+            }
+            onResult(true)
+        }
     }
 
     /**

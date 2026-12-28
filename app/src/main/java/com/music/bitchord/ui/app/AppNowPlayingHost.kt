@@ -80,6 +80,7 @@ import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.TrackMutationTarget
 import com.music.bitchord.data.model.resolveMutationTarget
+import com.music.bitchord.data.settings.AppMode
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.KeepScreenOnMode
 import com.music.bitchord.data.settings.NowPlayingLayout
@@ -108,8 +109,6 @@ import com.music.bitchord.ui.components.LocalOpenAudioSettings
 import com.music.bitchord.ui.components.LongPressOrigin
 import com.music.bitchord.ui.components.MenuAnchor
 import com.music.bitchord.ui.components.QueueActionNoticeHost
-import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.snapshotBackdropSource
 import com.music.bitchord.ui.components.horizontalSafeInsets
 import com.music.bitchord.ui.navigation.AppRoute
 import com.music.bitchord.ui.player.LocalPlayerDock
@@ -127,7 +126,6 @@ import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -250,22 +248,8 @@ internal fun AppPortraitNowPlayingSheet(
                     shell.playerSheetMotion.laidOut = true
                 },
         ) {
-            val playerMenuUp = shell.chromeModals.songActions != null &&
-                shell.songMenuOrigin == null && shell.menuFromPlayer
-            LaunchedEffect(playerMenuUp, reduceDynamicBlur) {
-                if (!playerMenuUp || reduceDynamicBlur) {
-                    delay(SNAPSHOT_RELEASE_DELAY_MS)
-                    shell.playerBackdrop.release()
-                }
-            }
             Box(
-                when {
-                    reduceDynamicBlur -> Modifier
-                    shell.playerLiveCanvas -> Modifier.layerBackdrop(shell.livePlayerBackdrop)
-                    else -> Modifier.snapshotBackdropSource(shell.playerBackdrop)
-                }.then(
-                    if (reduceDynamicBlur) Modifier else Modifier.hazeSource(playerMenuHaze),
-                ),
+                if (reduceDynamicBlur) Modifier else Modifier.hazeSource(playerMenuHaze),
             ) {
                 CompositionLocalProvider(LocalPlayerDock provides activeDock) {
                     AppNowPlayingContent(
@@ -292,7 +276,7 @@ internal fun AppPortraitNowPlayingSheet(
                 item = shell.chromeModals.songActions?.takeIf { shell.songMenuOrigin == null && shell.menuFromPlayer },
                 anchor = shell.songMenuAnchor,
                 onDismiss = { shell.chromeModals.songActions = null },
-                backdrop = if (shell.playerLiveCanvas) shell.livePlayerBackdrop else shell.playerBackdrop,
+                hazeState = playerMenuHaze,
             ) { song ->
                 songMenuBody(song)
             }
@@ -347,6 +331,7 @@ private fun PlayerLayoutPickerDialog(
                 },
                 onDismiss = onDismiss,
                 artwork = artwork,
+                defaultSeekbarStyle = AppSettings.seekbarStyle.value,
                 availableHeight = dialogMaxHeight,
             )
         }
@@ -453,7 +438,7 @@ internal fun AppNowPlayingContent(
 
     val displayedSong = rememberDisplayedPlayerSong(song, shell)
     val playedBy = partyState
-        .takeIf { it.inParty && it.playback.track?.videoId == displayedSong.videoId }
+        .takeIf { !localOnly && it.inParty && it.playback.track?.videoId == displayedSong.videoId }
         ?.playback
         ?.let { playback ->
             playback.startedByName?.takeIf(String::isNotBlank)
@@ -493,7 +478,6 @@ internal fun AppNowPlayingContent(
         windowWidth = windowWidth,
         windowHeight = windowHeight,
         menuOpen = { shell.chromeModals.songActions != null && shell.menuFromPlayer && shell.songMenuOrigin == null },
-        onLiveCanvasChanged = { shell.playerLiveCanvas = it },
         isPlaying = player.isPlaying,
         isLoading = playPauseBusy,
         position = player.position,
@@ -572,7 +556,6 @@ internal fun AppNowPlayingContent(
             shell.songMenuOrigin = LongPressOrigin.consume()
             shell.songMenuAnchor = MenuAnchor.consume()
             shell.chromeModals.songActions = queueSong
-            if (!AppSettings.reduceDynamicBlur.value && !shell.playerLiveCanvas) shell.playerBackdrop.capture()
         },
         onOpenMenu = {
             shell.menuFromQueue = false
@@ -580,7 +563,6 @@ internal fun AppNowPlayingContent(
             shell.songMenuOrigin = null
             shell.songMenuAnchor = MenuAnchor.consume()
             shell.chromeModals.songActions = song
-            if (!AppSettings.reduceDynamicBlur.value && !shell.playerLiveCanvas) shell.playerBackdrop.capture()
         },
         onOpenAlbum = { id ->
             actions.dismissPlayer()
@@ -879,6 +861,7 @@ internal fun FullVideoModeEffect(
     appForeground: Boolean,
     controller: MediaController?,
     switchingAudioVersion: Boolean,
+    localOnly: Boolean,
     videoModeSong: Song?,
     queueIndex: Int,
     convertedFromVideo: Song?,
@@ -889,9 +872,14 @@ internal fun FullVideoModeEffect(
 ) {
     val activeVideoMode = fullVideoMode.value
     LaunchedEffect(
-        activeVideoMode, showNowPlaying, appForeground, controller, switchingAudioVersion,
+        activeVideoMode, showNowPlaying, appForeground, controller, switchingAudioVersion, localOnly,
         videoModeSong?.videoId, videoModeSong?.queueEntryId, queueIndex,
     ) {
+        if (localOnly) {
+            fullVideoMode.value = false
+            fullVideoSearching.value = false
+            return@LaunchedEffect
+        }
         if (!activeVideoMode || !showNowPlaying || !appForeground) return@LaunchedEffect
         if (switchingAudioVersion) {
             fullVideoSearching.value = true
@@ -902,7 +890,8 @@ internal fun FullVideoModeEffect(
         val index = activeController.currentMediaItemIndex
         fun isCurrent(): Boolean {
             val song = activeController.currentMediaItem?.toSong() ?: return false
-            return fullVideoMode.value && showNowPlaying && controller === activeController &&
+            return AppSettings.appMode.value != AppMode.LOCAL_ONLY &&
+                fullVideoMode.value && showNowPlaying && controller === activeController &&
                 activeController.currentMediaItemIndex == index && song.videoId == current.videoId &&
                 song.queueEntryId == current.queueEntryId
         }

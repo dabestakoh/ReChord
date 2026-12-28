@@ -36,6 +36,7 @@ import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.model.isUnresolvedSpotify
 import com.music.bitchord.data.model.resolveMutationTarget
 import com.music.bitchord.data.model.QueueTier
+import com.music.bitchord.data.settings.AppMode
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LocalMusicScanMode
 import com.music.bitchord.data.webdav.WebDavConfig
@@ -52,6 +53,8 @@ import com.music.bitchord.playback.QueueCoordinator
 import com.music.bitchord.playback.QueueCoordinator.asQueueEntry
 import com.music.bitchord.playback.QueueShuffle
 import com.music.bitchord.playback.QueueSource
+import com.music.bitchord.playback.awaitInitialRestore
+import com.music.bitchord.playback.awaitUnlessLocalOnly
 import com.music.bitchord.playback.beginRadioQueue
 import com.music.bitchord.playback.cast.CastController
 import com.music.bitchord.playback.commitRadioQueue
@@ -232,9 +235,10 @@ internal class AppPlaybackActions(
     suspend fun switchToVideo(song: Song, knownVideo: Song? = null) {
         val c = controller ?: return
         val index = c.currentMediaItemIndex
-        fun isCurrent(): Boolean = c.currentMediaItemIndex == index &&
+        fun isLocalOnly(): Boolean = AppSettings.appMode.value == AppMode.LOCAL_ONLY
+        fun isCurrent(): Boolean = !isLocalOnly() && c.currentMediaItemIndex == index &&
             c.currentMediaItem?.mediaId == song.videoId && c === controller
-        if (index !in 0 until c.mediaItemCount || !isCurrent() || shell.switchingAudioVersion) return
+        if (isLocalOnly() || index !in 0 until c.mediaItemCount || !isCurrent() || shell.switchingAudioVersion) return
 
         val tapAt = android.os.SystemClock.elapsedRealtime()
         if (song.isVideo && !MusicOnlyPlayback.showsPicture(song.videoId)) {
@@ -243,20 +247,22 @@ internal class AppPlaybackActions(
         }
         shell.switchingAudioVersion = true
         try {
-            val video = resolveVideoPicture(song, knownVideo)
-            if (!isCurrent()) return
-            if (video == null) {
-                shell.showQueueNotice(context.getString(R.string.no_video_version))
-                return
-            }
-            TrackLog.d("Player", "video match after ${android.os.SystemClock.elapsedRealtime() - tapAt}ms", song.videoId)
-            val shown = MusicVideoEngine.showCompanion(
-                context, song, video, tapAt, ::isCurrent,
-                allowApproximate = true,
-                audioLyrics = viewModel.lyricsForVideoAlignment(song.videoId),
-            )
-            if (!shown && isCurrent()) {
-                shell.showQueueNotice(context.getString(R.string.video_picture_unavailable))
+            awaitUnlessLocalOnly(AppSettings.appMode) {
+                val video = resolveVideoPicture(song, knownVideo)
+                if (!isCurrent()) return@awaitUnlessLocalOnly
+                if (video == null) {
+                    if (!isLocalOnly()) shell.showQueueNotice(context.getString(R.string.no_video_version))
+                    return@awaitUnlessLocalOnly
+                }
+                TrackLog.d("Player", "video match after ${android.os.SystemClock.elapsedRealtime() - tapAt}ms", song.videoId)
+                val shown = MusicVideoEngine.showCompanion(
+                    context, song, video, tapAt, ::isCurrent,
+                    allowApproximate = true,
+                    audioLyrics = viewModel.lyricsForVideoAlignment(song.videoId),
+                )
+                if (!shown && isCurrent() && !isLocalOnly()) {
+                    shell.showQueueNotice(context.getString(R.string.video_picture_unavailable))
+                }
             }
         } finally {
             shell.switchingAudioVersion = false
@@ -359,58 +365,62 @@ internal class AppPlaybackActions(
                 .filterNot { it.fromAutoplay }
                 .map { it.mediaId }
             scope.launch {
-                val seed = song.copy(
-                    radioName = song.title,
-                    playbackSource = song.title,
-                    playbackSourceType = PlaybackSourceType.SHARED_LINK,
-                    playbackSourceId = song.videoId,
-                )
-                val related = loadAutoplayTracks(
-                    existing = listOf(seed),
-                    seedSong = seed,
-                    limit = INITIAL_RADIO_TRACKS,
-                ).getOrElse {
-                    if (request == shell.playRequestGeneration) {
-                        Toast.makeText(context, R.string.couldnt_load_tracks, Toast.LENGTH_SHORT).show()
+                awaitUnlessLocalOnly(AppSettings.appMode) {
+                    val seed = song.copy(
+                        radioName = song.title,
+                        playbackSource = song.title,
+                        playbackSourceType = PlaybackSourceType.SHARED_LINK,
+                        playbackSourceId = song.videoId,
+                    )
+                    val related = loadAutoplayTracks(
+                        existing = listOf(seed),
+                        seedSong = seed,
+                        limit = INITIAL_RADIO_TRACKS,
+                    ).getOrElse {
+                        if (request == shell.playRequestGeneration && AppSettings.appMode.value != AppMode.LOCAL_ONLY) {
+                            Toast.makeText(context, R.string.couldnt_load_tracks, Toast.LENGTH_SHORT).show()
+                        }
+                        return@awaitUnlessLocalOnly
                     }
-                    return@launch
-                }
-                if (related.isEmpty()) {
-                    if (request == shell.playRequestGeneration) {
-                        Toast.makeText(context, R.string.couldnt_load_tracks, Toast.LENGTH_SHORT).show()
+                    if (related.isEmpty()) {
+                        if (request == shell.playRequestGeneration && AppSettings.appMode.value != AppMode.LOCAL_ONLY) {
+                            Toast.makeText(context, R.string.couldnt_load_tracks, Toast.LENGTH_SHORT).show()
+                        }
+                        return@awaitUnlessLocalOnly
                     }
-                    return@launch
-                }
-                val activeController = controller ?: return@launch
-                val activeManualQueue = (0 until activeController.mediaItemCount)
-                    .map { activeController.getMediaItemAt(it) }
-                    .filterNot { it.fromAutoplay }
-                    .map { it.mediaId }
-                if (request != shell.playRequestGeneration || activeManualQueue != originalManualQueue) {
-                    return@launch
-                }
-                QueueShuffle.disableForNextQueue(resetsShuffle = true)
-                activeController.beginRadioQueue()
-                val currentIndex = activeController.currentMediaItemIndex
-                val currentItem = activeController.currentMediaItem
-                if (currentIndex >= 0 && currentItem?.mediaId == song.videoId) {
-                    activeController.addMediaItems(currentIndex + 1, related.map { it.toMediaItem() })
-                    val oldTail = currentIndex + 1 + related.size
-                    if (oldTail < activeController.mediaItemCount) {
-                        activeController.removeMediaItems(oldTail, activeController.mediaItemCount)
+                    val activeController = controller ?: return@awaitUnlessLocalOnly
+                    val activeManualQueue = (0 until activeController.mediaItemCount)
+                        .map { activeController.getMediaItemAt(it) }
+                        .filterNot { it.fromAutoplay }
+                        .map { it.mediaId }
+                    if (request != shell.playRequestGeneration || activeManualQueue != originalManualQueue ||
+                        AppSettings.appMode.value == AppMode.LOCAL_ONLY
+                    ) {
+                        return@awaitUnlessLocalOnly
                     }
-                    if (currentIndex > 0) activeController.removeMediaItems(0, currentIndex)
-                    shell.activeRadioSeed = song.videoId to song.title
-                } else {
-                    shell.activeRadioSeed = null
-                    activeController.playSongs(listOf(seed) + related, 0)
+                    QueueShuffle.disableForNextQueue(resetsShuffle = true)
+                    activeController.beginRadioQueue()
+                    val currentIndex = activeController.currentMediaItemIndex
+                    val currentItem = activeController.currentMediaItem
+                    if (currentIndex >= 0 && currentItem?.mediaId == song.videoId) {
+                        activeController.addMediaItems(currentIndex + 1, related.map { it.toMediaItem() })
+                        val oldTail = currentIndex + 1 + related.size
+                        if (oldTail < activeController.mediaItemCount) {
+                            activeController.removeMediaItems(oldTail, activeController.mediaItemCount)
+                        }
+                        if (currentIndex > 0) activeController.removeMediaItems(0, currentIndex)
+                        shell.activeRadioSeed = song.videoId to song.title
+                    } else {
+                        shell.activeRadioSeed = null
+                        activeController.playSongs(listOf(seed) + related, 0)
+                    }
+                    activeController.commitRadioQueue()
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.radio_started, song.title),
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
-                activeController.commitRadioQueue()
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.radio_started, song.title),
-                    Toast.LENGTH_SHORT,
-                ).show()
             }
         }
     }
@@ -465,6 +475,7 @@ internal class AppPlaybackActions(
         scope.launch {
             if (refusedByHost()) return@launch
             val c = controller
+            if (c != null && c.mediaItemCount == 0) c.awaitInitialRestore()
             if (c == null || c.mediaItemCount == 0) {
                 play(listOf(song), 0)
                 return@launch
@@ -494,6 +505,7 @@ internal class AppPlaybackActions(
         scope.launch {
             if (refusedByHost()) return@launch
             val c = controller
+            if (c != null && c.mediaItemCount == 0) c.awaitInitialRestore()
             if (c == null || c.mediaItemCount == 0) {
                 play(listOf(song), 0)
                 return@launch
@@ -576,6 +588,7 @@ internal class AppPlaybackActions(
             scope.launch {
                 if (refusedByHost()) return@launch
                 val c = controller
+                if (c != null && c.mediaItemCount == 0) c.awaitInitialRestore()
                 if (c == null || c.mediaItemCount == 0) {
                     play(songs, 0)
                 } else {
@@ -924,6 +937,11 @@ internal fun AppExternalLinkEffect(
                         QueueSource(openedFileLabel, PlaybackSourceType.QUEUE, null),
                     )
                     shell.showNowPlaying = true
+                }
+                is LinkRequest.ImportPlaylist -> {
+                    actions.dismissPlayer()
+                    shell.pendingImportLink = request.url
+                    shell.showSpotifyImportDialog = true
                 }
             }
             MusicLink.handled(request)

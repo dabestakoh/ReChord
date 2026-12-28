@@ -174,6 +174,7 @@ internal class StableSessionPlayer(
         // play()/pause(), not the playWhenReady setter: SessionPlayer gives
         // play() a party-deferral and Cast path of its own, and pauseAsync()
         // holds SimpleBasePlayer's optimistic paused state until fade-out commits.
+        com.music.bitchord.data.AppDiagnostics.recordPlayback("${if (playWhenReady) "play" else "pause"} pressed")
         if (playWhenReady) {
             delegate.play()
             return done()

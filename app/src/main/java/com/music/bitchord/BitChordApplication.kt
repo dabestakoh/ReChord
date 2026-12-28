@@ -116,8 +116,13 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // so those votes buy nothing — and they kept resetting that request.
         ComposeUiFlags.isAdaptiveRefreshRateEnabled = false
         // The Spotify library and import live in the shared module; the tokens are the WebView's.
+        com.music.bitchord.data.CleartextGuard.allowAllCleartext = (BuildConfig.FLAVOR == "dev")
         SpotifyLibrary.auth = SpotifyLibrary.Auth {
             SpotifyToken.accessToken()?.let { SpotifyLibrary.Tokens(it, SpotifyToken.clientToken()) }
+        }
+        val qobuzPlaylistClient = lazy { com.music.bitchord.data.sources.qobuz.QobuzClient() }
+        com.music.bitchord.data.spotify.PlaylistLinkImporter.qobuzPlaylistFetcher = { playlistId ->
+            qobuzPlaylistClient.value.getPlaylistTracks(playlistId)
         }
         // The per-app language picker, which YouTube Music's `hl` follows.
         // Full tag (zh-Hant / zh-Hans preserved); Innertube maps to hl/gl.
@@ -143,6 +148,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // threads racing to create it. Joined before onCreate returns, so
         // nothing that runs after startup can see any of them half open.
         val backgroundInit = thread(name = "startup-init") {
+            com.music.bitchord.auth.QobuzAuth.init(this)
             SourceRegistry.init(this)
             AndroidStreamHooks.initInnerTubeX(this)
             // Its own directory: canvas clips are looping video, not audio, and
@@ -179,6 +185,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             CoroutineScope(Dispatchers.IO).launch { Innertube.ensureSessionScope() }
         }
         AppSettings.init(this, authStore)
+        com.music.bitchord.playback.audio.bitperfect.route.DeviceProfiles.init(this)
         if (!AppSettings.reduceDynamicBlur.value) {
             com.music.bitchord.ui.components.backdrop.GlassShaderWarmup.warmUp()
         }
@@ -259,6 +266,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                         .build(),
                 )
             }
+            .addNetworkInterceptor(com.music.bitchord.data.CleartextGuard.interceptor)
             .addNetworkInterceptor(com.music.bitchord.data.Http.jellyfinRedirectGuard)
             .build()
     }
@@ -325,6 +333,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         com.music.bitchord.data.LocalGroups.clearCaches()
         com.music.bitchord.data.LocalLibraryIndex.trimMemory()
         com.music.bitchord.data.remote.RemoteArtworkStore.trimMemory()
+        com.music.bitchord.data.aifilter.AiMusicFilter.trimMemory()
         com.music.bitchord.data.smb.SmbTagCache.trimMemory()
         com.music.bitchord.data.webdav.WebDavTagCache.trimMemory()
         com.music.bitchord.data.discord.DiscordArtworkLookup.trimMemory()
@@ -332,7 +341,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         com.music.bitchord.data.PlaylistSnapshotCache.trimMemory()
         com.music.bitchord.data.PlaylistMembershipIndex.trimMemory()
         com.music.bitchord.data.spotify.SpotifySnapshotCache.trimMemory()
+        com.music.bitchord.data.spotify.SpotifyImporter.trimMemory()
         com.music.bitchord.data.YtMusicRepository.trimMemory()
+        SourceRegistry.trimMemory()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

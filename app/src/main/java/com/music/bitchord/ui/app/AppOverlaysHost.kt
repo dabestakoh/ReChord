@@ -45,7 +45,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.session.MediaController
 import com.music.bitchord.R
 import com.music.bitchord.auth.DiscordLoginScreen
+import com.music.bitchord.auth.QobuzAuth
+import com.music.bitchord.auth.QobuzLoginScreen
 import com.music.bitchord.auth.SpotifyLoginScreen
+import com.music.bitchord.data.sources.qobuz.QobuzClient
+import com.music.bitchord.ui.screens.QobuzAccountDialog
 import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.YtMusicLoginScreen
 import com.music.bitchord.data.AppUpdateChecker
@@ -76,11 +80,12 @@ import com.music.bitchord.playback.syncEditedSongsMetadataInPlayer
 import com.music.bitchord.ui.AddonBlockedAlert
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.components.AccountProfileSelector
-import com.music.bitchord.ui.components.AppLanguageDialog
 import com.music.bitchord.ui.components.AudioPipelineDialog
+import com.music.bitchord.ui.components.BackgroundPlaybackNoticeHost
 import com.music.bitchord.ui.components.ChoiceAlert
 import com.music.bitchord.ui.components.ConfirmationAlert
 import com.music.bitchord.ui.components.DacVolumeHud
+import com.music.bitchord.ui.components.DacVolumeKeys
 import com.music.bitchord.ui.components.FieldConfig
 import com.music.bitchord.ui.components.FixedVolumeAlert
 import com.music.bitchord.ui.components.InfoAlert
@@ -137,6 +142,7 @@ internal fun AppReplayOverlays(
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                 containerColor = MaterialTheme.colorScheme.background,
             ) {
+                DacVolumeKeys()
                 ReplayShareSheet(
                     summary = summary,
                     holder = account?.name.orEmpty(),
@@ -423,13 +429,14 @@ private fun AppUpdateAndSortDialogs(
         val sortKey = browseId?.let {
             com.music.bitchord.ui.screens.detailSortKey(it, activeArtistShelf, isLocalArtistDetail)
         }
+        val isAllArtistSongsShelf = activeArtistShelf?.moreBrowseId == com.music.bitchord.ui.screens.ARTIST_ALL_SONGS_SHELF_ID
         BackHandler { shell.songSortMenuOpen = false }
         FrostedSortMenu(
             hazeState = shell.hazeState,
             selected = songSort,
             songs = detailSongs,
             browseId = browseId,
-            activeArtistShelf = activeArtistShelf,
+            activeArtistShelf = activeArtistShelf.takeUnless { isAllArtistSongsShelf },
             isAlbum = detail?.type == BrowseType.ALBUM,
             isLocalArtist = isLocalArtistDetail,
             isLocalAlbumArtist = LocalGroups.isAlbumArtist(browseId),
@@ -532,6 +539,10 @@ private fun AppLocalAndAccountDialogs(
             viewModel.onLocalSongMetadataUpdated(updated)
             syncEditedSongMetadataInPlayer(controller, updated)
         },
+        onBatchTagsUpdated = { updated ->
+            viewModel.onLocalSongsMetadataUpdated(updated, includeArtwork = false)
+            syncEditedSongsMetadataInPlayer(controller, updated, includeArtwork = false)
+        },
         onArtworkUpdated = { updated ->
             viewModel.onLocalSongsMetadataUpdated(updated, includeArtwork = true)
             syncEditedSongsMetadataInPlayer(controller, updated, includeArtwork = true)
@@ -560,14 +571,6 @@ private fun AppLocalAndAccountDialogs(
                 viewModel.navigator.push(AppRoute.Settings)
             },
             onDismiss = { modals.showAccountSelector = false },
-        )
-    }
-
-    if (modals.showAppLanguage) {
-        BackHandler { modals.showAppLanguage = false }
-        AppLanguageDialog(
-            hazeState = shell.hazeState,
-            onDismiss = { modals.showAppLanguage = false },
         )
     }
 
@@ -742,6 +745,7 @@ private fun AppServerAndUploadDialogs(shell: AppShellState) {
 @Composable
 private fun AppThirdPartyWebAuthOverlays(shell: AppShellState) {
     val modals = shell.chromeModals
+    val qobuzScope = rememberCoroutineScope()
     if (modals.showDiscordLogin) {
         BackHandler { modals.showDiscordLogin = false }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -816,6 +820,78 @@ private fun AppThirdPartyWebAuthOverlays(shell: AppShellState) {
         BackHandler { modals.showSpotifyCanvasAuth = false }
         SpotifyCanvasAuthScreen(onNavigateUp = { modals.showSpotifyCanvasAuth = false })
     }
+
+    if (modals.showQobuzLogin) {
+        BackHandler { modals.showQobuzLogin = false }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { modals.showQobuzLogin = false }) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.close),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.qobuz_sign_in_web),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                QobuzLoginScreen(
+                    modifier = Modifier
+                        .weight(1f)
+                        .navigationBarsPadding(),
+                    onConnected = { rawToken, capturedAppId ->
+                        modals.showQobuzLogin = false
+                        val token = QobuzClient.normalizeAuthToken(rawToken) ?: return@QobuzLoginScreen
+                        qobuzScope.launch {
+                            val client = QobuzClient()
+                            try {
+                                val user = client.verifySession(
+                                    userAuthToken = token,
+                                    customAppId = capturedAppId,
+                                )
+                                QobuzAuth.saveSession(
+                                    userAuthToken = token,
+                                    userId = user.id.takeIf { it > 0L }?.toString(),
+                                    displayName = user.bestName,
+                                    subscriptionLabel = user.subscriptionLabel,
+                                    canStream = user.canStreamFullTracks,
+                                    appId = capturedAppId,
+                                )
+                                SourceRegistry.onQobuzAuthChanged(signedIn = true)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: com.music.bitchord.data.sources.qobuz.QobuzAuthException) {
+                                com.music.bitchord.data.TrackLog.w("BitChord", "Qobuz web login token rejected: ${e.message}")
+                            } catch (e: Exception) {
+                                com.music.bitchord.data.TrackLog.w("BitChord", "Qobuz web login verify deferred: ${e.message}")
+                                QobuzAuth.saveSession(
+                                    userAuthToken = token,
+                                    userId = null,
+                                    displayName = null,
+                                    subscriptionLabel = null,
+                                    canStream = true,
+                                    appId = capturedAppId,
+                                )
+                                SourceRegistry.onQobuzAuthChanged(signedIn = true)
+                            } finally {
+                                client.release()
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -829,6 +905,13 @@ private fun AppSourceAndSystemDialogs(
     val scope = rememberCoroutineScope()
     val modals = shell.chromeModals
     val pendingFixedVolumeApproval by BitPerfectOutput.fixedVolumeApprovalRequest.collectAsStateWithLifecycle()
+
+    if (modals.showQobuzAccount) {
+        QobuzAccountDialog(
+            onDismiss = { modals.showQobuzAccount = false },
+            onOpenWebLogin = { modals.showQobuzLogin = true },
+        )
+    }
 
     modals.discordDialog?.let { which ->
         DiscordDialogHost(
@@ -920,7 +1003,15 @@ private fun AppSourceAndSystemDialogs(
         )
     }
 
+    if (modals.showSpeedPitch) {
+        BackHandler { modals.showSpeedPitch = false }
+        com.music.bitchord.ui.components.SpeedPitchDialog(
+            onDismiss = { modals.showSpeedPitch = false },
+        )
+    }
+
     if (pendingFixedVolumeApproval != null) {
+        BackHandler { BitPerfectOutput.dismissFixedVolumeApproval() }
         FixedVolumeAlert(
             hazeState = shell.hazeState,
             deviceLabel = pendingFixedVolumeApproval?.label,
@@ -938,6 +1029,8 @@ private fun AppSourceAndSystemDialogs(
     }
 
     DacVolumeHud(shell.hazeState)
+
+    BackgroundPlaybackNoticeHost()
 
     modals.blockedAddonSong?.let { song ->
         AddonBlockedAlert(

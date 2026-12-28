@@ -56,26 +56,33 @@ import kotlin.coroutines.CoroutineContext
  * to logcat as well, so `adb logcat -s BitChord` is unchanged.
  */
 /**
- * Copy Log is shared, pasted into issue reports and sent to maintainers.
- * Signed media URLs and auth headers must not travel with it.
+ * Copy Log and diagnostic exports are shared, pasted into issue reports and sent to maintainers.
+ * Signed media URLs, auth headers, embedded URL credentials, emails and Discord webhooks must not
+ * travel with them.
  */
-internal fun redactSensitive(message: String): String {
+fun redactSensitive(message: String): String {
     var out = message
-    for (pattern in REDACTIONS) out = pattern.replace(out, "$1<redacted>")
+    for ((pattern, replacement) in REDACTIONS) out = pattern.replace(out, replacement)
     return out
 }
 
 /**
  * Compiled once: every TrackLog line runs through these, playback included.
  * `lsig` is googlevideo's second signature; header values run to end of line.
+ * Embedded URL credentials run before email redaction so `user:pass@host` stays `<redacted>@host`.
  */
-private val REDACTIONS = listOf(
+private val REDACTIONS: List<Pair<Regex, String>> = listOf(
     Regex(
         """(?i)([?&](?:access_token|token|sig|lsig|signature|api_?key|key|auth|proof|cookie|pot|session|secret|code|password)=)[^&\s]+""",
-    ),
-    Regex("""(?i)(authorization:\s*(?:bearer|token|basic)\s+)[^\s,]+"""),
-    Regex("""(?i)(x-bitchord-(?:token|proof):\s*)[^\s,]+"""),
-    Regex("""(?i)((?:set-)?cookie:\s*)[^\r\n]+"""),
+    ) to "$1<redacted>",
+    Regex("""(?i)(authorization\s*[:=]\s*(?:(?:bearer|token|basic|sapisidhash)\s+)?)[^\r\n,}]+""") to "$1<redacted>",
+    Regex("""(?i)(x-bitchord-(?:token|proof)\s*[:=]\s*)[^\s,}]+""") to "$1<redacted>",
+    Regex("""(?i)((?:set-)?cookie:\s*)[^\r\n]+""") to "$1<redacted>",
+    Regex("""(?i)((?:set-)?cookie=\s*)[^\r\n}]+""") to "$1<redacted>",
+    Regex("""(?i)("(?:access_?token|refresh_?token|id_?token|token|secret|password|api_?key|cookie|authorization)"\s*:\s*")((?:[^"\\]++|\\.)++)(")""") to "$1<redacted>$3",
+    Regex("""([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s?#]+@""") to "$1<redacted>@",
+    Regex("""(?i)https?://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api(?:/v\d+)?/webhooks/\d+/[^\s"']+""") to "<redacted-webhook>",
+    Regex("""(?i)\b[a-z0-9._%+-]+@(?!\d+\.\d)[a-z0-9.-]+\.[a-z]{2,}\b""") to "<redacted-email>",
 )
 
 object TrackLog {
@@ -243,9 +250,64 @@ object TrackLog {
         ).minOrNull()
         val since = held.filter { from == null || it.at >= from }
         val window = since.filter { it.track == null || it.track == song.videoId }
-        header(song, stats, from, window.size, since.size - window.size) + "\n" +
-            window.joinToString("\n") { "${CLOCK.format(Date(it.at))} ${it.level} ${it.text}" } +
+        val clock = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+        header(song, stats, from, window.size, since.size - window.size, clock) + "\n" +
+            window.joinToString("\n") { "${clock.format(Date(it.at))} ${it.level} ${it.text}" } +
             "\n"
+    }
+
+    /**
+     * Snapshot of recent playback/resolver lines across all tracks, capped to [maxChars] without
+     * splitting mid-line. Used by full diagnostic reports so maintainers see source-ladder and
+     * playback errors alongside crashes and USB traces.
+     */
+    fun recentLog(maxChars: Int = 64_000): String {
+        if (maxChars <= 0) return ""
+        val snapshot = synchronized(lines) { lines.toList() }
+        if (snapshot.isEmpty()) return ""
+        val clock = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+        val prefixLines = buildList {
+            sourcesLine()?.takeIf { it.isNotBlank() }?.let(::add)
+            headerLines().filter { it.isNotBlank() }.forEach(::add)
+        }
+        val prefix = if (prefixLines.isEmpty()) "" else prefixLines.joinToString("\n") + "\n"
+        if (prefix.length >= maxChars) {
+            return prefix.take(maxChars).trimEnd()
+        }
+        val truncationNoticeReserve = 64
+        val budget = (maxChars - prefix.length - truncationNoticeReserve).coerceAtLeast(0)
+        val selected = ArrayList<String>()
+        var used = 0
+        for (i in snapshot.lastIndex downTo 0) {
+            val item = snapshot[i]
+            val formatted = "${clock.format(Date(item.at))} ${item.level} ${item.text}"
+            val extra = formatted.length + if (selected.isEmpty()) 0 else 1
+            if (used + extra > budget) {
+                if (selected.isEmpty() && budget > 0) {
+                    selected.add(formatted.take(budget))
+                }
+                break
+            }
+            selected.add(formatted)
+            used += extra
+        }
+        selected.reverse()
+        val omitted = snapshot.size - selected.size
+        return buildString {
+            append(prefix)
+            if (omitted > 0) {
+                appendLine("(truncated: omitted $omitted older playback log lines)")
+            }
+            append(selected.joinToString("\n"))
+        }.trimEnd().take(maxChars)
+    }
+
+    internal fun clearForTest() {
+        synchronized(lines) {
+            lines.clear()
+            held = 0
+        }
+        startedAt.clear()
     }
 
     // ── The part that isn't the log ─────────────────────────────────────────
@@ -265,14 +327,15 @@ object TrackLog {
         from: Long?,
         count: Int,
         elsewhere: Int,
+        clock: SimpleDateFormat,
     ) = buildString {
         appendLine("ReChord log — ${song.title} — ${song.artist}")
         appendLine("id=${song.videoId} duration=${song.durationText ?: "?"} album=${song.albumName ?: "?"}")
         appendLine("playing: ${stats.describe()}")
         sourcesLine()?.let(::appendLine)
         appendLine(
-            "window: ${from?.let { CLOCK.format(Date(it)) } ?: "everything held"} → " +
-                "${CLOCK.format(Date())} ($count lines" +
+            "window: ${from?.let { clock.format(Date(it)) } ?: "everything held"} → " +
+                "${clock.format(Date())} ($count lines" +
                 (if (elsewhere > 0) ", $elsewhere for other tracks left out)" else ")"),
         )
         headerLines().forEach(::appendLine)
@@ -296,8 +359,6 @@ object TrackLog {
         }
         return measured + promised + tier
     }
-
-    private val CLOCK = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
     /**
      * How far back of a track's selection to reach when nothing was ever filed

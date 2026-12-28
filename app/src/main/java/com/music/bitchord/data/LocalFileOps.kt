@@ -12,6 +12,7 @@ import android.provider.Settings
 import com.music.bitchord.data.model.Song
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
@@ -85,6 +86,26 @@ object LocalFileOps {
             ?: 0L
     }
 
+    internal fun filterDeletableSongs(
+        songs: List<Song>,
+        survivorReplacements: List<Pair<Song, Song>>,
+        isSurvivorPresent: (Song) -> Boolean,
+    ): List<Song> {
+        val survivorByDeletedKey = if (survivorReplacements.isEmpty()) {
+            emptyMap()
+        } else {
+            survivorReplacements.associate { (del, surv) ->
+                LocalLibraryIndex.songStableKey(del) to surv
+            }
+        }
+        return songs.filter { song ->
+            song.clipStartMs == null &&
+                song.clipEndMs == null &&
+                survivorByDeletedKey[LocalLibraryIndex.songStableKey(song)]
+                    ?.let(isSurvivorPresent) != false
+        }
+    }
+
     /**
      * Permanently deletes [songs] from device storage.
      * - If All-Files access is granted (or API <= 29), deletes directly and cleans up MediaStore.
@@ -92,15 +113,23 @@ object LocalFileOps {
      *   so the user approves the entire batch in one system prompt.
      * - Also supports SAF document URIs via `DocumentsContract.deleteDocument`.
      */
-    suspend fun deleteFromDevice(context: Context, songs: List<Song>): DeleteResult = withContext(Dispatchers.IO) {
+    suspend fun deleteFromDevice(
+        context: Context,
+        songs: List<Song>,
+        survivorReplacements: List<Pair<Song, Song>> = emptyList(),
+    ): DeleteResult = withContext(Dispatchers.IO) {
         if (songs.isEmpty()) return@withContext DeleteResult.Deleted(emptyList())
+        val appContext = context.applicationContext
         // Split .cue tracks share one container file (e.g. SideA.flac); never delete the
         // underlying multi-track audio file when deleting an individual split track.
-        val deletable = songs.filter { it.clipStartMs == null }
-        if (deletable.isEmpty()) {
-            return@withContext DeleteResult.Failed("Split .cue tracks cannot be deleted individually")
+        // Also guard duplicate deletions: if a track has a designated unchecked survivor that
+        // was deleted externally while the dialog was open, refuse to delete the last real copy.
+        val deletable = filterDeletableSongs(songs, survivorReplacements) { surv ->
+            isSongPhysicallyPresent(appContext, surv)
         }
-        val appContext = context.applicationContext
+        if (deletable.isEmpty()) {
+            return@withContext DeleteResult.Failed("Target files cannot be deleted safely")
+        }
 
         if (hasAllFilesAccess()) {
             val deleted = ArrayList<Song>(deletable.size)
@@ -113,7 +142,7 @@ object LocalFileOps {
                 }
             }
             if (deleted.isNotEmpty()) {
-                cleanupAfterDelete(appContext, deleted, resolvedMediaUris)
+                cleanupAfterDelete(appContext, deleted, resolvedMediaUris, survivorReplacements)
                 return@withContext DeleteResult.Deleted(deleted)
             }
         }
@@ -129,14 +158,16 @@ object LocalFileOps {
         }
         val remaining = deletable - deletedSaf.toSet()
         if (remaining.isEmpty()) {
-            cleanupAfterDelete(appContext, deletedSaf)
+            cleanupAfterDelete(appContext, deletedSaf, survivorReplacements = survivorReplacements)
             return@withContext DeleteResult.Deleted(deletedSaf)
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val mediaUris = remaining.mapNotNull { resolveMediaStoreUri(appContext, it) }
             if (mediaUris.isNotEmpty()) {
-                if (deletedSaf.isNotEmpty()) cleanupAfterDelete(appContext, deletedSaf)
+                if (deletedSaf.isNotEmpty()) {
+                    cleanupAfterDelete(appContext, deletedSaf, survivorReplacements = survivorReplacements)
+                }
                 val pi = runCatching {
                     MediaStore.createDeleteRequest(appContext.contentResolver, mediaUris)
                 }.getOrNull()
@@ -147,15 +178,19 @@ object LocalFileOps {
         }
 
         if (deletedSaf.isNotEmpty()) {
-            cleanupAfterDelete(appContext, deletedSaf)
+            cleanupAfterDelete(appContext, deletedSaf, survivorReplacements = survivorReplacements)
             return@withContext DeleteResult.Deleted(deletedSaf)
         }
         DeleteResult.Failed("Permission denied")
     }
 
     /** Called after the user approves the system `createDeleteRequest` dialog. */
-    suspend fun finishDeleteAfterSystemConfirm(context: Context, songs: List<Song>) = withContext(Dispatchers.IO) {
-        cleanupAfterDelete(context.applicationContext, songs)
+    suspend fun finishDeleteAfterSystemConfirm(
+        context: Context,
+        songs: List<Song>,
+        survivorReplacements: List<Pair<Song, Song>> = emptyList(),
+    ) = withContext(Dispatchers.IO) {
+        cleanupAfterDelete(context.applicationContext, songs, survivorReplacements = survivorReplacements)
     }
 
     private fun deleteSingleDirectly(context: Context, song: Song): Pair<Boolean, String?> {
@@ -177,11 +212,60 @@ object LocalFileOps {
         return removed to mediaUri?.toString()
     }
 
+    private fun isSongPhysicallyPresent(context: Context, song: Song): Boolean {
+        val rawUri = song.localUri?.takeIf { it.isNotBlank() }
+        val isSaf = LocalSafSupport.isSafDocumentUri(rawUri)
+        val path = song.localPath?.takeIf { it.isNotBlank() }
+        if (path != null) {
+            val fileExists = File(path).exists()
+            if (fileExists) return true
+            // When we have direct filesystem visibility on a non-SAF path, a missing file on disk
+            // is authoritative even if MediaStore still holds a stale database row.
+            if (!isSaf && hasAllFilesAccess()) return false
+        }
+        if (rawUri == null) return false
+        if (rawUri.startsWith("file://")) {
+            val file = runCatching { Uri.parse(rawUri).path?.let(::File) }.getOrNull()
+            return file?.exists() == true
+        }
+        if (rawUri.startsWith("content://")) {
+            val uri = runCatching { Uri.parse(rawUri) }.getOrNull() ?: return false
+            // Opening a read-only descriptor verifies the backing file actually exists on storage
+            // (throws FileNotFoundException on stale MediaStore rows) and works across SAF providers.
+            val fdPresent = runCatching {
+                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+            }.getOrDefault(false)
+            if (fdPresent) return true
+            if (isSaf) {
+                return runCatching {
+                    context.contentResolver.query(
+                        uri,
+                        arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+                        null,
+                        null,
+                        null,
+                    )?.use { it.moveToFirst() } == true
+                }.getOrDefault(false)
+            }
+        }
+        return false
+    }
+
     private suspend fun cleanupAfterDelete(
         context: Context,
         deleted: List<Song>,
         extraUris: Collection<String> = emptyList(),
-    ) {
+        survivorReplacements: List<Pair<Song, Song>> = emptyList(),
+    ) = withContext(NonCancellable) {
+        if (survivorReplacements.isNotEmpty() && deleted.isNotEmpty()) {
+            val deletedKeys = deleted.mapTo(HashSet(deleted.size)) { LocalLibraryIndex.songStableKey(it) }
+            val activeReplacements = survivorReplacements.filter { (del, _) ->
+                LocalLibraryIndex.songStableKey(del) in deletedKeys
+            }
+            if (activeReplacements.isNotEmpty()) {
+                OfflinePlaylists.migrateSongsToSurvivors(activeReplacements)
+            }
+        }
         LocalLibraryCoordinator.onLocalSongsDeleted(
             context = context,
             deleted = deleted,

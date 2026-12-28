@@ -101,7 +101,10 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
+import com.music.bitchord.data.LocaleTags
 import com.music.bitchord.data.lyrics.translationLanguageName
+import com.music.bitchord.ui.components.SUPPORTED_LANGUAGES
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -197,6 +200,7 @@ import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DacMemory
 import com.music.bitchord.data.settings.AutomixPerformanceMode
+import com.music.bitchord.data.settings.AutomixStylePreset
 import com.music.bitchord.R
 import com.music.bitchord.data.sources.DeviceCodecs
 import com.music.bitchord.data.settings.AudioQuality
@@ -206,6 +210,7 @@ import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.PlayerTheme
+import com.music.bitchord.data.settings.SeekbarStyle
 import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.ui.player.LyricsStyleSample
@@ -576,6 +581,10 @@ fun SettingsChoicePage(
                 DownloadTemplateEditorPage(isPlaylist = true, onSaved = onChosen)
             }
 
+            SettingsChoiceKind.AUTOMIX -> {
+                AutomixSettingsPage(onOpenChoice = onOpenChoice)
+            }
+
             SettingsChoiceKind.AUTOMIX_PERFORMANCE -> {
                 val selected by AppSettings.automixPerformanceMode.collectAsStateWithLifecycle()
                 ChoiceGroup(
@@ -591,9 +600,47 @@ fun SettingsChoicePage(
                             },
                         )
                     },
+                    preview = { mode -> AutomixPerformancePreview(mode = mode, compact = true) },
                     footer = stringResource(R.string.automix_performance_warning),
                 ) { mode ->
                     AppSettings.setAutomixPerformanceMode(mode)
+                    onChosen()
+                }
+            }
+
+            SettingsChoiceKind.AUTOMIX_STYLE -> {
+                val selected by AppSettings.automixStylePreset.collectAsStateWithLifecycle()
+                val smartFade by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
+                val bitPerfectReady by BitPerfectOutput.ready.collectAsStateWithLifecycle()
+                val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+                val stylePreviewPhase = rememberAutomixPreviewPhase(
+                    active = smartFade && !bitPerfectReady && !reduceAnimation,
+                )
+                ChoiceGroup(
+                    options = AutomixStylePreset.entries,
+                    selected = selected,
+                    label = { it.localizedLabel() },
+                    detail = {
+                        stringResource(
+                            when (it) {
+                                AutomixStylePreset.AUTO -> R.string.automix_style_auto_subtitle
+                                AutomixStylePreset.SMOOTH -> R.string.automix_style_smooth_subtitle
+                                AutomixStylePreset.RISE -> R.string.automix_style_rise_subtitle
+                                AutomixStylePreset.CLUB_BLEND -> R.string.automix_style_club_blend_subtitle
+                                AutomixStylePreset.FADE -> R.string.automix_style_fade_subtitle
+                            },
+                        )
+                    },
+                    preview = { preset ->
+                        AutomixStylePreview(
+                            preset = preset,
+                            phase = stylePreviewPhase,
+                            compact = true,
+                        )
+                    },
+                    footer = stringResource(R.string.automix_style_footer),
+                ) { preset ->
+                    AppSettings.setAutomixStylePreset(preset)
                     onChosen()
                 }
             }
@@ -678,8 +725,31 @@ fun SettingsChoicePage(
             SettingsChoiceKind.SECURE_DNS -> {
                 SecureDnsChoiceSection(onChosen = onChosen)
             }
+            SettingsChoiceKind.APP_LANGUAGE -> {
+                AppLanguageChoiceSection(onChosen = onChosen)
+            }
         }
         if (!fixedPage) Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun AppLanguageChoiceSection(onChosen: () -> Unit) {
+    val currentLanguage = LocaleTags.normalizeAppTag(
+        AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag()
+            ?: Locale.getDefault().toLanguageTag(),
+    )
+    val selected = SUPPORTED_LANGUAGES.firstOrNull {
+        LocaleTags.normalizeAppTag(it.tag) == currentLanguage
+    } ?: SUPPORTED_LANGUAGES.first()
+    ChoiceGroup(
+        options = SUPPORTED_LANGUAGES,
+        selected = selected,
+        label = { stringResource(it.nameRes) },
+        footer = stringResource(R.string.app_language_description),
+    ) { language ->
+        AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(language.tag))
+        onChosen()
     }
 }
 
@@ -801,7 +871,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
     var tapeDeckHide by rememberSaveable { mutableStateOf(AppSettings.hideTapeDeckVolumeBar.value) }
     var speakerHide by rememberSaveable { mutableStateOf(AppSettings.hideSpeakerVolumeBar.value) }
     var fullBleed by rememberSaveable { mutableStateOf(AppSettings.fullBleedArtwork.value) }
+    var nativeAspect by rememberSaveable { mutableStateOf(AppSettings.nativeAspectArtwork.value) }
     var theme by rememberSaveable { mutableStateOf(AppSettings.playerTheme.value) }
+    var seekbarStyle by rememberSaveable { mutableStateOf(AppSettings.seekbarStyle.value) }
     var cellular by rememberSaveable { mutableStateOf(AppSettings.canvasOverCellular.value) }
     var autoHide by rememberSaveable { mutableStateOf(AppSettings.spotifyCanvasAutoHide.value) }
     val coversEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
@@ -832,7 +904,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
         onApply = {
             AppSettings.applyNowPlayingLayoutSettings(
                 it, defaultHide, vinylHide, posterHide, fullBleed, theme, cellular, autoHide, tapeDeckHide,
-                speakerHide,
+                speakerHide, nativeAspect, seekbarStyle,
             )
             onChosen()
         },
@@ -842,7 +914,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
         artwork = currentArtwork,
         hideVolumeFor = hideVolume,
         defaultArtworkFullBleed = fullBleed,
+        defaultArtworkNativeAspect = nativeAspect,
         defaultPlayerTheme = theme,
+        defaultSeekbarStyle = seekbarStyle,
         availableHeight = windowHeight,
         options = { skin ->
             Column(Modifier.fillMaxWidth()) {
@@ -935,6 +1009,15 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                             onClick = { fullBleed = !fullBleed },
                         )
                     }
+                    if (!fullBleed || !fullBleedArtworkAvailable(windowWidth)) {
+                        SettingsRow(
+                            icon = SfIcons.Appearance,
+                            title = stringResource(R.string.native_aspect_cover_art),
+                            subtitle = stringResource(R.string.native_aspect_cover_art_subtitle),
+                            trailing = { IosSwitch(checked = nativeAspect, onCheckedChange = { nativeAspect = it }) },
+                            onClick = { nativeAspect = !nativeAspect },
+                        )
+                    }
                     SettingsRow(
                         icon = SfIcons.Gradient,
                         title = stringResource(R.string.player_theme),
@@ -944,6 +1027,17 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                         options = PlayerTheme.entries.map { it.localizedLabel() },
                         selectedIndex = theme.ordinal,
                         onSelect = { theme = PlayerTheme.entries[it] },
+                        modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 8.dp),
+                    )
+                    SettingsRow(
+                        icon = SfIcons.Tune,
+                        title = stringResource(R.string.seekbar_style),
+                        subtitle = stringResource(R.string.seekbar_style_subtitle),
+                    )
+                    SegmentedControl(
+                        options = SeekbarStyle.entries.map { it.localizedLabel() },
+                        selectedIndex = seekbarStyle.ordinal,
+                        onSelect = { seekbarStyle = SeekbarStyle.entries[it] },
                         modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 8.dp),
                     )
                     if (!localOnly) {

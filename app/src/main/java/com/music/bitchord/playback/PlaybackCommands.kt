@@ -18,6 +18,9 @@ const val ACTION_START_BOUNDED_CONTEXT = "com.music.bitchord.action.START_BOUNDE
 
 const val ACTION_CLEAR_BOUNDED_CONTEXT = "com.music.bitchord.action.CLEAR_BOUNDED_CONTEXT"
 
+/** Suspends until cold-start off-main queue restoration finishes committing on the main thread. */
+const val ACTION_AWAIT_INITIAL_RESTORE = "com.music.bitchord.action.AWAIT_INITIAL_RESTORE"
+
 const val EXTRA_BOUNDED_CONTEXT_SONGS = "bitchord.boundedContext.songs"
 
 const val EXTRA_BOUNDED_CONTEXT_START_INDEX = "bitchord.boundedContext.startIndex"
@@ -74,6 +77,9 @@ const val EXTRA_QUEUE_MOVE_INDEX = "bitchord.queueMove.index"
 const val EXTRA_QUEUE_MOVE_ENTRY = "bitchord.queueMove.entry"
 
 const val EXTRA_QUEUE_MOVE_MEDIA = "bitchord.queueMove.media"
+
+/** Optional override for [ACTION_QUEUE_MOVE_TO_USER]; when absent, falls back to swipeToPlayNext. */
+const val EXTRA_QUEUE_MOVE_PLAY_NEXT = "bitchord.queueMove.playNext"
 
 /**
  * Play a history row again from the queue screen, keeping later history as

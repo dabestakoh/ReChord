@@ -134,6 +134,7 @@ import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.settings.TrackAnalysisState
 import com.music.bitchord.data.settings.AudioQuality
+import com.music.bitchord.data.settings.SeekbarStyle
 import com.music.bitchord.data.model.Song
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -227,6 +228,8 @@ internal fun PlayerScrubber(
     transitionWindow: ClosedFloatingPointRange<Float>?,
     onScrub: (Float) -> Unit,
     onScrubFinished: () -> Unit,
+    /** Overrides the saved seekbar style, so a layout preview shows the pending choice. */
+    previewSeekbarStyle: SeekbarStyle? = null,
     centerLabel: @Composable BoxScope.() -> Unit = {},
 ) {
     val shown = shown()
@@ -237,6 +240,8 @@ internal fun PlayerScrubber(
     val mixBlend = PlayerSettings.smartMixBlend.collectAsStateWithLifecycle()
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val showTotalDuration by PlayerSettings.showTotalDuration.collectAsStateWithLifecycle()
+    val savedSeekbarStyle by PlayerSettings.seekbarStyle.collectAsStateWithLifecycle()
+    val seekbarStyle = previewSeekbarStyle ?: savedSeekbarStyle
     val totalDuration = durationMs.takeIf { it > 0L }
     // One clock for the bar and the "Mixing" label, so they breathe on the same beat.
     val mixPulse = rememberMixPulse({ mixBlend.value }, enabled = !reduceAnimation)
@@ -249,6 +254,7 @@ internal fun PlayerScrubber(
             mixing = mixing,
             mixPulse = mixPulse,
             transitionWindow = transitionWindow,
+            style = seekbarStyle,
         )
         Box(
             modifier = Modifier
@@ -291,7 +297,12 @@ internal fun PlayerScrubber(
             }
             val mixingShown by remember { derivedStateOf { mixPulse.cover > 0f } }
             if (mixingShown) {
-                MixingLabel(mixPulse, Modifier.align(Alignment.Center))
+                MixingLabel(
+                    mixPulse,
+                    Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 52.dp),
+                )
             }
         }
     }
@@ -304,9 +315,18 @@ internal fun PlayerScrubber(
  * no glow: over artwork, a white haze reads as grey fog rather than light.
  */
 @Composable
-private fun MixingLabel(pulse: MixPulse, modifier: Modifier = Modifier) {
-    Text(
-        text = stringResource(Res.string.mixing),
+internal fun MixingLabel(pulse: MixPulse, modifier: Modifier = Modifier) {
+    val liveBadgeEnabled by PlayerSettings.automixLiveBadge.collectAsStateWithLifecycle()
+    val liveStatus by PlayerSettings.smartMixStatus.collectAsStateWithLifecycle()
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val status = liveStatus
+    val labelText = if (liveBadgeEnabled && status != null) {
+        automixPhaseText(status)
+    } else {
+        stringResource(Res.string.mixing)
+    }
+    AnimatedContent(
+        targetState = labelText,
         modifier = modifier
             // Opens the mix view. Plain text that takes taps: no padding, no
             // ripple, so it lays out exactly as the label always did and
@@ -321,13 +341,32 @@ private fun MixingLabel(pulse: MixPulse, modifier: Modifier = Modifier) {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             }
             .additiveChrome(LocalPlayerChrome.current),
-        style = MaterialTheme.typography.labelMedium.copy(
-            fontWeight = FontWeight.Medium,
-            fontSize = (MaterialTheme.typography.labelMedium.fontSize.value + BADGE_SIZE_BUMP).sp,
-        ),
-        color = LocalPlayerAccent.current.copy(alpha = 0.85f),
-        maxLines = 1,
-    )
+        transitionSpec = {
+            if (reduceAnimation) {
+                (fadeIn(androidx.compose.animation.core.snap()) togetherWith
+                    fadeOut(androidx.compose.animation.core.snap())).using(null)
+            } else {
+                ((fadeIn(tween(300, easing = FastOutSlowInEasing)) +
+                    androidx.compose.animation.slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it / 3 }) togetherWith
+                    (fadeOut(tween(180)) +
+                        androidx.compose.animation.slideOutVertically(tween(180)) { -it / 3 }))
+                    .using(SizeTransform(clip = false))
+            }
+        },
+        contentAlignment = Alignment.Center,
+        label = "automixInlineLabel",
+    ) { shownText ->
+        Text(
+            text = shownText,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Medium,
+                fontSize = (MaterialTheme.typography.labelMedium.fontSize.value + BADGE_SIZE_BUMP).sp,
+            ),
+            color = LocalPlayerAccent.current.copy(alpha = 0.85f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /** How far "Upgrading quality" fades between breaths, and how long each half takes. */
@@ -438,9 +477,16 @@ internal fun NerdAndAutomixStats(
     ) {
         val stats = matchingStats?.describe()
         if (stats != null || reserveSpace) {
+            val slotHeight = with(LocalDensity.current) {
+                nerdStatsSlotHeightDp(
+                    lineHeightSp = nerdStyle.lineHeight.takeIf { it.isSp }?.value ?: 0f,
+                    fontScale = fontScale,
+                )
+            }
             Text(
                 text = stats.orEmpty(),
-                modifier = if (stats == null) Modifier.clearAndSetSemantics {} else Modifier,
+                modifier = (if (stats == null) Modifier.clearAndSetSemantics {} else Modifier)
+                    .then(if (reserveSpace) Modifier.height(slotHeight) else Modifier),
                 style = nerdStyle,
                 color = Color.White.copy(alpha = 0.65f),
                 maxLines = 1,
@@ -521,6 +567,10 @@ internal fun BestPartPill(
     modifier: Modifier = Modifier,
     overlayOpen: () -> Boolean = { false },
 ) {
+    val mixing by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
+    val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val autoMixHold = rememberAutoMixFrostHold()
+
     val enabled by PlayerSettings.showBestPart.collectAsStateWithLifecycle()
     if (!enabled) return
     val start by produceState<Long?>(null, song.videoId) {
@@ -536,10 +586,7 @@ internal fun BestPartPill(
     }
     LaunchedEffect(reaching) { if (reaching) heard = true }
 
-    val mixing by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
-    val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val autoMixHold = rememberAutoMixFrostHold()
     AnimatedVisibility(
         visible = at != null && ahead && !heard && !mixing,
         enter = expandVertically(tween(BEST_PART_FADE_MS)) +
@@ -720,6 +767,7 @@ internal fun VolumeRow(
             onValueChangeFinished = onValueChangeFinished,
             idleHeight = 6.dp,
             activeHeight = 10.dp,
+            dragOnly = true,
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(10.dp))
@@ -1954,6 +2002,10 @@ internal fun formatTime(ms: Long): String {
     return "%d:%02d".format(Locale.ROOT, minutes, seconds)
 }
 
+/** Fixed height of the stats line so the deck layout stays stable when stats arrive. */
+internal fun nerdStatsSlotHeightDp(lineHeightSp: Float, fontScale: Float): Dp =
+    if (lineHeightSp > 0f) (lineHeightSp * fontScale).dp else 16.dp
+
 /**
  * The gap between the two timestamps under the seek bar: just the "Lossless"
  * badge when one applies, and nothing otherwise. The stats line that used to
@@ -2222,7 +2274,9 @@ private fun ShimmerText(
 @Composable
 private fun NerdStats.Snapshot.describe(): String? {
     val parts = buildList {
-        codecLabel(mimeType)?.let(::add)
+        val label = codecLabel(mimeType)?.let { if (isMqa) "$it (MQA)" else it }
+            ?: if (isMqa) "MQA" else null
+        label?.let(::add)
         bitDepth?.let { add(stringResource(Res.string.bit_depth, it)) }
         sampleRateHz?.let { add(NerdStats.megahertzLabel(it) ?: "%.1f kHz".format(Locale.ROOT, it / 1000f)) }
         bitrateKbps?.let { add("$it kbps") }

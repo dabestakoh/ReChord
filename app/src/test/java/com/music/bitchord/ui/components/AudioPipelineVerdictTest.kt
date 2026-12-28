@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.components
 
+import com.music.bitchord.playback.audio.AudioFidelity
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DsdTransportMode
 import com.music.bitchord.playback.audio.bitperfect.TransportVerification
@@ -19,6 +20,7 @@ class AudioPipelineVerdictTest {
         bluetoothCodec: String? = null,
         dsd: Boolean = false,
         bitPerfect: BitPerfectOutput.Status = BitPerfectOutput.Status(),
+        softwareVolume: Boolean = false,
     ) = bitExactVerdict(
         dsd = dsd,
         bitPerfect = bitPerfect,
@@ -32,7 +34,17 @@ class AudioPipelineVerdictTest {
         spatialActive = false,
         bluetooth = bluetooth,
         bluetoothCodec = bluetoothCodec,
+        dsdBlockedBySoftwareVolume = softwareVolume,
     )
+
+    @Test
+    fun convertedDsdNamesSoftwareVolumeOnlyWhenThatIsTheCause() {
+        assertEquals("No — DSD converted to PCM", verdict(true, null, dsd = true))
+        assertEquals(
+            "No — DSD converted to PCM because USB software volume is on",
+            verdict(true, null, dsd = true, softwareVolume = true),
+        )
+    }
 
     @Test
     fun lossyBluetoothCodecIsNeverReportedAsBitExact() {
@@ -106,9 +118,22 @@ class AudioPipelineVerdictTest {
             verification = TransportVerification(
                 tier = VerificationTier.DIRECT_UNVERIFIED,
                 blockerCode = UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN,
+                pacingMode = "Explicit (locked)",
             ),
         )
-        assertEquals("No — USB software volume", verdict(false, null, bitPerfect = swVol))
+        assertEquals("Yes — exact audio to KA13", verdict(false, null, bitPerfect = swVol))
+
+        val swMuted = swVol.copy(appliedGain = 0f)
+        assertEquals("Yes — exact audio to KA13", verdict(false, null, bitPerfect = swMuted))
+
+        val swHostPaced = swVol.copy(
+            verification = TransportVerification(
+                tier = VerificationTier.DIRECT_UNVERIFIED,
+                blockerCode = UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN,
+                pacingMode = UsbdacTelemetry.PACING_HOST_PACED,
+            ),
+        )
+        assertEquals("Direct USB — host-paced", verdict(false, null, bitPerfect = swHostPaced))
 
         val lost = verifiedPcm.copy(
             verification = TransportVerification(
@@ -124,5 +149,79 @@ class AudioPipelineVerdictTest {
             val altered = verifiedPcm.copy(exact = false, verification = TransportVerification(tier))
             assertEquals("No — transport altered decoded PCM", verdict(false, null, bitPerfect = altered))
         }
+
+        // Verified matched platform/direct/exclusive paths report "Yes" regardless of volume level.
+        val matchedDirectPcm = directPcm.copy(
+            exclusiveOutputVerified = true,
+            sourceRateHz = 44_100,
+            sampleRateHz = 44_100,
+            sourceBits = 24,
+            outputBits = 24,
+            validOutputBits = 24,
+        )
+        assertEquals("Yes — Direct PCM to KA13", verdict(false, null, bitPerfect = matchedDirectPcm))
+
+        val narrowedDirectPcm = matchedDirectPcm.copy(outputBits = 16, validOutputBits = 16)
+        assertEquals("Requested — direct PCM path", verdict(false, null, bitPerfect = narrowedDirectPcm))
+
+        val matchedPlatform = platform.copy(
+            androidMixerOutputVerified = true,
+            sourceRateHz = 96_000,
+            sampleRateHz = 96_000,
+            sourceBits = 24,
+            outputBits = 32,
+            validOutputBits = 24,
+        )
+        assertEquals("Yes — Android 14+ bit-perfect to KA13", verdict(false, null, bitPerfect = matchedPlatform))
+
+        val matchedExclusive = verifiedPcm.copy(
+            exclusiveOutputVerified = true,
+            verification = TransportVerification(VerificationTier.EXCLUSIVE_REQUESTED),
+        )
+        assertEquals("Yes — AAudio Exclusive to KA13", verdict(false, null, bitPerfect = matchedExclusive))
+
+        val mediaGuarded = matchedDirectPcm.copy(selectedVolumeMode = null, appliedGain = 0.5f)
+        assertEquals("Yes — Direct PCM to KA13", verdict(false, null, bitPerfect = mediaGuarded))
+
+        val mediaGuardMuted = matchedDirectPcm.copy(selectedVolumeMode = null, appliedGain = 0f)
+        assertEquals("Yes — Direct PCM to KA13", verdict(false, null, bitPerfect = mediaGuardMuted))
+    }
+
+    @Test
+    fun mqaPassthroughDoesNotClaimIntactWhileSoftwareVolumeScalesSamples() {
+        val active = BitPerfectOutput.Status(
+            active = true,
+            deviceName = "KA13",
+            exact = true,
+            appliedGain = 1f,
+        )
+        assertEquals(
+            "Intact to DAC (unfolded by DAC if supported)",
+            mqaPassthroughText(AudioFidelity.Verification.VERIFIED, AudioFidelity.GRADE_BIT_PERFECT, active),
+        )
+        assertEquals(
+            "Software volume active (set volume to 100% for MQA unfolding)",
+            mqaPassthroughText(
+                AudioFidelity.Verification.VERIFIED,
+                AudioFidelity.GRADE_BIT_PERFECT,
+                active.copy(appliedGain = 0.5f),
+            ),
+        )
+        assertEquals(
+            "Software volume active (set volume to 100% for MQA unfolding)",
+            mqaPassthroughText(
+                AudioFidelity.Verification.VERIFIED,
+                AudioFidelity.GRADE_BIT_PERFECT,
+                active.copy(appliedGain = 0f),
+            ),
+        )
+        assertEquals(
+            "Not preserved (modified before DAC)",
+            mqaPassthroughText(
+                AudioFidelity.Verification.MODIFIED,
+                "Reference",
+                active.copy(appliedGain = 0.5f),
+            ),
+        )
     }
 }

@@ -1,5 +1,6 @@
 package com.music.bitchord
 
+import androidx.work.NetworkType
 import com.music.bitchord.data.YtMusicRepository.SongPage
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.download.Downloads
@@ -129,5 +130,95 @@ class PlaylistSyncTest {
         )
         val saved = mapOf("video" to "file:x", "track" to "file:x", "a" to "file:a")
         assertEquals(listOf("a"), Downloads.tracksOnlyIn("one", collections, saved))
+    }
+
+    @Test
+    fun `turning on download liked songs or relaxing wifi-only triggers an immediate check`() {
+        // Initial emission on launch does not trigger an immediate check.
+        assertFalse(
+            PlaylistSync.shouldCheckNowOnSettingChange(
+                before = null,
+                beforeWifiOnly = null,
+                now = false to true,
+                nowWifiOnly = true,
+            ),
+        )
+        // Turning downloadLikedSongs on triggers immediately.
+        assertTrue(
+            PlaylistSync.shouldCheckNowOnSettingChange(
+                before = false to false,
+                beforeWifiOnly = true,
+                now = false to true,
+                nowWifiOnly = true,
+            ),
+        )
+        // Relaxing wifiOnlyDownloads while liked sync is already on triggers immediately.
+        assertTrue(
+            PlaylistSync.shouldCheckNowOnSettingChange(
+                before = false to true,
+                beforeWifiOnly = true,
+                now = false to true,
+                nowWifiOnly = false,
+            ),
+        )
+        // Tightening wifiOnlyDownloads does not re-trigger.
+        assertFalse(
+            PlaylistSync.shouldCheckNowOnSettingChange(
+                before = false to true,
+                beforeWifiOnly = false,
+                now = false to true,
+                nowWifiOnly = true,
+            ),
+        )
+        // Steady-state unchanged values do not re-trigger.
+        assertFalse(
+            PlaylistSync.shouldCheckNowOnSettingChange(
+                before = true to true,
+                beforeWifiOnly = false,
+                now = true to true,
+                nowWifiOnly = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `user-initiated sync constraints omit battery and storage gates while background keeps them`() {
+        val userWifi = PlaylistSync.workConstraints(wifiOnly = true, background = false)
+        assertEquals(NetworkType.UNMETERED, userWifi.requiredNetworkType)
+        assertFalse(userWifi.requiresBatteryNotLow())
+        assertFalse(userWifi.requiresStorageNotLow())
+
+        val userAny = PlaylistSync.workConstraints(wifiOnly = false, background = false)
+        assertEquals(NetworkType.CONNECTED, userAny.requiredNetworkType)
+        assertFalse(userAny.requiresBatteryNotLow())
+        assertFalse(userAny.requiresStorageNotLow())
+
+        val background = PlaylistSync.workConstraints(wifiOnly = true, background = true)
+        assertEquals(NetworkType.UNMETERED, background.requiredNetworkType)
+        assertTrue(background.requiresBatteryNotLow())
+        assertTrue(background.requiresStorageNotLow())
+    }
+
+    @Test
+    fun `last check timestamp is only stamped when listing and downloads all succeeded`() {
+        assertTrue(PlaylistSync.shouldStampLastCheck(wholeRead = true, allHandled = true, likedOnly = false))
+        assertFalse(PlaylistSync.shouldStampLastCheck(wholeRead = true, allHandled = false, likedOnly = false))
+        assertFalse(PlaylistSync.shouldStampLastCheck(wholeRead = false, allHandled = true, likedOnly = false))
+        assertFalse(PlaylistSync.shouldStampLastCheck(wholeRead = true, allHandled = true, likedOnly = true))
+    }
+
+    @Test
+    fun `missing profile id does not look like an account switch`() {
+        assertTrue(PlaylistSync.isSameLikedListener(previous = null, accountId = "acct1", profileId = "prof1"))
+        assertTrue(PlaylistSync.isSameLikedListener(previous = "acct1:prof1", accountId = "acct1", profileId = "prof1"))
+        assertTrue(PlaylistSync.isSameLikedListener(previous = "acct1:prof1", accountId = "acct1", profileId = null))
+        assertTrue(PlaylistSync.isSameLikedListener(previous = "acct1", accountId = "acct1", profileId = "prof1"))
+        assertFalse(PlaylistSync.isSameLikedListener(previous = "acct1:prof1", accountId = "acct1", profileId = "prof2"))
+        assertFalse(PlaylistSync.isSameLikedListener(previous = "acct1:prof1", accountId = "acct2", profileId = "prof1"))
+        assertFalse(PlaylistSync.isSameLikedListener(previous = "acct1", accountId = "acct2", profileId = null))
+
+        assertEquals("acct1:prof1", PlaylistSync.listenerStorageKey("acct1:prof1", "acct1", null))
+        assertEquals("acct1:prof1", PlaylistSync.listenerStorageKey("acct1", "acct1", "prof1"))
+        assertEquals("acct2", PlaylistSync.listenerStorageKey("acct1:prof1", "acct2", null))
     }
 }

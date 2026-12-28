@@ -56,6 +56,7 @@ object PersistentTasteStore {
         val skippedVideoIds: List<String> = emptyList(),
         val dismissedSeedKeys: List<String> = emptyList(),
         val artistAffinities: Map<String, Double> = emptyMap(),
+        val blockedArtists: Map<String, String> = emptyMap(),
     )
 
     fun init(context: Context, initialListener: String? = null) {
@@ -89,6 +90,7 @@ object PersistentTasteStore {
                     cooledArtists = cooled,
                     dismissedSeedKeys = stored.dismissedSeedKeys,
                     artistAffinities = decayedAffinities,
+                    blockedArtists = stored.blockedArtists,
                 ),
             )
         }
@@ -119,6 +121,7 @@ object PersistentTasteStore {
             skippedVideoIds = snap.skippedVideoIds.takeLast(MAX_SKIPPED),
             dismissedSeedKeys = snap.dismissedSeedKeys.takeLast(MAX_DISMISSED),
             artistAffinities = boundedArtists,
+            blockedArtists = snap.blockedArtists,
         )
     }
 

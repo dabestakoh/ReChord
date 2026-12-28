@@ -12,8 +12,12 @@ import android.os.Build
 import androidx.media3.common.Player
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.auth.AuthStore
+import com.music.bitchord.data.FavoriteLocalArtist
 import com.music.bitchord.data.SecureDns
 import com.music.bitchord.data.SecureDnsMode
+import com.music.bitchord.data.parseFavoriteLocalArtists
+import com.music.bitchord.data.serializeFavoriteLocalArtists
+import com.music.bitchord.data.toggleFavoriteLocalArtistList
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.canvas.SpotifyToken
 import com.music.bitchord.data.innertube.StreamResolver
@@ -95,14 +99,26 @@ enum class OutputPcmMode(val label: String) {
  */
 /** Preferred output driver for wired headphone / DAP built-in jacks. */
 enum class WiredHiResDriver {
-    /** Automatically uses AAudio Exclusive or Direct Hi-Res PCM when supported. */
+    /** Automatically uses AAudio Exclusive or Direct PCM when supported. */
     AUTO,
 
-    /** Android 10+: skips AAudio Exclusive and opens Direct Hi-Res PCM directly (LG Quad DAC / FiiO DAPs). */
+    /** Android 10+: skips AAudio Exclusive and opens Direct PCM directly (LG Quad DAC / FiiO DAPs). */
     DIRECT_PCM,
 
     /** Skips exclusive/direct and uses standard AudioTrack with full 32-bit float precision. */
     STANDARD_AUDIO_TRACK,
+}
+
+/** How ReChord classifies the device's built-in audio output when no explicit wired jack is listed. */
+enum class BuiltInDacMode {
+    /** Automatically detects known speakerless DAPs and standalone built-in DAC buses. */
+    AUTO,
+
+    /** Treats the built-in output as a wired headphone jack (for DAPs whose jack reports as Phone Speaker). */
+    BUILT_IN_DAC,
+
+    /** Always treats the built-in output as a regular speaker when no headphones are plugged in. */
+    PHONE_SPEAKER,
 }
 
 /** How DSF/DFF/DST DSD tracks are delivered when a Direct USB DAC is active. */
@@ -183,12 +199,12 @@ enum class DownloadQuality(
     /** Whether a source's bit-exact file is worth keeping, or a transcode will do. */
     val keepsLossless: Boolean,
 ) {
-    STANDARD(128, "Standard", "~128 kbps Opus · fits more on the device", "~4 MB", false),
-    HIGH(Int.MAX_VALUE, "High", "Best audio on offer; source quality first", "~8 MB", false),
+    STANDARD(128, "Standard", "~128 kbps · smallest download", "~4 MB", false),
+    HIGH(Int.MAX_VALUE, "High", "Best lossy (up to 320 kbps sources, 256 kbps YouTube Premium)", "~8 MB", false),
     LOSSLESS(
         Int.MAX_VALUE,
         "Lossless",
-        "Bit-exact if a source has it, best Opus if not",
+        "Bit-exact FLAC if a source has it, best lossy copy if not",
         "~35 MB",
         true,
     ),
@@ -221,8 +237,11 @@ enum class EqualizerMode {
     /** The tone pad: tilt, contour, and how wide each is. */
     DYNAMIC,
 
-    /** Seven sliders and a preset list. */
+    /** Twelve sliders and a preset list. */
     MANUAL,
+
+    /** Imported parametric EQ profile (AutoEQ / Equalizer APO / Poweramp). */
+    PARAMETRIC,
 }
 
 /** Stable persisted ordering for each on-device music library. */
@@ -520,6 +539,16 @@ object AppSettings {
 
     /** The CPU budget used by Beat This! and vocal analysis for Automix. */
     val automixPerformanceMode = MutableStateFlow(AutomixPerformanceMode.BALANCED)
+    /** User-selected AutoMix transition style preset. */
+    val automixStylePreset = MutableStateFlow(AutomixStylePreset.AUTO)
+    /** Attenuation-only RMS loudness matching during AutoMix transitions. */
+    val automixLoudnessMatch = MutableStateFlow(true)
+    /** Whether AutoMix respects musical key compatibility during transitions. */
+    val automixHarmonicAware = MutableStateFlow(true)
+    /** Show the live "Mixing" badge in the player while an AutoMix blend is active. */
+    val automixLiveBadge = MutableStateFlow(true)
+    /** Opt-in BPM & musical key ordering for non-album queues. */
+    val automixSmartQueueOrder = MutableStateFlow(false)
     val skipSilence = MutableStateFlow(false)
 
     /** Requested PCM representation at the Android AudioTrack boundary. */
@@ -546,6 +575,9 @@ object AppSettings {
 
     /** Preferred driver for wired / DAP built-in headphone jacks. */
     val wiredHiResDriver = MutableStateFlow(WiredHiResDriver.AUTO)
+
+    /** Device-local override for built-in headphone jack vs phone speaker detection. */
+    val builtInDacMode = MutableStateFlow(BuiltInDacMode.AUTO)
 
     /** Remembers the user's chosen USB driver across Bit-Perfect Off/On toggles. */
     val usbBitPerfectDriver = MutableStateFlow(defaultBitPerfectMode())
@@ -667,6 +699,12 @@ object AppSettings {
     /** User-saved custom equalizer presets (bands + preamp). */
     val equalizerCustomPresets = MutableStateFlow<List<com.music.bitchord.playback.CustomEqualizerPreset>>(emptyList())
 
+    /** Imported parametric EQ profiles (AutoEQ / Equalizer APO / Poweramp). */
+    val equalizerPeqProfiles = MutableStateFlow<List<com.music.bitchord.playback.PeqProfile>>(emptyList())
+
+    /** Active parametric EQ profile ID when [equalizerMode] is [EqualizerMode.PARAMETRIC]. */
+    val equalizerActivePeqId = MutableStateFlow<String?>(null)
+
     /**
      * Which preset the bands currently are, or [EqualizerPreset.CUSTOM].
      *
@@ -677,11 +715,19 @@ object AppSettings {
     val equalizerPreset = MutableStateFlow(EqualizerPreset.FLAT)
 
     val playbackSpeed = MutableStateFlow(1.0f)
+    val playbackPitchSemitones = MutableStateFlow(0f)
+    val concertTuning = MutableStateFlow(com.music.bitchord.playback.ConcertTuning.STANDARD_440)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
     val appFont = MutableStateFlow(AppFont.DEFAULT)
 
     /** Keep playing similar music once the queue runs out. */
     val autoplay = MutableStateFlow(true)
+
+    /** Hide AI-generated YouTube songs from Home, Search, and Radio/AutoPlay. */
+    val filterAiMusic = MutableStateFlow(false)
+
+    /** Personal "Not AI" allowlist keys (`@handle`, `UC...` channel ID, or `video:<id>`). */
+    val aiFilterAllowlist = MutableStateFlow<Set<String>>(emptySet())
 
     /** Autoplay balance: Familiar (closer to known artists/tracks) vs Discovery (fresh relevant tracks). */
     val autoplayMode = MutableStateFlow(com.music.bitchord.data.model.AutoplayMode.FAMILIAR)
@@ -919,6 +965,12 @@ object AppSettings {
      * [NowPlayingScreen][com.music.bitchord.ui.player.NowPlayingScreen].
      */
     val fullBleedArtwork = MutableStateFlow(true)
+    /**
+     * When [fullBleedArtwork] is off in the Default Now Playing layout, fits
+     * non-square album artwork to its native aspect ratio inside the available
+     * cover area instead of cropping it into a 1:1 square.
+     */
+    val nativeAspectArtwork = MutableStateFlow(false)
 
     /**
      * The album and playlist page's answer to [fullBleedArtwork]: the sleeve
@@ -933,6 +985,7 @@ object AppSettings {
 
     /** Shows the track's total duration at the end of the player scrubber. */
     val showTotalDuration = MutableStateFlow(false)
+    val seekbarStyle = MutableStateFlow(SeekbarStyle.CAPSULE)
 
     /**
      * What the main player stands on below the artwork.
@@ -1067,6 +1120,10 @@ object AppSettings {
     val localMusicTagOverrides = MutableStateFlow<Map<String, LocalTagOverride>>(emptyMap())
     /** True once the optional All-files access prompt has been shown for tag edit / delete. */
     val localAllFilesPromptShown = MutableStateFlow(false)
+    /** Check for duplicate local songs when a library scan finishes (enabled by default). */
+    val localCheckDuplicatesOnScan = MutableStateFlow(true)
+    /** Device-local duplicate group signatures ignored by the user ("Ignore" in duplicate dialog). */
+    val localDismissedDuplicateSignatures = MutableStateFlow<Set<String>>(emptySet())
 
     // ── WebDAV ────────────────────────────────────────────────────────────
 
@@ -1126,6 +1183,9 @@ object AppSettings {
 
     /** How many playlists [pinnedPlaylists] can hold at once. */
     const val MAX_PINNED_PLAYLISTS = 5
+
+    /** Local Music artists & album artists favorited by the user, newest first. */
+    val favoriteLocalArtists = MutableStateFlow<List<FavoriteLocalArtist>>(emptyList())
 
     // ── Scrobbling ──────────────────────────────────────────────────────
 
@@ -1244,6 +1304,9 @@ object AppSettings {
 
     /** How far through [smartMixView]'s blend playback is, 0..1. Read it in draw. */
     val smartMixProgress = MutableStateFlow(0f)
+
+    /** Live step-by-step AutoMix action status, updated only on phase changes (3–4 times per mix). */
+    val smartMixStatus = MutableStateFlow<AutomixLiveStatus?>(null)
 
     /**
      * The *next* Automix transition laid out for the mix popup, as the plan
@@ -1457,6 +1520,15 @@ object AppSettings {
                 prefs.getString(KEY_AUTOMIX_PERFORMANCE_MODE, null) ?: AutomixPerformanceMode.BALANCED.name,
             )
         }.getOrDefault(AutomixPerformanceMode.BALANCED)
+        automixStylePreset.value = runCatching {
+            AutomixStylePreset.valueOf(
+                prefs.getString(KEY_AUTOMIX_STYLE_PRESET, null) ?: AutomixStylePreset.AUTO.name,
+            )
+        }.getOrDefault(AutomixStylePreset.AUTO)
+        automixLoudnessMatch.value = prefs.getBoolean(KEY_AUTOMIX_LOUDNESS_MATCH, true)
+        automixHarmonicAware.value = prefs.getBoolean(KEY_AUTOMIX_HARMONIC_AWARE, true)
+        automixLiveBadge.value = prefs.getBoolean(KEY_AUTOMIX_LIVE_BADGE, true)
+        automixSmartQueueOrder.value = prefs.getBoolean(KEY_AUTOMIX_SMART_QUEUE_ORDER, false)
         skipSilence.value = prefs.getBoolean(KEY_SKIP_SILENCE, false)
         outputPcmMode.value = runCatching {
             OutputPcmMode.valueOf(
@@ -1474,6 +1546,9 @@ object AppSettings {
         wiredHiResDriver.value = runCatching {
             WiredHiResDriver.valueOf(prefs.getString(KEY_WIRED_HIRES_DRIVER, null) ?: WiredHiResDriver.AUTO.name)
         }.getOrDefault(WiredHiResDriver.AUTO)
+        builtInDacMode.value = runCatching {
+            BuiltInDacMode.valueOf(prefs.getString(KEY_BUILT_IN_DAC_MODE, null) ?: BuiltInDacMode.AUTO.name)
+        }.getOrDefault(BuiltInDacMode.AUTO)
         usbSoftwareVolume.value = prefs.getBoolean("usb_software_volume", false)
         usbAllowFixedVolume.value = prefs.getBoolean(KEY_USB_ALLOW_FIXED_VOLUME, false)
         convertForLimitedDac.value = prefs.getBoolean(KEY_CONVERT_FOR_LIMITED_DAC, true)
@@ -1534,8 +1609,24 @@ object AppSettings {
         equalizerAutoPreamp.value = prefs.getBoolean(KEY_EQ_AUTO_PREAMP, true)
         equalizerLimiter.value = prefs.getBoolean(KEY_EQ_LIMITER, true)
         equalizerCustomPresets.value = readCustomEqualizerPresets()
+        equalizerPeqProfiles.value = readPeqProfiles()
+        val savedPeqId = prefs.getString(KEY_EQ_ACTIVE_PEQ_ID, null)
+        equalizerActivePeqId.value = savedPeqId?.takeIf { id -> equalizerPeqProfiles.value.any { it.id == id } }
+            ?: equalizerPeqProfiles.value.firstOrNull()?.id
         equalizerPreset.value = EqualizerPreset.matching(equalizerBands.value)
-        playbackSpeed.value = prefs.getFloat(KEY_SPEED, 1.0f)
+        playbackSpeed.value = com.music.bitchord.playback.PlaybackTuning.clampSpeed(prefs.getFloat(KEY_SPEED, 1.0f))
+        playbackPitchSemitones.value = com.music.bitchord.playback.PlaybackTuning.clampSemitones(
+            prefs.getFloat(KEY_PITCH_SEMITONES, 0f),
+        )
+        val savedTuning = prefs.getString(KEY_CONCERT_TUNING, null)
+        concertTuning.value = if (savedTuning != null) {
+            runCatching { com.music.bitchord.playback.ConcertTuning.valueOf(savedTuning) }
+                .getOrDefault(com.music.bitchord.playback.ConcertTuning.STANDARD_440)
+        } else if (prefs.getBoolean(KEY_TUNING_432HZ, false)) {
+            com.music.bitchord.playback.ConcertTuning.A4_432
+        } else {
+            com.music.bitchord.playback.ConcertTuning.STANDARD_440
+        }
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
         }.getOrDefault(ThemeMode.DARK)
@@ -1543,6 +1634,10 @@ object AppSettings {
             AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
         }.getOrDefault(AppFont.DEFAULT)
         autoplay.value = prefs.getBoolean(KEY_AUTOPLAY, true)
+        filterAiMusic.value = prefs.getBoolean(KEY_FILTER_AI_MUSIC, false)
+        aiFilterAllowlist.value = prefs.getStringSet(KEY_AI_FILTER_ALLOWLIST, emptySet()).orEmpty().toSet()
+        com.music.bitchord.data.aifilter.AiMusicFilter.setAllowlist(aiFilterAllowlist.value)
+        com.music.bitchord.data.aifilter.AiMusicFilter.setEnabled(filterAiMusic.value)
         autoplayMode.value = runCatching {
             com.music.bitchord.data.model.AutoplayMode.valueOf(
                 prefs.getString("autoplay_mode", null) ?: com.music.bitchord.data.model.AutoplayMode.FAMILIAR.name,
@@ -1645,9 +1740,13 @@ object AppSettings {
         signatureApiEnabled.value = prefs.getBoolean(KEY_SIGNATURE_API_ENABLED, false)
         signatureApiUrl.value = normalizeSignatureApiUrl(prefs.getString(KEY_SIGNATURE_API_URL, "").orEmpty())
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
+        nativeAspectArtwork.value = prefs.getBoolean(KEY_NATIVE_ASPECT_ARTWORK, false)
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
         detailMeshBackground.value = prefs.getBoolean(KEY_DETAIL_MESH_BACKGROUND, true)
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
+        seekbarStyle.value = SeekbarStyle.entries
+            .firstOrNull { it.name == prefs.getString(KEY_SEEKBAR_STYLE, null) }
+            ?: SeekbarStyle.CAPSULE
         // The old legacy mesh switch answers until a theme has been picked.
         val savedLayout = prefs.getString(KEY_NOW_PLAYING_LAYOUT, null)
         nowPlayingLayout.value = NowPlayingLayout.entries.firstOrNull { it.name == savedLayout }
@@ -1752,6 +1851,9 @@ object AppSettings {
             ?.filter { it.isNotBlank() }?.toSet().orEmpty()
         localMusicTagOverrides.value = readTagOverrides()
         localAllFilesPromptShown.value = prefs.getBoolean(KEY_LOCAL_ALL_FILES_PROMPT_SHOWN, false)
+        localCheckDuplicatesOnScan.value = prefs.getBoolean(KEY_LOCAL_CHECK_DUPLICATES_ON_SCAN, true)
+        localDismissedDuplicateSignatures.value = prefs.getStringSet(KEY_LOCAL_DISMISSED_DUPLICATE_SIGNATURES, emptySet())
+            ?.filter { it.isNotBlank() }?.toSet().orEmpty()
         webdavUrl.value = prefs.getString(KEY_WEBDAV_URL, "").orEmpty()
         webdavUsername.value = prefs.getString(KEY_WEBDAV_USERNAME, "").orEmpty()
         webdavPassword.value = authStore.webdavPassword.orEmpty()
@@ -1765,9 +1867,11 @@ object AppSettings {
         jellyfinUserId.value = prefs.getString(KEY_JELLYFIN_USER_ID, "").orEmpty()
         val currentOrigin = com.music.bitchord.data.jellyfin.JellyfinConfig.originOf(jellyfinUrl.value)
         val savedTokenOrigin = authStore.jellyfinTokenOrigin
-        val tokenMatchesOrigin = currentOrigin != null &&
-            savedTokenOrigin != null &&
-            savedTokenOrigin.equals(currentOrigin, ignoreCase = true)
+        val tokenMatchesOrigin = com.music.bitchord.data.jellyfin.JellyfinConfig
+            .matchesSavedOrigin(jellyfinUrl.value, savedTokenOrigin)
+        if (tokenMatchesOrigin && currentOrigin != null && savedTokenOrigin != null && "://" !in savedTokenOrigin) {
+            authStore.jellyfinTokenOrigin = currentOrigin
+        }
         jellyfinToken.value = if (tokenMatchesOrigin) authStore.jellyfinToken.orEmpty() else ""
         jellyfinDeviceId.value = prefs.getString(KEY_JELLYFIN_DEVICE_ID, "").orEmpty().ifBlank {
             java.util.UUID.randomUUID().toString().also { generated ->
@@ -1792,6 +1896,7 @@ object AppSettings {
             jellyfinUserId.value,
         )
         pinnedPlaylists.value = readPinnedPlaylists()
+        favoriteLocalArtists.value = readFavoriteLocalArtists()
         val initialOAuthAccess = authStore.discordOAuthAccessToken.orEmpty()
         val initialOAuthRefresh = authStore.discordOAuthRefreshToken.orEmpty()
         val initialOAuthExpires = authStore.discordOAuthExpiresAtMs
@@ -1951,6 +2056,28 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_AUTOPLAY, value).apply()
     }
 
+    fun setFilterAiMusic(value: Boolean) {
+        // Update engine state before publishing the Flow so synchronous Main.immediate
+        // collectors (Feed/Search delegates) never read the previous toggle state.
+        com.music.bitchord.data.aifilter.AiMusicFilter.setEnabled(value)
+        filterAiMusic.value = value
+        prefs.edit().putBoolean(KEY_FILTER_AI_MUSIC, value).apply()
+    }
+
+    fun allowAiKeys(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val updated = (aiFilterAllowlist.value + keys).toSet()
+        com.music.bitchord.data.aifilter.AiMusicFilter.setAllowlist(updated)
+        aiFilterAllowlist.value = updated
+        prefs.edit().putStringSet(KEY_AI_FILTER_ALLOWLIST, updated).apply()
+    }
+
+    fun clearAiAllowlist() {
+        com.music.bitchord.data.aifilter.AiMusicFilter.setAllowlist(emptySet())
+        aiFilterAllowlist.value = emptySet()
+        prefs.edit().remove(KEY_AI_FILTER_ALLOWLIST).apply()
+    }
+
     fun setShuffleEnabled(value: Boolean) {
         shuffleEnabled.value = value
         prefs.edit().putBoolean(KEY_SHUFFLE_ENABLED, value).apply()
@@ -2061,6 +2188,31 @@ object AppSettings {
     fun setAutomixPerformanceMode(value: AutomixPerformanceMode) {
         automixPerformanceMode.value = value
         prefs.edit().putString(KEY_AUTOMIX_PERFORMANCE_MODE, value.name).apply()
+    }
+
+    fun setAutomixStylePreset(value: AutomixStylePreset) {
+        automixStylePreset.value = value
+        prefs.edit().putString(KEY_AUTOMIX_STYLE_PRESET, value.name).apply()
+    }
+
+    fun setAutomixLoudnessMatch(value: Boolean) {
+        automixLoudnessMatch.value = value
+        prefs.edit().putBoolean(KEY_AUTOMIX_LOUDNESS_MATCH, value).apply()
+    }
+
+    fun setAutomixHarmonicAware(value: Boolean) {
+        automixHarmonicAware.value = value
+        prefs.edit().putBoolean(KEY_AUTOMIX_HARMONIC_AWARE, value).apply()
+    }
+
+    fun setAutomixLiveBadge(value: Boolean) {
+        automixLiveBadge.value = value
+        prefs.edit().putBoolean(KEY_AUTOMIX_LIVE_BADGE, value).apply()
+    }
+
+    fun setAutomixSmartQueueOrder(value: Boolean) {
+        automixSmartQueueOrder.value = value
+        prefs.edit().putBoolean(KEY_AUTOMIX_SMART_QUEUE_ORDER, value).apply()
     }
 
     fun setSkipSilence(value: Boolean) {
@@ -2204,6 +2356,124 @@ object AppSettings {
         setEqualizerBands(preset.bandsDb)
     }
 
+    fun activePeqProfile(): com.music.bitchord.playback.PeqProfile? {
+        val id = equalizerActivePeqId.value ?: return equalizerPeqProfiles.value.firstOrNull()
+        return equalizerPeqProfiles.value.firstOrNull { it.id == id }
+            ?: equalizerPeqProfiles.value.firstOrNull()
+    }
+
+    fun importPeqProfiles(incoming: List<com.music.bitchord.playback.PeqProfile>): com.music.bitchord.playback.PeqProfile? {
+        if (incoming.isEmpty()) return null
+        val current = equalizerPeqProfiles.value.toMutableList()
+        var firstImported: com.music.bitchord.playback.PeqProfile? = null
+        for (raw in incoming) {
+            val trimmedName = raw.name.trim().ifEmpty { "Imported PEQ" }
+            val existingIdx = current.indexOfFirst { it.name.equals(trimmedName, ignoreCase = true) }
+            val profile = if (existingIdx >= 0) {
+                raw.copy(id = current[existingIdx].id, name = trimmedName)
+            } else {
+                val uniqueId = if (current.any { it.id == raw.id }) {
+                    "${raw.id}_${System.nanoTime().toString(36)}"
+                } else {
+                    raw.id
+                }
+                raw.copy(id = uniqueId, name = trimmedName)
+            }
+            if (existingIdx >= 0) current.removeAt(existingIdx)
+            current.add(0, profile)
+            if (firstImported == null) firstImported = profile
+        }
+        equalizerPeqProfiles.value = current
+        persistPeqProfiles(current)
+        firstImported?.let { setActivePeqProfile(it.id) }
+        return firstImported
+    }
+
+    fun setActivePeqProfile(id: String?) {
+        equalizerActivePeqId.value = id
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(KEY_EQ_ACTIVE_PEQ_ID, id).apply()
+        }
+    }
+
+    fun renamePeqProfile(id: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        if (equalizerPeqProfiles.value.any { it.id != id && it.name.equals(trimmed, ignoreCase = true) }) return
+        val updated = equalizerPeqProfiles.value.map {
+            if (it.id == id) it.copy(name = trimmed) else it
+        }
+        equalizerPeqProfiles.value = updated
+        persistPeqProfiles(updated)
+    }
+
+    fun deletePeqProfile(id: String) {
+        val updated = equalizerPeqProfiles.value.filterNot { it.id == id }
+        equalizerPeqProfiles.value = updated
+        persistPeqProfiles(updated)
+        if (equalizerActivePeqId.value == id) {
+            setActivePeqProfile(updated.firstOrNull()?.id)
+        }
+    }
+
+    private fun readPeqProfiles(): List<com.music.bitchord.playback.PeqProfile> {
+        val raw = prefs.getString(KEY_EQ_PEQ_PROFILES, null) ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val id = obj.optString("id", "").takeIf { it.isNotBlank() } ?: continue
+                    val name = obj.optString("name", "").takeIf { it.isNotBlank() } ?: continue
+                    val rawPreamp = obj.optDouble("preamp", 0.0).toFloat()
+                    val preamp = if (!rawPreamp.isFinite()) 0f else rawPreamp.coerceIn(-24f, 24f)
+                    val bandsArr = obj.optJSONArray("bands") ?: continue
+                    val bands = buildList {
+                        for (b in 0 until bandsArr.length().coerceAtMost(com.music.bitchord.playback.MAX_PARAMETRIC_BANDS)) {
+                            val bo = bandsArr.optJSONObject(b) ?: continue
+                            val kind = runCatching {
+                                com.music.bitchord.playback.FilterKind.valueOf(bo.optString("kind", "BELL"))
+                            }.getOrDefault(com.music.bitchord.playback.FilterKind.BELL)
+                            val freq = bo.optDouble("freq", 1000.0).toFloat()
+                                .takeIf { it.isFinite() }?.coerceIn(20f, 20_000f) ?: 1000f
+                            val gain = bo.optDouble("gain", 0.0).toFloat()
+                                .takeIf { it.isFinite() }?.coerceIn(-24f, 24f) ?: 0f
+                            val q = bo.optDouble("q", 0.707).toFloat()
+                                .takeIf { it.isFinite() }?.coerceIn(0.1f, 20f) ?: 0.707f
+                            add(com.music.bitchord.playback.ParametricBand(kind, freq, gain, q))
+                        }
+                    }
+                    add(com.music.bitchord.playback.PeqProfile(id, name, preamp, bands))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistPeqProfiles(list: List<com.music.bitchord.playback.PeqProfile>) {
+        if (!this::prefs.isInitialized) return
+        runCatching {
+            val arr = org.json.JSONArray()
+            for (profile in list) {
+                val obj = org.json.JSONObject()
+                obj.put("id", profile.id)
+                obj.put("name", profile.name)
+                obj.put("preamp", profile.preampDb.toDouble())
+                val bandsArr = org.json.JSONArray()
+                for (band in profile.bands) {
+                    val bo = org.json.JSONObject()
+                    bo.put("kind", band.kind.name)
+                    bo.put("freq", band.frequencyHz.toDouble())
+                    bo.put("gain", band.gainDb.toDouble())
+                    bo.put("q", band.q.toDouble())
+                    bandsArr.put(bo)
+                }
+                obj.put("bands", bandsArr)
+                arr.put(obj)
+            }
+            prefs.edit().putString(KEY_EQ_PEQ_PROFILES, arr.toString()).apply()
+        }
+    }
+
     private fun readEqualizerBands(): List<Float> {
         val raw = prefs.getString(KEY_EQ_BANDS, null)
         val stored = raw
@@ -2260,9 +2530,33 @@ object AppSettings {
     }
 
     fun setPlaybackSpeed(value: Float) {
-        playbackSpeed.value = value
-        prefs.edit().putFloat(KEY_SPEED, value).apply()
+        val clamped = com.music.bitchord.playback.PlaybackTuning.clampSpeed(value)
+        playbackSpeed.value = clamped
+        if (this::prefs.isInitialized) prefs.edit().putFloat(KEY_SPEED, clamped).apply()
     }
+
+    fun setPlaybackPitchSemitones(value: Float) {
+        val clamped = com.music.bitchord.playback.PlaybackTuning.clampSemitones(value)
+        playbackPitchSemitones.value = clamped
+        if (this::prefs.isInitialized) prefs.edit().putFloat(KEY_PITCH_SEMITONES, clamped).apply()
+    }
+
+    fun setConcertTuning(value: com.music.bitchord.playback.ConcertTuning) {
+        concertTuning.value = value
+        if (this::prefs.isInitialized) prefs.edit().putString(KEY_CONCERT_TUNING, value.name).apply()
+    }
+
+    fun resetPlaybackTuning() {
+        setPlaybackSpeed(com.music.bitchord.playback.PlaybackTuning.SPEED_DEFAULT)
+        setPlaybackPitchSemitones(com.music.bitchord.playback.PlaybackTuning.PITCH_SEMITONES_DEFAULT)
+        setConcertTuning(com.music.bitchord.playback.ConcertTuning.STANDARD_440)
+    }
+
+    fun effectivePlaybackPitch(): Float =
+        com.music.bitchord.playback.PlaybackTuning.effectivePitch(
+            semitones = playbackPitchSemitones.value,
+            tuning = concertTuning.value,
+        )
 
     fun setShowNerdStats(value: Boolean) {
         showNerdStats.value = value
@@ -2653,6 +2947,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_FULL_BLEED_ARTWORK, value).apply()
     }
 
+    fun setNativeAspectArtwork(value: Boolean) {
+        nativeAspectArtwork.value = value
+        prefs.edit().putBoolean(KEY_NATIVE_ASPECT_ARTWORK, value).apply()
+    }
+
     fun setFullBleedDetailArtwork(value: Boolean) {
         fullBleedDetailArtwork.value = value
         prefs.edit().putBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, value).apply()
@@ -2674,6 +2973,8 @@ object AppSettings {
         canvasAutoHide: Boolean,
         tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value,
         speakerHideVolume: Boolean = hideSpeakerVolumeBar.value,
+        nativeAspect: Boolean = nativeAspectArtwork.value,
+        seekbarStyle: SeekbarStyle = this.seekbarStyle.value,
     ) {
         prefs.edit()
             .putString(KEY_NOW_PLAYING_LAYOUT, layout.name)
@@ -2683,7 +2984,9 @@ object AppSettings {
             .putBoolean(KEY_HIDE_TAPE_DECK_VOLUME_BAR, tapeDeckHideVolume)
             .putBoolean(KEY_HIDE_SPEAKER_VOLUME_BAR, speakerHideVolume)
             .putBoolean(KEY_FULL_BLEED_ARTWORK, fullBleed)
+            .putBoolean(KEY_NATIVE_ASPECT_ARTWORK, nativeAspect)
             .putString(KEY_PLAYER_THEME, theme.name)
+            .putString(KEY_SEEKBAR_STYLE, seekbarStyle.name)
             .putBoolean(KEY_CANVAS_OVER_CELLULAR, coverOverCellular)
             .putBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, canvasAutoHide)
             .apply()
@@ -2693,11 +2996,19 @@ object AppSettings {
         hideTapeDeckVolumeBar.value = tapeDeckHideVolume
         hideSpeakerVolumeBar.value = speakerHideVolume
         fullBleedArtwork.value = fullBleed
+        nativeAspectArtwork.value = nativeAspect
         playerTheme.value = theme
+        this.seekbarStyle.value = seekbarStyle
         canvasOverCellular.value = coverOverCellular
         spotifyCanvasAutoHide.value = canvasAutoHide
         updateEffectiveSpotifyCanvasSettings()
         nowPlayingLayout.value = layout
+    }
+
+    fun setSeekbarStyle(value: SeekbarStyle) {
+        if (seekbarStyle.value == value) return
+        seekbarStyle.value = value
+        prefs.edit().putString(KEY_SEEKBAR_STYLE, value.name).apply()
     }
 
     fun setNowPlayingLayout(value: NowPlayingLayout) {
@@ -2891,6 +3202,11 @@ object AppSettings {
     fun setWiredHiResDriver(value: WiredHiResDriver) {
         wiredHiResDriver.value = value
         prefs.edit().putString(KEY_WIRED_HIRES_DRIVER, value.name).apply()
+    }
+
+    fun setBuiltInDacMode(value: BuiltInDacMode) {
+        builtInDacMode.value = value
+        prefs.edit().putString(KEY_BUILT_IN_DAC_MODE, value.name).apply()
     }
 
     fun setUsbSoftwareVolume(value: Boolean) {
@@ -3447,6 +3763,23 @@ object AppSettings {
         }
     }
 
+    fun setLocalCheckDuplicatesOnScan(value: Boolean) {
+        localCheckDuplicatesOnScan.value = value
+        if (this::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_LOCAL_CHECK_DUPLICATES_ON_SCAN, value).apply()
+        }
+    }
+
+    fun dismissLocalDuplicateSignatures(signatures: Collection<String>) {
+        val clean = signatures.filter { it.isNotBlank() }
+        if (clean.isEmpty()) return
+        val next = localDismissedDuplicateSignatures.value + clean
+        localDismissedDuplicateSignatures.value = next
+        if (this::prefs.isInitialized) {
+            prefs.edit().putStringSet(KEY_LOCAL_DISMISSED_DUPLICATE_SIGNATURES, next).apply()
+        }
+    }
+
     private fun readTagOverrides(): Map<String, LocalTagOverride> {
         val raw = prefs.getString(KEY_LOCAL_MUSIC_TAG_OVERRIDES, null).orEmpty()
         if (raw.isBlank()) return emptyMap()
@@ -3466,6 +3799,7 @@ object AppSettings {
         localMusicFolderUri.value = ""
         localMusicIgnoredUris.value = emptySet()
         localMusicTagOverrides.value = emptyMap()
+        localDismissedDuplicateSignatures.value = emptySet()
         if (this::prefs.isInitialized) {
             prefs.edit()
                 .putString(KEY_LOCAL_MUSIC_SCAN_MODE, LocalMusicScanMode.NOT_CONFIGURED.name)
@@ -3473,6 +3807,7 @@ object AppSettings {
                 .remove(KEY_LOCAL_MUSIC_EXCLUDED_FOLDERS)
                 .remove(KEY_LOCAL_MUSIC_IGNORED_URIS)
                 .remove(KEY_LOCAL_MUSIC_TAG_OVERRIDES)
+                .remove(KEY_LOCAL_DISMISSED_DUPLICATE_SIGNATURES)
                 .putString(KEY_LOCAL_MUSIC_FOLDER_URI, "")
                 .apply()
         }
@@ -3780,6 +4115,27 @@ object AppSettings {
         return stored.split(",").filter { it.isNotBlank() }
     }
 
+    /**
+     * Toggles [artist] in [favoriteLocalArtists], returning whether it is favorited afterwards.
+     * Persisted in [AppSettings] so favorites work offline and are included in backups.
+     */
+    fun toggleFavoriteLocalArtist(artist: FavoriteLocalArtist): Boolean {
+        val current = favoriteLocalArtists.value
+        val updated = toggleFavoriteLocalArtistList(current, artist)
+        if (updated === current) return current.any { it.browseId == artist.browseId.trim() }
+        favoriteLocalArtists.value = updated
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(KEY_FAVORITE_LOCAL_ARTISTS, serializeFavoriteLocalArtists(updated)).apply()
+        }
+        return updated.any { it.browseId == artist.browseId.trim() }
+    }
+
+    fun isFavoriteLocalArtist(browseId: String): Boolean =
+        favoriteLocalArtists.value.any { it.browseId == browseId }
+
+    private fun readFavoriteLocalArtists(): List<FavoriteLocalArtist> =
+        parseFavoriteLocalArtists(prefs.getString(KEY_FAVORITE_LOCAL_ARTISTS, null))
+
     /** Forgets the account: token and cached profile. */
     fun clearDiscordAccount() {
         setDiscordToken("")
@@ -3908,6 +4264,7 @@ object AppSettings {
         "downloaded_collections",
         "pending_download_jobs_v1",
         KEY_DOWNLOAD_FOLDER_URI,
+        KEY_DOWNLOAD_LIKED_SONGS,
         KEY_LOCAL_MUSIC_FOLDER_URI,
         KEY_LOCAL_MUSIC_SCAN_MODE,
         KEY_LOCAL_MUSIC_FOLDERS,
@@ -3921,7 +4278,9 @@ object AppSettings {
         "telemetry_retry_after_ms",
         "telemetry_fallback_id",
         KEY_FORCE_DOLBY_ATMOS,
+        KEY_BUILT_IN_DAC_MODE,
         KEY_LOCAL_ALL_FILES_PROMPT_SHOWN,
+        KEY_LOCAL_DISMISSED_DUPLICATE_SIGNATURES,
         KEY_JELLYFIN_DEVICE_ID,
     )
 
@@ -3970,11 +4329,17 @@ object AppSettings {
     private const val KEY_AUTOMIX_MINI_ART_TRANSITION = "automix_mini_art_transition"
     private const val KEY_SLEEP_TIMER_FADE_OUT = "sleep_timer_fade_out"
     private const val KEY_AUTOMIX_PERFORMANCE_MODE = "automix_performance_mode"
+    private const val KEY_AUTOMIX_STYLE_PRESET = "automix_style_preset"
+    private const val KEY_AUTOMIX_LOUDNESS_MATCH = "automix_loudness_match"
+    private const val KEY_AUTOMIX_HARMONIC_AWARE = "automix_harmonic_aware"
+    private const val KEY_AUTOMIX_LIVE_BADGE = "automix_live_badge"
+    private const val KEY_AUTOMIX_SMART_QUEUE_ORDER = "automix_smart_queue_order"
     private const val KEY_SKIP_SILENCE = "skip_silence"
     private const val KEY_OUTPUT_PCM_MODE = "output_pcm_mode"
     private const val KEY_BIT_PERFECT_MODE = "bit_perfect_mode"
     private const val KEY_LAST_USB_DRIVER = "last_usb_bit_perfect_driver"
     private const val KEY_WIRED_HIRES_DRIVER = "wired_hires_driver"
+    private const val KEY_BUILT_IN_DAC_MODE = "built_in_dac_mode"
     private const val KEY_USB_ALLOW_FIXED_VOLUME = "usb_allow_fixed_volume"
     private const val KEY_CONVERT_FOR_LIMITED_DAC = "convert_for_limited_dac"
     private const val KEY_USB_DSD_MODE = "usb_dsd_mode"
@@ -4004,10 +4369,17 @@ object AppSettings {
     private const val KEY_EQ_AUTO_PREAMP = "equalizer_auto_preamp"
     private const val KEY_EQ_LIMITER = "equalizer_limiter"
     private const val KEY_EQ_CUSTOM_PRESETS = "equalizer_custom_presets"
+    private const val KEY_EQ_PEQ_PROFILES = "equalizer_peq_profiles"
+    private const val KEY_EQ_ACTIVE_PEQ_ID = "equalizer_active_peq_id"
     private const val KEY_SPEED = "playback_speed"
+    private const val KEY_PITCH_SEMITONES = "playback_pitch_semitones"
+    private const val KEY_TUNING_432HZ = "playback_tuning_432hz"
+    private const val KEY_CONCERT_TUNING = "playback_concert_tuning"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_APP_FONT = "app_font"
     private const val KEY_AUTOPLAY = "autoplay"
+    private const val KEY_FILTER_AI_MUSIC = "filter_ai_music"
+    private const val KEY_AI_FILTER_ALLOWLIST = "ai_filter_allowlist"
     private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
     private const val KEY_PLAY_RESETS_SHUFFLE = "play_resets_shuffle"
     private const val KEY_CONTINUE_NEXT_ALBUM = "continue_next_album"
@@ -4070,11 +4442,13 @@ object AppSettings {
     private const val KEY_SIGNATURE_API_ENABLED = "signature_api_enabled"
     private const val KEY_SIGNATURE_API_URL = "signature_api_url"
     private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
+    private const val KEY_NATIVE_ASPECT_ARTWORK = "native_aspect_artwork"
     private const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
     private const val KEY_DETAIL_MESH_BACKGROUND = "detail_mesh_background"
     private const val KEY_NOW_PLAYING_LAYOUT = "now_playing_layout"
     private const val KEY_LYRICS_STYLE = "lyrics_style"
     private const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
+    private const val KEY_SEEKBAR_STYLE = "seekbar_style"
     private const val KEY_PLAYER_THEME = "player_theme"
     private const val KEY_LEGACY_MESH_GRADIENT = "legacy_mesh_gradient"
     private const val KEY_LAST_PLAYER_SCREEN = "last_player_screen"
@@ -4113,6 +4487,7 @@ object AppSettings {
     private const val KEY_JELLYFIN_USER_ID = "jellyfin_user_id"
     private const val KEY_JELLYFIN_DEVICE_ID = "jellyfin_device_id"
     private const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
+    private const val KEY_FAVORITE_LOCAL_ARTISTS = "favorite_local_artists_json"
 
     private const val KEY_LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
     private const val KEY_LISTENBRAINZ_TOKEN = "listenbrainz_token"
@@ -4143,6 +4518,8 @@ object AppSettings {
     private const val KEY_LOCAL_HUB_HIDDEN_CATEGORIES = "local_hub_hidden_categories"
     private const val KEY_APP_MODE = "app_mode"
     private const val KEY_LOCAL_MUSIC_RESPECT_NOMEDIA = "local_music_respect_nomedia"
+    private const val KEY_LOCAL_CHECK_DUPLICATES_ON_SCAN = "local_check_duplicates_on_scan"
+    private const val KEY_LOCAL_DISMISSED_DUPLICATE_SIGNATURES = "local_dismissed_duplicate_signatures"
 }
 
 

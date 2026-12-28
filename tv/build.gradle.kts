@@ -77,6 +77,8 @@ android {
         )
         // Anonymous active-device telemetry is a phone feature; empty disables pings on TV.
         buildConfigField("String", "STATS_API_URL", "\"\"")
+        // Diagnostic report submission is a phone Settings feature; empty disables it on TV.
+        buildConfigField("String", "DIAGNOSTICS_API_URL", "\"\"")
         // The TV APKs share a GitHub release with the phone ones and are told
         // apart by name (ReChordTV-v1.8.apk, ReChordTV-v1.8_x86_64.apk), so
         // the updater installs the TV app here, never the phone app. See

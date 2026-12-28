@@ -47,6 +47,7 @@ import com.music.bitchord.playback.cast.CastController
 import com.music.bitchord.playback.cast.CastPlayback
 import com.music.bitchord.playback.diagnostics.NerdStatsPublisher
 import com.music.bitchord.playback.library.AutoBrowseCatalog
+import com.music.bitchord.playback.output.BackgroundFocusGate
 import com.music.bitchord.playback.output.PlayerRebuilder
 import com.music.bitchord.playback.queue.SessionQueue
 import com.music.bitchord.playback.queue.savePlaybackState
@@ -104,6 +105,7 @@ internal interface QualityUpgradeControllerHost {
         fun adoptFormatOf(incoming: ExoPlayer)
         fun adoptPlayer(outgoing: ExoPlayer, incoming: ExoPlayer)
         fun setSessionOwner(target: ExoPlayer, owns: Boolean)
+        fun onTransitionSettled() = Unit
         fun publishWidgetState(playing: Boolean? = null)
         fun playbackLoadControl(role: PlaybackBufferRole): PlaybackBufferControl
 }
@@ -529,7 +531,10 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             standby.skipSilenceEnabled = active.skipSilenceEnabled
             standby.repeatMode = active.repeatMode
             standby.shuffleModeEnabled = active.shuffleModeEnabled
-            standby.setPlaybackSpeed(AppSettings.playbackSpeed.value)
+            standby.playbackParameters = androidx.media3.common.PlaybackParameters(
+                AppSettings.playbackSpeed.value,
+                AppSettings.effectivePlaybackPitch(),
+            )
             standby.setMediaItems(items, index, originalPosition)
             dsp.armSpare(mediaId, standby)
             standby.prepare()
@@ -604,6 +609,9 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             // Keep a quiet copy of the outgoing audio underneath the focus
             // transition. If Android suspends the incoming AudioTrack for a
             // fraction of a second, this is preferable to digital silence.
+            if (!BackgroundFocusGate.mayMoveFocus(context, fresh = true)) {
+                return fail("background_focus")
+            }
             active.volume = 0.20f
             setSessionOwner(active, owns = false)
             setSessionOwner(standby, owns = true)
@@ -667,6 +675,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             } finally {
                 isBlendingVolume = false
                 qualityUpgradeFadeActive = false
+                onTransitionSettled()
             }
         }
     }
@@ -842,21 +851,27 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
     /**
      * The blended hand-over to the better copy: the "seamless quality upgrade"
      * setting, never in a Listen Together party, where BitChord's plain swap is
-     * what runs.
+     * what runs. Nor where the second player would be refused the audio.
      */
     private fun smoothSwapAllowed(): Boolean =
-        AppSettings.seamlessQualityUpgrade.value && !ListenTogether.state.value.inParty
+        AppSettings.seamlessQualityUpgrade.value && !ListenTogether.state.value.inParty &&
+            BackgroundFocusGate.mayMoveFocus(context)
 
     /**
-     * A direct USB stream is not flushed and re-opened mid-track for an upgrade:
-     * with the seamless setting on, and always in a party, where the swap would
-     * also move this device against the others.
+     * Whether an upgrade must leave a direct USB stream alone for now: always in a
+     * party, where the swap would move this device against the others, and while the
+     * DAC is still being opened. Otherwise the plain swap runs, whatever the seamless
+     * setting says: one DAC cannot blend two streams, and a short gap is better than
+     * a track that never reaches its better copy.
      */
     private fun keepDirectUsbStream(player: ExoPlayer): Boolean {
         val output = BitPerfectOutput.status.value
-        return (AppSettings.seamlessQualityUpgrade.value || ListenTogether.state.value.inParty) &&
-            player.playWhenReady &&
-            ((output.active && output.driver == BitPerfectDriver.USB_DIRECT.label) || output.openingUsb)
+        return holdsUpgrade(
+            wantsToPlay = player.playWhenReady,
+            inParty = ListenTogether.state.value.inParty,
+            openingUsb = output.openingUsb,
+            onDirectUsb = output.active && output.driver == BitPerfectDriver.USB_DIRECT.label,
+        )
     }
 
     private suspend fun swapIn(mediaId: String, stream: SourceStream) {
@@ -1084,8 +1099,8 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
                     QualityUpgrade.forcedStream(Uri.parse(upgradedUri))?.url != stream.url
                 ) return@withContext
 
-                // Replacing the active item flushes the Direct USB sink even
-                // when the replacement is already buffered.
+                // Replacing the active item flushes the Direct USB sink, which
+                // keeps the DAC claimed for the replacement.
                 if (keepDirectUsbStream(player)) {
                     QualityUpgrade.shelve(mediaId, stream)
                     return@withContext
@@ -1143,7 +1158,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             // fetch Automix makes that neither of those two gates, and a
             // megabyte pulled for an analysis that will not run is a megabyte
             // taken off the connection the party is syncing over.
-            if (!ListenTogether.state.value.inParty && !memoryUnderPressure()) {
+            if (!ListenTogether.state.value.inParty && !memoryUnderPressure() && !StreamContainer.isManifest(stream.url)) {
                 launch(Dispatchers.IO) {
                     AudioCache.warmRange(Uri.parse(upgradedUri), 0, ANALYSIS_HEAD_BYTES)
                 }
@@ -1239,7 +1254,9 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
                 // write to the same disk cache entry and must run in order.
                 if (!renditionAlreadyFilled) AudioCache.discardRendition(Uri.parse(upgradedUri))
 
-                AudioCache.warmRange(Uri.parse(upgradedUri), 0, UPGRADE_HEADER_BYTES)
+                if (!StreamContainer.isManifest(stream.url)) {
+                    AudioCache.warmRange(Uri.parse(upgradedUri), 0, UPGRADE_HEADER_BYTES)
+                }
             }
             val checking = withContext(Dispatchers.Main) {
                 if (!stillCurrent()) return@withContext null
@@ -1394,8 +1411,13 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
         //   upgrade landing at 39889ms, past the 32496ms warmed for it
         // ```
         if (buffered >= wantedThrough || audition.bufferedPercentage >= 100) {
+            val minBytes = provenLoadFloorBytes(
+                bufferedPercentage = audition.bufferedPercentage,
+                durationMs = length,
+                positionMs = audition.currentPosition.coerceAtLeast(0L),
+            )
             // Measured: "buffered through 23466ms" with 2.7kB actually cached, and the swap then looped.
-            if (bytesLoaded < MIN_PROVEN_LOAD_BYTES) return Audition.Waiting
+            if (bytesLoaded < minBytes) return Audition.Waiting
             return Audition.Ready(buffered)
         }
         return Audition.Waiting
@@ -1549,6 +1571,14 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
     }
 
     internal companion object {
+        /** See [keepDirectUsbStream]. */
+        internal fun holdsUpgrade(
+            wantsToPlay: Boolean,
+            inParty: Boolean,
+            openingUsb: Boolean,
+            onDirectUsb: Boolean,
+        ): Boolean = wantsToPlay && (openingUsb || (inParty && onDirectUsb))
+
         /**
          * How much of a track has to be left for a mid-track quality swap to
          * be worth the break in the audio it costs.
@@ -1648,6 +1678,21 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
         const val UPGRADE_PREBUFFER_MS = 12_000L
         /** Loaded media bytes an audition needs before its buffered position is believed. */
         const val MIN_PROVEN_LOAD_BYTES = UPGRADE_HEADER_BYTES
+        /** Lower clamp for fully-buffered short tracks or end-of-track tails (16 KiB). */
+        const val MIN_FULLY_BUFFERED_LOAD_BYTES = 16L * 1024
+        /** Conservative floor bitrate (32 kbps = 4,000 B/s) when fully buffered. */
+        private const val PROVEN_FLOOR_BYTES_PER_SEC = 4_000L
+
+        internal fun provenLoadFloorBytes(
+            bufferedPercentage: Int,
+            durationMs: Long,
+            positionMs: Long,
+        ): Long {
+            if (bufferedPercentage < 100 || durationMs <= 0L) return MIN_PROVEN_LOAD_BYTES
+            val remainingMs = (durationMs - positionMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+            val estimatedBytes = (remainingMs * PROVEN_FLOOR_BYTES_PER_SEC) / 1_000L
+            return estimatedBytes.coerceIn(MIN_FULLY_BUFFERED_LOAD_BYTES, MIN_PROVEN_LOAD_BYTES)
+        }
         /**
          * Opening fetched after an upgrade so the track stays analysable. Four
          * megabytes is a little over twelve seconds of lossless — the shortest

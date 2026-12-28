@@ -10,7 +10,10 @@ import com.music.bitchord.data.listentogether.PartyTrack
 import com.music.bitchord.data.listentogether.partyQueueIndexOf
 import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.settings.AppMode
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.sources.TrackMatcher
+import com.music.bitchord.playback.queue.isLocalOnlyQueueMediaId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,6 +23,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+
+/** Restoring the stashed personal queue would bring online tracks back into Local only mode. */
+internal fun shouldRestorePersonalQueueOnPartyLeft(localOnly: Boolean): Boolean = !localOnly
 
 /**
  * Makes the player obey the party, and the party obey this player.
@@ -507,7 +513,7 @@ class PartySync(
 
     private fun reconcile() {
         val party = ListenTogether.state.value
-        if (!party.inParty) {
+        if (!party.inParty || AppSettings.appMode.value == AppMode.LOCAL_ONLY) {
             loadingVideoId = null
             focusLost = false
             rejoining = false
@@ -975,16 +981,27 @@ class PartySync(
     }
 
     private fun onEnteredParty() {
+        if (AppSettings.appMode.value == AppMode.LOCAL_ONLY) {
+            Log.i(TAG, "local only mode active, not stashing personal queue for party entry")
+            PartyPersonalQueueStash.clear()
+            return
+        }
         val exo = player() ?: return
         Log.i(TAG, "entered party, stashing personal queue")
         PartyPersonalQueueStash.stashFromPlayer(exo)
     }
 
     private fun onLeftParty() {
-        Log.i(TAG, "left party, restoring personal queue if stashed")
         loadingVideoId = null
         focusLost = false
         rejoining = false
+        if (!shouldRestorePersonalQueueOnPartyLeft(AppSettings.appMode.value == AppMode.LOCAL_ONLY)) {
+            Log.i(TAG, "left party in local only mode, dropping stashed personal queue")
+            PartyPersonalQueueStash.clear()
+            enforceLocalOnlyPlayerAfterParty()
+            return
+        }
+        Log.i(TAG, "left party, restoring personal queue if stashed")
         val stashed = PartyPersonalQueueStash.load()
         if (stashed != null) {
             val exo = player() ?: return
@@ -997,6 +1014,26 @@ class PartySync(
                 exo.pause()
             }
             PartyPersonalQueueStash.clear()
+        }
+    }
+
+    /** Local only must never leave an online party track loaded, playing, or prepared. */
+    private fun enforceLocalOnlyPlayerAfterParty() {
+        val exo = player() ?: return
+        val currentId = exo.currentMediaItem?.mediaId
+        val currentWasOnline = currentId != null && !isLocalOnlyQueueMediaId(currentId)
+        if (currentWasOnline) exo.pause()
+        var removedAny = false
+        for (index in exo.mediaItemCount - 1 downTo 0) {
+            val item = exo.getMediaItemAt(index)
+            if (item.fromAutoplay || !isLocalOnlyQueueMediaId(item.mediaId)) {
+                exo.removeMediaItem(index)
+                removedAny = true
+            }
+        }
+        if (removedAny && exo.mediaItemCount == 0) {
+            exo.stop()
+            exo.clearMediaItems()
         }
     }
 

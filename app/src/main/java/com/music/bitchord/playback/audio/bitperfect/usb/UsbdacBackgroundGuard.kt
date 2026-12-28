@@ -5,31 +5,137 @@
  */
 package com.music.bitchord.playback.audio.bitperfect.usb
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Build
 import android.os.PerformanceHintManager
+import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.RequiresApi
 import com.music.bitchord.data.AppDiagnostics
 import com.music.bitchord.playback.audio.bitperfect.OutputDiagnostics
+import java.io.File
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Keeps Android 14-17 (API 34+) App Freezer and OEM background cgroup schedulers
+ * Holds a generation-scoped [PowerManager.PARTIAL_WAKE_LOCK] on all Android versions
+ * (API 26+) while Direct USB is playing or transitioning across `park() -> retune()`.
+ *
+ * Uses a bounded timeout refreshed periodically during playback so locked multi-hour
+ * listening never sleeps and an unexpected process death can never leak a wake lock.
+ */
+internal object UsbdacWakeLock {
+    private const val TAG = "UsbdacWakeLock"
+    private const val WAKE_LOCK_TAG = "ReChord:UsbDirectAudio"
+    internal const val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1_000L
+    internal const val REFRESH_INTERVAL_MS = 5 * 60 * 1_000L
+
+    private val lock = Any()
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var ownerGeneration: Long = 0L
+    private var held: Boolean = false
+    private var lastAcquiredAtMs: Long = 0L
+
+    internal fun isGenerationAllowed(ownerGeneration: Long, requestGeneration: Long): Boolean =
+        ownerGeneration <= requestGeneration
+
+    internal fun shouldRefresh(held: Boolean, lastAcquiredAtMs: Long, nowMs: Long): Boolean =
+        held && (lastAcquiredAtMs <= 0L || nowMs < lastAcquiredAtMs || nowMs - lastAcquiredAtMs >= REFRESH_INTERVAL_MS)
+
+    fun acquire(generation: Long, nowMs: Long = SystemClock.elapsedRealtime()) {
+        val context = UsbDirectDevices.applicationContext() ?: return
+        synchronized(lock) {
+            if (!isGenerationAllowed(ownerGeneration, generation)) return
+            val wl = ensureWakeLockLocked(context) ?: return
+            ownerGeneration = generation
+            val currentlyHeld = held && runCatching { wl.isHeld }.getOrDefault(false)
+            if (!currentlyHeld || shouldRefresh(held, lastAcquiredAtMs, nowMs)) {
+                runCatching {
+                    wl.acquire(WAKE_LOCK_TIMEOUT_MS)
+                    held = true
+                    lastAcquiredAtMs = nowMs
+                }.onFailure { error ->
+                    Log.w(TAG, "USB wake lock acquire failed", error)
+                }
+            }
+        }
+    }
+
+    /**
+     * Keeps the lock for a stream that still wants it: renews it in time, and takes it
+     * again when it was lost or an earlier acquire failed.
+     */
+    fun refresh(generation: Long, nowMs: Long = SystemClock.elapsedRealtime()) {
+        val context = UsbDirectDevices.applicationContext() ?: return
+        synchronized(lock) {
+            if (!isGenerationAllowed(ownerGeneration, generation)) return
+            ownerGeneration = generation
+            val wl = ensureWakeLockLocked(context) ?: return
+            val currentlyHeld = runCatching { wl.isHeld }.getOrDefault(false)
+            if (held && currentlyHeld && !shouldRefresh(held, lastAcquiredAtMs, nowMs)) return
+            runCatching {
+                wl.acquire(WAKE_LOCK_TIMEOUT_MS)
+                held = true
+                lastAcquiredAtMs = nowMs
+            }.onFailure { error ->
+                Log.w(TAG, "USB wake lock refresh failed", error)
+            }
+        }
+    }
+
+    fun release(generation: Long) {
+        synchronized(lock) {
+            if (!isGenerationAllowed(ownerGeneration, generation)) return
+            held = false
+            lastAcquiredAtMs = 0L
+            ownerGeneration = 0L
+            val current = wakeLock ?: return
+            runCatching {
+                if (current.isHeld) current.release()
+            }.onFailure { error ->
+                Log.w(TAG, "USB wake lock release failed", error)
+            }
+        }
+    }
+
+    private fun ensureWakeLockLocked(context: Context): PowerManager.WakeLock? {
+        wakeLock?.let { return it }
+        val pm = context.getSystemService(PowerManager::class.java) ?: return null
+        return runCatching {
+            pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
+                setReferenceCounted(false)
+            }
+        }.onFailure { error ->
+            Log.w(TAG, "USB wake lock creation failed", error)
+        }.getOrNull()?.also { wakeLock = it }
+    }
+}
+
+/**
+ * Keeps Android App Freezer, Doze, and OEM background cgroup schedulers (API 26+)
  * aware that media playback is active while Direct USB bypasses AudioFlinger.
  *
- * Plays a zero-volume static looping [AudioTrack] pinned strictly to the built-in
- * speaker so it never contends with the USB DAC and never emits audible sound.
- * Scoped by transport [ownerGeneration] so a closing/pausing transport never
- * tears down a newly retuned stream's keep-alive.
+ * Plays an all-zero static looping [AudioTrack] pinned strictly to the built-in
+ * speaker at [KEEP_ALIVE_GAIN] (`-80 dB` on digital zeros) so it never contends
+ * with the USB DAC, never emits audible sound, and avoids AudioFlinger's `0.0f`
+ * silent-standby shortcut. Scoped by transport [ownerGeneration] so a closing
+ * or pausing transport never tears down a newly retuned stream's keep-alive.
  */
 internal object UsbdacSilentKeepAlive {
     private const val TAG = "UsbdacKeepAlive"
     internal const val STOP_GRACE_MS = 500L
+    internal const val KEEP_ALIVE_GAIN = 0.0001f
+    internal const val MAX_RETRIES = 3
+    internal const val RETRY_DELAY_MS = 30_000L
+    private const val MAX_STILL_CHECKS = 2
+    private const val NO_HEAD = -1
 
     private val executor = Executors.newSingleThreadExecutor {
         Thread(it, "ReChord-usb-keepalive").apply { isDaemon = true }
@@ -39,20 +145,22 @@ internal object UsbdacSilentKeepAlive {
     @Volatile private var ownerGeneration: Long = 0L
     @Volatile private var active: Boolean = false
     @Volatile private var lastStoppedAtMs: Long = 0L
-    @Volatile private var unsupported: Boolean = false
+    /** Failed starts on this attachment, and when the next one may be tried; see [mayStart]. */
+    @Volatile private var failures = 0
+    @Volatile private var retryAtMs = 0L
+    @Volatile private var noSpeakerReported = false
+    private var lastHeadPosition = NO_HEAD
+    private var stillChecks = 0
     @Volatile private var stallDetected: Boolean = false
     private var track: AudioTrack? = null
 
     /**
-     * Android 14+ (API 34+) App Freezer / background cgroup throttling can stall
-     * Direct USB workers when AudioFlinger sees no active AudioTrack during app
-     * switches or screen-off transitions; start proactively on API 34+ and on
-     * vivo/iQOO devices instead of waiting for the first multi-second stall.
+     * Direct USB bypasses AudioFlinger on all Android versions (API 26+), so without
+     * an active AudioTrack Android App Freezer (API 30+), Doze, and OEM battery
+     * managers can sleep or throttle the USB worker while locked or multitasking.
      */
-    internal fun shouldStartProactively(sdkInt: Int, manufacturer: String): Boolean =
-        sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
-            manufacturer.equals("vivo", ignoreCase = true) ||
-            manufacturer.equals("iqoo", ignoreCase = true)
+    internal fun shouldStartProactively(sdkInt: Int, @Suppress("UNUSED_PARAMETER") manufacturer: String): Boolean =
+        sdkInt >= Build.VERSION_CODES.O
 
     internal fun isActiveOrRecentlyStopped(
         active: Boolean,
@@ -60,6 +168,10 @@ internal object UsbdacSilentKeepAlive {
         nowMs: Long,
         graceMs: Long = STOP_GRACE_MS,
     ): Boolean = active || (lastStoppedAtMs > 0L && nowMs >= lastStoppedAtMs && nowMs - lastStoppedAtMs < graceMs)
+
+    /** A failed start is often the audio system being busy, so it is tried again, but not for ever. */
+    internal fun mayStart(failures: Int, retryAtMs: Long, nowMs: Long): Boolean =
+        failures == 0 || (failures <= MAX_RETRIES && nowMs >= retryAtMs)
 
     /** True while keep-alive is playing or paused recently enough that AudioFlinger may still report it active. */
     fun isActiveOrRecentlyStopped(nowMs: Long = SystemClock.elapsedRealtime()): Boolean =
@@ -73,44 +185,104 @@ internal object UsbdacSilentKeepAlive {
 
     fun start(generation: Long, speaker: AudioDeviceInfo?) {
         if (!shouldStartProactively(Build.VERSION.SDK_INT, Build.MANUFACTURER.orEmpty()) && !stallDetected) return
-        if (unsupported || speaker == null) return
-        val seq = commandSeq.incrementAndGet()
-        ownerGeneration = generation
-        active = true
-        executor.execute {
-            runCatching {
-                if (unsupported || commandSeq.get() != seq) return@execute
-                val t = track ?: createTrack(speaker)?.also { track = it } ?: run {
-                    unsupported = true
-                    if (commandSeq.get() == seq) markStopped()
-                    return@execute
-                }
-                if (t.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                    t.play()
-                    if (t.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                        runCatching { t.release() }
-                        track = null
-                        unsupported = true
-                        if (commandSeq.get() == seq) markStopped()
-                        AppDiagnostics.recordUsb("USB keep-alive track did not enter PLAYING state; disabling")
-                    }
-                }
-            }.onFailure { error ->
-                runCatching { track?.release() }
-                track = null
-                unsupported = true
-                if (commandSeq.get() == seq) markStopped()
-                Log.w(TAG, "SilentKeepAlive start failed; disabling", error)
-                AppDiagnostics.recordUsb(
-                    "USB keep-alive start failed: ${OutputDiagnostics.sanitize(error.message ?: error.javaClass.simpleName, 120)}",
-                )
+        if (speaker == null) {
+            if (!noSpeakerReported) {
+                noSpeakerReported = true
+                AppDiagnostics.recordUsb("USB keep-alive skipped: no built-in speaker")
             }
+            return
+        }
+        if (ownerGeneration > generation || !mayStartNow()) return
+        val seq = claim(generation) ?: return
+        executor.execute { startOnExecutor(seq, speaker) }
+    }
+
+    /**
+     * Checks that the track still plays for a stream that needs it, and starts it again
+     * if Android stopped it or it died. A pause or release asked for meanwhile wins.
+     */
+    fun ensure(generation: Long, speaker: AudioDeviceInfo?) {
+        if (speaker == null || ownerGeneration > generation) return
+        val seen = commandSeq.get()
+        executor.execute {
+            if (commandSeq.get() != seen || isTrackAlive() || !mayStartNow()) return@execute
+            val seq = claim(generation, onlyAfter = seen) ?: return@execute
+            discardTrack()
+            startOnExecutor(seq, speaker)
         }
     }
 
+    /**
+     * Makes [generation] the owner, unless a newer stream already is or, with
+     * [onlyAfter], another command came meanwhile. Null when refused.
+     */
+    @Synchronized
+    private fun claim(generation: Long, onlyAfter: Long? = null): Long? {
+        if (ownerGeneration > generation || (onlyAfter != null && commandSeq.get() != onlyAfter)) return null
+        ownerGeneration = generation
+        active = true
+        return commandSeq.incrementAndGet()
+    }
+
+    /** The turn of a pause or release by [generation]; null when a newer stream owns the track. */
+    @Synchronized
+    private fun letGo(generation: Long): Long? =
+        if (ownerGeneration > generation) null else commandSeq.incrementAndGet()
+
+    /** A new DAC, or the same one plugged in again, starts with a clean record. */
+    fun onDetached() {
+        failures = 0
+        retryAtMs = 0L
+    }
+
+    private fun mayStartNow() = mayStart(failures, retryAtMs, SystemClock.elapsedRealtime())
+
+    /** A dead track can still claim to be playing, but its position no longer moves. */
+    private fun isTrackAlive(): Boolean {
+        val current = track ?: return false
+        return runCatching {
+            if (current.playState != AudioTrack.PLAYSTATE_PLAYING) return false
+            val head = current.playbackHeadPosition
+            stillChecks = if (head == lastHeadPosition) stillChecks + 1 else 0
+            lastHeadPosition = head
+            stillChecks < MAX_STILL_CHECKS
+        }.getOrDefault(false)
+    }
+
+    private fun discardTrack() {
+        track?.let { runCatching { it.release() } }
+        track = null
+        lastHeadPosition = NO_HEAD
+        stillChecks = 0
+    }
+
+    private fun startOnExecutor(seq: Long, speaker: AudioDeviceInfo) {
+        if (commandSeq.get() != seq) return
+        val problem = runCatching {
+            val t = track ?: createTrack(speaker)?.also { track = it }
+            if (t == null) {
+                "track could not be created"
+            } else {
+                if (t.playState != AudioTrack.PLAYSTATE_PLAYING) t.play()
+                if (t.playState == AudioTrack.PLAYSTATE_PLAYING) null else "track did not start"
+            }
+        }.getOrElse { error ->
+            Log.w(TAG, "SilentKeepAlive start failed", error)
+            OutputDiagnostics.sanitize(error.message ?: error.javaClass.simpleName, 120)
+        }
+        if (problem == null) {
+            failures = 0
+            return
+        }
+        discardTrack()
+        failures++
+        retryAtMs = SystemClock.elapsedRealtime() + RETRY_DELAY_MS
+        if (commandSeq.get() == seq) markStopped()
+        AppDiagnostics.recordUsb("USB keep-alive start failed ($failures): $problem")
+    }
+
     fun pause(generation: Long) {
-        if (ownerGeneration > generation) return
-        val seq = commandSeq.incrementAndGet()
+        val seq = letGo(generation) ?: return
         executor.execute {
             if (commandSeq.get() != seq) return@execute
             runCatching {
@@ -122,18 +294,11 @@ internal object UsbdacSilentKeepAlive {
 
     /** Releases the native AudioTrack when Direct USB closes so no AudioFlinger slot stays pinned. */
     fun release(generation: Long) {
-        if (ownerGeneration > generation) return
-        val seq = commandSeq.incrementAndGet()
+        val seq = letGo(generation) ?: return
         executor.execute {
             if (commandSeq.get() != seq) return@execute
-            val current = track
-            track = null
-            if (current != null) {
-                runCatching {
-                    if (current.playState == AudioTrack.PLAYSTATE_PLAYING) current.pause()
-                }
-                runCatching { current.release() }
-            }
+            runCatching { track?.takeIf { it.playState == AudioTrack.PLAYSTATE_PLAYING }?.pause() }
+            discardTrack()
             markStopped()
         }
     }
@@ -193,7 +358,7 @@ internal object UsbdacSilentKeepAlive {
                 t.release()
                 return null
             }
-            t.setVolume(0f)
+            t.setVolume(KEEP_ALIVE_GAIN)
             Log.i(TAG, "SilentKeepAlive pinned to built-in speaker (frames=$frames, bytes=$bytes)")
             t
         } catch (error: Throwable) {
@@ -207,6 +372,9 @@ internal object UsbdacSilentKeepAlive {
  * Best-effort Android ADPF (API 31+) [PerformanceHintManager.Session] for the
  * Direct USB audio feeder thread. Helps Android 14-17 schedulers keep the feeder
  * thread out of starved background CPU quotas while multitasking.
+ *
+ * All API 31+ `PerformanceHintManager` references are isolated inside [Api31Delegate]
+ * so ART never verifies or loads them on Android 8-11 (API 26-30).
  */
 internal object UsbdacHintSession {
     internal const val TARGET_WORK_NS = 4_000_000L
@@ -214,15 +382,87 @@ internal object UsbdacHintSession {
     private const val MIN_REPORT_NS = 1_000_000L
     private const val STEADY_DEFAULT_NS = 3_500_000L
     internal const val BOOST_REPORT_NS = TARGET_WORK_NS + 1_500_000L
+    private const val MAX_WORKER_TIDS = 4
 
-    private val lock = Any()
-    private var session: PerformanceHintManager.Session? = null
-    private var ownerGeneration: Long = 0L
-    private var activeTid: Int = 0
-    private var lastPulseNs: Long = 0L
-    private var lastUnderruns: Long = 0L
-    private var lastLostFrames: Long = 0L
-    private var lastStalls: Long = 0L
+    private val delegate: Api31Delegate? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Api31Delegate() else null
+
+    /** Captures current `/proc/self/task` thread IDs to diff newly spawned native USB worker TIDs. */
+    internal fun snapshotTaskIds(): Set<Int> =
+        runCatching {
+            File("/proc/self/task")
+                .list()
+                ?.mapNotNullTo(HashSet()) { it.toIntOrNull() }
+                ?: emptySet()
+        }.getOrDefault(emptySet())
+
+    internal fun isLikelyNativeAudioWorkerComm(comm: String): Boolean {
+        val normalized = comm.trim()
+        if (normalized.isEmpty()) return false
+        val lower = normalized.lowercase(Locale.ROOT)
+        val ignoredPrefixes = arrayOf(
+            "binder:",
+            "hwbinder:",
+            "vndbinder:",
+            "jit",
+            "heap",
+            "finalizer",
+            "reference",
+            "signal",
+            "profile",
+            "renderthread",
+            "hwui",
+            "mali",
+            "adreno",
+            "glthread",
+            "rechord-usb-kee",
+            "okhttp",
+            "defaultdispatch",
+            "kotlinx",
+            "pool-",
+            "thread-",
+            "exoplayer:loade",
+            "chromium",
+            "chrome_",
+            "webview",
+            "gc",
+            "jdwp",
+            "adb",
+            "studio",
+        )
+        return ignoredPrefixes.none { lower.startsWith(it) }
+    }
+
+    internal fun discoverNativeWorkerTids(
+        before: Set<Int>,
+        after: Set<Int>,
+        currentTid: Int = Process.myTid(),
+        commLookup: (Int) -> String? = ::readTaskComm,
+    ): IntArray {
+        if (after.isEmpty()) return intArrayOf()
+        val result = ArrayList<Int>(MAX_WORKER_TIDS)
+        for (tid in after.sorted()) {
+            if (tid <= 0 || tid == currentTid || tid in before) continue
+            val comm = commLookup(tid) ?: continue
+            if (isLikelyNativeAudioWorkerComm(comm)) {
+                result.add(tid)
+                if (result.size >= MAX_WORKER_TIDS) break
+            }
+        }
+        return result.toIntArray()
+    }
+
+    internal fun collectSessionTids(feederTid: Int, extraTids: IntArray = intArrayOf()): IntArray {
+        val seen = LinkedHashSet<Int>(1 + extraTids.size)
+        if (feederTid > 0) seen.add(feederTid)
+        for (tid in extraTids) {
+            if (tid > 0 && seen.size < 1 + MAX_WORKER_TIDS) seen.add(tid)
+        }
+        return seen.toIntArray()
+    }
+
+    private fun readTaskComm(tid: Int): String? =
+        runCatching { File("/proc/self/task/$tid/comm").readText().trim() }.getOrNull()
 
     /**
      * Computes ADPF actual work duration without pinning CPU clocks on a lifetime peak:
@@ -238,23 +478,9 @@ internal object UsbdacHintSession {
             STEADY_DEFAULT_NS
         }
 
-    fun start(generation: Long, feederTid: Int) {
+    fun start(generation: Long, feederTid: Int, extraTids: IntArray = intArrayOf()) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || feederTid <= 0) return
-        val context = UsbDirectDevices.applicationContext() ?: return
-        synchronized(lock) {
-            if (session != null && ownerGeneration == generation && activeTid == feederTid) return
-            closeLocked()
-            runCatching {
-                val mgr = context.getSystemService(PerformanceHintManager::class.java) ?: return@runCatching
-                session = mgr.createHintSession(intArrayOf(feederTid), TARGET_WORK_NS)
-                ownerGeneration = generation
-                activeTid = feederTid
-                lastPulseNs = 0L
-                lastUnderruns = 0L
-                lastLostFrames = 0L
-                lastStalls = 0L
-            }
-        }
+        delegate?.start(generation, feederTid, extraTids)
     }
 
     fun pulse(
@@ -266,34 +492,90 @@ internal object UsbdacHintSession {
         workerGapOver50ms: Long,
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        synchronized(lock) {
-            val active = session ?: return
-            if (ownerGeneration != generation) return
-            val faultGrew = underruns > lastUnderruns ||
-                lostFrames > lastLostFrames ||
-                workerGapOver50ms > lastStalls
-            if (!faultGrew && nowNs - lastPulseNs < PULSE_INTERVAL_NS) return
-            lastPulseNs = nowNs
-            lastUnderruns = underruns
-            lastLostFrames = lostFrames
-            lastStalls = workerGapOver50ms
-            val reportNs = computeReportWorkNs(faultGrew, lastTurnaroundUs)
-            runCatching { active.reportActualWorkDuration(reportNs) }
-        }
+        delegate?.pulse(generation, nowNs, lastTurnaroundUs, underruns, lostFrames, workerGapOver50ms)
     }
 
     fun stop(generation: Long) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        synchronized(lock) {
-            if (ownerGeneration <= generation) closeLocked()
-        }
+        delegate?.stop(generation)
     }
 
-    private fun closeLocked() {
-        val current = session ?: return
-        session = null
-        ownerGeneration = 0L
-        activeTid = 0
-        runCatching { current.close() }
+    @RequiresApi(Build.VERSION_CODES.S)
+    private class Api31Delegate {
+        private val lock = Any()
+        private var session: PerformanceHintManager.Session? = null
+        private var ownerGeneration: Long = 0L
+        private var activeTids: IntArray = intArrayOf()
+        private var lastPulseNs: Long = 0L
+        private var lastUnderruns: Long = 0L
+        private var lastLostFrames: Long = 0L
+        private var lastStalls: Long = 0L
+
+        fun start(generation: Long, feederTid: Int, extraTids: IntArray) {
+            val context = UsbDirectDevices.applicationContext() ?: return
+            val tids = collectSessionTids(feederTid, extraTids)
+            if (tids.isEmpty()) return
+            synchronized(lock) {
+                if (ownerGeneration > generation) return
+                if (session != null && ownerGeneration == generation && activeTids.contentEquals(tids)) return
+                closeLocked()
+                runCatching {
+                    val mgr = context.getSystemService(PerformanceHintManager::class.java) ?: return@runCatching
+                    val created = runCatching { mgr.createHintSession(tids, TARGET_WORK_NS) }.getOrNull()
+                        ?: if (tids.size > 1) {
+                            runCatching { mgr.createHintSession(intArrayOf(feederTid), TARGET_WORK_NS) }.getOrNull()
+                        } else {
+                            null
+                        }
+                    if (created != null) {
+                        session = created
+                        ownerGeneration = generation
+                        activeTids = if (tids.size > 1) tids else intArrayOf(feederTid)
+                        lastPulseNs = 0L
+                        lastUnderruns = 0L
+                        lastLostFrames = 0L
+                        lastStalls = 0L
+                    }
+                }
+            }
+        }
+
+        fun pulse(
+            generation: Long,
+            nowNs: Long,
+            lastTurnaroundUs: Long,
+            underruns: Long,
+            lostFrames: Long,
+            workerGapOver50ms: Long,
+        ) {
+            synchronized(lock) {
+                val active = session ?: return
+                if (ownerGeneration != generation) return
+                val faultGrew = underruns > lastUnderruns ||
+                    lostFrames > lastLostFrames ||
+                    workerGapOver50ms > lastStalls
+                if (!faultGrew && nowNs - lastPulseNs < PULSE_INTERVAL_NS) return
+                lastPulseNs = nowNs
+                lastUnderruns = underruns
+                lastLostFrames = lostFrames
+                lastStalls = workerGapOver50ms
+                val reportNs = computeReportWorkNs(faultGrew, lastTurnaroundUs)
+                runCatching { active.reportActualWorkDuration(reportNs) }
+            }
+        }
+
+        fun stop(generation: Long) {
+            synchronized(lock) {
+                if (ownerGeneration <= generation) closeLocked()
+            }
+        }
+
+        private fun closeLocked() {
+            val current = session ?: return
+            session = null
+            ownerGeneration = 0L
+            activeTids = intArrayOf()
+            runCatching { current.close() }
+        }
     }
 }

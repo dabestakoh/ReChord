@@ -32,7 +32,10 @@ import java.nio.ByteOrder
  * support of any kind, so without this a `.dsf` or `.dff` fails to sniff.
  */
 @UnstableApi
-class DsdExtractorsFactory(private val delegate: ExtractorsFactory = DefaultExtractorsFactory()) : ExtractorsFactory {
+class DsdExtractorsFactory(
+    private val delegate: ExtractorsFactory = DefaultExtractorsFactory()
+        .setConstantBitrateSeekingEnabled(true),
+) : ExtractorsFactory {
     override fun createExtractors(): Array<Extractor> =
         wrapFlac(delegate.createExtractors())
 

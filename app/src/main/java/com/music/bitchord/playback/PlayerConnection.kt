@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.os.bundleOf
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -28,6 +29,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
+import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.NOTIFICATION_ART_PX
 import com.music.bitchord.data.model.PlaybackSourceType
@@ -135,6 +137,25 @@ fun rememberMediaController(): MediaController? {
         }
     }
     return controller
+}
+
+/**
+ * Suspends until cold-start off-main queue restoration finishes committing so
+ * early queue mutations (Add to Queue / Play Next) append to the restored queue
+ * instead of replacing it. No-op once the controller already sees items.
+ */
+suspend fun MediaController.awaitInitialRestore() {
+    if (mediaItemCount > 0) return
+    try {
+        sendCustomCommand(
+            SessionCommand(ACTION_AWAIT_INITIAL_RESTORE, Bundle.EMPTY),
+            Bundle.EMPTY,
+        ).await()
+    } catch (cancel: kotlinx.coroutines.CancellationException) {
+        throw cancel
+    } catch (_: Throwable) {
+        Unit
+    }
 }
 
 /** Routes the player-screen AutoPlay button through the playback service. */
@@ -387,16 +408,22 @@ class PlayerReads internal constructor(private val snapshot: State<PlayerState>)
 @Composable
 fun rememberPlayerState(controller: MediaController?): PlayerState = rememberPlayerReads(controller).value
 
-/** A queue-screen swipe moves this occurrence rather than adding a second copy. */
-suspend fun MediaController.moveQueueEntryToUser(index: Int, song: Song): Boolean =
+/** A queue-screen swipe or "Play next" action moves this occurrence rather than adding a second copy. */
+suspend fun MediaController.moveQueueEntryToUser(
+    index: Int,
+    song: Song,
+    playNext: Boolean? = null,
+): Boolean =
     try {
+        val args = bundleOf(
+            EXTRA_QUEUE_MOVE_INDEX to index,
+            EXTRA_QUEUE_MOVE_ENTRY to song.queueEntryId,
+            EXTRA_QUEUE_MOVE_MEDIA to song.videoId,
+        )
+        if (playNext != null) args.putBoolean(EXTRA_QUEUE_MOVE_PLAY_NEXT, playNext)
         sendCustomCommand(
             SessionCommand(ACTION_QUEUE_MOVE_TO_USER, Bundle.EMPTY),
-            bundleOf(
-                EXTRA_QUEUE_MOVE_INDEX to index,
-                EXTRA_QUEUE_MOVE_ENTRY to song.queueEntryId,
-                EXTRA_QUEUE_MOVE_MEDIA to song.videoId,
-            ),
+            args,
         ).await().resultCode == SessionResult.RESULT_SUCCESS
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
@@ -537,6 +564,7 @@ fun rememberPlayerReads(controller: MediaController?): PlayerReads {
         // main thread, for as long as the queue kept playing.
         var queueChanged = false
         var authoritativeQueueChange = false
+        var lastUnseekableLoggedId: String? = null
 
         fun sync(
             error: String? = null,
@@ -554,6 +582,19 @@ fun rememberPlayerReads(controller: MediaController?): PlayerReads {
             } else if (refreshCurrentQueueItem && item != null) {
                 val index = player.currentMediaItemIndex
                 queueSnapshot = refreshQueueItem(queueSnapshot, index, item.toSong())
+            }
+            if (player.playbackState == Player.STATE_READY && item != null) {
+                val rawDuration = player.duration
+                val seekable = player.isCurrentMediaItemSeekable
+                if ((!seekable || rawDuration == C.TIME_UNSET) && lastUnseekableLoggedId != item.mediaId) {
+                    lastUnseekableLoggedId = item.mediaId
+                    TrackLog.w(
+                        "BitChord",
+                        "unseekable ready media: id=${item.mediaId} durationMs=$rawDuration " +
+                            "seekable=$seekable localUri=${item.toSong().localUri != null}",
+                        about = item.mediaId,
+                    )
+                }
             }
             // Synced here too, so seeking while paused or buffering still moves
             // the scrubber (the poll loop only runs on play).
@@ -591,7 +632,7 @@ fun rememberPlayerReads(controller: MediaController?): PlayerReads {
                         timeline.getWindow(i, window)
                         val item = window.mediaItem
                         val entryId = item.mediaMetadata.extras?.getString(EXTRA_QUEUE_ENTRY_ID)
-                            ?: mediaItemEntryIds[item]
+                            ?: if (!bundlePersistsExtras) mediaItemEntryIds[item] else null
                         if (item.mediaId != queueSnapshot[i].videoId ||
                             (entryId != null && entryId != queueSnapshot[i].queueEntryId) ||
                             item.queueTier != queueSnapshot[i].queueTier
@@ -702,6 +743,20 @@ fun MediaItem.toSong() = Song(
     clipEndMs = mediaMetadata.extras?.takeIf { it.containsKey(EXTRA_CLIP_END_MS) }?.getLong(EXTRA_CLIP_END_MS),
 )
 
+/**
+ * True on real Android runtimes (and Robolectric) where [Bundle] persists extras.
+ * False in plain JVM unit tests with `returnDefaultValues = true` stub [Bundle]s,
+ * which fall back to the weak side-tables below so queue metadata stays testable
+ * without incurring synchronized [java.util.WeakHashMap] locks or [MediaItem.equals]
+ * hash-collision scans in production.
+ */
+internal val bundlePersistsExtras: Boolean by lazy {
+    runCatching {
+        Bundle().apply { putString("__rechord_bundle_probe__", "1") }
+            .getString("__rechord_bundle_probe__") == "1"
+    }.getOrDefault(false)
+}
+
 internal val mediaItemTiers = java.util.Collections.synchronizedMap(java.util.WeakHashMap<MediaItem, QueueTier>())
 internal val mediaItemEntryIds = java.util.Collections.synchronizedMap(java.util.WeakHashMap<MediaItem, String>())
 internal val mediaItemCanonicalIndices = java.util.Collections.synchronizedMap(java.util.WeakHashMap<MediaItem, Int>())
@@ -724,12 +779,15 @@ val MediaItem.queueTier: QueueTier
                 null
             }
         }
-        return tierFromExtras ?: mediaItemTiers[this] ?: QueueTier.CONTEXT
+        return tierFromExtras
+            ?: (if (!bundlePersistsExtras) mediaItemTiers[this] else null)
+            ?: QueueTier.CONTEXT
     }
 
 /** @see Song.queueEntryId */
 val MediaItem.queueEntryId: String?
-    get() = mediaMetadata.extras?.getString(EXTRA_QUEUE_ENTRY_ID) ?: mediaItemEntryIds[this]
+    get() = mediaMetadata.extras?.getString(EXTRA_QUEUE_ENTRY_ID)
+        ?: if (!bundlePersistsExtras) mediaItemEntryIds[this] else null
 
 /** Public metadata keys for queue categorization and immutable queue entry identity. */
 const val EXTRA_QUEUE_TIER = "bitchord.queueTier"
@@ -748,7 +806,7 @@ val MediaItem.canonicalIndex: Int?
             val idx = extras.getInt(EXTRA_CANONICAL_INDEX, -1)
             if (idx >= 0) return idx
         }
-        return mediaItemCanonicalIndices[this]
+        return if (!bundlePersistsExtras) mediaItemCanonicalIndices[this] else null
     }
 
 /**
@@ -1090,8 +1148,10 @@ fun Song.toMediaItem(): MediaItem {
     )
     .build()
     .also { item ->
-        queueEntryId?.let { mediaItemEntryIds[item] = it }
-        mediaItemTiers[item] = queueTier
+        if (!bundlePersistsExtras) {
+            queueEntryId?.let { mediaItemEntryIds[item] = it }
+            mediaItemTiers[item] = queueTier
+        }
     }
 }
 
@@ -1225,10 +1285,7 @@ suspend fun MediaController.playSongs(
             if (cIndex != null) QueueShuffle.withQueueMetadata(item, newCanonicalIndex = cIndex) else item
         }
 
-        val canonicalMediaItems = contextEntries.mapIndexed { idx, s ->
-            QueueShuffle.withQueueMetadata(s.toMediaItem(), newCanonicalIndex = idx)
-        }
-        QueueShuffle.setCanonicalContext(canonicalMediaItems)
+        QueueShuffle.setCanonicalContext(contextEntries)
 
         mediaItems
     }

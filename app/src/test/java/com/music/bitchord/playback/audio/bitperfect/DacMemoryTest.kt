@@ -1,6 +1,7 @@
 package com.music.bitchord.playback.audio.bitperfect
 
 import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.data.settings.UsbCompatibilityMode
 import com.music.bitchord.playback.audio.bitperfect.route.RouteCandidate
 import com.music.bitchord.playback.audio.bitperfect.route.SkipReason
 import java.nio.ByteBuffer
@@ -37,6 +38,21 @@ class DacMemoryTest {
         memory.saveVolume(dac, hardware, 0.9f)
         memory.forgetVolume(dac, hardware)
         assertNull(memory.volume(dac, hardware))
+    }
+
+    @Test
+    fun softwareVolumeIsOffUntilChosenAndBelongsToOneModel() {
+        assertEquals(false, memory.softwareVolume(dac))
+        memory.saveSoftwareVolume(dac, true)
+        assertEquals(true, memory.softwareVolume(dac))
+        // The serial number may not be readable at the next plug-in.
+        assertEquals(true, memory.softwareVolume(DacId.usb("1:2:maker:dac", "")))
+        assertEquals(false, memory.softwareVolume(DacId.usb("1:3:maker:dac", "A")))
+        memory.saveSoftwareVolume(dac, false)
+        assertEquals(false, memory.softwareVolume(dac))
+        memory.saveSoftwareVolume(dac, true)
+        memory.clear()
+        assertEquals(false, memory.softwareVolume(dac))
     }
 
     @Test
@@ -235,5 +251,31 @@ class DacMemoryTest {
         val pcm = ByteBuffer.wrap(byteArrayOf(0x18, 0xfc.toByte(), 0xe8.toByte(), 0x03))
         BitPerfectPcm.applyGain(pcm, 0, pcm, 0, 4, outputBits = 16, validBits = 16, gain = 0.5)
         assertArrayEquals(byteArrayOf(0x0c, 0xfe.toByte(), 0xf4.toByte(), 0x01), pcm.array())
+    }
+
+    @Test
+    fun compatibilityModeTracksWhetherAnEntryWasExplicitlySaved() {
+        assertEquals(false, memory.hasSavedCompatibilityMode(dac))
+        assertEquals(UsbCompatibilityMode.STANDARD, memory.compatibilityMode(dac))
+        memory.saveCompatibilityMode(dac, UsbCompatibilityMode.EXTENDED)
+        assertEquals(true, memory.hasSavedCompatibilityMode(dac))
+        assertEquals(UsbCompatibilityMode.EXTENDED, memory.compatibilityMode(dac))
+        memory.clear()
+        assertEquals(false, memory.hasSavedCompatibilityMode(dac))
+    }
+
+    @Test
+    fun softwareVolumeTakesOverWithoutGettingLouder() {
+        fun gainDb(level: Float) = 20 * Math.log10(BitPerfectPcm.softwareGain(level))
+        // The DAC stood lower than the usual start: that is kept.
+        assertEquals(-54.0, gainDb(DacMemory.softwareStart(null, -54.0)), 0.01)
+        assertEquals(-48.0, gainDb(DacMemory.softwareStart(0.9f, -48.0)), 0.01)
+        // It stood higher: the usual start, never louder than the listener's own level or 40%.
+        assertEquals(DacMemory.START_CAP, DacMemory.softwareStart(null, 0.0), 0f)
+        assertEquals(0.3f, DacMemory.softwareStart(0.3f, -6.0), 0f)
+        // Lower than software volume reaches: its quietest level, and nothing odd from odd readings.
+        assertEquals(0.01f, DacMemory.softwareStart(null, -80.0), 0f)
+        assertEquals(DacMemory.START_CAP, DacMemory.softwareStart(null, Double.NaN), 0f)
+        assertEquals(DacMemory.START_CAP, DacMemory.softwareStart(null, 6.0), 0f)
     }
 }

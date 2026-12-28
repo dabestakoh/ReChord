@@ -23,6 +23,29 @@ data class QueueEntryIdentity(
     val occurrence: Int,
 )
 
+/** Queue entry selected as the playback stopping point. */
+data class StopAfterTrack(
+    val mediaId: String,
+    val queueEntryId: String?,
+    val title: String,
+) {
+    /**
+     * Matches by immutable [queueEntryId] when both sides carry one (disambiguating
+     * duplicate songs in the same queue and surviving drag-reorders), falling back
+     * to [mediaId] when either side has no entry id.
+     */
+    fun matches(otherMediaId: String?, otherQueueEntryId: String?): Boolean {
+        if (otherMediaId.isNullOrBlank() || otherMediaId != mediaId) return false
+        val expectedEntry = queueEntryId?.takeIf { it.isNotBlank() }
+        val actualEntry = otherQueueEntryId?.takeIf { it.isNotBlank() }
+        return if (expectedEntry != null && actualEntry != null) {
+            expectedEntry == actualEntry
+        } else {
+            true
+        }
+    }
+}
+
 /**
  * One credited artist, as YouTube Music itself states them.
  *
@@ -171,6 +194,8 @@ data class Song(
     val localAlbumArtwork: String? = null,
     val localGenre: String? = null,
     val localYear: Int? = null,
+    /** Canonical ISO release date (`YYYY-MM-DD`, `YYYY-MM`, or `YYYY`) when known from tags or source metadata. */
+    val releaseDate: String? = null,
     /** Audio stream specs captured at index time for local files (info sheet & Hi-Res badge). */
     val localSampleRateHz: Int? = null,
     val localBitsPerSample: Int? = null,
@@ -347,14 +372,63 @@ fun Song.durationMillis(): Long = durationText.durationMillis()
 
 /** As [Song.durationMillis], for a `M:SS` or `H:MM:SS` string on its own. */
 fun String?.durationMillis(): Long {
-    val parts = this?.trim()?.takeIf { it.isNotEmpty() }?.split(":") ?: return 0L
-    val numbers = parts.map { it.trim().toLongOrNull() ?: return 0L }
-    val seconds = when (numbers.size) {
-        2 -> numbers[0] * 60 + numbers[1]
-        3 -> numbers[0] * 3_600 + numbers[1] * 60 + numbers[2]
+    val raw = this ?: return 0L
+    val len = raw.length
+    if (len == 0) return 0L
+    var partCount = 0
+    var p0 = 0L
+    var p1 = 0L
+    var p2 = 0L
+    var segStart = 0
+    var i = 0
+    while (i <= len) {
+        if (i == len || raw[i] == ':') {
+            if (partCount >= 3) return 0L
+            val parsed = parseTrimmedLongOrNull(raw, segStart, i) ?: return 0L
+            when (partCount) {
+                0 -> p0 = parsed
+                1 -> p1 = parsed
+                2 -> p2 = parsed
+            }
+            partCount++
+            segStart = i + 1
+        }
+        i++
+    }
+    val seconds = when (partCount) {
+        2 -> p0 * 60L + p1
+        3 -> p0 * 3_600L + p1 * 60L + p2
         else -> return 0L
     }
-    return (seconds * 1_000).coerceAtLeast(0L)
+    return (seconds * 1_000L).coerceAtLeast(0L)
+}
+
+private fun parseTrimmedLongOrNull(s: String, start: Int, end: Int): Long? {
+    var i = start
+    var j = end
+    while (i < j && s[i].isWhitespace()) i++
+    while (j > i && s[j - 1].isWhitespace()) j--
+    if (i >= j) return null
+    var negative = false
+    val first = s[i]
+    if (first == '-' || first == '+') {
+        negative = first == '-'
+        i++
+        if (i >= j) return null
+    }
+    val limit = if (negative) Long.MIN_VALUE else -Long.MAX_VALUE
+    val multmin = limit / 10L
+    var result = 0L
+    while (i < j) {
+        val digit = s[i].code - '0'.code
+        if (digit !in 0..9) return null
+        if (result < multmin) return null
+        result *= 10L
+        if (result < limit + digit) return null
+        result -= digit
+        i++
+    }
+    return if (negative) result else -result
 }
 
 /** As [Song.artworkAt], for artwork that isn't a track's. */

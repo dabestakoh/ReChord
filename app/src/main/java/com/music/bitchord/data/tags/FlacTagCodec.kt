@@ -30,7 +30,7 @@ internal object FlacTagCodec : AudioTagCodec {
     override fun rewrite(inputFile: File, outputFile: File, tags: EditableTags): Boolean =
         rewriteWithExtras(inputFile, outputFile, tags, ExtraTagPayload())
 
-    fun rewriteWithExtras(
+    override fun rewriteWithExtras(
         inputFile: File,
         outputFile: File,
         tags: EditableTags?,
@@ -197,7 +197,7 @@ internal object FlacTagCodec : AudioTagCodec {
         return preserved
     }
 
-    private fun encodeFlacPicture(cover: CoverArtSpec): ByteArray {
+    internal fun encodeFlacPicture(cover: CoverArtSpec): ByteArray {
         val mime = cover.mimeType.toByteArray(Charsets.US_ASCII)
         val out = ByteArrayOutputStream(32 + mime.size + cover.bytes.size)
         TagIo.writeBe32(out, 3) // Cover (front)

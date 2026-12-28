@@ -3,8 +3,8 @@ package com.music.bitchord.ui.player
 import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DsdTransportMode
-import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
 import com.music.bitchord.playback.audio.bitperfect.VerificationTier
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
 
 /** What `AudioOutputStatus` calls an output it has no name for. */
 private const val UNNAMED_OUTPUT = "System default"
@@ -15,9 +15,10 @@ private val USB_NAME_PREFIX = Regex("^USB[- ]Audio\\s*-\\s*", RegexOption.IGNORE
 internal fun cleanUsbName(name: String): String = name.trim().replace(USB_NAME_PREFIX, "")
 
 /**
- * Whether the output is runtime-verified bit-perfect (Direct USB passing all 8
- * checks, for PCM, Native DSD, or DoP), converted to the DAC's limit, or a USB
- * path worth naming. Platform-managed paths stay on [UsbPath.DIRECT].
+ * Whether the output is a matched bit-perfect path (verified Direct USB for PCM,
+ * Native DSD, or DoP; or dedicated mixer-bypassing Android 14+ USB, AAudio Exclusive,
+ * or Direct PCM matching source rate and lossless bit depth), converted to the DAC's
+ * limit, or a USB path worth naming. Unverified Direct USB stays on [UsbPath.DIRECT].
  * [playingElsewhere] is a Cast receiver or the watch being the speaker.
  */
 internal fun outputPathUi(
@@ -29,15 +30,27 @@ internal fun outputPathUi(
 ): OutputFormatUi {
     val verification = status.verification
     val rawDsd = status.active && verification?.dsdMode.let { it != null && it != DsdTransportMode.NONE }
-    val usbDirectVerified = if (verification != null) {
-        verification.tier == VerificationTier.VERIFIED
+    val transportVerified = status.dacOutputVerified ||
+        status.androidMixerOutputVerified ||
+        status.exclusiveOutputVerified
+    val effectiveTier = verification?.let(UsbdacTelemetry::effectiveVerificationTier)
+    val tierEligible = if (effectiveTier != null) {
+        transportVerified && (
+            effectiveTier == VerificationTier.VERIFIED ||
+                effectiveTier == VerificationTier.PLATFORM_REQUESTED ||
+                effectiveTier == VerificationTier.EXCLUSIVE_REQUESTED ||
+                effectiveTier == VerificationTier.DIRECT_REQUESTED
+            )
     } else {
-        status.dacOutputVerified
+        transportVerified
     }
-    val softwareAttenuated =
-        status.selectedVolumeMode == UsbVolumeMode.SOFTWARE && status.appliedGain < 1f
-    val bitPerfect = status.active && usbDirectVerified && status.exact &&
-        status.appliedGain > 0f && !softwareAttenuated && (!dsd || rawDsd)
+    val effectiveOutputBits = status.validOutputBits.takeIf { it > 0 } ?: status.outputBits
+    val rateMatched = rawDsd || status.sourceRateHz <= 0 || status.sampleRateHz <= 0 ||
+        status.sampleRateHz == status.sourceRateHz
+    val depthMatched = rawDsd || status.sourceBits <= 0 || effectiveOutputBits <= 0 ||
+        effectiveOutputBits >= status.sourceBits
+    val bitPerfect = status.active && tierEligible && status.exact && !status.dacLimited &&
+        rateMatched && depthMatched && (!dsd || rawDsd)
     val dacLimited = status.active && status.dacLimited && (!dsd || rawDsd)
     val onUsb = routeKind == AudioRouting.Kind.USB ||
         status.dacOutputVerified ||

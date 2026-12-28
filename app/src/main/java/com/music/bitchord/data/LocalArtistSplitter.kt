@@ -10,8 +10,10 @@ import java.util.Locale
  *   `Earth, Wind & Fire`, `AC/DC`, `K/DA`, etc.) AND any exact `ALBUMARTIST` string
  *   present in the user's library.
  * - Protects name suffixes after commas (`, Jr.`, `, Sr.`, `, Inc.`, `, II`, `, III`, `, The`).
- * - Splits collaboration credits on `;`, ` / `, `//`, `\u0000`, `/`, `feat.`/`ft.`/`featuring`,
- *   and smart `, ` while deduplicating case-insensitively and preserving display order.
+ * - Splits collaboration credits on `;`, `|`, `\\`, ` / `, `//`, `\u0000`, `/`,
+ *   CJK/full-width punctuation (`、`, `，`, `；`, `／`), spaced bullets (` • `),
+ *   `feat.`/`ft.`/`featuring`, and smart `, ` while deduplicating case-insensitively
+ *   and preserving display order.
  */
 internal object LocalArtistSplitter {
 
@@ -67,7 +69,7 @@ internal object LocalArtistSplitter {
     )
 
     private val HARD_DELIM_REGEX = Regex(
-        """(?i)(?:\u0000|\s*;\s*|\s*//\s*|\s+/\s+|\s*\(\s*(?:feat\.?|ft\.?|featuring)\s+|\s*\[\s*(?:feat\.?|ft\.?|featuring)\s+|\s+\b(?:feat(?:\.|\b)|ft(?:\.|\b)|featuring\b)\s+)""",
+        """(?i)(?:\u0000|\s*;\s*|\s*\|\s*|\s*\\\\\s*|\s*[\u3001\uFF0C\uFF1B\uFF0F]\s*|\s*(?<!\S)\u2022(?!\S)\s*|\s*//\s*|\s+/\s+|\s*\(\s*(?:feat\.?|ft\.?|featuring)\s+|\s*\[\s*(?:feat\.?|ft\.?|featuring)\s+|\s+\b(?:feat(?:\.|\b)|ft(?:\.|\b)|featuring\b)\s+)""",
     )
 
     private val COMMA_SUFFIX_REGEX = Regex(
@@ -87,8 +89,11 @@ internal object LocalArtistSplitter {
         for (song in songs) {
             val raw = LocalGroups.normalizeAlbumArtist(song.localAlbumArtist) ?: continue
             if (raw.equals(LocalGroups.VARIOUS_ARTISTS, ignoreCase = true)) continue
-            // Only learn names that actually contain `,` or `/` and are not already multi-value `;`/`feat.`.
-            if ((',' in raw || '/' in raw) && ';' !in raw &&
+            // Only learn names that actually contain `,` or `/` and are not already multi-value.
+            if ((',' in raw || '/' in raw) && ';' !in raw && '|' !in raw &&
+                "\\\\" !in raw &&
+                '\u3001' !in raw && '\uFF0C' !in raw && '\uFF1B' !in raw && '\uFF0F' !in raw &&
+                " \u2022 " !in raw &&
                 !raw.contains("feat.", ignoreCase = true) &&
                 !raw.contains("ft.", ignoreCase = true) &&
                 !raw.contains("featuring", ignoreCase = true)
@@ -107,7 +112,10 @@ internal object LocalArtistSplitter {
         val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
 
         // Fast path: no potential delimiter characters at all.
-        if (',' !in trimmed && ';' !in trimmed && '/' !in trimmed && '\u0000' !in trimmed &&
+        if (',' !in trimmed && ';' !in trimmed && '|' !in trimmed && '/' !in trimmed &&
+            '\\' !in trimmed && '\u0000' !in trimmed &&
+            '\u3001' !in trimmed && '\uFF0C' !in trimmed && '\uFF1B' !in trimmed &&
+            '\uFF0F' !in trimmed && '\u2022' !in trimmed &&
             !trimmed.contains("feat", ignoreCase = true) &&
             !trimmed.contains("ft.", ignoreCase = true) &&
             !trimmed.contains(" ft ", ignoreCase = true)
@@ -149,8 +157,8 @@ internal object LocalArtistSplitter {
             val restored = trimUnbalancedBrackets(
                 restorePlaceholders(token, placeholders)
                     .trim()
-                    .trimStart(',', ';', '/', '&', '-')
-                    .trimEnd(',', ';', '/', '&', '-'),
+                    .trimStart(',', ';', '|', '/', '&', '-', '\u3001', '\uFF0C', '\uFF1B', '\uFF0F')
+                    .trimEnd(',', ';', '|', '/', '&', '-', '\u3001', '\uFF0C', '\uFF1B', '\uFF0F'),
             )
             if (restored.isEmpty()) return
             if (seenLower.add(restored.lowercase(Locale.ROOT))) {
@@ -196,13 +204,17 @@ internal object LocalArtistSplitter {
     private fun isBoundaryBefore(text: String, index: Int): Boolean {
         if (index <= 0) return true
         val c = text[index - 1]
-        return c.isWhitespace() || c == ',' || c == ';' || c == '/' || c == '(' || c == '[' || c == '\u0000'
+        return c.isWhitespace() || c == ',' || c == ';' || c == '|' || c == '/' || c == '\\' ||
+            c == '(' || c == '[' || c == '\u0000' ||
+            c == '\u3001' || c == '\uFF0C' || c == '\uFF1B' || c == '\uFF0F' || c == '\u2022'
     }
 
     private fun isBoundaryAfter(text: String, endIndex: Int): Boolean {
         if (endIndex >= text.length) return true
         val c = text[endIndex]
-        return c.isWhitespace() || c == ',' || c == ';' || c == '/' || c == ')' || c == ']' || c == '(' || c == '[' || c == '\u0000'
+        return c.isWhitespace() || c == ',' || c == ';' || c == '|' || c == '/' || c == '\\' ||
+            c == ')' || c == ']' || c == '(' || c == '[' || c == '\u0000' ||
+            c == '\u3001' || c == '\uFF0C' || c == '\uFF1B' || c == '\uFF0F' || c == '\u2022'
     }
 
     private fun maskAtomicAtBoundary(

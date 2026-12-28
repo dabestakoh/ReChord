@@ -260,4 +260,191 @@ class AudioEndpointRegistryTest {
         assertEquals(BitPerfectMode.OFF, plan.mode)
         assertTrue(plan.candidates.isEmpty())
     }
+
+    @Test
+    fun carProjectionCoversWiredUsbAccessoryAndCompanionControllerWithoutLockingHomeDacs() {
+        // Wired Android Auto (UI_MODE_TYPE_CAR + TYPE_USB_ACCESSORY) disables bit-perfect.
+        assertTrue(
+            AudioPathPlanner.isCarProjectionRoute(
+                uiModeType = android.content.res.Configuration.UI_MODE_TYPE_CAR,
+                outputDeviceTypes = listOf(android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY),
+            ),
+        )
+        // Wireless Android Auto before REMOTE_SUBMIX appears: UI_MODE_TYPE_CAR + companion controller.
+        assertTrue(
+            AudioPathPlanner.isCarProjectionRoute(
+                uiModeType = android.content.res.Configuration.UI_MODE_TYPE_CAR,
+                outputDeviceTypes = listOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                autoCompanionConnected = true,
+            ),
+        )
+        // Lingering background gearhead controller AFTER leaving the car (UI_MODE_TYPE_NORMAL)
+        // must NOT lock out home USB DACs.
+        assertFalse(
+            AudioPathPlanner.isCarProjectionRoute(
+                uiModeType = android.content.res.Configuration.UI_MODE_TYPE_NORMAL,
+                outputDeviceTypes = listOf(android.media.AudioDeviceInfo.TYPE_USB_DEVICE),
+                autoCompanionConnected = true,
+            ),
+        )
+        // TYPE_USB_ACCESSORY is never classified as Kind.USB (only real UAC USB DACs are).
+        assertEquals(null, AudioRouting.kindOf(android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY))
+    }
+
+    @Test
+    fun remoteSpeakerActiveIsolatesCastAndWearOsFromExclusiveRoutePlanner() {
+        val plan = com.music.bitchord.playback.audio.bitperfect.route.OutputRoutePlanner.plan(
+            com.music.bitchord.playback.audio.bitperfect.route.RoutingInputs(
+                settings = com.music.bitchord.playback.audio.bitperfect.route.SettingsSnapshot(
+                    mode = BitPerfectMode.USB_DIRECT,
+                    wiredDriver = WiredHiResDriver.AUTO,
+                    convert = true,
+                ),
+                device = com.music.bitchord.playback.audio.bitperfect.route.DeviceSnapshot(
+                    sdkInt = 34,
+                    usbDirect = com.music.bitchord.playback.audio.bitperfect.route.UsbDirectSnapshot(
+                        attachment = "usb:1",
+                        permitted = true,
+                        formatSupported = true,
+                        volumeMode = com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode.HARDWARE,
+                    ),
+                    wired = com.music.bitchord.playback.audio.bitperfect.route.WiredSnapshot(
+                        attachment = "wired:1",
+                        directDepths = mapOf(44_100 to setOf(24)),
+                    ),
+                    remoteSpeakerActive = true,
+                ),
+                format = com.music.bitchord.playback.audio.bitperfect.route.StreamFormat(44_100, 2, 16),
+            ),
+        )
+        assertEquals(BitPerfectMode.OFF, plan.mode)
+        assertTrue(plan.candidates.isEmpty())
+    }
+
+    @Test
+    fun usbCChargerDockAndUnroutedWiredSinksDoNotMasqueradeAsWiredHeadphones() {
+        // USB-C chargers on many OEM HALs expose TYPE_DOCK or TYPE_DOCK_ANALOG.
+        assertFalse(AudioRouting.isExplicitWiredType(android.media.AudioDeviceInfo.TYPE_DOCK))
+        assertFalse(AudioRouting.isExplicitWiredType(android.media.AudioDeviceInfo.TYPE_DOCK_ANALOG))
+        assertEquals(null, AudioRouting.kindOf(android.media.AudioDeviceInfo.TYPE_DOCK))
+        assertEquals(null, AudioRouting.kindOf(android.media.AudioDeviceInfo.TYPE_DOCK_ANALOG))
+
+        // Real wired headphones remain explicitly wired.
+        assertTrue(AudioRouting.isExplicitWiredType(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES))
+        assertTrue(AudioRouting.isExplicitWiredType(android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET))
+        assertEquals(AudioRouting.Kind.WIRED, AudioRouting.kindOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES))
+
+        // Charging a speakerless DAP via USB-C (TYPE_DOCK) must not disable its built-in DAC promotion.
+        val dapCharging = listOf(
+            android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+            android.media.AudioDeviceInfo.TYPE_DOCK,
+        )
+        assertEquals(
+            AudioRouting.Kind.WIRED,
+            AudioRouting.kindOfType(
+                type = android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+                allTypes = dapCharging,
+                speakerlessDap = true,
+            ),
+        )
+
+        // API 33+ active media route guard: only ignore explicit wired sinks when Android routes
+        // USAGE_MEDIA exclusively to the built-in speaker.
+        assertTrue(
+            AudioRouting.shouldIgnoreExplicitWired(
+                listOf(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER),
+            ),
+        )
+        assertFalse(AudioRouting.shouldIgnoreExplicitWired(null))
+        assertFalse(AudioRouting.shouldIgnoreExplicitWired(emptyList()))
+        assertFalse(
+            AudioRouting.shouldIgnoreExplicitWired(
+                listOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES),
+            ),
+        )
+        assertFalse(
+            AudioRouting.shouldIgnoreExplicitWired(
+                listOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+            ),
+        )
+        assertFalse(
+            AudioRouting.shouldIgnoreExplicitWired(
+                listOf(
+                    android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+                    android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun unroutedWiredTrackerKeepsPhantomHiddenAcrossBluetoothAndUnplugWhilePreservingRealHeadphones() {
+        val tracker = AudioRouting.UnroutedWiredTracker()
+        val speaker = 1 to android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        val phantomWired = 42 to android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+        val bluetooth = 77 to android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        val realHeadphones = 99 to android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+
+        // 1. Charger plugs in on speaker: phantom wired sink is hidden and marked.
+        val hiddenOnSpeaker = tracker.hiddenIds(
+            devices = listOf(speaker, phantomWired),
+            mediaRoutedTypes = setOf(speaker.second),
+        )
+        assertEquals(setOf(phantomWired.first), hiddenOnSpeaker)
+        assertTrue(tracker.isMarkedUnrouted(phantomWired.first))
+
+        // 2. Bluetooth connects while charger stays plugged in: phantom MUST stay hidden so it never
+        //    appears as a new wired arrival or steals playback from Bluetooth.
+        val hiddenOnBluetooth = tracker.hiddenIds(
+            devices = listOf(speaker, phantomWired, bluetooth),
+            mediaRoutedTypes = setOf(bluetooth.second),
+        )
+        assertEquals(setOf(phantomWired.first), hiddenOnBluetooth)
+        assertTrue(tracker.isMarkedUnrouted(phantomWired.first))
+
+        // 3. Charger unplugs, and an unrelated output query runs BEFORE onAudioDevicesRemoved:
+        //    the unrouted mark must survive until consumeUnrouted() reads and clears it.
+        val hiddenAfterUnplug = tracker.hiddenIds(
+            devices = listOf(speaker, bluetooth),
+            mediaRoutedTypes = setOf(bluetooth.second),
+        )
+        assertTrue(hiddenAfterUnplug.isEmpty())
+        assertTrue(tracker.isMarkedUnrouted(phantomWired.first))
+        assertEquals(setOf(phantomWired.first), tracker.consumeUnrouted(listOf(phantomWired.first)))
+        assertFalse(tracker.isMarkedUnrouted(phantomWired.first))
+
+        // 4. Real 3.5mm headphones plug in and Android routes media to them: visible and recorded as routed.
+        val hiddenOnRealWired = tracker.hiddenIds(
+            devices = listOf(speaker, realHeadphones),
+            mediaRoutedTypes = setOf(realHeadphones.second),
+        )
+        assertTrue(hiddenOnRealWired.isEmpty())
+        assertFalse(tracker.isMarkedUnrouted(realHeadphones.first))
+
+        // 5. User switches OS Media Output to speaker while real headphones remain plugged in:
+        //    already-routed headphones stay visible in the picker so the user can switch back.
+        val hiddenAfterOsSpeakerSwitch = tracker.hiddenIds(
+            devices = listOf(speaker, realHeadphones),
+            mediaRoutedTypes = setOf(speaker.second),
+        )
+        assertTrue(hiddenAfterOsSpeakerSwitch.isEmpty())
+        assertFalse(tracker.isMarkedUnrouted(realHeadphones.first))
+
+        // 6. Late-settling real headphone: briefly seen on speaker, then Android routes media to it -> unhidden.
+        val lateReal = 105 to android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+        assertEquals(
+            setOf(lateReal.first),
+            tracker.hiddenIds(
+                devices = listOf(speaker, lateReal),
+                mediaRoutedTypes = setOf(speaker.second),
+            ),
+        )
+        assertTrue(
+            tracker.hiddenIds(
+                devices = listOf(speaker, lateReal),
+                mediaRoutedTypes = setOf(lateReal.second),
+            ).isEmpty(),
+        )
+        assertFalse(tracker.isMarkedUnrouted(lateReal.first))
+    }
 }

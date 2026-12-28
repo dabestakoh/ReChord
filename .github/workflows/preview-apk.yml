@@ -121,6 +121,7 @@ jobs:
       - name: Assemble signed ARM64 Preview APK
         env:
           STATS_API_URL: ${{ vars.STATS_API_URL }}
+          DIAGNOSTICS_API_URL: ${{ vars.DIAGNOSTICS_API_URL }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDevRelease -PbitchordArm64Only=true \

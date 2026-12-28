@@ -133,6 +133,10 @@ fun BrowseActionsMenu(
      */
     isPinned: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
+    isFavoriteLocalArtist: Boolean = false,
+    onToggleFavoriteLocalArtist: (() -> Unit)? = null,
+    isArtistBlocked: Boolean = false,
+    onToggleBlockArtist: (() -> Unit)? = null,
     onRename: ((String) -> Unit)? = null,
     /**
      * Opens the reorder page for one of the account's own playlists — set
@@ -144,6 +148,8 @@ fun BrowseActionsMenu(
     onExportPlaylist: (() -> Unit)? = null,
     /** Opens the online + device artwork picker to replace cover art for a whole local album. */
     onChangeAlbumArt: (() -> Unit)? = null,
+    /** Opens the bulk tag editor to update album-level tags across all tracks in a local album. */
+    onEditAlbumTags: (() -> Unit)? = null,
     /** Launches the Photo Picker to set a manual custom cover for a local playlist. */
     onChangeCover: (() -> Unit)? = null,
     /** Clears a local playlist's custom cover to restore the 2x2 collage. */
@@ -308,6 +314,21 @@ fun BrowseActionsMenu(
                     onClick = it,
                 )
             }
+            onToggleFavoriteLocalArtist?.let {
+                ActionRow(
+                    if (isFavoriteLocalArtist) SfIcons.StarFill else SfIcons.Star,
+                    stringResource(if (isFavoriteLocalArtist) R.string.remove_from_library else R.string.add_to_library),
+                    onClick = it,
+                )
+            }
+            onToggleBlockArtist?.let {
+                ActionRow(
+                    SfIcons.VisibilityOff,
+                    stringResource(if (isArtistBlocked) R.string.recommend_artist_again else R.string.dont_recommend_artist),
+                    tint = if (isArtistBlocked) MaterialTheme.colorScheme.primary else null,
+                    onClick = it,
+                )
+            }
             if (onRename != null) {
                 ActionRow(SfIcons.Pencil, stringResource(R.string.rename)) {
                     if (onRenameInSheet != null) {
@@ -325,6 +346,9 @@ fun BrowseActionsMenu(
             }
             onChangeAlbumArt?.let {
                 ActionRow(Icons.Rounded.Image, stringResource(R.string.change_album_art), onClick = it)
+            }
+            onEditAlbumTags?.let {
+                ActionRow(SfIcons.Pencil, stringResource(R.string.edit_album_tags), onClick = it)
             }
             onChangeCover?.let {
                 ActionRow(Icons.Rounded.Image, stringResource(R.string.change_cover), onClick = it)

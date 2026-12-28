@@ -25,6 +25,7 @@ import com.music.bitchord.playback.audio.SessionDsp
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.hasYouTubeOriginal
 import com.music.bitchord.playback.isVideoOrigin
+import com.music.bitchord.playback.output.BackgroundFocusGate
 import com.music.bitchord.playback.output.PlayerRebuilder
 import com.music.bitchord.playback.progress.ProgressReporter
 import com.music.bitchord.playback.session.SessionPlayer
@@ -100,6 +101,7 @@ internal interface VersionSwapControllerHost {
         fun adoptFormatOf(incoming: ExoPlayer)
         fun adoptPlayer(outgoing: ExoPlayer, incoming: ExoPlayer)
         fun setSessionOwner(target: ExoPlayer, owns: Boolean)
+        fun onTransitionSettled() = Unit
         fun onTrackBecameCurrent(
             mediaItem: MediaItem?,
             previousEnded: Boolean,
@@ -225,6 +227,7 @@ internal class VersionSwapController(host: VersionSwapControllerHost) : VersionS
                 val exclusiveOutputReady =
                     BitPerfectOutput.ready.value || BitPerfectOutput.status.value.active
                 val canCrossfade = standbyPlayer != null && !exclusiveOutputReady &&
+                    BackgroundFocusGate.mayMoveFocus(context) &&
                     (activePlayer.isPlaying || activePlayer.playbackState == Player.STATE_READY)
 
                 if (!canCrossfade || standbyPlayer == null) {
@@ -255,7 +258,10 @@ internal class VersionSwapController(host: VersionSwapControllerHost) : VersionS
             // The listener's speed, not the active player's: straight after an
             // Advanced Automix blend the active player is still easing off its
             // beatmatch stretch, and copying that would keep it for good.
-            standbyPlayer.setPlaybackSpeed(AppSettings.playbackSpeed.value)
+            standbyPlayer.playbackParameters = androidx.media3.common.PlaybackParameters(
+                AppSettings.playbackSpeed.value,
+                AppSettings.effectivePlaybackPitch(),
+            )
             standbyPlayer.volume = 0f
             standbyPlayer.setMediaItems(newItems, currentIndex, alignedStartPos)
             dsp.armSpare(mediaId, standbyPlayer)
@@ -277,6 +283,8 @@ internal class VersionSwapController(host: VersionSwapControllerHost) : VersionS
                     return@launch
                 }
 
+                // Left the screen meanwhile: see the check above.
+                if (!BackgroundFocusGate.mayMoveFocus(context)) break
                 if (standbyPlayer.playbackState == Player.STATE_READY) {
                     isReady = true
                     break
@@ -287,11 +295,13 @@ internal class VersionSwapController(host: VersionSwapControllerHost) : VersionS
                 delay(20)
             }
 
-            if (!isReady) {
-                TrackLog.w("BitChord", "version swap standby player failed to prepare, applying directly", about = mediaId)
+            // The same player takes the other version, without a blend.
+            fun applyDirectly(why: String) {
+                TrackLog.w("BitChord", "version swap $why, applying directly", about = mediaId)
                 standbyPlayer.stop()
                 standbyPlayer.clearMediaItems()
                 standbyPlayer.volume = 1f
+                activePlayer.volume = 1f
                 swappingMediaId = null
                 val pos = alignedPosition(activePlayer.currentPosition)
                 activePlayer.replaceMediaItem(currentIndex, targetMediaItem)
@@ -305,6 +315,10 @@ internal class VersionSwapController(host: VersionSwapControllerHost) : VersionS
                     alreadyAudible = true,
                 )
                 refreshCustomLayouts()
+            }
+
+            if (!isReady) {
+                applyDirectly("standby player not ready")
                 return@launch
             }
 
@@ -367,6 +381,11 @@ internal class VersionSwapController(host: VersionSwapControllerHost) : VersionS
                         return@launch
                     }
 
+                    if (!BackgroundFocusGate.mayMoveFocus(context)) {
+                        applyDirectly("would lose the audio in the background")
+                        return@launch
+                    }
+
                     if (standbyPlayer.playWhenReady != activePlayer.playWhenReady) {
                         standbyPlayer.playWhenReady = activePlayer.playWhenReady
                     }
@@ -385,6 +404,10 @@ internal class VersionSwapController(host: VersionSwapControllerHost) : VersionS
                     delay(16)
                 }
 
+                if (!BackgroundFocusGate.mayMoveFocus(context, fresh = true)) {
+                    applyDirectly("would lose the audio in the background")
+                    return@launch
+                }
                 // Adopt incoming player cleanly
                 adoptPlayerForVersionSwap(outgoing = activePlayer, incoming = standbyPlayer)
                 onSwapCommitted?.invoke()
@@ -396,7 +419,9 @@ internal class VersionSwapController(host: VersionSwapControllerHost) : VersionS
             }
             } finally {
                 if (generation == versionSwapGeneration) {
+                    versionSwapJob = null
                     AppSettings.versionAlignmentInProgress.value = false
+                    onTransitionSettled()
                 }
             }
         }

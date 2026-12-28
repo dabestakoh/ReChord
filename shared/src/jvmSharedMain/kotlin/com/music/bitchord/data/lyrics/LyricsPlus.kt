@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -176,42 +177,116 @@ object LyricsPlus {
         (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
     fun parse(response: Response): List<LyricLine> {
-        val sung = response.lyrics.orEmpty().mapNotNull { line ->
+        data class ParsedEntry(
+            val line: LyricLine,
+            val element: JsonElement?,
+            val standaloneBackground: Boolean,
+        )
+
+        val rawEntries = response.lyrics.orEmpty().mapNotNull { line ->
             val start = line.time ?: return@mapNotNull null
-            val words = mergeSyllables(line.syllabus.orEmpty())
+            val syllables = line.syllabus.orEmpty()
+            val lineIsBg = line.isBackground || line.element.saysBackground()
+            val (bgSyllables, leadSyllables) = if (lineIsBg) {
+                syllables to emptyList<Syllable>()
+            } else {
+                val bg = ArrayList<Syllable>()
+                val lead = ArrayList<Syllable>()
+                for (i in syllables.indices) {
+                    val s = syllables[i]
+                    val nextDiffers = i + 1 < syllables.size && syllables[i + 1].isBackground != s.isBackground
+                    val txt = s.text
+                    val normalized = if (nextDiffers && txt != null && txt.isNotEmpty() && !txt.last().isWhitespace()) {
+                        s.copy(text = "$txt ")
+                    } else {
+                        s
+                    }
+                    if (s.isBackground) bg += normalized else lead += normalized
+                }
+                bg to lead
+            }
+            val leadWords = mergeSyllables(leadSyllables)
+            val bgWords = mergeSyllables(bgSyllables)
+            val inlineBg = if (bgWords.isNotEmpty()) {
+                LyricLine(
+                    timeMs = bgWords.first().startMs,
+                    text = bgWords.joinToString(" ") { it.text },
+                    words = bgWords,
+                    sungUntilMs = bgWords.last().endMs,
+                )
+            } else {
+                null
+            }
             val built = when {
-                words.isNotEmpty() -> LyricLine(
-                    timeMs = minOf(start, words.first().startMs),
-                    text = words.joinToString(" ") { it.text },
-                    words = words,
+                leadWords.isNotEmpty() -> ParsedEntry(
+                    line = LyricLine(
+                        timeMs = minOf(start, leadWords.first().startMs),
+                        text = leadWords.joinToString(" ") { it.text },
+                        words = leadWords,
+                        background = inlineBg,
+                    ),
+                    element = line.element,
+                    standaloneBackground = false,
+                )
+                inlineBg != null -> ParsedEntry(
+                    line = inlineBg.copy(timeMs = minOf(start, inlineBg.timeMs)),
+                    element = line.element,
+                    standaloneBackground = true,
                 )
                 // Some sources are only line-synced; still worth showing.
                 // The line's duration is the only end it gets, and without it
                 // an interlude can't be told from a slowly sung line.
-                !line.text.isNullOrBlank() -> LyricLine(
-                    timeMs = start,
-                    text = line.text.trim(),
-                    sungUntilMs = line.duration?.takeIf { it > 0 }?.let { start + it },
+                !line.text.isNullOrBlank() -> ParsedEntry(
+                    line = LyricLine(
+                        timeMs = start,
+                        text = line.text.trim(),
+                        sungUntilMs = line.duration?.takeIf { it > 0 }?.let { start + it },
+                    ),
+                    element = line.element,
+                    standaloneBackground = lineIsBg,
                 )
                 else -> null
             }
-            built?.to(line.element)
-        }.sortedBy { it.first.timeMs }
+            built
+        }.sortedBy { it.line.timeMs }
 
-        val sides = lineAlignments(sung.map { singerOf(it.second) }, response.agentTypes())
-        return sung.mapIndexed { index, (line, element) ->
+        val merged = ArrayList<ParsedEntry>(rawEntries.size)
+        for (entry in rawEntries) {
+            val prev = merged.lastOrNull()
+            if (entry.standaloneBackground &&
+                prev != null &&
+                !prev.standaloneBackground &&
+                prev.line.background == null &&
+                entry.line.timeMs <= prev.line.endMs + STANDALONE_BG_ATTACH_GAP_MS
+            ) {
+                merged[merged.lastIndex] = prev.copy(line = prev.line.copy(background = entry.line))
+            } else {
+                merged += entry
+            }
+        }
+
+        val sides = lineAlignments(merged.map { singerOf(it.element) }, response.agentTypes())
+        return merged.mapIndexed { index, entry ->
             // A payload that names no voices at all can still mark a line as the
             // answering side, which is how the older shape of this API said the
             // same thing. Taken only where the walk found nothing, so a song
             // that does name its voices is laid out from those.
-            val side = if (sides[index] == LyricAlignment.End || element.saysOpposite()) {
+            val side = if (sides[index] == LyricAlignment.End || entry.element.saysOpposite()) {
                 LyricAlignment.End
             } else {
                 LyricAlignment.Start
             }
-            line.copy(alignment = side)
+            entry.line.copy(
+                alignment = side,
+                background = entry.line.background?.copy(alignment = side),
+            )
         }.withInstrumentalGaps()
     }
+
+    private const val STANDALONE_BG_ATTACH_GAP_MS = 1_500L
+
+    private fun JsonElement?.saysBackground(): Boolean =
+        (this as? JsonObject)?.get("isBackground")?.let { it as? JsonPrimitive }?.booleanOrNull == true
 
     /**
      * Who sang a line. `element` is an object carrying a `singer` on the current
@@ -288,6 +363,7 @@ object LyricsPlus {
         @SerialName("syllabus") val syllabus: List<Syllable>? = null,
         /** Raw: its shape differs between API versions. See [singerOf]. */
         val element: JsonElement? = null,
+        val isBackground: Boolean = false,
     )
 
     @Serializable
@@ -295,5 +371,6 @@ object LyricsPlus {
         val time: Long? = null,
         val duration: Long? = null,
         val text: String? = null,
+        val isBackground: Boolean = false,
     )
 }

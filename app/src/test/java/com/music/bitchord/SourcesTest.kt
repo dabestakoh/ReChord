@@ -1446,7 +1446,7 @@ class SourcesTest {
         val worse = FakeSource("Ricky's Addon", answerAfterMs = 5, format = StreamFormat("mp3", kbps = 128))
         val better = FakeSource("JioSaavn", answerAfterMs = 5, format = StreamFormat("mp4", kbps = 320))
         val (source, stream) = SourceResolver.bestAcross(
-            listOf(worse, better), raceTarget(), StreamRequest.Lossless,
+            listOf(worse, better), raceTarget(), StreamRequest.Lossless, waitForAll = true,
         )!!
         assertEquals("JioSaavn", source.displayName)
         assertEquals(320, stream.format.kbps)
@@ -2256,5 +2256,21 @@ class SourcesTest {
         // After the one-shot migration marker is set, an intentional re-enable stays on.
         val kept = SourceRegistry.sourcesForInit(enabledJio, forceJioSaavnOff = false)
         assertTrue(kept.first { it.kind == SourceKind.JIOSAAVN }.enabled)
+    }
+
+    @Test
+    fun `upgradeFor target guard blocks video uploads automatically but allows manual override`() {
+        val videoTarget = TrackMatcher.Target(
+            title = "Someone is Always Moving On the Surface",
+            artist = "GhostSevenFour",
+            durationSec = 141,
+            isVideo = true,
+        )
+        assertFalse(SourceResolver.canUpgradeTarget(videoTarget))
+        assertTrue(SourceResolver.canUpgradeTarget(videoTarget, allowVideo = true))
+        // Manual override still requires title, duration, and a known artist.
+        assertFalse(SourceResolver.canUpgradeTarget(videoTarget.copy(title = ""), allowVideo = true))
+        assertFalse(SourceResolver.canUpgradeTarget(videoTarget.copy(durationSec = null), allowVideo = true))
+        assertFalse(SourceResolver.canUpgradeTarget(videoTarget.copy(artist = ""), allowVideo = true))
     }
 }

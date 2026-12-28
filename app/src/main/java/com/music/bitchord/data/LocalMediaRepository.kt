@@ -240,9 +240,10 @@ object LocalMediaRepository {
     /** What MediaStore writes into a column it has nothing for. */
     private fun String?.cleanTag(): String? {
         val trimmed = this?.trim() ?: return null
-        return trimmed.takeUnless {
+        val valid = trimmed.takeUnless {
             it.isEmpty() || it.equals("<unknown>", ignoreCase = true) || it.equals("null", ignoreCase = true)
-        }
+        } ?: return null
+        return FastAudioTagReader.repairByteSwappedUtf16Ascii(valid)
     }
 
     /**
@@ -734,6 +735,7 @@ object LocalMediaRepository {
             localFileSizeBytes = item.sizeBytes.takeIf { it > 0L },
             localGenre = genre,
             localYear = year,
+            releaseDate = fastTags?.releaseDate ?: year?.toString(),
             localReplayGainTrackDb = fastTags?.replayGainTrackDb,
             localReplayGainAlbumDb = fastTags?.replayGainAlbumDb,
             localReplayGainTrackPeak = fastTags?.replayGainTrackPeak,
@@ -783,6 +785,7 @@ object LocalMediaRepository {
         return enriched.copy(
             localGenre = enriched.localGenre ?: ret.genre,
             localYear = enriched.localYear ?: ret.year,
+            releaseDate = enriched.releaseDate ?: ret.releaseDate ?: (enriched.localYear ?: ret.year)?.toString(),
             localSampleRateHz = sr,
             localBitsPerSample = bps,
             sourceHiRes = FastAudioTagReader.isHiResAudio(ext, sr, bps, fast?.codec, fast?.isLossless),
@@ -811,6 +814,7 @@ object LocalMediaRepository {
         val embeddedAlbumArtistSort = fast?.albumArtistSort.cleanTag()
         val embeddedGenre = fast?.genre.cleanTag()
         val embeddedYear = fast?.year?.takeIf { it in 1000..2999 }
+        val embeddedReleaseDate = fast?.releaseDate ?: embeddedYear?.toString()
         val embeddedTrack = fast?.trackNumber?.takeIf { it > 0 }
         val embeddedDisc = fast?.discNumber?.takeIf { it > 0 }
         val authoritative = fast?.hasMetadataBlock == true
@@ -833,6 +837,7 @@ object LocalMediaRepository {
             localFileSizeBytes = sizeBytes.takeIf { it > 0L } ?: song.localFileSizeBytes,
             localGenre = if (authoritative) embeddedGenre else (embeddedGenre ?: song.localGenre),
             localYear = if (authoritative) embeddedYear else (embeddedYear ?: song.localYear),
+            releaseDate = if (authoritative) embeddedReleaseDate else (embeddedReleaseDate ?: song.releaseDate ?: song.localYear?.toString()),
             localReplayGainTrackDb = song.localReplayGainTrackDb ?: fast?.replayGainTrackDb,
             localReplayGainAlbumDb = song.localReplayGainAlbumDb ?: fast?.replayGainAlbumDb,
             localReplayGainTrackPeak = song.localReplayGainTrackPeak ?: fast?.replayGainTrackPeak,
@@ -1825,6 +1830,7 @@ object LocalMediaRepository {
             localDiscNumber = fastTags?.discNumber?.takeIf { it > 0 } ?: discNumber,
             localGenre = retrieved.genre ?: fastTags?.genre,
             localYear = retrieved.year ?: fastTags?.year,
+            releaseDate = fastTags?.releaseDate ?: retrieved.releaseDate ?: (retrieved.year ?: fastTags?.year)?.toString(),
             localSampleRateHz = sr,
             localBitsPerSample = bps,
             localChannels = fastTags?.channels,

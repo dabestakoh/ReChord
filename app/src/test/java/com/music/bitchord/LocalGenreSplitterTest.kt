@@ -74,6 +74,20 @@ class LocalGenreSplitterTest {
             listOf("Bossa Nova", "シティポップ", "Música"),
             LocalGenreSplitter.split("Bossa Nova, シティポップ; Música"),
         )
+        assertEquals(
+            listOf("Rock", "Jazz", "Electronic"),
+            LocalGenreSplitter.split("Rock\\\\Jazz • Electronic"),
+        )
+        assertEquals(
+            listOf("シティポップ", "ロック", "ジャズ", "アニメ", "ポップス"),
+            LocalGenreSplitter.split("シティポップ、ロック，ジャズ；アニメ／ポップス"),
+        )
+        // Single backslash and decorative/unspaced bullets stay intact.
+        assertEquals(listOf("Alt\\Rock"), LocalGenreSplitter.split("Alt\\Rock"))
+        assertEquals(listOf("Name\\"), LocalGenreSplitter.split("Name\\"))
+        assertEquals(listOf("Nu•Disco"), LocalGenreSplitter.split("Nu•Disco"))
+        assertEquals(listOf("•NAME•"), LocalGenreSplitter.split("•NAME•"))
+        assertEquals(emptyList<String>(), LocalGenreSplitter.split("\\\\ 、 ， ； ／ • "))
     }
 
     @Test

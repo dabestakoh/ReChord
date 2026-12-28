@@ -130,4 +130,43 @@ class LocalArtistSplitterTest {
         )
         assertEquals(LocalGroups.VARIOUS_ARTISTS, LocalGroups.resolvedAlbumCredit(incidentalCross))
     }
+
+    @Test
+    fun splitsPipeDoubleBackslashCjkPunctuationAndSpacedBullet() {
+        assertEquals(listOf("Daft Punk", "Pharrell Williams"), LocalArtistSplitter.split("Daft Punk | Pharrell Williams"))
+        assertEquals(listOf("Daft Punk", "Pharrell Williams"), LocalArtistSplitter.split("Daft Punk\\\\Pharrell Williams"))
+        assertEquals(listOf("YOASOBI", "Ayase"), LocalArtistSplitter.split("YOASOBI、Ayase"))
+        assertEquals(listOf("周杰倫", "費玉清"), LocalArtistSplitter.split("周杰倫，費玉清"))
+        assertEquals(listOf("Aimer", "LiSA"), LocalArtistSplitter.split("Aimer；LiSA"))
+        assertEquals(listOf("Aimer", "LiSA"), LocalArtistSplitter.split("Aimer／LiSA"))
+        assertEquals(listOf("Artist A", "Artist B"), LocalArtistSplitter.split("Artist A • Artist B"))
+        // Single backslash and decorative/unspaced bullets stay intact.
+        assertEquals(listOf("Artist\\Name"), LocalArtistSplitter.split("Artist\\Name"))
+        assertEquals(listOf("Name\\"), LocalArtistSplitter.split("Name\\"))
+        assertEquals(listOf("A•B"), LocalArtistSplitter.split("A•B"))
+        assertEquals(listOf("•NAME•"), LocalArtistSplitter.split("•NAME•"))
+        // Atomic names remain protected adjacent to the new delimiters.
+        assertEquals(
+            listOf("Tyler, The Creator", "Playboi Carti"),
+            LocalArtistSplitter.split("Tyler, The Creator | Playboi Carti"),
+        )
+        assertEquals(
+            listOf("AC/DC", "Metallica"),
+            LocalArtistSplitter.split("AC/DC\\\\Metallica"),
+        )
+        assertEquals(
+            listOf("Tyler, The Creator", "YOASOBI"),
+            LocalArtistSplitter.split("Tyler, The Creator、YOASOBI"),
+        )
+    }
+
+    @Test
+    fun libraryProtectedNamesIgnoreMultiValuePipeAndDoubleBackslash() {
+        val library = listOf(
+            track("1", "Tyler, The Creator | Guest", albumArtist = "Tyler, The Creator | Guest"),
+            track("2", "AC/DC\\\\Guest", albumArtist = "AC/DC\\\\Guest"),
+        )
+        val learned = LocalArtistSplitter.protectedNamesFromLibrary(library)
+        assertEquals(emptySet<String>(), learned)
+    }
 }

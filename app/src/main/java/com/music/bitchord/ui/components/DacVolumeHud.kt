@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Icon
+import android.media.AudioManager
 import android.view.KeyEvent
 import android.view.Window
 import androidx.compose.runtime.Composable
@@ -135,6 +136,8 @@ fun handleDacVolumeKey(event: KeyEvent): Boolean {
 fun DacVolumeKeys() {
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
     DisposableEffect(window) {
+        val originalStream = window.volumeControlStream
+        window.volumeControlStream = AudioManager.STREAM_MUSIC
         val original = window.callback
         val intercepting = object : Window.Callback by original {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean =
@@ -143,6 +146,9 @@ fun DacVolumeKeys() {
         window.callback = intercepting
         onDispose {
             if (window.callback === intercepting) window.callback = original
+            if (window.volumeControlStream == AudioManager.STREAM_MUSIC) {
+                window.volumeControlStream = originalStream
+            }
         }
     }
     DacVolumeHudOverlay(hazeState = null, usePopup = true)
@@ -183,7 +189,10 @@ private fun DacVolumeHudOverlay(
     usePopup: Boolean,
 ) {
     val level by DacVolume.level.collectAsStateWithLifecycle()
-    val current = level ?: return
+    var dragging by remember { mutableStateOf(false) }
+    var lastActiveLevel by remember { mutableStateOf<Float?>(null) }
+    if (level != null) lastActiveLevel = level
+    val current = level ?: (if (dragging) lastActiveLevel else null) ?: return
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
     val haptics = LocalHapticFeedback.current
@@ -192,7 +201,6 @@ private fun DacVolumeHudOverlay(
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
 
     var present by remember { mutableStateOf(false) }
-    var dragging by remember { mutableStateOf(false) }
     var hideJob by remember { mutableStateOf<Job?>(null) }
     // Off-screen to the right, as a share of the HUD's own width plus its gap.
     val slide = remember { Animatable(1f) }
@@ -334,7 +342,8 @@ private fun DacVolumeHudOverlay(
                         change.consume()
                         travelled -= dragAmount
                         val wanted = start + travelled / heightPx
-                        DacVolume.set(wanted.coerceIn(0f, 1f))
+                        val clamped = wanted.coerceIn(0f, 1f)
+                        DacVolume.set(clamped)
                         // Past either end the capsule follows the finger a little,
                         // with diminishing give, then springs back on release.
                         val over = when {

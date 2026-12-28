@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.data.UserReadableErrors
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Column
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
+import com.music.bitchord.auth.QobuzAuth
 import com.music.bitchord.data.settings.AppMode
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.permits
@@ -68,6 +70,7 @@ import com.music.bitchord.data.smb.SmbRepository
 import com.music.bitchord.data.webdav.WebDavRepository
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.sources.AddonSource
+import com.music.bitchord.data.sources.addon.AddonClient
 import com.music.bitchord.data.sources.SourceConfig
 import com.music.bitchord.data.sources.SourceHealth
 import com.music.bitchord.data.sources.SourceKind
@@ -109,6 +112,8 @@ fun SourcesScreen(
     onImportSources: () -> Unit,
     /** Asks the activity to open an addon's quality list — raised for the same reason as [onEditSource]. */
     onChooseSourceQuality: (SourceConfig) -> Unit,
+    /** Opens the Qobuz sign-in / account management dialog. */
+    onOpenQobuzAccount: () -> Unit,
     /**
      * Asks the activity to open the WebDAV editor — raised for the same
      * reason as [onEditSource]: the frosted alert cannot be drawn from inside
@@ -127,6 +132,7 @@ fun SourcesScreen(
     val appMode by AppSettings.appMode.collectAsStateWithLifecycle()
     val localOnly = appMode == AppMode.LOCAL_ONLY
     val configs by SourceRegistry.configs.collectAsStateWithLifecycle()
+    val qobuzAccount by QobuzAuth.state.collectAsStateWithLifecycle()
     val wifiQuality by AppSettings.audioQualityWifi.collectAsStateWithLifecycle()
     val cellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
     val metered by AppSettings.meteredConnection.collectAsStateWithLifecycle()
@@ -147,19 +153,20 @@ fun SourcesScreen(
     /** Last known reachability per source, filled in as the probes come back. */
     val health = remember { mutableStateMapOf<String, SourceHealth>() }
 
-    // Every source that has a server to reach is probed, so an addon gets a
-    // reachability line — which is the only feedback that a URL just pasted in
-    // was any good, and the only place a manifest that fails validation gets to
-    // say why.
-    val probeKey = configs.filter { it.kind.needsServer }
-        .joinToString { "${it.id}@${it.baseUrl}" }
+    // Every source that has a server to reach (plus Qobuz when signed in) is
+    // probed so reachability, account status, and manifest errors appear on the row.
+    val probeKey = configs.filter { it.kind.needsServer || it.kind == SourceKind.QOBUZ }
+        .joinToString { "${it.id}@${it.baseUrl}@${if (it.kind == SourceKind.QOBUZ) qobuzAccount.authRevision else 0}" }
     LaunchedEffect(probeKey, localOnly) {
         if (localOnly) return@LaunchedEffect
-        configs.filter { it.kind.needsServer && it.isComplete }.forEach { config ->
+        configs.filter { it.kind == SourceKind.QOBUZ && !it.isComplete }.forEach { config ->
+            health.remove(config.id)
+        }
+        configs.filter { (it.kind.needsServer || it.kind == SourceKind.QOBUZ) && it.isComplete }.forEach { config ->
             val source = SourceRegistry.instance(config.id) ?: return@forEach
             health[config.id] = withContext(Dispatchers.IO) {
                 runCatching { source.health() }
-                    .getOrElse { SourceHealth.Unreachable(it.message ?: "Failed") }
+                    .getOrElse { SourceHealth.Unreachable(UserReadableErrors.format(it, "Could not reach source")) }
             }
             // An addon names itself, so the row takes that name rather than a
             // hostname — and rather than a field asking the user to make one up.
@@ -220,22 +227,20 @@ fun SourcesScreen(
             },
         ) {
             // The addons are split out from the rest because they are the only
-            // rows whose order is the *user's*. Everything else ranks by kind,
-            // which is fixed in [SourceKind] and not something a drag should be
-            // able to argue with — a gesture that let JioSaavn be dragged above
-            // an addon would be offering a choice the resolver does not
-            // actually honour.
-            //
-            // They are still one continuously numbered list. The numbers say
-            // what order the sources are tried in, and restarting the count
-            // under a second heading would break the one thing this screen is
-            // for.
+            // rows whose order is the *user's*. Fixed sources are split into
+            // those ranked before user addons (Qobuz at #1) and those ranked
+            // after (YouTube last), keeping on-screen numbers aligned with
+            // actual resolution priority.
             val addons = configs.filter { it.kind.isUserAdded }
-            val fixed = configs.filterNot { it.kind.isUserAdded || it.kind == SourceKind.JIOSAAVN }
+            val fixedBefore = configs
+                .filter { !it.kind.isUserAdded && it.kind != SourceKind.JIOSAAVN && it.kind.rank < SourceKind.USER_ADDED }
+                .sortedBy { it.kind.rank }
+            val fixedAfter = configs
+                .filter { !it.kind.isUserAdded && it.kind != SourceKind.JIOSAAVN && it.kind.rank > SourceKind.USER_ADDED }
                 .sortedBy { it.kind.rank }
 
-            val row: @Composable (Int, SourceConfig, (@Composable () -> Unit)?) -> Unit =
-                { position, config, handle ->
+            val row: @Composable (Int, SourceConfig, (@Composable () -> Unit)?, Boolean) -> Unit =
+                { position, config, handle, reserveHandleSpace ->
                     SourceRow(
                         position = position,
                         config = config,
@@ -245,15 +250,18 @@ fun SourcesScreen(
                         // switch keeps meaning "I want this source" and the
                         // connection keeps meaning "…and here is what it costs
                         // today".
-                        skippedByQuality = config.enabled && !ceiling.permits(config.kind),
+                        skippedByQuality = config.enabled && config.isComplete && !ceiling.permits(config.kind),
                         // Read off the stored manifest, so it shows before the
                         // probe below answers, and on a server that is down.
                         onMetered = metered == true,
                         ceiling = ceiling,
-                        // Anything the user configured is theirs to edit or
-                        // delete. JioSaavn and YouTube have no address to
-                        // change, so a tap on them would open an empty editor.
-                        onClick = if (config.kind.needsServer) ({ onEditSource(config) }) else null,
+                        // Qobuz opens its account/sign-in dialog; user addons
+                        // open the URL editor; JioSaavn and YouTube have none.
+                        onClick = when {
+                            config.kind == SourceKind.QOBUZ -> onOpenQobuzAccount
+                            config.kind.needsServer -> ({ onEditSource(config) })
+                            else -> null
+                        },
                         onChooseQuality = { onChooseSourceQuality(config) },
                         // YouTube gets no switch at all — see
                         // [SourceRegistry.setEnabled] for why one would be a lie.
@@ -261,29 +269,47 @@ fun SourcesScreen(
                             null
                         } else {
                             ({ enabled ->
-                                if (config.kind == SourceKind.JIOSAAVN && enabled && !config.enabled) {
-                                    onConfirmJioSaavn()
-                                } else {
-                                    SourceRegistry.setEnabled(config.id, enabled)
+                                when {
+                                    config.kind == SourceKind.QOBUZ && enabled && !qobuzAccount.isSignedIn -> {
+                                        onOpenQobuzAccount()
+                                    }
+                                    config.kind == SourceKind.JIOSAAVN && enabled && !config.enabled -> {
+                                        onConfirmJioSaavn()
+                                    }
+                                    else -> {
+                                        SourceRegistry.setEnabled(config.id, enabled)
+                                    }
                                 }
                             })
                         },
                         handle = handle,
+                        reserveHandleSpace = reserveHandleSpace,
                     )
                 }
+
+            val addonsHaveHandles = addons.size > 1
+            fixedBefore.forEachIndexed { index, config ->
+                if (index > 0) RowDivider()
+                row(index + 1, config, null, addonsHaveHandles)
+            }
+            if (fixedBefore.isNotEmpty() && (addons.isNotEmpty() || fixedAfter.isNotEmpty())) {
+                RowDivider()
+            }
 
             ReorderableAddons(
                 addons = addons,
                 onReorder = { SourceRegistry.reorderAddons(it.map(SourceConfig::id)) },
-                row = row,
+                row = { index, config, handle ->
+                    row(fixedBefore.size + index, config, handle, false)
+                },
             )
 
             // No leading divider when addons came first: each of those wrappers
             // ends with one, which is what makes them all the same height for
             // the drag to measure against.
-            fixed.forEachIndexed { index, config ->
+            fixedAfter.forEachIndexed { index, config ->
                 if (index > 0) RowDivider()
-                row(addons.size + index + 1, config, null)
+                row(fixedBefore.size + addons.size + index + 1, config, null, addonsHaveHandles)
             }
 
             RowDivider()
@@ -726,6 +752,12 @@ private fun SourceRow(
      * rank is fixed by its kind.
      */
     handle: (@Composable () -> Unit)? = null,
+    /**
+     * Reserves the trailing drag-handle width (4.dp gap + 20.dp grip) so fixed
+     * toggle rows like Qobuz align vertically with reorderable addon switches
+     * without rendering a drag handle.
+     */
+    reserveHandleSpace: Boolean = false,
 ) {
     // Dimmed for the same reason an off source is: it is not in the walk. The
     // switch stays where the user left it, so the row reads "on, but not
@@ -750,6 +782,7 @@ private fun SourceRow(
         Spacer(Modifier.width(6.dp))
         Icon(
             imageVector = when (config.kind) {
+                SourceKind.QOBUZ -> SfIcons.GraphicEq
                 SourceKind.ADDON -> SfIcons.Extension
                 SourceKind.CUSTOM_MODULE -> SfIcons.Extension
                 SourceKind.MODULE -> SfIcons.Extension
@@ -780,7 +813,9 @@ private fun SourceRow(
             // the label's length, so it adds the same height to every addon;
             // the full label is in the list it opens.
             val quality = config.activeQuality
-            if (config.kind == SourceKind.ADDON && config.isComplete && quality != null) {
+            if ((config.kind == SourceKind.ADDON || config.kind == SourceKind.QOBUZ) &&
+                config.isComplete && quality != null
+            ) {
                 Row(
                     modifier = Modifier
                         .clickable(
@@ -892,6 +927,8 @@ private fun SourceRow(
         if (handle != null) {
             Spacer(Modifier.width(4.dp))
             handle()
+        } else if (reserveHandleSpace && onToggle != null) {
+            Spacer(Modifier.width(24.dp))
         }
     }
 }
@@ -909,6 +946,7 @@ private fun AudioQuality.localizedLabel(): String = stringResource(
 /** The second line of a row: what this source is, or what is wrong with it. */
 @Composable
 private fun SourceConfig.statusLine(health: SourceHealth?): String = when {
+    kind == SourceKind.QOBUZ && !isComplete -> stringResource(R.string.qobuz_sign_in_prompt)
     !isComplete -> stringResource(R.string.source_setup_required)
     kind == SourceKind.JIOSAAVN -> stringResource(R.string.jiosaavn_mismatch_warning)
     // Downloads are a line of their own under this one — see [SourceRow].
@@ -916,9 +954,12 @@ private fun SourceConfig.statusLine(health: SourceHealth?): String = when {
         health.detail,
         kind.labels.take(3).joinToString(" · "),
     ).joinToString(" · ")
-    health is SourceHealth.Rejected -> health.reason
-    health is SourceHealth.Unreachable -> stringResource(R.string.source_unreachable, health.reason)
-    kind.needsServer -> stringResource(R.string.checking)
+    health is SourceHealth.Rejected -> UserReadableErrors.cleanMessage(health.reason, "Source unavailable")
+    health is SourceHealth.Unreachable -> stringResource(
+        R.string.source_unreachable,
+        UserReadableErrors.cleanMessage(health.reason, "Could not reach source"),
+    )
+    kind.needsServer || kind == SourceKind.QOBUZ -> stringResource(R.string.checking)
     else -> kind.labels.take(3).joinToString(" · ")
 }
 
@@ -995,7 +1036,7 @@ internal fun SourceEditorAlert(
             // its server still be refusing every search.
             val health = withContext(Dispatchers.IO) {
                 runCatching { SourceRegistry.probeCandidate(found) }
-                    .getOrElse { SourceHealth.Unreachable(it.message ?: "Failed") }
+                    .getOrElse { SourceHealth.Unreachable(UserReadableErrors.format(it, "Could not reach source")) }
             }
             statusIsGood = health.isOk
             status = when (health) {
@@ -1004,8 +1045,8 @@ internal fun SourceEditorAlert(
                     found.kind.label,
                     health.detail,
                 ).joinToString(" · ")
-                is SourceHealth.Rejected -> health.reason
-                is SourceHealth.Unreachable -> health.reason
+                is SourceHealth.Rejected -> UserReadableErrors.cleanMessage(health.reason, "Source unavailable")
+                is SourceHealth.Unreachable -> UserReadableErrors.cleanMessage(health.reason, "Could not reach source")
             }
             busy = false
 
@@ -1138,8 +1179,8 @@ internal fun BulkSourceImportDialog(onDismiss: () -> Unit) {
                             val seen = mutableSetOf<String>()
                             batch.forEachIndexed { index, url ->
                                 progress = "Checking ${index + 1} of ${batch.size}"
-                                // Avoid a duplicate network request for identical pasted lines.
-                                if (!seen.add(url)) {
+                                // Avoid a duplicate network request for identical pasted lines or share blobs.
+                                if (!seen.add(AddonClient.normalizeBase(url))) {
                                     skipped++
                                     return@forEachIndexed
                                 }

@@ -825,7 +825,7 @@ internal fun LocalDeleteFromDeviceDialog(
 }
 
 @Composable
-private fun LocalAllFilesAccessPromptDialog(
+internal fun LocalAllFilesAccessPromptDialog(
     onOpenSettings: () -> Unit,
     onContinueWithPrompt: () -> Unit,
     onDismiss: () -> Unit,
@@ -882,7 +882,7 @@ private fun LocalAllFilesAccessPromptDialog(
     )
 }
 
-private fun formatCompactSize(bytes: Long): String {
+internal fun formatCompactSize(bytes: Long): String {
     if (bytes <= 0L) return "—"
     val kb = 1024.0
     val mb = kb * 1024.0

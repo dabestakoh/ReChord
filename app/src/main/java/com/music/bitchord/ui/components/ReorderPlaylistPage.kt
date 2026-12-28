@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -455,7 +456,7 @@ private fun ReorderableSongList(
         }
     }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize().then(trackPointer), contentPadding = contentPadding) {
-        itemsIndexed(order, key = { _, entry -> entry.key }) { _, entry ->
+        itemsIndexed(order, key = { _, entry -> entry.key }) { index, entry ->
             val key = entry.key
             val song = entry.song
             val dragging = held == key
@@ -490,6 +491,17 @@ private fun ReorderableSongList(
                 palette = palette,
                 lifted = dragging,
                 enabled = enabled,
+                canMoveToTop = index > 0 && held == null,
+                onMoveToTop = {
+                    val currentIdx = order.indexOfFirst { it.key == key }
+                    val anchorIdx = listState.firstVisibleItemIndex
+                    if (moveItemToTop(order, currentIdx) && anchorIdx == 0) {
+                        // LazyColumn anchors by key, so moving an item into slot 0 would
+                        // otherwise push the old slot 0 down and hide the moved row above
+                        // the viewport. Keep slot 0 fully visible at the top of the list.
+                        listState.requestScrollToItem(0, 0)
+                    }
+                },
                 onDragStart = start,
                 onDrag = drag,
                 onDragEnd = {
@@ -521,12 +533,20 @@ private fun ReorderableSongList(
     }
 }
 
+internal fun <T> moveItemToTop(list: MutableList<T>, index: Int): Boolean {
+    if (index !in 1 until list.size) return false
+    list.add(0, list.removeAt(index))
+    return true
+}
+
 @Composable
 private fun ReorderRow(
     song: Song,
     palette: ArtworkPalette,
     lifted: Boolean,
     enabled: Boolean,
+    canMoveToTop: Boolean,
+    onMoveToTop: () -> Unit,
     onDragStart: () -> Unit,
     onDrag: (PointerId) -> Unit,
     onDragEnd: () -> Unit,
@@ -568,6 +588,19 @@ private fun ReorderRow(
                 color = palette.onBackgroundVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(
+            onClick = onMoveToTop,
+            enabled = enabled && canMoveToTop,
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.VerticalAlignTop,
+                contentDescription = stringResource(R.string.move_to_top),
+                tint = palette.onBackgroundVariant.copy(
+                    alpha = if (enabled && canMoveToTop) 1f else 0.25f,
+                ),
             )
         }
         Icon(

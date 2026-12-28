@@ -577,9 +577,41 @@ internal object LocalLibraryScanner {
             val newKeysSet = finalSongs.mapTo(HashSet(finalSongs.size)) { LocalLibraryIndex.songStableKey(it) }
             val added = newKeysSet.count { it !in previousKeys }
             val removed = previousKeys.count { it !in newKeysSet }
+            val duplicateGroups = if (AppSettings.localCheckDuplicatesOnScan.value && finalSongs.size >= 2) {
+                withContext(Dispatchers.Default) {
+                    LocalDuplicateDetector.findDuplicates(
+                        songs = finalSongs,
+                        dismissedSignatures = AppSettings.localDismissedDuplicateSignatures.value,
+                    )
+                }
+            } else {
+                emptyList()
+            }
             LocalLibraryIndex.emitScanCompletion(
-                LocalLibraryIndex.ScanCompletion(total = finalSongs.size, added = added, removed = removed),
+                LocalLibraryIndex.ScanCompletion(
+                    total = finalSongs.size,
+                    added = added,
+                    removed = removed,
+                    duplicateGroups = duplicateGroups,
+                ),
             )
+        } else if (
+            AppSettings.localCheckDuplicatesOnScan.value &&
+            newUris.isNotEmpty() &&
+            LocalLibraryIndex.RefreshReason.AUDIO_CHANGED in reasons &&
+            finalSongs.size >= 2
+        ) {
+            val newlyIntroducedDuplicates = withContext(Dispatchers.Default) {
+                LocalDuplicateDetector.findDuplicates(
+                    songs = finalSongs,
+                    dismissedSignatures = AppSettings.localDismissedDuplicateSignatures.value,
+                ).filter { group ->
+                    group.allCopies.any { song -> song.localUri != null && song.localUri in newUris }
+                }
+            }
+            if (newlyIntroducedDuplicates.isNotEmpty()) {
+                LocalLibraryIndex.emitDuplicateAlert(newlyIntroducedDuplicates)
+            }
         }
         LocalLibraryIndex.warmArtwork(context, finalSongs, gen)
         if (discovery.playlistFiles.isNotEmpty() && rawSongs.isNotEmpty()) {

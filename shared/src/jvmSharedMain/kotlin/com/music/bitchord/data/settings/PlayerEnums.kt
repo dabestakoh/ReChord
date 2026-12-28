@@ -29,6 +29,9 @@ enum class AudioQuality(
 
 enum class NowPlayingLayout { DEFAULT, VINYL, POSTER, TAPE_DECK, SPEAKER }
 
+/** The drawn style of the player's progress bar. */
+enum class SeekbarStyle { CAPSULE, BOLD, CLASSIC }
+
 enum class VinylColorMode { BLACK, ALBUM, CUSTOM }
 
 enum class VinylFinish {

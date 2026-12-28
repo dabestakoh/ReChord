@@ -1,0 +1,8 @@
+name = "rechord-diagnostics"
+main = "src/index.js"
+compatibility_date = "2026-04-01"
+keep_vars = true
+
+# Daily 9:00 AM Asia/Manila (UTC+8) safety sweep for untriaged #diagnostic-logs threads
+[triggers]
+crons = ["0 1 * * *"]

@@ -101,6 +101,7 @@ fun TvSettingsScreen(
     val crossfade by AppSettings.crossfadeSeconds.collectAsState()
     val autoplay by AppSettings.autoplay.collectAsState()
     val autoplayMode by AppSettings.autoplayMode.collectAsState()
+    val filterAiMusic by AppSettings.filterAiMusic.collectAsState()
     val skipSilence by AppSettings.skipSilence.collectAsState()
     val eqEnabled by AppSettings.equalizerEnabled.collectAsState()
     val spatial by AppSettings.spatialAudio.collectAsState()
@@ -249,6 +250,14 @@ fun TvSettingsScreen(
                         AppSettings.setAutoplayMode(next)
                         mediaController?.refreshAutoplayMode()
                     },
+                )
+            }
+            item {
+                TvListRow(
+                    title = "Filter AI Music",
+                    value = onOff(filterAiMusic),
+                    onFocused = { blurb = "Hides AI-generated YouTube songs from Home, Search, and Radio." },
+                    onClick = { AppSettings.setFilterAiMusic(!filterAiMusic) },
                 )
             }
             item {

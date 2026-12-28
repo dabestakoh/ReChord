@@ -190,6 +190,7 @@ import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DacMemory
 import com.music.bitchord.data.settings.AutomixPerformanceMode
+import com.music.bitchord.data.settings.AutomixStylePreset
 import com.music.bitchord.R
 import com.music.bitchord.data.sources.DeviceCodecs
 import com.music.bitchord.data.settings.AudioQuality
@@ -199,6 +200,7 @@ import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.PlayerTheme
+import com.music.bitchord.data.settings.SeekbarStyle
 import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.ui.player.LyricsStyleSample
@@ -223,6 +225,7 @@ internal class SettingsPrefs(
     val playbackFadeMs: Int,
     val smartFade: Boolean,
     val automixPerformance: AutomixPerformanceMode,
+    val automixStyle: AutomixStylePreset,
     val skipSilence: Boolean,
     val sleepTimerFadeOut: Boolean,
     val dolbyAtmos: Boolean,
@@ -259,6 +262,7 @@ internal class SettingsPrefs(
     val bitPerfectMode: BitPerfectMode,
     val usbBitPerfectDriver: BitPerfectMode,
     val wiredHiResDriver: com.music.bitchord.data.settings.WiredHiResDriver,
+    val builtInDacMode: com.music.bitchord.data.settings.BuiltInDacMode,
     val bitPerfectStatusState: androidx.compose.runtime.State<BitPerfectOutput.Status>,
     val bitPerfectReady: Boolean,
     val softwareVolumeEnabled: Boolean,
@@ -329,6 +333,7 @@ internal fun rememberSettingsPrefs(): SettingsPrefs {
     val playbackFadeMs by AppSettings.playbackFadeMs.collectAsStateWithLifecycle()
     val smartFade by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
     val automixPerformance by AppSettings.automixPerformanceMode.collectAsStateWithLifecycle()
+    val automixStyle by AppSettings.automixStylePreset.collectAsStateWithLifecycle()
     val skipSilence by AppSettings.skipSilence.collectAsStateWithLifecycle()
     val sleepTimerFadeOut by AppSettings.sleepTimerFadeOut.collectAsStateWithLifecycle()
     val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()
@@ -365,6 +370,7 @@ internal fun rememberSettingsPrefs(): SettingsPrefs {
     val bitPerfectMode by AppSettings.bitPerfectMode.collectAsStateWithLifecycle()
     val usbBitPerfectDriver by AppSettings.usbBitPerfectDriver.collectAsStateWithLifecycle()
     val wiredHiResDriver by AppSettings.wiredHiResDriver.collectAsStateWithLifecycle()
+    val builtInDacMode by AppSettings.builtInDacMode.collectAsStateWithLifecycle()
     val bitPerfectStatusState = BitPerfectOutput.status.collectAsStateWithLifecycle()
     val bitPerfectReady by BitPerfectOutput.ready.collectAsStateWithLifecycle()
     val softwareVolumeEnabled by AppSettings.usbSoftwareVolume.collectAsStateWithLifecycle()
@@ -425,6 +431,7 @@ internal fun rememberSettingsPrefs(): SettingsPrefs {
         playbackFadeMs = playbackFadeMs,
         smartFade = smartFade,
         automixPerformance = automixPerformance,
+        automixStyle = automixStyle,
         skipSilence = skipSilence,
         sleepTimerFadeOut = sleepTimerFadeOut,
         dolbyAtmos = dolbyAtmos,
@@ -461,6 +468,7 @@ internal fun rememberSettingsPrefs(): SettingsPrefs {
         bitPerfectMode = bitPerfectMode,
         usbBitPerfectDriver = usbBitPerfectDriver,
         wiredHiResDriver = wiredHiResDriver,
+        builtInDacMode = builtInDacMode,
         bitPerfectStatusState = bitPerfectStatusState,
         bitPerfectReady = bitPerfectReady,
         softwareVolumeEnabled = softwareVolumeEnabled,
@@ -574,6 +582,15 @@ internal fun PlayerTheme.description(): String = stringResource(
 )
 
 @Composable
+internal fun SeekbarStyle.localizedLabel(): String = stringResource(
+    when (this) {
+        SeekbarStyle.CAPSULE -> R.string.seekbar_style_capsule
+        SeekbarStyle.BOLD -> R.string.seekbar_style_bold
+        SeekbarStyle.CLASSIC -> R.string.seekbar_style_classic
+    },
+)
+
+@Composable
 internal fun AppFont.localizedLabel(): String = stringResource(
     when (this) {
         AppFont.DEFAULT -> R.string.font_default
@@ -596,6 +613,17 @@ internal fun AutomixPerformanceMode.localizedLabel(): String = stringResource(
         AutomixPerformanceMode.EFFICIENT -> R.string.automix_mode_efficient
         AutomixPerformanceMode.BALANCED -> R.string.automix_mode_balanced
         AutomixPerformanceMode.PERFORMANCE -> R.string.automix_mode_performance
+    },
+)
+
+@Composable
+internal fun AutomixStylePreset.localizedLabel(): String = stringResource(
+    when (this) {
+        AutomixStylePreset.AUTO -> R.string.automix_style_auto
+        AutomixStylePreset.SMOOTH -> R.string.automix_style_smooth
+        AutomixStylePreset.RISE -> R.string.automix_style_rise
+        AutomixStylePreset.CLUB_BLEND -> R.string.automix_style_club_blend
+        AutomixStylePreset.FADE -> R.string.automix_style_fade
     },
 )
 
@@ -1092,6 +1120,7 @@ internal fun SettingsSubRow(
     startInset: Dp = TEXT_INSET,
     indent: Dp = 0.dp,
     titleMaxLines: Int = 1,
+    subtitleMaxLines: Int = 5,
     subtitleEndPadding: Dp = 0.dp,
     icon: ImageVector? = null,
 ) {
@@ -1138,7 +1167,7 @@ internal fun SettingsSubRow(
                     modifier = Modifier.padding(end = subtitleEndPadding),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 5,
+                    maxLines = subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1349,7 +1378,9 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     DOWNLOAD_SAVE_TO(R.string.download_save_to),
     DOWNLOAD_TEMPLATE(R.string.download_template_title),
     DOWNLOAD_PLAYLIST_TEMPLATE(R.string.download_playlist_template_title),
+    AUTOMIX(R.string.automix),
     AUTOMIX_PERFORMANCE(R.string.automix_performance),
+    AUTOMIX_STYLE(R.string.automix_style),
     BIT_PERFECT(R.string.bit_perfect_output),
     FONT(R.string.font),
     HOME(R.string.home),
@@ -1364,6 +1395,7 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     SPEAKER_APPEARANCE(R.string.speaker_appearance),
     LYRICS_STYLE(R.string.lyrics_style),
     SECURE_DNS(R.string.secure_dns),
+    APP_LANGUAGE(R.string.language),
 }
 
 @Composable
@@ -1402,6 +1434,7 @@ internal fun <T> ChoiceGroup(
     label: @Composable (T) -> String,
     footer: String?,
     detail: (@Composable (T) -> String)? = null,
+    preview: (@Composable (T) -> Unit)? = null,
     enabled: (T) -> Boolean = { true },
     /** Set where the card is one of several on its page rather than the whole of it. */
     header: String? = null,
@@ -1420,7 +1453,7 @@ internal fun <T> ChoiceGroup(
                 )
             }
             val available = enabled(option)
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(enabled = available) {
@@ -1430,31 +1463,37 @@ internal fun <T> ChoiceGroup(
                     .alpha(if (available) 1f else 0.45f)
                     .heightIn(min = 52.dp)
                     .padding(horizontal = ROW_INSET, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.Center,
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = label(option),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    detail?.let {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            text = it(option),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = label(option),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        detail?.let {
+                            Text(
+                                text = it(option),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (option == selected) {
+                        Spacer(Modifier.width(12.dp))
+                        Icon(
+                            SfIcons.Check,
+                            contentDescription = stringResource(R.string.selected),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
-                if (option == selected) {
-                    Spacer(Modifier.width(12.dp))
-                    Icon(
-                        SfIcons.Check,
-                        contentDescription = stringResource(R.string.selected),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                preview?.invoke(option)
             }
         }
     }

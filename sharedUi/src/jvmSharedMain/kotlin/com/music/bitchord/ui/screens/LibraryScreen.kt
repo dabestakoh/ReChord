@@ -50,6 +50,8 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -126,6 +128,8 @@ fun LibraryScreen(
      * whole. Left off the page entirely while there are none.
      */
     deviceItems: List<ShelfItem>,
+    /** Favorited Local Music artists pinned to the Library. Omitted when empty. */
+    favoriteLocalArtists: List<ShelfItem> = emptyList(),
     /** The big "Library" heading; the desktop's pages carry none. */
     showTitle: Boolean = true,
     /** Purely Local mode hides online YouTube Music shelves and sign-in prompts. */
@@ -133,6 +137,7 @@ fun LibraryScreen(
 ) {
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val onDevice = stringResource(Res.string.on_device)
+    val localArtistsTitle = stringResource(Res.string.local_artists)
     com.music.bitchord.ui.components.ProvideShimmerClock(active = !localOnly && signedIn && state is UiState.Loading) {
     PullToRefresh(
         refreshing = refreshing,
@@ -167,6 +172,17 @@ fun LibraryScreen(
                         onItemClick = onShelfItemClick,
                         onItemLongPress = onShelfItemLongPress,
                         onShowAll = { onShowAll(onDeviceShelf) },
+                    )
+                }
+            }
+            if (favoriteLocalArtists.isNotEmpty()) {
+                item(key = "shelf:local_artists") {
+                    val localArtistsShelf = HomeShelf(title = localArtistsTitle, items = favoriteLocalArtists)
+                    LibraryGridShelf(
+                        shelf = localArtistsShelf,
+                        onItemClick = onShelfItemClick,
+                        onItemLongPress = onShelfItemLongPress,
+                        onShowAll = { onShowAll(localArtistsShelf) },
                     )
                 }
             }
@@ -478,7 +494,12 @@ fun LibraryGridPage(
             keyboard?.show()
         }
     }
+    var lastResetQuery by remember { mutableStateOf(query) }
+    var lastResetSort by remember { mutableStateOf(librarySort) }
     LaunchedEffect(query, librarySort) {
+        if (query == lastResetQuery && librarySort == lastResetSort) return@LaunchedEffect
+        lastResetQuery = query
+        lastResetSort = librarySort
         if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
             gridState.scrollToItem(0)
         }

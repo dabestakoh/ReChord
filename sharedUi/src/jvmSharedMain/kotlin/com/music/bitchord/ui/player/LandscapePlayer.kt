@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
@@ -733,6 +734,9 @@ internal fun LandscapeMainPane(
     credits: @Composable () -> Unit,
     /** The one-line lyric over the scrubber; null where synced lyrics are off. */
     lyricStrip: (@Composable () -> Unit)?,
+    lyricSlotHeight: Dp = 32.dp,
+    clipLyricSlot: Boolean = false,
+    originHeight: Dp = 18.dp,
     scrubber: @Composable () -> Unit,
     transport: @Composable () -> Unit,
     /** Null where Settings hides the volume bar. */
@@ -750,25 +754,42 @@ internal fun LandscapeMainPane(
         credits()
         if (caption != null) {
             Spacer(Modifier.height(2.dp))
-            PlaybackOriginCaption(
-                text = caption,
-                onClick = onOpenCaption,
-                textAlign = TextAlign.Start,
-                contentPadding = PaddingValues(vertical = 2.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(originHeight),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                PlaybackOriginCaption(
+                    text = caption,
+                    onClick = onOpenCaption,
+                    textAlign = TextAlign.Start,
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                )
+            }
         }
         Spacer(Modifier.height(if (compact) 2.dp else 10.dp))
-        lyricStrip?.invoke()
+        if (lyricStrip != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(lyricSlotHeight)
+                    .then(if (clipLyricSlot) Modifier.clipToBounds() else Modifier),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                lyricStrip()
+            }
+        }
         scrubber()
+        if (nerdStats != null) {
+            Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
+            nerdStats()
+        }
         Spacer(Modifier.height(if (compact) 0.dp else 8.dp))
         transport()
         if (volume != null) {
             Spacer(Modifier.height(if (compact) 0.dp else 12.dp))
             volume()
-        }
-        if (nerdStats != null) {
-            Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
-            nerdStats()
         }
     }
 }
@@ -845,7 +866,7 @@ internal fun LandscapeCredits(
             if (canLike) {
                 val liked = likeStatus == LikeStatus.LIKE
                 CircleGlyph(
-                    icon = if (liked) BitChordIcons.StarFilled else BitChordIcons.Star,
+                    icon = if (liked) BitChordIcons.HeartFilled else BitChordIcons.Heart,
                     contentDescription = stringResource(
                         if (liked) Res.string.remove_from_liked else Res.string.like,
                     ),

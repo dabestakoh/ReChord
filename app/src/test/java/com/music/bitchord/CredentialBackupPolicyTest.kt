@@ -19,6 +19,7 @@ class CredentialBackupPolicyTest {
         "bitchord_party_secret.xml",
         "bitchord_party_secret_plain.xml",
         "bitchord_drive_backup.xml",
+        "background_playback.xml",
         "listening-peers/",
         "listening-synced/",
     )

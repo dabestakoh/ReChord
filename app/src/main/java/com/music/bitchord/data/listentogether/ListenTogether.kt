@@ -10,6 +10,7 @@ import com.music.bitchord.BuildConfig
 import com.music.bitchord.auth.EncryptedPrefs
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.SecureDns
+import com.music.bitchord.data.settings.AppMode
 import com.music.bitchord.data.settings.AppSettings
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -235,6 +236,7 @@ object ListenTogether {
                 connectTimeout(15, TimeUnit.SECONDS)
                 pingInterval(20, TimeUnit.SECONDS)
                 retryOnConnectionFailure(true)
+                addNetworkInterceptor(com.music.bitchord.data.CleartextGuard.interceptor)
             }
         }
         install(ContentNegotiation) { json(json) }
@@ -495,6 +497,18 @@ object ListenTogether {
         return false
     }
 
+    private const val LOCAL_ONLY_PARTY_MESSAGE = "Listen Together isn't available in Local only mode."
+
+    /** Local only mode never enters or switches into a party. */
+    internal fun shouldRejectPartyEntry(mode: AppMode): Boolean = mode == AppMode.LOCAL_ONLY
+
+    /** Local only mode always runs the idempotent leave path, even before a party appears. */
+    internal fun shouldRunLocalOnlyPartyLeave(mode: AppMode): Boolean = mode == AppMode.LOCAL_ONLY
+
+    /** Entering Local only mode must give back an active party. */
+    internal fun shouldLeavePartyForLocalOnly(mode: AppMode, inParty: Boolean): Boolean =
+        inParty && mode == AppMode.LOCAL_ONLY
+
     private fun startHealthMonitor() {
         healthMonitorJob?.cancel()
         healthMonitorJob = scope.launch {
@@ -751,6 +765,20 @@ object ListenTogether {
         }
 
         startHealthMonitor()
+        // Local only mode has no party surfaces: leave any active party on switch.
+        // Always run the idempotent leave path (under switchMutex), even when the
+        // state does not show a party yet: an in-flight create/join may commit
+        // after this emission unless it is serialized behind the same mutex.
+        scope.launch {
+            AppSettings.appMode.collect { mode ->
+                if (shouldRunLocalOnlyPartyLeave(mode)) {
+                    runCatching { leaveParty() }.onFailure { failure ->
+                        if (failure is CancellationException) throw failure
+                        Log.w(TAG, "local only party leave failed: ${redact(failure.message)}")
+                    }
+                }
+            }
+        }
         // One resolution per process so create/join targets the right server
         // (custom vs default fallback) without opening the screen first. The
         // periodic monitor above is what was draining in #788, not this.
@@ -822,6 +850,9 @@ object ListenTogether {
     // ------------------------------------------------------------ joining --
 
     suspend fun createParty(nickname: String = nickname(), maxMembers: Int = 5): Result<String> = switchMutex.withLock {
+        if (shouldRejectPartyEntry(AppSettings.appMode.value)) {
+            return@withLock Result.failure(PartyException("local_only", LOCAL_ONLY_PARTY_MESSAGE))
+        }
         val primary = effectiveIdleServerBase()
         val primaryNormalized = resolveHttpBase(primary)
         val attempt = runCatching {
@@ -864,6 +895,10 @@ object ListenTogether {
         )
 
         withContext(NonCancellable) {
+            if (shouldRejectPartyEntry(AppSettings.appMode.value)) {
+                releaseStaleSlotOnServer(serverBase, membership.code, membership.token)
+                throw PartyException("local_only", LOCAL_ONLY_PARTY_MESSAGE)
+            }
             activePartyServerBase = serverBase
             token = membership.token
             prefs.edit().putString(KEY_CODE, membership.code).apply()
@@ -896,6 +931,9 @@ object ListenTogether {
      * that are intentionally not part of this API.
      */
     suspend fun joinParty(code: String, nickname: String = nickname()): Result<String> = switchMutex.withLock {
+        if (shouldRejectPartyEntry(AppSettings.appMode.value)) {
+            return@withLock Result.failure(PartyException("local_only", LOCAL_ONLY_PARTY_MESSAGE))
+        }
         val targetServer = resolveHttpBase(effectiveIdleServerBase())
         runCatching {
             doJoinOnServer(targetServer, code, nickname)
@@ -920,6 +958,10 @@ object ListenTogether {
         )
 
         withContext(NonCancellable) {
+            if (shouldRejectPartyEntry(AppSettings.appMode.value)) {
+                releaseStaleSlotOnServer(serverBase, membership.code, membership.token)
+                throw PartyException("local_only", LOCAL_ONLY_PARTY_MESSAGE)
+            }
             activePartyServerBase = serverBase
             token = membership.token
             prefs.edit().putString(KEY_CODE, membership.code).apply()
@@ -968,6 +1010,9 @@ object ListenTogether {
         targetCode: String,
         nickname: String = nickname(),
     ): SwitchPartyResult = switchMutex.withLock {
+        if (shouldRejectPartyEntry(AppSettings.appMode.value)) {
+            return@withLock SwitchPartyResult.TargetFailedNoParty(LOCAL_ONLY_PARTY_MESSAGE)
+        }
         withContext(Dispatchers.IO) {
             val normTarget = when (val res = parseAndNormalizeServerUrl(targetCustomServer)) {
                 is ServerUrlValidationResult.Valid -> res.normalizedUrl
@@ -1036,39 +1081,48 @@ object ListenTogether {
             }
 
             // Step 2: Target join succeeded! Commit switch & leave old party inside NonCancellable
-            withContext(NonCancellable) {
-                // Asynchronously release old party slot on old server
-                if (!oldCode.isNullOrBlank() && !oldToken.isNullOrBlank() &&
-                    (oldServerBase != targetBase || !oldCode.equals(membership.code, ignoreCase = true))
-                ) {
-                    releaseStaleSlotOnServer(oldServerBase, oldCode, oldToken)
+            val abortedForLocalOnly = withContext(NonCancellable) {
+                if (shouldRejectPartyEntry(AppSettings.appMode.value)) {
+                    releaseStaleSlotOnServer(targetBase, membership.code, membership.token)
+                    true
+                } else {
+                    // Asynchronously release old party slot on old server
+                    if (!oldCode.isNullOrBlank() && !oldToken.isNullOrBlank() &&
+                        (oldServerBase != targetBase || !oldCode.equals(membership.code, ignoreCase = true))
+                    ) {
+                        releaseStaleSlotOnServer(oldServerBase, oldCode, oldToken)
+                    }
+
+                    // Stop old socket
+                    socketJob?.cancel()
+                    socketJob = null
+                    session = null
+
+                    // Commit active party server authority
+                    activePartyServerBase = targetBase
+
+                    // Commit new server URL setting
+                    setCustomServerUrl(normTarget)
+
+                    // Commit new party session
+                    token = membership.token
+                    prefs.edit().putString(KEY_CODE, membership.code).apply()
+                    writeStoredToken(membership.token)
+                    clock.reset()
+                    _state.value = State(
+                        code = membership.code,
+                        you = membership.you,
+                        members = membership.party.members,
+                        maxMembers = membership.party.maxMembers,
+                        playback = membership.party.playback,
+                        queue = membership.party.queue,
+                        connection = Connection.CONNECTING,
+                    )
+                    false
                 }
-
-                // Stop old socket
-                socketJob?.cancel()
-                socketJob = null
-                session = null
-
-                // Commit active party server authority
-                activePartyServerBase = targetBase
-
-                // Commit new server URL setting
-                setCustomServerUrl(normTarget)
-
-                // Commit new party session
-                token = membership.token
-                prefs.edit().putString(KEY_CODE, membership.code).apply()
-                writeStoredToken(membership.token)
-                clock.reset()
-                _state.value = State(
-                    code = membership.code,
-                    you = membership.you,
-                    members = membership.party.members,
-                    maxMembers = membership.party.maxMembers,
-                    playback = membership.party.playback,
-                    queue = membership.party.queue,
-                    connection = Connection.CONNECTING,
-                )
+            }
+            if (abortedForLocalOnly) {
+                return@withContext SwitchPartyResult.TargetFailedNoParty(LOCAL_ONLY_PARTY_MESSAGE)
             }
 
             // Outside NonCancellable: establish socket connection

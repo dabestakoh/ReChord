@@ -139,6 +139,7 @@ internal class AutoplayRadio(
                 song.videoId !in disliked &&
                     song.videoId !in skipped &&
                     SessionTasteFeedback.primaryArtistKey(song) !in cooled &&
+                    !SessionTasteFeedback.isSongBlocked(song) &&
                     existing.none { QueueBuilder.isSameRecording(it, song) }
             }
             val mediaFiltered = if (preferVideos) {

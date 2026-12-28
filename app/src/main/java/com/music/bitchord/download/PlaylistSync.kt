@@ -10,6 +10,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -19,13 +21,16 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.music.bitchord.BitChordApplication
 import com.music.bitchord.R
+import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
@@ -33,14 +38,18 @@ import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.DownloadSaveMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -75,6 +84,7 @@ object PlaylistSync {
     private const val CHANNEL_ID = "playlist_updates"
     internal const val KEY_APPROVED = "approved"
     internal const val KEY_LIKED_ONLY = "liked_only"
+    internal const val KEY_USER_INITIATED = "user_initiated"
 
     /** Android batches this with whatever else is waking the phone in the last [FLEX_HOURS]. */
     private const val PERIOD_HOURS = 12L
@@ -99,6 +109,9 @@ object PlaylistSync {
     /** One check at a time, however many of the triggers fire together. */
     private val running = Mutex()
 
+    /** Preserves a notification approval if a subsequent REPLACE one-off check overwrites it. */
+    private val pendingApproval = java.util.concurrent.atomic.AtomicBoolean(false)
+
     /** Whether either setting wants checks run at all. */
     private val enabled: Boolean
         get() = AppSettings.syncDownloadedPlaylists.value || AppSettings.downloadLikedSongs.value
@@ -113,6 +126,7 @@ object PlaylistSync {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         scope.launch {
             var was: Pair<Boolean, Boolean>? = null
+            var wasWifiOnly: Boolean? = null
             AppSettings.syncDownloadedPlaylists
                 .combine(AppSettings.downloadLikedSongs) { playlists, liked -> playlists to liked }
                 .combine(AppSettings.wifiOnlyDownloads) { settings, wifiOnly -> settings to wifiOnly }
@@ -122,15 +136,17 @@ object PlaylistSync {
                     val before = was
                     if (playlists || liked) {
                         schedule(app, wifiOnly, replace = before != null)
-                        // Only a switch just turned on, not every launch with
-                        // one already on: the catch-up below handles those.
-                        val turnedOn = before != null &&
-                            ((playlists && !before.first) || (liked && !before.second))
-                        if (turnedOn) checkNow(app)
+                        // Only a switch just turned on, or Wi-Fi-only just relaxed
+                        // while a sync switch is already on (replacing any stale
+                        // UNMETERED one-off work waiting in WorkManager).
+                        if (shouldCheckNowOnSettingChange(before, wasWifiOnly, settings, wifiOnly)) {
+                            checkNow(app, replace = true, userInitiated = true)
+                        }
                     } else if (before != null) {
                         cancel(app)
                     }
                     was = settings
+                    wasWifiOnly = wifiOnly
                 }
         }
         scope.launch {
@@ -160,12 +176,28 @@ object PlaylistSync {
      * @param approved also fetches the batches over [ASK_ABOVE], and replaces a
      *   check still waiting so that the answer is not lost to one that won't.
      */
-    fun checkNow(context: Context, approved: Boolean = false) {
+    fun checkNow(
+        context: Context,
+        approved: Boolean = false,
+        replace: Boolean = false,
+        userInitiated: Boolean = false,
+    ) {
+        if (approved) pendingApproval.set(true)
         val request = OneTimeWorkRequestBuilder<PlaylistSyncWorker>()
-            .setConstraints(constraints(AppSettings.wifiOnlyDownloads.value))
-            .setInputData(workDataOf(KEY_APPROVED to approved))
+            .setConstraints(
+                workConstraints(
+                    wifiOnly = AppSettings.wifiOnlyDownloads.value,
+                    background = !userInitiated && !approved,
+                ),
+            )
+            .setInputData(
+                workDataOf(
+                    KEY_APPROVED to approved,
+                    KEY_USER_INITIATED to userInitiated,
+                ),
+            )
             .build()
-        val policy = if (approved) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+        val policy = if (approved || replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
         WorkManager.getInstance(context).enqueueUniqueWork(ONE_OFF_WORK, policy, request)
     }
 
@@ -176,7 +208,7 @@ object PlaylistSync {
      */
     private fun checkLikedSoon(context: Context) {
         val request = OneTimeWorkRequestBuilder<PlaylistSyncWorker>()
-            .setConstraints(constraints(AppSettings.wifiOnlyDownloads.value))
+            .setConstraints(workConstraints(AppSettings.wifiOnlyDownloads.value, background = true))
             .setInitialDelay(LIKED_SETTLE_SECONDS, TimeUnit.SECONDS)
             .setInputData(workDataOf(KEY_LIKED_ONLY to true))
             .build()
@@ -196,7 +228,7 @@ object PlaylistSync {
             TimeUnit.HOURS,
             FLEX_HOURS,
             TimeUnit.HOURS,
-        ).setConstraints(constraints(wifiOnly)).build()
+        ).setConstraints(workConstraints(wifiOnly, background = true)).build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             PERIODIC_WORK,
             if (replace) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
@@ -204,11 +236,50 @@ object PlaylistSync {
         )
     }
 
-    private fun constraints(wifiOnly: Boolean): Constraints = Constraints.Builder()
+    internal fun shouldCheckNowOnSettingChange(
+        before: Pair<Boolean, Boolean>?,
+        beforeWifiOnly: Boolean?,
+        now: Pair<Boolean, Boolean>,
+        nowWifiOnly: Boolean,
+    ): Boolean {
+        if (before == null) return false
+        val turnedOn = (now.first && !before.first) || (now.second && !before.second)
+        val wifiRelaxed = beforeWifiOnly == true && !nowWifiOnly && (now.first || now.second)
+        return turnedOn || wifiRelaxed
+    }
+
+    internal fun workConstraints(wifiOnly: Boolean, background: Boolean): Constraints = Constraints.Builder()
         .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
-        .setRequiresBatteryNotLow(true)
-        .setRequiresStorageNotLow(true)
+        .apply {
+            if (background) {
+                setRequiresBatteryNotLow(true)
+                setRequiresStorageNotLow(true)
+            }
+        }
         .build()
+
+    internal fun shouldStampLastCheck(wholeRead: Boolean, allHandled: Boolean, likedOnly: Boolean): Boolean =
+        wholeRead && allHandled && !likedOnly
+
+    /**
+     * Whether [previous] (stored as `"accountId:profileId"` or `"accountId"`) refers
+     * to the same listener as [accountId]/[profileId]. A temporarily missing profile
+     * id on either side does not count as an account switch.
+     */
+    internal fun isSameLikedListener(previous: String?, accountId: String, profileId: String?): Boolean {
+        if (previous == null) return true
+        val prevAcct = previous.substringBefore(':')
+        if (prevAcct != accountId) return false
+        val prevProf = previous.substringAfter(':', "").ifEmpty { null }
+        if (prevProf != null && profileId != null && prevProf != profileId) return false
+        return true
+    }
+
+    internal fun listenerStorageKey(previous: String?, accountId: String, profileId: String?): String = when {
+        profileId != null -> "$accountId:$profileId"
+        previous != null && previous.substringBefore(':') == accountId -> previous
+        else -> accountId
+    }
 
     private fun catchUpDue(context: Context): Boolean =
         System.currentTimeMillis() - prefs(context).getLong(KEY_LAST_CHECK, 0L) >= CATCH_UP_MILLIS
@@ -226,18 +297,34 @@ object PlaylistSync {
      * @param likedOnly the quick look after a like: the newest page of Liked
      *   Music and nothing else. Never stamped, since it reads no whole list.
      */
-    internal suspend fun check(context: Context, approved: Boolean, likedOnly: Boolean = false) {
-        // An approval or a like waits its turn: the check already running may
-        // be past the part that would have covered it. Anything else would only
-        // repeat that check.
-        if (approved || likedOnly) running.lock() else if (!running.tryLock()) return
+    internal suspend fun check(
+        context: Context,
+        approved: Boolean,
+        likedOnly: Boolean = false,
+        userInitiated: Boolean = false,
+        promoteForeground: suspend (String) -> Unit = {},
+    ) {
+        // An approval, a like, or an explicit Settings toggle waits its turn: a
+        // cancelled worker may still be releasing this lock in its finally block.
+        if (approved || likedOnly || userInitiated) running.lock() else if (!running.tryLock()) return
+        val claimedApproval = !likedOnly && pendingApproval.getAndSet(false)
+        val effectiveApproved = approved || claimedApproval
+        var completedApprovedPass = false
         try {
-            if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) return
-            if (!storageWritable(context)) return
+            if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) {
+                Log.d(TAG, "playlist sync skipped: LOCAL_ONLY mode")
+                return
+            }
+            if (!storageWritable(context)) {
+                Log.w(TAG, "playlist sync skipped: download storage not writable")
+                return
+            }
             var whole = true
+            var allHandled = true
             if (!likedOnly && AppSettings.syncDownloadedPlaylists.value) {
                 for (id in Downloads.collections.value.keys) {
                     if (!AppSettings.syncDownloadedPlaylists.value || !AppSettings.downloadsAllowedNow) {
+                        Log.d(TAG, "playlist sync paused: downloadsAllowedNow=${AppSettings.downloadsAllowedNow}")
                         whole = false
                         break
                     }
@@ -250,15 +337,36 @@ object PlaylistSync {
                         more = { YtMusicRepository.moreSongs(it) },
                     )
                     if (!listing.complete) whole = false
-                    update(context, record, listing, approved)
+                    if (!update(
+                            context = context,
+                            record = record,
+                            listing = listing,
+                            approved = effectiveApproved,
+                            stillAllowed = { AppSettings.downloadsAllowedNow && AppSettings.syncDownloadedPlaylists.value },
+                            promoteForeground = promoteForeground,
+                        )
+                    ) {
+                        allHandled = false
+                    }
                     delay(PAUSE_MILLIS)
                 }
             }
             if (AppSettings.downloadLikedSongs.value) {
-                if (!AppSettings.downloadsAllowedNow || !checkLiked(context, approved, likedOnly)) whole = false
+                if (!AppSettings.downloadsAllowedNow) {
+                    Log.d(TAG, "liked sync skipped: Wi-Fi only is blocking downloads")
+                    whole = false
+                } else if (!checkLiked(context, effectiveApproved, likedOnly, promoteForeground)) {
+                    whole = false
+                }
             }
-            if (whole && !likedOnly) prefs(context).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
+            completedApprovedPass = AppSettings.downloadsAllowedNow
+            if (shouldStampLastCheck(whole, allHandled, likedOnly)) {
+                prefs(context).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
+            }
         } finally {
+            if (effectiveApproved && !likedOnly && !completedApprovedPass) {
+                pendingApproval.set(true)
+            }
             running.unlock()
         }
     }
@@ -275,40 +383,67 @@ object PlaylistSync {
      *
      * @return whether the list was read to its end.
      */
-    private suspend fun checkLiked(context: Context, approved: Boolean, newestOnly: Boolean): Boolean {
+    private suspend fun checkLiked(
+        context: Context,
+        approved: Boolean,
+        newestOnly: Boolean,
+        promoteForeground: suspend (String) -> Unit,
+    ): Boolean {
         if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) return false
-        val auth = com.music.bitchord.auth.AuthStore(context.applicationContext ?: context)
-        if (!auth.isSignedIn) return false
-        val listener = run {
-            val acct = auth.activeSession?.accountId
-            val prof = auth.resolvedActiveProfileId
-            if (acct != null && prof != null) "$acct:$prof" else null
-        } ?: return false
+        val appContext = context.applicationContext ?: context
+        val auth = runCatching { BitChordApplication.authStore }.getOrNull() ?: AuthStore(appContext)
+        if (!auth.isSignedIn) {
+            Log.d(TAG, "liked sync skipped: user not signed in")
+            return false
+        }
+        val acct = auth.activeSession?.accountId ?: run {
+            Log.w(TAG, "liked sync skipped: active session has no account id")
+            return false
+        }
+        val prof = auth.resolvedActiveProfileId
+        val listener = if (prof != null) "$acct:$prof" else null
         val previousListener = prefs(context).getString(KEY_LIKED_LISTENER, null)
-        val sameListener = previousListener == null || previousListener == listener
-        val existing = Downloads.collections.value[YtMusicRepository.LIKED_MUSIC]?.takeIf { sameListener }
+        val sameListener = isSameLikedListener(previousListener, acct, prof)
+        val storageKey = listenerStorageKey(previousListener, acct, prof)
+        if (!sameListener) {
+            // Detach the previous account's Liked Music collection before syncing
+            // the new account so an empty list or failed fetch can never merge them.
+            Downloads.forgetCollection(YtMusicRepository.LIKED_MUSIC)
+            prefs(context).edit().putString(KEY_LIKED_LISTENER, storageKey).apply()
+        }
+        val existing = Downloads.collections.value[YtMusicRepository.LIKED_MUSIC]
         val listing = if (newestOnly && existing != null) {
-            val page = YtMusicRepository.browseSongs(YtMusicRepository.LIKED_MUSIC).getOrNull()
-                ?: return false
-            val reconciled = com.music.bitchord.data.PlaylistSnapshotCache.reconcileSongs(
-                listener = listener,
-                browseId = YtMusicRepository.LIKED_MUSIC,
-                serverSongs = page.songs,
-                serverIsComplete = page.continuation == null,
-            )
-            Listing(reconciled.distinctBy { it.videoId }, complete = true, cover = page.header?.thumbnailUrl)
+            val page = YtMusicRepository.browseSongs(YtMusicRepository.LIKED_MUSIC).getOrNull() ?: run {
+                Log.w(TAG, "liked sync failed: could not load newest page of VLLM")
+                return false
+            }
+            val songs = if (listener != null) {
+                com.music.bitchord.data.PlaylistSnapshotCache.reconcileSongs(
+                    listener = listener,
+                    browseId = YtMusicRepository.LIKED_MUSIC,
+                    serverSongs = page.songs,
+                    serverIsComplete = page.continuation == null,
+                )
+            } else {
+                page.songs
+            }
+            Listing(songs.distinctBy { it.videoId }, complete = true, cover = page.header?.thumbnailUrl)
         } else {
             val raw = readWholePlaylist(
                 first = { YtMusicRepository.browseSongs(YtMusicRepository.LIKED_MUSIC) },
                 more = { YtMusicRepository.moreSongs(it) },
             )
-            val reconciled = com.music.bitchord.data.PlaylistSnapshotCache.reconcileSongs(
-                listener = listener,
-                browseId = YtMusicRepository.LIKED_MUSIC,
-                serverSongs = raw.songs,
-                serverIsComplete = raw.complete,
-            )
-            Listing(reconciled.distinctBy { it.videoId }, complete = raw.complete, cover = raw.cover)
+            val songs = if (listener != null) {
+                com.music.bitchord.data.PlaylistSnapshotCache.reconcileSongs(
+                    listener = listener,
+                    browseId = YtMusicRepository.LIKED_MUSIC,
+                    serverSongs = raw.songs,
+                    serverIsComplete = raw.complete,
+                )
+            } else {
+                raw.songs
+            }
+            Listing(songs.distinctBy { it.videoId }, complete = raw.complete, cover = raw.cover)
         }
         val record = existing ?: SavedCollection(
             id = YtMusicRepository.LIKED_MUSIC,
@@ -316,20 +451,23 @@ object PlaylistSync {
             thumbnailUrl = listing.cover,
             playlist = true,
         )
-        update(
-            context,
-            record,
-            listing,
-            approved = approved || existing == null,
+        val allHandled = update(
+            context = context,
+            record = record,
+            listing = listing,
+            // Turning "Download liked songs" on is standing approval for Liked Music.
+            approved = approved || AppSettings.downloadLikedSongs.value,
             create = existing == null,
             // The download following each like is answer enough; a
             // notification for every heart would be noise.
             announce = !newestOnly,
+            stillAllowed = { AppSettings.downloadsAllowedNow && AppSettings.downloadLikedSongs.value },
+            promoteForeground = promoteForeground,
         )
-        if (listing.complete || previousListener != listener) {
-            prefs(context).edit().putString(KEY_LIKED_LISTENER, listener).apply()
+        if (storageKey != previousListener && (listing.complete || Downloads.collections.value[YtMusicRepository.LIKED_MUSIC] != null)) {
+            prefs(context).edit().putString(KEY_LIKED_LISTENER, storageKey).apply()
         }
-        return listing.complete
+        return listing.complete && allHandled
     }
 
     /**
@@ -337,6 +475,7 @@ object PlaylistSync {
      *   first fill of Liked Music. Otherwise a record that has gone missing was
      *   deleted meanwhile and is left gone.
      * @param announce post a notification saying how many arrived.
+     * @return whether every newly discovered track was handled without failure.
      */
     private suspend fun update(
         context: Context,
@@ -345,16 +484,20 @@ object PlaylistSync {
         approved: Boolean,
         create: Boolean = false,
         announce: Boolean = true,
-    ) {
+        stillAllowed: () -> Boolean = { AppSettings.downloadsAllowedNow },
+        promoteForeground: suspend (String) -> Unit = {},
+    ): Boolean {
         val fresh = newTracks(listing.songs, record)
         val notification = record.id.hashCode()
         if (fresh.isEmpty()) {
+            Log.d(TAG, "playlist sync '${record.id}': up to date (${listing.songs.size} tracks)")
             notifications(context)?.cancel(notification)
-            return
+            return true
         }
         if (fresh.size > ASK_ABOVE && !approved) {
+            Log.d(TAG, "playlist sync '${record.id}': ${fresh.size} new tracks exceed ASK_ABOVE; asking user")
             post(context, notification, askNotification(context, notification, record.title, fresh.size))
-            return
+            return true
         }
         val origin = DownloadOrigin(collectionId = record.id, title = record.title, isPlaylist = true)
         val indexByVideoId = listing.songs.withIndex().associate { (idx, s) -> s.videoId to (idx + 1) }
@@ -387,25 +530,46 @@ object PlaylistSync {
                 fetch += song
             }
         }
-        val handled = onDevice.mapTo(HashSet()) { it.videoId } +
-            Downloads.downloadNow(context, fetch, record.title, origin)
-
-        // Read again: the listener may have deleted this download meanwhile, and
-        // writing the record back would bring it back from the dead.
-        val current = Downloads.collections.value[record.id] ?: record.takeIf { create } ?: return
-        val order = listingToRecord(listing.songs, current, handled)
-        Downloads.rememberCollection(
-            DownloadTarget(
-                id = current.id,
-                title = current.title,
-                subtitle = current.subtitle,
-                thumbnailUrl = current.thumbnailUrl,
-                playlist = true,
-            ),
-            order,
-        )
+        Log.d(TAG, "playlist sync '${record.id}': adopting ${onDevice.size}, fetching ${fetch.size} tracks")
+        val handled = ConcurrentHashMap.newKeySet<String>()
+        onDevice.forEach { handled += it.videoId }
+        try {
+            if (fetch.isNotEmpty()) {
+                promoteForeground(record.title)
+                Downloads.downloadNow(
+                    context = context,
+                    songs = fetch,
+                    from = record.title,
+                    origin = origin,
+                    handledOut = handled,
+                    stillAllowed = stillAllowed,
+                )
+            }
+        } finally {
+            if (handled.isNotEmpty()) {
+                withContext(NonCancellable) {
+                    // Read again: the listener may have deleted this download meanwhile, and
+                    // writing the record back would bring it back from the dead.
+                    val current = Downloads.collections.value[record.id] ?: record.takeIf { create }
+                    if (current != null) {
+                        val order = listingToRecord(listing.songs, current, handled)
+                        Downloads.rememberCollection(
+                            DownloadTarget(
+                                id = current.id,
+                                title = current.title,
+                                subtitle = current.subtitle,
+                                thumbnailUrl = current.thumbnailUrl,
+                                playlist = true,
+                            ),
+                            order,
+                        )
+                    }
+                }
+            }
+        }
         val arrived = fetch.count { it.videoId in handled && it.videoId in Downloads.saved.value }
         if (announce && arrived > 0) post(context, notification, doneNotification(context, record.title, arrived))
+        return fetch.all { it.videoId in handled }
     }
 
     /**
@@ -538,6 +702,36 @@ object PlaylistSync {
     private fun builder(context: Context) = NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_notification_logo)
         .setAutoCancel(true)
+
+    internal fun syncForegroundInfo(context: Context, title: String): ForegroundInfo {
+        notifications(context)?.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.playlist_updates_channel),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply { setShowBadge(false) },
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_logo)
+            .setContentTitle(title)
+            .setOngoing(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                SYNC_FOREGROUND_NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        } else {
+            ForegroundInfo(SYNC_FOREGROUND_NOTIFICATION_ID, notification)
+        }
+    }
+
+    private const val SYNC_FOREGROUND_NOTIFICATION_ID = 0x8177
 }
 
 /** The scheduled half of [PlaylistSync]; every trigger ends up here. */
@@ -552,6 +746,16 @@ class PlaylistSyncWorker(context: Context, params: WorkerParameters) : Coroutine
             applicationContext,
             approved = inputData.getBoolean(PlaylistSync.KEY_APPROVED, false),
             likedOnly = inputData.getBoolean(PlaylistSync.KEY_LIKED_ONLY, false),
+            userInitiated = inputData.getBoolean(PlaylistSync.KEY_USER_INITIATED, false),
+            // Promote only once there are tracks to fetch, so no-op periodic checks
+            // and LOCAL_ONLY runs never flash a foreground notification.
+            promoteForeground = { title ->
+                runCatching { setForeground(PlaylistSync.syncForegroundInfo(applicationContext, title)) }
+                    .onFailure {
+                        if (it is CancellationException) throw it
+                        Log.w("BitChord", "playlist sync foreground promotion skipped: ${it.message}")
+                    }
+            },
         )
         // Never a retry: an incomplete check is due again when the app next
         // opens, and a playlist that has been deleted online would otherwise
@@ -563,6 +767,6 @@ class PlaylistSyncWorker(context: Context, params: WorkerParameters) : Coroutine
 /** The tap on a "new songs in this playlist" notification. */
 class PlaylistSyncApproval : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        PlaylistSync.checkNow(context, approved = true)
+        PlaylistSync.checkNow(context, approved = true, replace = true, userInitiated = true)
     }
 }

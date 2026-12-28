@@ -144,20 +144,38 @@ object DownloadSession {
      * own retry.
      */
     fun queued(song: Song, from: String? = null, origin: DownloadOrigin? = null) {
+        queuedBatch(listOf(song), from, origin)
+    }
+
+    /**
+     * Atomically queues a batch of tracks in a single [StateFlow] update (`O(N)`).
+     *
+     * Calling [queued] in a loop for large playlists (e.g. Spotify Liked Songs with
+     * thousands of tracks) causes `O(N^2)` list copies and CAS contention.
+     */
+    fun queuedBatch(songs: List<Song>, from: String? = null, origin: DownloadOrigin? = null) {
+        if (songs.isEmpty()) return
         update { state ->
-            val existing = state.items.indexOfFirst { it.videoId == song.videoId }
-            val item = Item(
-                videoId = song.videoId,
-                song = song,
-                progress = DownloadProgress.Queued,
-                from = from ?: state.items.getOrNull(existing)?.from,
-                sequence = if (existing >= 0) state.items[existing].sequence else tick(),
-                origin = origin ?: state.items.getOrNull(existing)?.origin,
-            )
-            val items = if (existing >= 0) {
-                state.items.toMutableList().also { it[existing] = item }
-            } else {
-                state.items + item
+            val items = state.items.toMutableList()
+            val indexById = HashMap<String, Int>(items.size + songs.size)
+            for (i in items.indices) indexById[items[i].videoId] = i
+            for (song in songs) {
+                val existing = indexById[song.videoId]
+                val prev = existing?.let(items::get)
+                val item = Item(
+                    videoId = song.videoId,
+                    song = song,
+                    progress = DownloadProgress.Queued,
+                    from = from ?: prev?.from,
+                    sequence = prev?.sequence ?: tick(),
+                    origin = origin ?: prev?.origin,
+                )
+                if (existing != null) {
+                    items[existing] = item
+                } else {
+                    indexById[song.videoId] = items.size
+                    items.add(item)
+                }
             }
             // Not settledAt: nothing has settled. But a new ask does mean the
             // batch the user last signed off on is no longer the batch in hand.
@@ -171,6 +189,27 @@ object DownloadSession {
     fun done(videoId: String) = set(videoId, DownloadProgress.Done)
 
     fun failed(videoId: String, reason: String) = set(videoId, DownloadProgress.Failed(reason))
+
+    /** Atomically marks a batch of tracks failed in one `O(N)` [StateFlow] update. */
+    fun failedBatch(videoIds: Collection<String>, reason: String) {
+        if (videoIds.isEmpty()) return
+        val targets = if (videoIds is Set<String>) videoIds else videoIds.toHashSet()
+        val progress = DownloadProgress.Failed(reason)
+        update { state ->
+            var changed = false
+            val items = state.items.map { item ->
+                if (item.videoId in targets) {
+                    changed = true
+                    item.copy(progress = progress)
+                } else {
+                    item
+                }
+            }
+            if (!changed) return@update state
+            val settledAt = if (items.none { !it.progress.settled }) tick() else state.settledAt
+            state.copy(items = items, settledAt = settledAt)
+        }
+    }
 
     /**
      * Swap in the track that is actually being fetched.

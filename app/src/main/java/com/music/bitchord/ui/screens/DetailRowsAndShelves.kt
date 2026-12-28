@@ -65,6 +65,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -400,6 +401,39 @@ internal fun List<Song>.matching(query: String): List<IndexedValue<Song>> {
 }
 
 /**
+ * Resolves the playback list and start index when tapping a row in a detail
+ * list. When [preserveFullContext] is true (searching inside any playlist or
+ * library folder), tapping a search result queues [fullSongs] starting at the
+ * tapped track's position in [fullSongs] rather than truncating the queue to
+ * only the filtered matches.
+ */
+internal fun resolveDetailTrackPlayback(
+    fullSongs: List<Song>,
+    displayedSongs: List<Song>,
+    matches: List<IndexedValue<Song>>,
+    tappedIndex: Int,
+    preserveFullContext: Boolean,
+): Pair<List<Song>, Int> {
+    if (!preserveFullContext) return displayedSongs to tappedIndex
+    val tapped = displayedSongs.getOrNull(tappedIndex) ?: return displayedSongs to tappedIndex
+    val sameEntry: (Song?) -> Boolean = { candidate ->
+        candidate != null &&
+            candidate.videoId == tapped.videoId &&
+            candidate.setVideoId == tapped.setVideoId
+    }
+    // Only map back to fullSongs when displayedSongs actually came from matches.
+    val matchedEntry = matches.getOrNull(tappedIndex)
+    if (matches.size != displayedSongs.size || !sameEntry(matchedEntry?.value)) {
+        return displayedSongs to tappedIndex
+    }
+    val exactOriginal = matchedEntry?.index?.takeIf { sameEntry(fullSongs.getOrNull(it)) }
+    if (exactOriginal != null) return fullSongs to exactOriginal
+    val fallbackOriginal = fullSongs.indexOfFirst { sameEntry(it) }.takeIf { it >= 0 }
+    if (fallbackOriginal != null) return fullSongs to fallbackOriginal
+    return displayedSongs to tappedIndex
+}
+
+/**
  * A plain accent-coloured glyph at the right of [DetailSearchField]: Play or
  * Shuffle for just what the filter left. The header's big pair is folded away
  * while the search is open, and it would have played the whole page anyway.
@@ -435,6 +469,7 @@ internal fun SectionHeading(
     title: String,
     palette: ArtworkPalette,
     onShowAll: (() -> Unit)? = null,
+    actionLabel: String = stringResource(R.string.show_all),
     horizontalPadding: Dp = PAGE_GUTTER,
     modifier: Modifier = Modifier,
 ) {
@@ -458,7 +493,7 @@ internal fun SectionHeading(
         )
         if (onShowAll != null) {
             Text(
-                text = stringResource(R.string.show_all),
+                text = actionLabel,
                 style = MaterialTheme.typography.titleSmall,
                 color = palette.accent,
                 modifier = Modifier
@@ -929,14 +964,21 @@ internal fun ArtistShelfGridPage(
     applyShelfSort: Boolean = false,
     alphabet: LocalAlphabet = LocalAlphabet(Locale.getDefault(), ignoreThe = false),
     fallbackSongsFor: (ShelfItem) -> List<Song> = { emptyList() },
+    providedGridState: LazyGridState? = null,
 ) {
-    val gridState = rememberLazyGridState()
+    val localGridState = rememberLazyGridState()
+    val gridState = providedGridState ?: localGridState
     val filteredItems = remember(shelf.items, sort, applyShelfSort, alphabet, query) {
         val ordered = if (applyShelfSort) sortArtistShelfItems(shelf.items, sort, alphabet) else shelf.items
         filterArtistShelfItems(ordered, query)
     }
     val cardKeys = remember(filteredItems) { uniqueKeys(filteredItems) { it.browseId ?: it.videoId ?: it.title } }
+    var lastResetQuery by remember { mutableStateOf(query) }
+    var lastResetSort by remember { mutableStateOf(sort) }
     LaunchedEffect(query, sort) {
+        if (query == lastResetQuery && sort == lastResetSort) return@LaunchedEffect
+        lastResetQuery = query
+        lastResetSort = sort
         if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
             gridState.scrollToItem(0)
         }
@@ -1028,16 +1070,20 @@ internal fun rememberHighResArtRequest(
     maxPx: Int = PLAYER_ART_PX,
 ): ImageRequest? {
     val context = LocalPlatformContext.current
-    val effectiveRaw = rawUrl.takeIfKnownArtwork()
+    val negativeRev by com.music.bitchord.data.LocalArtwork.negativeCacheRevision.collectAsStateWithLifecycle()
+    val effectiveRaw = remember(rawUrl, negativeRev) { rawUrl.takeIfKnownArtwork() }
     val url = effectiveRaw.artworkAt(maxPx)
     return remember(context, url, maxPx) {
         url?.let {
+            val isLocalScheme = it.startsWith("localcover:") ||
+                it.startsWith("content://") ||
+                it.startsWith("file:")
             ImageRequest.Builder(context)
                 .data(it)
                 .size(maxPx, maxPx)
                 .precision(coil3.size.Precision.INEXACT)
                 .memoryCacheKeyExtra(PLAYER_ART_MEMORY_CACHE_KEY_EXTRA, maxPx.toString())
-                .apply { if (it.startsWith("localcover:")) crossfade(false) }
+                .apply { if (isLocalScheme) crossfade(false) }
                 .build()
         }
     }
@@ -1113,10 +1159,158 @@ private fun BrowseType.localizedLabel(): String? = when (this) {
  */
 @Composable
 internal fun List<Song>.playtime(): String? {
-    val minutes = remember(this) { sumOf { it.durationMillis() } / 60_000 }
+    val minutes = remember(
+        System.identityHashCode(this),
+        size,
+        firstOrNull()?.videoId,
+        lastOrNull()?.videoId,
+    ) { sumOf { it.durationMillis() } / 60_000 }
     return when {
         minutes <= 0 -> null
         minutes < 60 -> stringResource(R.string.minutes_short, minutes.toInt())
         else -> stringResource(R.string.hours_minutes_short, (minutes / 60).toInt(), (minutes % 60).toInt())
+    }
+}
+
+@Composable
+internal fun rememberIsPlaylistSyncing(browseId: String, enabled: Boolean): Boolean {
+    if (!enabled) return false
+    val syncingFlow = remember(browseId) {
+        kotlinx.coroutines.flow.combine(
+            com.music.bitchord.data.PlaylistSnapshotCache.syncingBrowseIds,
+            com.music.bitchord.data.spotify.SpotifySnapshotCache.syncingBrowseIds,
+        ) { yt, sp -> browseId in yt || browseId in sp }
+    }
+    val syncing by syncingFlow.collectAsStateWithLifecycle(initialValue = false)
+    return syncing
+}
+
+internal const val ARTIST_ALL_SONGS_SHELF_ID = "__rechord_artist_all_songs__"
+
+@Composable
+internal fun ArtistAllSongsPage(
+    title: String,
+    songs: List<Song>,
+    loading: Boolean,
+    palette: ArtworkPalette,
+    type: BrowseType,
+    searching: Boolean,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onCloseSearch: () -> Unit,
+    autoFocusSearch: Boolean,
+    onSearchFocused: () -> Unit,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    downloadedTint: Color?,
+    onSongClick: (List<Song>, Int) -> Unit,
+    onSongLongPress: (Song) -> Unit,
+    onSongSwipe: (Song) -> Unit,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+    providedListState: LazyListState? = null,
+) {
+    val localListState = rememberLazyListState()
+    val listState = providedListState ?: localListState
+    val filteredSongs = remember(songs, query) {
+        if (query.isBlank()) songs else songs.filter { it.matchesSearch(query) }
+    }
+    val songKeys = remember(filteredSongs) { uniqueKeys(filteredSongs) { it.videoId } }
+    val isCurrentRow = playingRowMatcher(filteredSongs, currentSong)
+    var lastResetQuery by remember { mutableStateOf(query) }
+    LaunchedEffect(query) {
+        if (query == lastResetQuery) return@LaunchedEffect
+        lastResetQuery = query
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+            listState.scrollToItem(0)
+        }
+    }
+    Box(modifier.fillMaxSize().background(palette.background)) {
+        val topInset = topBarContentPadding()
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(
+                top = topInset + if (searching) SEARCH_BAR_HEIGHT else 0.dp,
+                bottom = contentPadding.calculateBottomPadding() + 16.dp,
+            ),
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(horizontalSafeInsets),
+        ) {
+            if (!searching && title.isNotBlank()) {
+                item(key = "all-songs-title", contentType = "header") {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = palette.onBackground,
+                        modifier = Modifier
+                            .padding(horizontal = PAGE_GUTTER)
+                            .padding(top = 4.dp, bottom = 12.dp),
+                    )
+                }
+            }
+            if (loading) {
+                item(key = "all-songs-loading", contentType = "loading") {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        color = palette.accent,
+                        trackColor = palette.divider,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PAGE_GUTTER)
+                            .padding(bottom = 8.dp)
+                            .height(2.dp),
+                    )
+                }
+            }
+            if (searching && query.isNotBlank() && filteredSongs.isEmpty()) {
+                item(key = "no-matches", contentType = "empty") {
+                    MessageState(stringResource(R.string.nothing_matches, query))
+                }
+            } else {
+                itemsIndexed(filteredSongs, key = { i, _ -> songKeys[i] }, contentType = { _, _ -> "song" }) { index, song ->
+                    SongRow(
+                        song = song,
+                        onClick = { onSongClick(filteredSongs, index) },
+                        onLongPress = { onSongLongPress(song) },
+                        onSwipeToQueue = { onSongSwipe(song) },
+                        rowBackground = Color.Transparent,
+                        isCurrent = isCurrentRow(song),
+                        isPlaying = isCurrentRow(song) && isPlaying,
+                        titleColor = palette.onBackground,
+                        subtitleColor = palette.onBackgroundVariant,
+                        activeTint = palette.accent,
+                        searchPlayingStyle = true,
+                        downloadedTint = downloadedTint,
+                    )
+                    if (index < filteredSongs.lastIndex) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
+                            thickness = 0.5.dp,
+                            color = palette.divider,
+                        )
+                    }
+                }
+            }
+        }
+        if (searching) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(palette.background)
+                    .windowInsetsPadding(horizontalSafeInsets)
+                    .padding(top = topInset),
+            ) {
+                DetailSearchField(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    onClose = onCloseSearch,
+                    autoFocus = autoFocusSearch,
+                    onFocused = onSearchFocused,
+                    palette = palette,
+                    type = type,
+                )
+            }
+        }
     }
 }

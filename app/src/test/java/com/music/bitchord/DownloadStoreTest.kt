@@ -5,11 +5,13 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.DownloadQuality
 import com.music.bitchord.data.sources.SourceResolver
+import com.music.bitchord.data.sources.StreamFormat
 import com.music.bitchord.data.sources.StreamRequest
 import com.music.bitchord.download.DownloadStore
 import com.music.bitchord.download.Downloader
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.SavedSongMetadata
+import com.music.bitchord.download.downloadBadge
 import com.music.bitchord.download.resolvedDownloadDates
 import com.music.bitchord.download.youtubeDownloadBadge
 import kotlinx.serialization.json.Json
@@ -310,5 +312,24 @@ class DownloadStoreTest {
         assertNull(Downloads.estimatedKbps(null, 240))
         assertNull(Downloads.estimatedKbps(9_600_000, null))
         assertNull(Downloads.estimatedKbps(9_600_000, 0))
+    }
+
+    @Test
+    fun `high download quality rejects lossless addon candidates`() {
+        val flac = StreamFormat(codec = "flac", sampleRateHz = 44_100, bitDepth = 16)
+        val aac320 = StreamFormat(codec = "aac", kbps = 320)
+        assertFalse(SourceResolver.shouldAcceptDownloadCandidate(wantsLossless = false, format = flac))
+        assertTrue(SourceResolver.shouldAcceptDownloadCandidate(wantsLossless = true, format = flac))
+        assertTrue(SourceResolver.shouldAcceptDownloadCandidate(wantsLossless = false, format = aac320))
+    }
+
+    @Test
+    fun `download badges describe lossless and lossy addon formats`() {
+        assertEquals("FLAC", StreamFormat(codec = "flac").downloadBadge())
+        assertEquals("ALAC", StreamFormat(codec = "alac").downloadBadge())
+        assertEquals("WAV", StreamFormat(codec = "wav").downloadBadge())
+        assertEquals("DOLBY", StreamFormat(codec = "eac3-joc").downloadBadge())
+        assertEquals("AAC · 320 kbps", StreamFormat(codec = "aac", kbps = 320).downloadBadge())
+        assertNull(StreamFormat(codec = "aac", kbps = null).downloadBadge())
     }
 }

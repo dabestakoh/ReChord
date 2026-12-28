@@ -74,6 +74,19 @@ object JellyfinConfig {
         return "${if (isHttps) "https" else "http"}://$host:$port"
     }
 
+    /**
+     * Whether [savedOrigin] authorizes [url]. Matches exact `scheme://host:port`
+     * origins and legacy scheme-less `"host:port"` entries saved before v1.32.0.
+     */
+    fun matchesSavedOrigin(url: String, savedOrigin: String?): Boolean {
+        val current = originOf(url) ?: return false
+        val saved = savedOrigin?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        if (saved.equals(current, ignoreCase = true)) return true
+        if ("://" in saved) return false
+        val legacy = hostPortOf(url)?.let { "${it.first}:${it.second}" } ?: return false
+        return saved.equals(legacy, ignoreCase = true)
+    }
+
     fun hasValidServerUrl(url: String): Boolean {
         val normalized = normalizeUrl(url)
         if (!normalized.startsWith("http://", ignoreCase = true) &&
@@ -192,6 +205,7 @@ object JellyfinConfig {
         sizeBytes: Long?,
         discNumber: Int?,
         trackNumber: Int? = null,
+        releaseDate: String? = null,
     ): Song {
         val artworkId = when {
             !primaryImageTag.isNullOrBlank() -> itemId to primaryImageTag
@@ -220,7 +234,9 @@ object JellyfinConfig {
                 ?.takeIf { !albumPrimaryImageTag.isNullOrBlank() }
                 ?.let { imageUrl(baseUrl, it, albumPrimaryImageTag) },
             localGenre = genre?.takeIf { it.isNotBlank() },
-            localYear = year?.takeIf { it > 0 },
+            localYear = year?.takeIf { it > 0 } ?: com.music.bitchord.data.FastAudioTagReader.parseYear(releaseDate),
+            releaseDate = com.music.bitchord.data.FastAudioTagReader.parseReleaseDate(releaseDate)
+                ?: year?.takeIf { it in 1000..2999 }?.toString(),
             localSampleRateHz = sampleRateHz?.takeIf { it > 0 },
             localBitsPerSample = bitDepth?.takeIf { it > 0 },
             localChannels = channels?.takeIf { it > 0 },

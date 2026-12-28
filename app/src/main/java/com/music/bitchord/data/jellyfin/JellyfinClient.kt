@@ -55,6 +55,7 @@ object JellyfinClient {
         Http.transportClient.newBuilder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
+            .followSslRedirects(false)
             .addNetworkInterceptor(Http.jellyfinRedirectGuard)
             .build()
     }
@@ -67,6 +68,48 @@ object JellyfinClient {
     )
 
     class SessionExpiredException(message: String) : IOException(message)
+
+    private class NonRetryableHttpException(message: String) : Exception(message)
+
+    private fun isTransientHttpStatus(code: Int): Boolean = code == 502 || code == 503 || code == 504
+
+    private suspend fun fetchAudioPage(request: Request): ItemsResponse {
+        var lastError: Throwable? = null
+        for (attempt in 0..1) {
+            coroutineContext.ensureActive()
+            try {
+                Http.client.newCall(request).execute().use { response ->
+                    when (response.code) {
+                        401 -> throw SessionExpiredException("Session expired — sign in again in Sources")
+                        403 -> throw NonRetryableHttpException("Access denied by Jellyfin server")
+                    }
+                    if (!response.isSuccessful) {
+                        val msg = "Failed to load Jellyfin library (HTTP ${response.code})"
+                        if (isTransientHttpStatus(response.code) && attempt == 0) {
+                            lastError = IOException(msg)
+                            return@use
+                        }
+                        throw NonRetryableHttpException(msg)
+                    }
+                    val body = readBoundedBody(response.body, MAX_PAGE_BODY_BYTES)
+                    return json.decodeFromString<ItemsResponse>(body)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SessionExpiredException) {
+                throw e
+            } catch (e: NonRetryableHttpException) {
+                throw IOException(e.message, e.cause)
+            } catch (e: IOException) {
+                if (attempt == 0) {
+                    lastError = e
+                    continue
+                }
+                throw e
+            }
+        }
+        throw lastError ?: IOException("Failed to load Jellyfin library")
+    }
 
     suspend fun ping(baseUrl: String): Result<String?> = withContext(Dispatchers.IO) {
         runCatching {
@@ -83,7 +126,7 @@ object JellyfinClient {
                 val info = runCatching { json.decodeFromString<PublicSystemInfo>(body) }.getOrNull()
                 info?.serverName?.takeIf { it.isNotBlank() }
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     suspend fun authenticateByName(
@@ -107,7 +150,7 @@ object JellyfinClient {
                     json.decodeFromString<PublicSystemInfo>(readBoundedBody(resp.body, MAX_SMALL_BODY_BYTES))
                         .serverName?.takeIf { it.isNotBlank() }
                 }
-            }.getOrNull()
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
             val payload = json.encodeToString(
                 AuthRequest.serializer(),
@@ -140,7 +183,7 @@ object JellyfinClient {
                     serverName = serverName,
                 )
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     /**
@@ -165,7 +208,7 @@ object JellyfinClient {
                 .post("".toRequestBody(null))
                 .build()
             shortClient.newCall(request).execute().close()
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     suspend fun checkConnection(
@@ -195,7 +238,7 @@ object JellyfinClient {
                     throw IOException("Failed to reach Jellyfin (HTTP ${response.code})")
                 }
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     suspend fun listAudioSongs(
@@ -220,7 +263,7 @@ object JellyfinClient {
                     append("&Recursive=true")
                     append("&SortBy=AlbumArtist,Album,ParentIndexNumber,IndexNumber,SortName")
                     append("&SortOrder=Ascending")
-                    append("&Fields=MediaSources,Genres,AlbumArtist,Artists,RunTimeTicks,ProductionYear")
+                    append("&Fields=MediaSources,Genres,AlbumArtist,Artists,RunTimeTicks,ProductionYear,PremiereDate")
                     append("&StartIndex=$startIndex")
                     append("&Limit=$PAGE_SIZE")
                 }
@@ -231,17 +274,7 @@ object JellyfinClient {
                     .get()
                     .build()
 
-                val page = Http.client.newCall(request).execute().use { response ->
-                    when (response.code) {
-                        401 -> throw SessionExpiredException("Session expired — sign in again in Sources")
-                        403 -> throw IOException("Access denied by Jellyfin server")
-                    }
-                    if (!response.isSuccessful) {
-                        throw IOException("Failed to load Jellyfin library (HTTP ${response.code})")
-                    }
-                    val body = readBoundedBody(response.body, MAX_PAGE_BODY_BYTES)
-                    json.decodeFromString<ItemsResponse>(body)
-                }
+                val page = fetchAudioPage(request)
 
                 val items = page.items.orEmpty()
                 if (items.isEmpty()) break
@@ -300,6 +333,7 @@ object JellyfinClient {
             sizeBytes = source?.size,
             discNumber = item.parentIndexNumber,
             trackNumber = item.indexNumber,
+            releaseDate = item.premiereDate,
         )
     }
 
@@ -356,6 +390,7 @@ object JellyfinClient {
         @SerialName("ImageTags") val imageTags: ImageTags? = null,
         @SerialName("RunTimeTicks") val runTimeTicks: Long? = null,
         @SerialName("ProductionYear") val productionYear: Int? = null,
+        @SerialName("PremiereDate") val premiereDate: String? = null,
         @SerialName("Genres") val genres: List<String>? = null,
         @SerialName("Container") val container: String? = null,
         @SerialName("ParentIndexNumber") val parentIndexNumber: Int? = null,

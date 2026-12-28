@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Reorder
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Upgrade
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -381,8 +382,8 @@ internal fun resolveDetailTopBarFlags(
     return DetailTopBarFlags(
         showSearch = showDetailActions && releaseHasSongs,
         showSort = showDetailActions,
-        showMore = threeSlotReleaseBar && (releaseHasSongs || isPlaylistDetail),
-        showShare = isOnlineArtistChannel,
+        showMore = (threeSlotReleaseBar && (releaseHasSongs || isPlaylistDetail)) || isOnlineArtistChannel,
+        showShare = false,
         showHistory = showLibraryHistory,
         showUpdate = showHomeUpdate,
     )
@@ -431,7 +432,8 @@ private fun AppTopBarActions(
         isLibraryShowAll = libraryShelfRoute != null,
         libraryShowAllHasItems = liveLibraryShowAllItems.isNotEmpty(),
         hasActiveArtistShelf = detailActiveShelf != null,
-        activeArtistShelfHasItems = detailActiveShelf?.items?.isNotEmpty() == true,
+        activeArtistShelfHasItems = detailActiveShelf?.items?.isNotEmpty() == true ||
+            (detailActiveShelf?.moreBrowseId == com.music.bitchord.ui.screens.ARTIST_ALL_SONGS_SHELF_ID && releaseSongs.isNotEmpty()),
         isReleaseDetail = isReleaseDetail,
         isLocalDetail = isLocalDetail,
         isLocalArtistDetail = isLocalArtistDetail,
@@ -525,6 +527,50 @@ private fun AppTopBarActions(
                             tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
+                }
+            }
+        }
+        if (detail != null &&
+            detail.type == BrowseType.PLAYLIST &&
+            releaseSongs.size > 1 &&
+            !shell.detailSearching &&
+            shell.reorderTarget == null
+        ) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val userPlaylists by viewModel.playlists.collectAsStateWithLifecycle()
+            val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
+            val ownedPlaylist = userPlaylists.firstOrNull {
+                it.browseId == detail.browseId || it.playlistId == detail.browseId
+            }
+            val importEditable = com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.value
+                .firstOrNull { it.browseId == detail.browseId }
+            val reorderTarget = BrowseTarget(
+                browseId = detail.browseId,
+                title = detail.title,
+                subtitle = detail.subtitle,
+                thumbnailUrl = detail.thumbnailUrl,
+                type = detail.type,
+                songs = releaseSongs,
+                fromCard = false,
+                downloadId = actions.downloadIdFor(detail.browseId),
+            )
+            val reorderAction = buildBrowseReorderAction(
+                playlist = ownedPlaylist,
+                target = reorderTarget,
+                importEditable = importEditable,
+                signedIn = signedIn,
+                detail = detail,
+                context = context,
+                shell = shell,
+                viewModel = viewModel,
+            )
+            if (reorderAction != null) {
+                IconButton(onClick = reorderAction) {
+                    Icon(
+                        Icons.Rounded.Reorder,
+                        contentDescription = stringResource(R.string.reorder_songs),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
         }
@@ -716,7 +762,7 @@ internal fun BoxScope.AppBottomChromeBars(
         }
     }
 
-    val miniArtwork = if (nowPlayingLayout == NowPlayingLayout.DEFAULT) {
+    val miniArtwork = if (nowPlayingLayout == NowPlayingLayout.DEFAULT || nowPlayingLayout == NowPlayingLayout.POSTER) {
         rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex, dock = activeDock)
     } else {
         null

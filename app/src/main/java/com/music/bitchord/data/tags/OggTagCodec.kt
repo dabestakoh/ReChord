@@ -8,6 +8,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.Base64
 
 /**
  * Pure-Kotlin streaming Ogg Vorbis (`.ogg`/`.oga`) and Ogg Opus (`.opus`) comment rewriter.
@@ -43,15 +44,28 @@ internal object OggTagCodec : AudioTagCodec {
         val payload: ByteArray,
     )
 
-    override fun rewrite(inputFile: File, outputFile: File, tags: EditableTags): Boolean {
+    override fun rewrite(inputFile: File, outputFile: File, tags: EditableTags): Boolean =
+        rewriteWithExtras(inputFile, outputFile, tags, ExtraTagPayload())
+
+    override fun rewriteWithExtras(
+        inputFile: File,
+        outputFile: File,
+        tags: EditableTags?,
+        extras: ExtraTagPayload,
+    ): Boolean {
         return BufferedInputStream(FileInputStream(inputFile), TagCodecLimits.COPY_BUFFER_BYTES).use { input ->
             BufferedOutputStream(FileOutputStream(outputFile), TagCodecLimits.COPY_BUFFER_BYTES).use { output ->
-                rewriteStream(input, output, tags)
+                rewriteStream(input, output, tags, extras)
             }
         }
     }
 
-    fun rewriteStream(input: InputStream, output: OutputStream, tags: EditableTags): Boolean {
+    fun rewriteStream(
+        input: InputStream,
+        output: OutputStream,
+        tags: EditableTags?,
+        extras: ExtraTagPayload = ExtraTagPayload(),
+    ): Boolean {
         val page0 = readPage(input) ?: return false
         if ((page0.headerType and 0x02) == 0) return false
         val isOpus = startsWith(page0.payload, OPUS_HEAD)
@@ -101,7 +115,8 @@ internal object OggTagCodec : AudioTagCodec {
                 commentPacket.copyOfRange(OPUS_TAGS.size, commentPacket.size),
                 existing,
             ) ?: "ReChord"
-            val encoded = FlacTagCodec.encodeVorbisComments(vendor, FlacTagCodec.mergeVorbisComments(existing, tags))
+            val merged = mergeOggCoverComments(FlacTagCodec.mergeVorbisComments(existing, tags, extras), extras)
+            val encoded = FlacTagCodec.encodeVorbisComments(vendor, merged)
             OPUS_TAGS + encoded
         } else {
             if (!startsWith(commentPacket, VORBIS_COMMENT)) return false
@@ -110,7 +125,8 @@ internal object OggTagCodec : AudioTagCodec {
                 commentPacket.copyOfRange(VORBIS_COMMENT.size, commentPacket.size),
                 existing,
             ) ?: "ReChord"
-            val encoded = FlacTagCodec.encodeVorbisComments(vendor, FlacTagCodec.mergeVorbisComments(existing, tags))
+            val merged = mergeOggCoverComments(FlacTagCodec.mergeVorbisComments(existing, tags, extras), extras)
+            val encoded = FlacTagCodec.encodeVorbisComments(vendor, merged)
             // Vorbis comment packet requires a trailing framing byte (0x01).
             VORBIS_COMMENT + encoded + byteArrayOf(0x01)
         }
@@ -257,6 +273,22 @@ internal object OggTagCodec : AudioTagCodec {
             crc = (crc shl 8) xor CRC_TABLE[idx]
         }
         return crc
+    }
+
+    private fun mergeOggCoverComments(
+        comments: List<Pair<String, String>>,
+        extras: ExtraTagPayload,
+    ): List<Pair<String, String>> {
+        val cover = extras.coverArt?.takeIf { it.bytes.isNotEmpty() }
+        if (!extras.replaceCover && cover == null) return comments
+        val filtered = comments.filterTo(ArrayList(comments.size + 1)) { (k, _) ->
+            !k.equals("METADATA_BLOCK_PICTURE", ignoreCase = true)
+        }
+        if (cover != null) {
+            val encoded = Base64.getEncoder().encodeToString(FlacTagCodec.encodeFlacPicture(cover))
+            filtered.add("METADATA_BLOCK_PICTURE" to encoded)
+        }
+        return filtered
     }
 
     private fun startsWith(data: ByteArray, prefix: ByteArray): Boolean {

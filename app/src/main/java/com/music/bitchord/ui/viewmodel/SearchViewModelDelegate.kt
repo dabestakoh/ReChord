@@ -17,6 +17,7 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.SearchHistory
 import com.music.bitchord.data.sources.AddonSource
+import com.music.bitchord.data.sources.QobuzSource
 import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.sources.SourceResolver
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -75,14 +77,6 @@ internal class SearchViewModelDelegate(
     /** Increments once per first-page request so the UI can reset its list. */
     private val _searchScrollReset = MutableStateFlow(0)
     val searchScrollReset: StateFlow<Int> = _searchScrollReset.asStateFlow()
-
-    /**
-     * The list has been taken to its top. Without this the request stands, and
-     * the page asks it of itself again every time it is come back to.
-     */
-    fun onSearchScrollReset() {
-        _searchScrollReset.value = 0
-    }
 
     /** True while a committed search is in flight — gates suggestion/media callbacks. */
     private var searchSubmitted = false
@@ -158,6 +152,30 @@ internal class SearchViewModelDelegate(
         startSearchPipeline()
         startSuggestPipeline()
         startTypeaheadMediaPipeline()
+        startAiFilterInvalidationPipeline()
+    }
+
+    private fun startAiFilterInvalidationPipeline() = scope.launch {
+        combine(
+            AppSettings.filterAiMusic,
+            AppSettings.aiFilterAllowlist,
+        ) { enabled, allowlist -> enabled to allowlist }
+            .drop(1)
+            .collect {
+                searchCache.evictAll()
+                _typeaheadResults.value = emptyList()
+                if (_searchSource.value != SearchSource.YOUTUBE) return@collect
+                val activeQuery = _query.value.trim()
+                if (activeQuery.isEmpty()) return@collect
+                if (searchSubmitted) {
+                    val id = newestRequestId.incrementAndGet()
+                    searchSession = null
+                    _searchLoadingMore.value = false
+                    searchRequests.tryEmit(SearchRequest(activeQuery, _filter.value, id, refresh = true))
+                } else {
+                    suggestRequests.tryEmit(_query.value)
+                }
+            }
     }
 
     fun clearLibrarySongs() {
@@ -312,7 +330,7 @@ internal class SearchViewModelDelegate(
         addonResultsQuery = q
         addonSearchJob?.cancel()
         _searchScrollReset.value += 1
-        val addons = SourceRegistry.active().filterIsInstance<AddonSource>()
+        val addons = SourceRegistry.active().filter { it is AddonSource || it is QobuzSource }
         if (addons.isEmpty()) {
             _addonResults.value = UiState.Error(text(R.string.search_addons_none))
             return

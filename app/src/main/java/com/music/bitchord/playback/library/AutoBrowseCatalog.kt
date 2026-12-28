@@ -14,6 +14,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.aifilter.AiMusicFilter
 import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.NOTIFICATION_ART_PX
@@ -95,14 +96,24 @@ internal class AutoBrowseCatalog(
      * Excludes listening history songs to guarantee strictly unique data.
      */
     private var cachedQuickPicks: Pair<Long, List<Song>>? = null
+    private var cachedQuickPicksFilterKey: Pair<Boolean, Set<String>>? = null
 
     private val quickPicksMutex = Mutex()
 
     private val QUICK_PICKS_CACHE_TTL_MS = 60_000L
 
+    private fun aiFilterCacheKey(): Pair<Boolean, Set<String>> =
+        AiMusicFilter.enabled.value to AiMusicFilter.allowlistedKeys.value
+
     suspend fun cachedQuickPicksSongs(): List<Song> = quickPicksMutex.withLock {
+        val filterKey = aiFilterCacheKey()
         cachedQuickPicks?.let { (at, songs) ->
-            if (SystemClock.elapsedRealtime() - at < QUICK_PICKS_CACHE_TTL_MS && songs.isNotEmpty()) return songs
+            if (cachedQuickPicksFilterKey == filterKey &&
+                SystemClock.elapsedRealtime() - at < QUICK_PICKS_CACHE_TTL_MS &&
+                songs.isNotEmpty()
+            ) {
+                return songs
+            }
         }
         val recentsIds = cachedRecents?.second?.mapTo(HashSet()) { it.videoId } ?: emptySet()
         val songs = try {
@@ -114,6 +125,7 @@ internal class AutoBrowseCatalog(
         }
         if (songs.isNotEmpty()) {
             cachedQuickPicks = SystemClock.elapsedRealtime() to songs
+            cachedQuickPicksFilterKey = filterKey
             songs.forEach { songCache.put(it.videoId, it) }
         }
         songs
@@ -227,6 +239,7 @@ internal class AutoBrowseCatalog(
     }
 
     private var cachedHome: Pair<Long, com.music.bitchord.data.model.HomeFeed>? = null
+    private var cachedHomeFilterKey: Pair<Boolean, Set<String>>? = null
 
     private val homeMutex = Mutex()
 
@@ -235,8 +248,13 @@ internal class AutoBrowseCatalog(
     private val HOME_NETWORK_TIMEOUT_MS = 2_500L
 
     suspend fun cachedHomeFeed(): com.music.bitchord.data.model.HomeFeed? = homeMutex.withLock {
+        val filterKey = aiFilterCacheKey()
         cachedHome?.let { (at, feed) ->
-            if (SystemClock.elapsedRealtime() - at < HOME_CACHE_TTL_MS) return feed
+            if (cachedHomeFilterKey == filterKey &&
+                SystemClock.elapsedRealtime() - at < HOME_CACHE_TTL_MS
+            ) {
+                return feed
+            }
         }
         val feed = try {
             withTimeoutOrNull(HOME_NETWORK_TIMEOUT_MS) {
@@ -246,6 +264,7 @@ internal class AutoBrowseCatalog(
             null
         } ?: return null
         cachedHome = SystemClock.elapsedRealtime() to feed
+        cachedHomeFilterKey = filterKey
         feed
     }
 

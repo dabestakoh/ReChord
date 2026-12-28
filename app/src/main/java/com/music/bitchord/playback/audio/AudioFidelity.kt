@@ -17,9 +17,10 @@ import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
  * Diagnostic estimate of modifications between decoded audio and the DAC.
  *
  * Codec, source compression bitrate and original recording quality never
- * affect this score. Platform-managed outputs stay positive and honest at
- * Original Quality, while mint Bit-Perfect is reserved for Direct USB streams
- * passing all runtime hardware checks.
+ * affect this score. Standard Android-managed outputs stay positive and honest at
+ * Original Quality, while mint Bit-Perfect is awarded to dedicated mixer-bypassing
+ * transports (verified Direct USB, Android 14+ USB, AAudio Exclusive, and Direct PCM)
+ * matching source sample rate and lossless bit depth with DSP bypassed.
  */
 object AudioFidelity {
 
@@ -50,13 +51,19 @@ object AudioFidelity {
         val vocalCutActive: Boolean = false,
         val jamesDspActive: Boolean = false,
         val simAtmosActive: Boolean = false,
+        val speedPitchActive: Boolean = false,
         /** True when the source track is DSD (decimated to PCM unless raw DSD/DoP transport is active). */
         val dsd: Boolean = false,
         /** True when a DoP-capable USB DAC is in Auto DSD mode and fell back to PCM decimation. */
         val usbDsdDopHint: Boolean = false,
+        /** True when raw DSD is ruled out by USB software volume. */
+        val dsdBlockedBySoftwareVolume: Boolean = false,
+        /** True when Direct USB is chosen but could not open the DAC, so Android plays. */
+        val directUsbOpenFailed: Boolean = false,
         val sourceRateHz: Int? = null,
         val outputRateHz: Int? = null,
         val usbOpening: Boolean = false,
+        /** Telemetry-only volume mode and gain; volume below 100% never deducts fidelity points. */
         val selectedVolumeMode: UsbVolumeMode? = null,
         val appliedGain: Float = 1f,
         /** Runtime hardware/platform verification snapshot reported by the active transport. */
@@ -77,7 +84,7 @@ object AudioFidelity {
         /** True when effects are out of the path by request, not by being off. */
         val effectsBypassed: Boolean,
         val deductions: List<Deduction>,
-        /** True only when Direct USB passes all runtime checks with no processing or frame loss. */
+        /** True when a dedicated mixer-bypassing transport passes bit-exact format and zero-processing checks. */
         val bitPerfectVerified: Boolean,
         val verification: Verification,
         val verificationDetail: String,
@@ -92,7 +99,6 @@ object AudioFidelity {
     private const val RESAMPLE_POINTS = 8
     private const val LOST_FRAMES_POINTS = 8
     private const val DSD_CONVERSION_POINTS = 6
-    private const val SOFTWARE_VOLUME_POINTS = 4
 
     const val GRADE_BIT_PERFECT = "Bit-Perfect"
     const val GRADE_DIRECT = "Direct Output"
@@ -112,7 +118,10 @@ object AudioFidelity {
     const val LABEL_CONVERTED = "Converted"
     const val LABEL_STANDARD = "Standard Output"
 
+    const val DSD_SOFTWARE_VOLUME_LABEL = "DSD converted to PCM because USB software volume is on"
+
     private const val HANDLED_BY_ANDROID_DETAIL = "Handled by Android"
+    private const val DIRECT_USB_UNAVAILABLE_DETAIL = "Direct USB unavailable · Handled by Android"
 
     private const val LOUDNESS_POINTS = 4
     private const val EQUALIZER_POINTS = 8
@@ -144,19 +153,6 @@ object AudioFidelity {
         val verifiedPath = inputs.verifiedTransportActive &&
             inputs.verifiedTransportExact && !inputs.dacLimited
 
-        val softwareMuted = inputs.selectedVolumeMode == UsbVolumeMode.SOFTWARE && inputs.appliedGain <= 0f
-        // Applies whenever the active USB path (Direct USB or Android 14+ USB mixer) scales
-        // samples in software below unity gain, keeping score and bitExactVerdict consistent.
-        val softwareAttenuated = !softwareMuted && (
-            (inputs.selectedVolumeMode == UsbVolumeMode.SOFTWARE && inputs.appliedGain < 1f) ||
-                transportVerification?.blockerCode == UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN
-            )
-        if (softwareMuted) {
-            deductions += Deduction("USB software volume muted", 100)
-        } else if (softwareAttenuated) {
-            deductions += Deduction("USB software volume", SOFTWARE_VOLUME_POINTS)
-        }
-
         val lostFrames = transportVerification?.lostFrames ?: 0L
         if (inputs.verifiedTransportActive &&
             (transportVerification?.blockerCode == UsbdacTelemetry.BLOCKER_LOST_FRAMES || lostFrames > 0L)
@@ -165,22 +161,36 @@ object AudioFidelity {
         }
 
         if (inputs.verifiedTransportActive) {
+            val inputBits = inputs.sourceBits?.takeIf { it > 0 }
+            val sinkBits = inputs.outputBits?.takeIf { it > 0 }
+            val rateChanged = !rawDsdActive &&
+                inputs.sourceRateHz?.let { it > 0 } == true &&
+                inputs.outputRateHz?.let { it > 0 } == true &&
+                inputs.sourceRateHz != inputs.outputRateHz
+            val depthReduced = !rawDsdActive && inputBits != null && sinkBits != null && sinkBits < inputBits
             if (!verifiedPath) {
-                deductions += Deduction(
-                    if (inputs.dacLimited) "DAC required format conversion"
-                    else "Transport reports altered PCM samples",
-                    NARROW_ENCODING_POINTS,
-                )
-            }
-            if (!rawDsdActive) {
-                val inputBits = inputs.sourceBits?.takeIf { it > 0 }
-                val sinkBits = inputs.outputBits?.takeIf { it > 0 }
-                if (inputBits != null && sinkBits != null && sinkBits < inputBits && !inputs.dacLimited) {
-                    deductions += Deduction("DAC output precision is narrower than decoded PCM", NARROW_ENCODING_POINTS)
+                if (inputs.dacLimited) {
+                    // When a DAC only required sample-rate conversion (e.g. 44.1 -> 48 kHz
+                    // while preserving 24-bit depth), the resampling deduction below already
+                    // accounts for it; avoid double-penalizing as a bit-depth reduction.
+                    if (depthReduced || !rateChanged) {
+                        deductions += Deduction("DAC required format conversion", NARROW_ENCODING_POINTS)
+                    }
+                } else {
+                    deductions += Deduction("Transport reports altered PCM samples", NARROW_ENCODING_POINTS)
                 }
             }
+            if (!rawDsdActive && depthReduced && !inputs.dacLimited) {
+                deductions += Deduction("DAC output precision is narrower than decoded PCM", NARROW_ENCODING_POINTS)
+            }
         } else {
-            if (inputs.dspAvailable && inputs.outputExactKnown && !inputs.outputExact) {
+            val inputBits = inputs.sourceBits?.takeIf { it > 0 }
+            val sinkBits = inputs.outputBits?.takeIf { it > 0 }
+            val decoderOrSinkTruncated = !inputs.dsd &&
+                inputBits != null &&
+                sinkBits != null &&
+                sinkBits < inputBits
+            if (inputs.dspAvailable && inputs.outputExactKnown && (!inputs.outputExact || decoderOrSinkTruncated)) {
                 deductions += Deduction("Output cannot preserve decoded PCM precision", NARROW_ENCODING_POINTS)
             }
             if (inputs.routeKind == AudioRouting.Kind.BLUETOOTH) {
@@ -190,10 +200,11 @@ object AudioFidelity {
 
         // Only decimated DSD->PCM counts as conversion; Native DSD and DoP carry raw DSD intact.
         if (inputs.dsd && !rawDsdActive) {
-            val label = if (inputs.usbDsdDopHint) {
-                "DSD converted to PCM — switch to DoP in USB & DAC Audio if your DAC supports it"
-            } else {
-                "DSD converted to PCM"
+            val label = when {
+                inputs.dsdBlockedBySoftwareVolume -> DSD_SOFTWARE_VOLUME_LABEL
+                inputs.usbDsdDopHint ->
+                    "DSD converted to PCM — switch to DoP in USB & DAC Audio if your DAC supports it"
+                else -> "DSD converted to PCM"
             }
             deductions += Deduction(label, DSD_CONVERSION_POINTS)
         }
@@ -228,6 +239,9 @@ object AudioFidelity {
                 if (inputs.simAtmosActive) {
                     add("Simulated Dolby Atmos" to SPATIAL_POINTS)
                 }
+                if (inputs.speedPitchActive) {
+                    add("Speed & Pitch" to EQUALIZER_POINTS)
+                }
             }
         }
         running.forEach { (label, points) -> deductions += Deduction(label, points) }
@@ -242,20 +256,32 @@ object AudioFidelity {
                 inputs.outputBits?.let { it > 0 } == true
         }
 
-        val effectiveTier = transportVerification?.tier ?: if (inputs.verifiedTransportActive) {
+        val effectiveTier = transportVerification?.let(UsbdacTelemetry::effectiveVerificationTier)
+            ?: if (inputs.verifiedTransportActive) {
             when (inputs.transportDescription) {
                 "Android 14+ USB" -> VerificationTier.PLATFORM_REQUESTED
                 "AAudio exclusive" -> VerificationTier.EXCLUSIVE_REQUESTED
-                "Direct Hi-Res PCM" -> VerificationTier.DIRECT_REQUESTED
+                "Direct PCM" -> VerificationTier.DIRECT_REQUESTED
                 else -> VerificationTier.VERIFIED
             }
         } else {
             null
         }
 
+        val exactFormatMatched = knownFormat && (
+            rawDsdActive || (
+                inputs.sourceRateHz == inputs.outputRateHz &&
+                    (inputs.outputBits ?: 0) >= (inputs.sourceBits ?: 0)
+                )
+            )
+        val dedicatedBitExactTier = effectiveTier == VerificationTier.VERIFIED ||
+            effectiveTier == VerificationTier.PLATFORM_REQUESTED ||
+            effectiveTier == VerificationTier.EXCLUSIVE_REQUESTED ||
+            effectiveTier == VerificationTier.DIRECT_REQUESTED
+
         val verified = verifiedPath &&
-            effectiveTier == VerificationTier.VERIFIED &&
-            knownFormat &&
+            dedicatedBitExactTier &&
+            exactFormatMatched &&
             deductions.isEmpty() &&
             (!inputs.dspAvailable || inputs.dspBypassed || running.isEmpty())
 
@@ -288,11 +314,17 @@ object AudioFidelity {
 
         val detail = when (verification) {
             Verification.MODIFIED -> "Audio adjusted in playback path"
-            Verification.VERIFIED -> when (rawDsdMode) {
-                DsdTransportMode.NATIVE_DSD ->
+            Verification.VERIFIED -> when {
+                rawDsdMode == DsdTransportMode.NATIVE_DSD ->
                     "Native ${UsbdacTelemetry.dsdRateShortLabel(transportVerification?.dsdBitRate)} sent to DAC"
-                DsdTransportMode.DOP ->
+                rawDsdMode == DsdTransportMode.DOP ->
                     "DoP ${UsbdacTelemetry.dsdRateShortLabel(transportVerification?.dsdBitRate)} sent to DAC"
+                effectiveTier == VerificationTier.PLATFORM_REQUESTED ->
+                    "Android bit-perfect · Matched rate & depth"
+                effectiveTier == VerificationTier.EXCLUSIVE_REQUESTED ->
+                    "Exclusive mixer-free path · Matched rate & depth"
+                effectiveTier == VerificationTier.DIRECT_REQUESTED ->
+                    "Direct path to DAC · Matched rate & depth"
                 else -> "Exact audio sent to DAC"
             }
             Verification.UNVERIFIED -> when {
@@ -301,6 +333,12 @@ object AudioFidelity {
                     UsbdacTelemetry.BLOCKER_FEEDBACK_UNLOCKED -> "Direct USB · Syncing clock"
                     UsbdacTelemetry.BLOCKER_CLOCK_UNVERIFIED -> "Direct USB · Rate requested"
                     UsbdacTelemetry.BLOCKER_UNSYNCHRONIZED_ASYNC -> "Direct USB · Host-paced"
+                    UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN ->
+                        if (transportVerification.pacingMode == UsbdacTelemetry.PACING_HOST_PACED) {
+                            "Direct USB · Host-paced"
+                        } else {
+                            "Direct USB · Direct path"
+                        }
                     UsbdacTelemetry.BLOCKER_PAYLOAD_UNVERIFIED -> "Direct USB · Awaiting signal"
                     else -> "Direct USB · Direct path"
                 }
@@ -308,6 +346,7 @@ object AudioFidelity {
                 effectiveTier == VerificationTier.EXCLUSIVE_REQUESTED -> "Exclusive mixer-free path"
                 effectiveTier == VerificationTier.DIRECT_REQUESTED -> "Direct path to DAC"
                 inputs.verifiedTransportActive && !knownFormat -> "Matching DAC output…"
+                pcmPreserved && inputs.directUsbOpenFailed -> DIRECT_USB_UNAVAILABLE_DETAIL
                 pcmPreserved -> HANDLED_BY_ANDROID_DETAIL
                 else -> "Matching DAC output…"
             }
@@ -316,11 +355,8 @@ object AudioFidelity {
         val btOnlyModification = deductions.size == 1 && inputs.routeKind == AudioRouting.Kind.BLUETOOTH
         val usbMinorDeductionOnly = inputs.verifiedTransportActive &&
             !inputs.dacLimited &&
-            !softwareMuted &&
             deductions.isNotEmpty() &&
-            deductions.all {
-                it.label.startsWith("USB frames lost") || it.label == "USB software volume"
-            }
+            deductions.all { it.label.startsWith("USB frames lost") }
 
         val directUsbPill = when (rawDsdMode) {
             DsdTransportMode.NATIVE_DSD -> LABEL_NATIVE_DSD
@@ -335,11 +371,11 @@ object AudioFidelity {
             usbMinorDeductionOnly && (effectiveTier == VerificationTier.DIRECT_UNVERIFIED || effectiveTier == VerificationTier.VERIFIED) ->
                 directUsbPill
             deductions.isNotEmpty() -> "Modified"
-            verified -> directUsbPill
-            effectiveTier == VerificationTier.DIRECT_UNVERIFIED -> directUsbPill
             effectiveTier == VerificationTier.PLATFORM_REQUESTED -> LABEL_ANDROID_USB
             effectiveTier == VerificationTier.EXCLUSIVE_REQUESTED -> LABEL_AAUDIO_EXCLUSIVE
             effectiveTier == VerificationTier.DIRECT_REQUESTED -> LABEL_DIRECT_PCM
+            verified -> directUsbPill
+            effectiveTier == VerificationTier.DIRECT_UNVERIFIED -> directUsbPill
             inputs.routeKind == AudioRouting.Kind.USB ->
                 if (inputs.verifiedTransportActive) LABEL_DIRECT_USB else LABEL_USB_AUDIO
             inputs.directPlaybackActual -> LABEL_DIRECT_PCM

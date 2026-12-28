@@ -628,6 +628,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * optimistic, rolled back on refusal, and a no-op on a page whose header
      * never offered a subscribe button — a signed-out response among them.
      */
+    fun toggleLocalArtistFavorite(browseId: String) = localDelegate.toggleFavoriteArtist(browseId)
+
     fun toggleSubscription(browseId: String) {
         if (!requireSignIn()) return
         val current = releasePages.first(browseId)?.subscription ?: return
@@ -1110,13 +1112,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         privacy: PlaylistPrivacy,
         videoIds: List<String>,
         songs: List<Song> = emptyList(),
+        forceLocal: Boolean = false,
+        coverUrl: String? = null,
         /** [savedLocally] is true when the playlist went to this device, not YouTube Music. */
         onResult: ((browseId: String?, title: String, savedLocally: Boolean) -> Unit)? = null,
     ) {
         val name = title.trim().ifBlank { text(R.string.new_playlist) }
-        val cleanIds = videoIds.filter { it.isNotBlank() && !it.startsWith(SPOTIFY_PENDING_PREFIX) && !it.startsWith(SPOTIFY_MISSING_PREFIX) }.distinct()
+        val cleanIds = videoIds.filter {
+            it.isNotBlank() &&
+                !it.startsWith(SPOTIFY_PENDING_PREFIX) &&
+                !it.startsWith(SPOTIFY_MISSING_PREFIX) &&
+                com.music.bitchord.data.sources.SourceRegistry.parseTrackKey(it) == null
+        }.distinct()
+        val uniqueSongs = songs.distinctBy { it.videoId }
         viewModelScope.launch {
-            if (authStore.isSignedIn && cleanIds.isNotEmpty()) {
+            if (!forceLocal && authStore.isSignedIn && cleanIds.isNotEmpty()) {
                 val initialBatch = cleanIds.take(50)
                 YtMusicRepository.createPlaylist(
                     title = name,
@@ -1162,12 +1172,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         onResult?.invoke(browseId, name, false)
                     },
                     onFailure = {
-                        val local = com.music.bitchord.data.spotify.LocalPlaylistStore.savePlaylist(name, songs)
+                        val local = com.music.bitchord.data.spotify.LocalPlaylistStore.savePlaylist(name, uniqueSongs, coverUrl)
                         onResult?.invoke(local.browseId, local.title, true)
                     },
                 )
             } else {
-                val local = com.music.bitchord.data.spotify.LocalPlaylistStore.savePlaylist(name, songs)
+                val local = com.music.bitchord.data.spotify.LocalPlaylistStore.savePlaylist(name, uniqueSongs, coverUrl)
                 onResult?.invoke(local.browseId, local.title, true)
             }
         }
@@ -1546,6 +1556,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     ): List<Song> = playlistManagementDelegate.applyLikedOrderIfNeeded(browseId, listener, songs)
 
     fun hasCustomLikedOrder(): Boolean = playlistManagementDelegate.hasCustomLikedOrder()
+    fun hasCustomPlaylistOrder(browseId: String): Boolean = playlistManagementDelegate.hasCustomPlaylistOrder(browseId)
+    fun saveCustomPlaylistOrder(browseId: String, reordered: List<Song>, onResult: (Boolean) -> Unit = {}) =
+        playlistManagementDelegate.saveCustomPlaylistOrder(browseId, reordered, onResult)
+    fun resetCustomPlaylistOrder(browseId: String, onOrderRestored: (List<Song>) -> Unit = {}, onResult: (Boolean) -> Unit = {}) =
+        playlistManagementDelegate.resetCustomPlaylistOrder(browseId, onOrderRestored, onResult)
+    fun retrySpotifyTrackMatch(browseId: String, song: Song, onResult: (Result<Song?>) -> Unit = {}) =
+        playlistManagementDelegate.retrySpotifyTrackMatch(browseId, song, onResult)
 
     fun loadPlaylistEntries(playlist: UserPlaylist, onResult: (Result<List<Song>>) -> Unit) =
         playlistManagementDelegate.loadPlaylistEntries(playlist, onResult)
@@ -1641,7 +1658,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 UiState.Error(update.error)
                             update.complete && update.songs.isEmpty() && existing.isNullOrEmpty() ->
                                 UiState.Error(text(R.string.spotify_empty_tracks))
-                            update.songs.isNotEmpty() -> UiState.Success(update.songs)
+                            update.songs.isNotEmpty() -> UiState.Success(
+                                playlistManagementDelegate.applyLikedOrderIfNeeded(
+                                    update.browseId,
+                                    playlistCacheListener(),
+                                    update.songs,
+                                ),
+                            )
                             else -> page.songs
                         }
                         val nextArt = update.coverUrl?.takeIf(String::isNotBlank) ?: page.thumbnailUrl
@@ -1824,6 +1847,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Dismisses a Featured card ("Not interested") and cools down its seed/artist. */
     fun dismissTopPick(pick: TopPick) = feedDelegate.dismissTopPick(pick)
+
+    /** Permanently blocks/unblocks an artist from algorithmic recommendations. */
+    fun toggleBlockArtist(artistName: String): Boolean = feedDelegate.toggleBlockArtist(artistName)
 
     /**
      * A feed that can be pulled down to refresh. Tracked per feed rather than
@@ -2037,8 +2063,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun submitSearch() = searchDelegate.submitSearch()
 
-    fun onSearchScrollReset() = searchDelegate.onSearchScrollReset()
-
     fun setSearchSource(source: SearchSource) = searchDelegate.setSearchSource(source)
 
     fun loadLibrarySongs() = searchDelegate.loadLibrarySongs()
@@ -2132,6 +2156,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
+    private val artistDiscographyHydrator = ArtistDiscographyHydrator(viewModelScope, releasePages)
+    val artistAllSongsLoading: StateFlow<Set<String>> = artistDiscographyHydrator.loading
+
+    fun loadAllArtistSongs(browseId: String) = artistDiscographyHydrator.loadAll(browseId)
+
     fun openDetail(
         browseId: String,
         title: String,
@@ -2212,7 +2241,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (localPlaylist != null) {
                 name = localPlaylist.title
                 credit = getApplication<Application>().getString(R.string.local_playlist_subtitle, localPlaylist.songs.size)
-                artwork = localPlaylist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                artwork = localPlaylist.coverUrl?.takeIf { it.isNotBlank() }
+                    ?: localPlaylist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
             }
             // Named by the store rather than by whatever opened it, which
             // may be a "Playing from" label from before a rename.
@@ -2289,6 +2319,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     YtMusicRepository.browseSongs(browseId).fold(
                         onSuccess = { page ->
                             if (playlistListener != null) firstPlaylistPage = page
+                            sections = page.sections
                             // Free here — the page that returned these rows is
                             // the one thing that states who made the playlist,
                             // so its own menu never has to go and ask. Recorded
@@ -2487,7 +2518,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 playlistId,
             )
             if (cached != null && cached.entries.isNotEmpty()) {
-                val cachedSongs = cached.toSongs()
+                val cachedSongs = playlistManagementDelegate.applyLikedOrderIfNeeded(
+                    browseId,
+                    playlistCacheListener(),
+                    cached.toSongs(),
+                )
                 val bestCover = cached.coverUrl?.takeIf(String::isNotBlank) ?: thumbnailUrl
                 releasePages.edit { page ->
                     if (page.browseId == browseId && page.songs is UiState.Loading) {

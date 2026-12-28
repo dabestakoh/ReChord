@@ -9,6 +9,8 @@ import com.music.bitchord.playback.audio.bitperfect.route.RouteSkip
 import com.music.bitchord.playback.audio.bitperfect.route.RouteStep
 import com.music.bitchord.playback.audio.bitperfect.route.SkipReason
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
+import dev.usbdac.DacErrorCode
+import dev.usbdac.DacException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -39,6 +41,17 @@ class OutputDiagnosticsTest {
         assertTrue(line.contains("USB_DIRECT 96000Hz/24bit convert=no"))
         assertTrue(line.contains("code=unsupported, kind=IO, awaitsHandback=yes"))
         assertTrue(line.contains("attempts=c0:96000/24/alt2=USB clock rate could not be verified@clock-valid;"))
+    }
+
+    @Test
+    fun openFailureLineExtractsSanitizedDacExceptionDetailAcrossCauseChain() {
+        val dacError = DacException(DacErrorCode.TRANSFER, "SET_CUR rate=96000 failed: PIPE <err>")
+        val wrapped = RuntimeException("outer", dacError)
+        val error = BitPerfectTransportException("transfer", wrapped, FailureKind.IO, awaitsHandback = true)
+        val line = OutputDiagnostics.openFailureLine(BitPerfectDriver.USB_DIRECT, 96_000, 24, false, error)
+        assertTrue(line.contains("code=transfer, kind=IO, awaitsHandback=yes"))
+        assertTrue(line.contains("detail=SET_CUR rate=96000 failed: PIPE err"))
+        assertFalse(line.contains("<"))
     }
 
     @Test
@@ -152,6 +165,8 @@ class OutputDiagnosticsTest {
             hold: Boolean = false,
             channels: Int? = 2,
             skips: List<SkipReason> = emptyList(),
+            exact: Boolean = false,
+            dacLimited: Boolean = false,
         ) = BitPerfectOutput.resolveBlockReason(
             configuredMode = configured,
             dolbyAtmos = dolbyAtmos,
@@ -171,17 +186,94 @@ class OutputDiagnosticsTest {
             systemOutputHold = hold,
             lastChannels = channels,
             lastPlanSkips = skips,
+            statusExact = exact,
+            statusDacLimited = dacLimited,
         )
 
-        // Clears when OFF, active Direct USB, or intentional Android 14+ USB Direct PCM
+        // Clears when OFF, active Direct USB, intentional Android 14+ USB, or exact Bit-Perfect fallback
         assertNull(resolve(configured = BitPerfectMode.OFF))
         assertNull(resolve(active = true, driver = BitPerfectDriver.USB_DIRECT.label))
         assertNull(resolve(configured = BitPerfectMode.USB_ANDROID, active = true, driver = BitPerfectDriver.DIRECT_PCM.label))
+        assertNull(
+            resolve(
+                configured = BitPerfectMode.USB_DIRECT,
+                active = true,
+                driver = BitPerfectDriver.DIRECT_PCM.label,
+                skips = listOf(SkipReason.UNSUPPORTED),
+                exact = true,
+                dacLimited = false,
+            ),
+        )
+        assertNull(
+            resolve(
+                configured = BitPerfectMode.USB_DIRECT,
+                active = true,
+                driver = BitPerfectDriver.ANDROID_MIXER.label,
+                skips = listOf(SkipReason.UNSUPPORTED),
+                exact = true,
+                dacLimited = false,
+            ),
+        )
 
-        // Still surfaces block reason when USB_DIRECT fell back to Direct PCM due to fixed volume
+        // Still surfaces actionable user gates when USB_DIRECT fell back to non-exact / DAC-limited Direct PCM
         assertEquals(
             DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED,
-            resolve(active = true, driver = BitPerfectDriver.DIRECT_PCM.label, volumeApprovalNeeded = true),
+            resolve(
+                active = true,
+                driver = BitPerfectDriver.DIRECT_PCM.label,
+                volumeApprovalNeeded = true,
+                exact = false,
+                dacLimited = true,
+            ),
+        )
+        assertEquals(
+            DirectUsbBlockReason.PERMISSION_NEEDED,
+            resolve(
+                active = true,
+                driver = BitPerfectDriver.DIRECT_PCM.label,
+                permitted = false,
+                exact = false,
+                dacLimited = true,
+            ),
+        )
+        // Active non-exact / converted Direct PCM fallback suppresses non-actionable UNSUPPORTED_FORMAT / TEMPORARY_HOLD
+        assertNull(
+            resolve(
+                active = true,
+                driver = BitPerfectDriver.DIRECT_PCM.label,
+                skips = listOf(SkipReason.UNSUPPORTED),
+                exact = false,
+                dacLimited = false,
+            ),
+        )
+        assertNull(
+            resolve(
+                active = true,
+                driver = BitPerfectDriver.DIRECT_PCM.label,
+                skips = listOf(SkipReason.UNSUPPORTED),
+                hold = true,
+                exact = false,
+                dacLimited = true,
+            ),
+        )
+        // Phone speaker or Bluetooth with no USB DAC attached must never show NON_USB_OUTPUT
+        assertNull(
+            resolve(
+                effective = BitPerfectMode.OFF,
+                selected = AudioRouting.Kind.BLUETOOTH,
+                newest = AudioRouting.Kind.BLUETOOTH,
+                hasDirect = false,
+                hasAndroidUsb = false,
+            ),
+        )
+        assertNull(
+            resolve(
+                effective = BitPerfectMode.OFF,
+                selected = AudioRouting.Kind.PHONE,
+                newest = AudioRouting.Kind.PHONE,
+                hasDirect = false,
+                hasAndroidUsb = false,
+            ),
         )
 
         // All 11 gates
@@ -206,6 +298,160 @@ class OutputDiagnosticsTest {
         assertEquals(DirectUsbBlockReason.MULTICHANNEL, resolve(channels = 6))
         assertEquals(DirectUsbBlockReason.TEMPORARY_HOLD, resolve(hold = true))
         assertEquals(DirectUsbBlockReason.UNSUPPORTED_FORMAT, resolve(skips = listOf(SkipReason.UNSUPPORTED)))
+        // Wired/built-in jack with no USB DAC attached must never show a "Direct USB waiting" banner.
+        assertNull(
+            resolve(
+                effective = BitPerfectMode.DAP_EXCLUSIVE,
+                newest = AudioRouting.Kind.WIRED,
+                hasDirect = false,
+                hasAndroidUsb = false,
+                hasWired = true,
+                skips = listOf(SkipReason.UNSUPPORTED),
+            ),
+        )
+        // Active remote speaker (Cast / Wear OS Watch Speaker) suppresses Direct USB waiting banners.
+        assertNull(
+            BitPerfectOutput.resolveBlockReason(
+                configuredMode = BitPerfectMode.USB_DIRECT,
+                dolbyAtmos = false,
+                effectiveMode = BitPerfectMode.OFF,
+                statusActive = false,
+                activeDriver = null,
+                nativeAvailable = true,
+                isCarProjection = false,
+                selectedOutputKind = null,
+                newestOutputKind = AudioRouting.Kind.USB,
+                hasUsbDirectDevice = true,
+                hasAndroidUsbDevice = true,
+                hasWiredHiResDevice = false,
+                wiredHiResDriver = WiredHiResDriver.AUTO,
+                directPermitted = false,
+                volumeApprovalNeeded = false,
+                systemOutputHold = false,
+                lastChannels = 2,
+                lastPlanSkips = listOf(SkipReason.PERMISSION_NEEDED),
+                remoteSpeakerActive = true,
+            ),
+        )
+    }
+
+    @Test
+    fun androidUsbWithoutAnyBitPerfectMixerProfileDoesNotReportUnsupportedFormat() {
+        val emptyAndroidPlan = RoutePlan(
+            BitPerfectMode.USB_ANDROID,
+            listOf(
+                RouteStep.Skip(RouteSkip(BitPerfectDriver.ANDROID_MIXER, SkipReason.UNSUPPORTED)),
+                RouteStep.Skip(RouteSkip(BitPerfectDriver.DIRECT_PCM, SkipReason.UNSUPPORTED)),
+            ),
+        )
+        assertEquals(
+            emptyList<SkipReason>(),
+            BitPerfectOutput.filterPlanSkipsForBlockReason(
+                mode = BitPerfectMode.USB_ANDROID,
+                plan = emptyAndroidPlan,
+                androidMixerConverted = false,
+            ),
+        )
+        assertEquals(
+            listOf(SkipReason.UNSUPPORTED, SkipReason.UNSUPPORTED),
+            BitPerfectOutput.filterPlanSkipsForBlockReason(
+                mode = BitPerfectMode.USB_ANDROID,
+                plan = emptyAndroidPlan,
+                androidMixerConverted = true,
+            ),
+        )
+        val failedAndroidPlan = RoutePlan(
+            BitPerfectMode.USB_ANDROID,
+            listOf(RouteStep.Skip(RouteSkip(BitPerfectDriver.ANDROID_MIXER, SkipReason.FAILED))),
+        )
+        assertEquals(
+            listOf(SkipReason.FAILED),
+            BitPerfectOutput.filterPlanSkipsForBlockReason(
+                mode = BitPerfectMode.USB_ANDROID,
+                plan = failedAndroidPlan,
+                androidMixerConverted = false,
+            ),
+        )
+    }
+
+    @Test
+    fun visibleBlockReasonSuppressesPerTrackReasonsWhenIdleAndPreservesSetupGates() {
+        assertNull(
+            BitPerfectOutput.visibleBlockReason(
+                reason = DirectUsbBlockReason.UNSUPPORTED_FORMAT,
+                bitPerfectMode = BitPerfectMode.USB_DIRECT,
+                hasActiveTrack = false,
+            ),
+        )
+        assertNull(
+            BitPerfectOutput.visibleBlockReason(
+                reason = DirectUsbBlockReason.MULTICHANNEL,
+                bitPerfectMode = BitPerfectMode.USB_DIRECT,
+                hasActiveTrack = false,
+            ),
+        )
+        assertEquals(
+            DirectUsbBlockReason.UNSUPPORTED_FORMAT,
+            BitPerfectOutput.visibleBlockReason(
+                reason = DirectUsbBlockReason.UNSUPPORTED_FORMAT,
+                bitPerfectMode = BitPerfectMode.USB_DIRECT,
+                hasActiveTrack = true,
+            ),
+        )
+        assertEquals(
+            DirectUsbBlockReason.PERMISSION_NEEDED,
+            BitPerfectOutput.visibleBlockReason(
+                reason = DirectUsbBlockReason.PERMISSION_NEEDED,
+                bitPerfectMode = BitPerfectMode.USB_DIRECT,
+                hasActiveTrack = false,
+            ),
+        )
+        assertNull(
+            BitPerfectOutput.visibleBlockReason(
+                reason = DirectUsbBlockReason.PERMISSION_NEEDED,
+                bitPerfectMode = BitPerfectMode.OFF,
+                hasActiveTrack = true,
+            ),
+        )
+    }
+
+    @Test
+    fun shouldClearPlannedSkipsPreservesMatchingFreshPlanAndClearsOnModeOrUsbChange() {
+        assertFalse(
+            BitPerfectOutput.shouldClearPlannedSkips(
+                plannedMode = null,
+                plannedAndroidUsbId = null,
+                currentMode = BitPerfectMode.USB_DIRECT,
+                currentAndroidUsbId = null,
+            ),
+        )
+        // Fresh plan for USB_ANDROID id=7 must NOT be erased by a later refreshReady() with the same mode/id
+        assertFalse(
+            BitPerfectOutput.shouldClearPlannedSkips(
+                plannedMode = BitPerfectMode.USB_ANDROID,
+                plannedAndroidUsbId = 7,
+                currentMode = BitPerfectMode.USB_ANDROID,
+                currentAndroidUsbId = 7,
+            ),
+        )
+        // Switching mode clears stale skips
+        assertTrue(
+            BitPerfectOutput.shouldClearPlannedSkips(
+                plannedMode = BitPerfectMode.USB_DIRECT,
+                plannedAndroidUsbId = null,
+                currentMode = BitPerfectMode.USB_ANDROID,
+                currentAndroidUsbId = 7,
+            ),
+        )
+        // Different Android USB device id clears stale skips
+        assertTrue(
+            BitPerfectOutput.shouldClearPlannedSkips(
+                plannedMode = BitPerfectMode.USB_ANDROID,
+                plannedAndroidUsbId = 7,
+                currentMode = BitPerfectMode.USB_ANDROID,
+                currentAndroidUsbId = 9,
+            ),
+        )
     }
 
     @Test
@@ -277,9 +523,9 @@ class OutputDiagnosticsTest {
     @Test
     fun feedbackTraceRetainsLatestNonEmptyJsonAcrossDisconnectsAndAppearsInUsbSection() {
         com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
-        assertFalse(com.music.bitchord.data.AppDiagnostics.hasUsbFeedbackTrace.value)
+        assertEquals(null, com.music.bitchord.data.AppDiagnostics.currentUsbFeedbackTrace())
         com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("{\"rate\":96000}")
-        assertTrue(com.music.bitchord.data.AppDiagnostics.hasUsbFeedbackTrace.value)
+        assertEquals("{\"rate\":96000}", com.music.bitchord.data.AppDiagnostics.currentUsbFeedbackTrace())
         // Null/blank after disconnect must not wipe a previously captured trace.
         com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace(null)
         com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("   ")
@@ -289,6 +535,41 @@ class OutputDiagnosticsTest {
         assertTrue(section.contains("{\"rate\":96000}"))
         // Crash section (includePrevious = false) omits the verbose feedback JSON.
         assertFalse(com.music.bitchord.data.AppDiagnostics.usbSection(includePrevious = false).contains("USB feedback trace (JSON)"))
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+    }
+
+    @Test
+    fun failureFeedbackTraceSurvivesLaterHealthySessionTrace() {
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("{\"fault\":\"lost\"}", isFailure = true)
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("{\"rate\":48000}", isFailure = false)
+        val section = com.music.bitchord.data.AppDiagnostics.usbSection(includePrevious = true)
+        assertTrue(section.contains("USB feedback trace (last failure)"))
+        assertTrue(section.contains("{\"fault\":\"lost\"}"))
+        assertTrue(section.contains("USB feedback trace (JSON)"))
+        assertTrue(section.contains("{\"rate\":48000}"))
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+    }
+
+    @Test
+    fun openFailureDimensionsUseCandidateDepthForDirectPcmAndSourceForOtherDrivers() {
+        val source = com.music.bitchord.playback.audio.bitperfect.route.StreamFormat(176_400, 2, 24)
+        val direct32 = RouteCandidate(BitPerfectDriver.DIRECT_PCM, "usb:1", 176_400, 2, 32, convert = false)
+        val direct24 = RouteCandidate(BitPerfectDriver.DIRECT_PCM, "usb:1", 176_400, 2, 24, convert = false)
+        val usbDirect = RouteCandidate(BitPerfectDriver.USB_DIRECT, "usb:1", 176_400, 2, 32, convert = false)
+        assertEquals(176_400 to 32, BitPerfectOutput.openFailureDimensions(direct32, source))
+        assertEquals(176_400 to 24, BitPerfectOutput.openFailureDimensions(direct24, source))
+        assertEquals(176_400 to 24, BitPerfectOutput.openFailureDimensions(usbDirect, source))
+    }
+
+    @Test
+    fun aHealthyTraceIsKeptShorterThanTheOneOfAFailure() {
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+        val trace = "x".repeat(100 * 1024)
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace(trace)
+        assertEquals(48 * 1024, com.music.bitchord.data.AppDiagnostics.currentUsbFeedbackTrace()?.length)
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace(trace, isFailure = true)
+        assertTrue(com.music.bitchord.data.AppDiagnostics.usbSection().contains(trace))
         com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
     }
 }

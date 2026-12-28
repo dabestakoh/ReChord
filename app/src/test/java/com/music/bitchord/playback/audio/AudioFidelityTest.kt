@@ -116,7 +116,7 @@ class AudioFidelityTest {
         assertPositiveCompact(dop)
     }
 
-    @Test fun usbVolumeFidelityFollowsTheAppliedGain() {
+    @Test fun volumeBelowFullDoesNotDeductFidelityScore() {
         val exact = input(verified = true, bypass = true, verification = TransportVerification(VerificationTier.VERIFIED))
         for (mode in UsbVolumeMode.entries) {
             val assessment = AudioFidelity.assess(exact.copy(selectedVolumeMode = mode))
@@ -130,19 +130,50 @@ class AudioFidelityTest {
                 verification = TransportVerification(
                     tier = VerificationTier.DIRECT_UNVERIFIED,
                     blockerCode = UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN,
+                    pacingMode = "Explicit (locked)",
                 ),
             ),
         )
-        assertEquals(96, attenuated.score)
-        assertEquals("Reference", attenuated.grade)
+        assertEquals(100, attenuated.score)
+        assertEquals("Bit-Perfect", attenuated.grade)
         assertEquals("Direct USB", attenuated.outputLabel)
-        assertEquals("USB software volume", attenuated.deductions.single().label)
-        assertFalse(attenuated.bitPerfectVerified)
+        assertEquals("Exact audio sent to DAC", attenuated.verificationDetail)
+        assertTrue(attenuated.deductions.isEmpty())
+        assertTrue(attenuated.bitPerfectVerified)
         assertPositiveCompact(attenuated)
 
-        val muted = AudioFidelity.assess(software.copy(appliedGain = 0f))
-        assertEquals("USB software volume muted", muted.deductions.single().label)
-        assertEquals(0, muted.score)
+        val muted = AudioFidelity.assess(
+            software.copy(
+                appliedGain = 0f,
+                verification = TransportVerification(
+                    tier = VerificationTier.DIRECT_UNVERIFIED,
+                    blockerCode = UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN,
+                    pacingMode = "Explicit (locked)",
+                ),
+            ),
+        )
+        assertEquals(100, muted.score)
+        assertEquals("Bit-Perfect", muted.grade)
+        assertTrue(muted.deductions.isEmpty())
+        assertTrue(muted.bitPerfectVerified)
+        assertPositiveCompact(muted)
+
+        val hostPacedSoftware = AudioFidelity.assess(
+            software.copy(
+                appliedGain = 0.5f,
+                verification = TransportVerification(
+                    tier = VerificationTier.DIRECT_UNVERIFIED,
+                    blockerCode = UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN,
+                    pacingMode = UsbdacTelemetry.PACING_HOST_PACED,
+                ),
+            ),
+        )
+        assertEquals(100, hostPacedSoftware.score)
+        assertEquals("Direct Output", hostPacedSoftware.grade)
+        assertEquals("Direct USB · Host-paced", hostPacedSoftware.verificationDetail)
+        assertTrue(hostPacedSoftware.deductions.isEmpty())
+        assertFalse(hostPacedSoftware.bitPerfectVerified)
+        assertPositiveCompact(hostPacedSoftware)
 
         val androidMixerAttenuated = AudioFidelity.assess(
             input(
@@ -155,11 +186,11 @@ class AudioFidelityTest {
                 appliedGain = 0.6f,
             ),
         )
-        assertEquals(96, androidMixerAttenuated.score)
-        assertEquals("Reference", androidMixerAttenuated.grade)
+        assertEquals(100, androidMixerAttenuated.score)
+        assertEquals("Bit-Perfect", androidMixerAttenuated.grade)
         assertEquals("Android 14+ USB", androidMixerAttenuated.outputLabel)
-        assertEquals("USB software volume", androidMixerAttenuated.deductions.single().label)
-        assertFalse(androidMixerAttenuated.bitPerfectVerified)
+        assertTrue(androidMixerAttenuated.deductions.isEmpty())
+        assertTrue(androidMixerAttenuated.bitPerfectVerified)
         assertPositiveCompact(androidMixerAttenuated)
     }
 
@@ -247,7 +278,7 @@ class AudioFidelityTest {
         assertPositiveCompact(hostPaced)
     }
 
-    @Test fun platformPathsStayOriginalQualityWithPositiveRequestedCaptions() {
+    @Test fun matchedDedicatedPlatformPathsEarnGreenBitPerfect() {
         val mixer = AudioFidelity.assess(
             input(
                 verified = true,
@@ -256,10 +287,11 @@ class AudioFidelityTest {
             ).copy(transportDescription = "Android 14+ USB"),
         )
         assertEquals(100, mixer.score)
-        assertEquals("Original Quality", mixer.grade)
+        assertEquals("Bit-Perfect", mixer.grade)
         assertEquals("Android 14+ USB", mixer.outputLabel)
-        assertEquals("Android bit-perfect requested", mixer.verificationDetail)
-        assertFalse(mixer.bitPerfectVerified)
+        assertEquals("Android bit-perfect · Matched rate & depth", mixer.verificationDetail)
+        assertEquals(AudioFidelity.Verification.VERIFIED, mixer.verification)
+        assertTrue(mixer.bitPerfectVerified)
         assertPositiveCompact(mixer)
 
         val exclusive = AudioFidelity.assess(
@@ -271,10 +303,11 @@ class AudioFidelityTest {
             ).copy(transportDescription = "AAudio exclusive"),
         )
         assertEquals(100, exclusive.score)
-        assertEquals("Original Quality", exclusive.grade)
+        assertEquals("Bit-Perfect", exclusive.grade)
         assertEquals("AAudio Exclusive", exclusive.outputLabel)
-        assertEquals("Exclusive mixer-free path", exclusive.verificationDetail)
-        assertFalse(exclusive.bitPerfectVerified)
+        assertEquals("Exclusive mixer-free path · Matched rate & depth", exclusive.verificationDetail)
+        assertEquals(AudioFidelity.Verification.VERIFIED, exclusive.verification)
+        assertTrue(exclusive.bitPerfectVerified)
         assertPositiveCompact(exclusive)
 
         val directPcm = AudioFidelity.assess(
@@ -283,14 +316,90 @@ class AudioFidelityTest {
                 verified = true,
                 bypass = true,
                 verification = TransportVerification(VerificationTier.DIRECT_REQUESTED),
-            ).copy(transportDescription = "Direct Hi-Res PCM"),
+            ).copy(transportDescription = "Direct PCM"),
         )
         assertEquals(100, directPcm.score)
-        assertEquals("Original Quality", directPcm.grade)
+        assertEquals("Bit-Perfect", directPcm.grade)
         assertEquals("Direct PCM", directPcm.outputLabel)
-        assertEquals("Direct path to DAC", directPcm.verificationDetail)
-        assertFalse(directPcm.bitPerfectVerified)
+        assertEquals("Direct path to DAC · Matched rate & depth", directPcm.verificationDetail)
+        assertEquals(AudioFidelity.Verification.VERIFIED, directPcm.verification)
+        assertTrue(directPcm.bitPerfectVerified)
         assertPositiveCompact(directPcm)
+
+        // Lossless wider container (16-bit source in 24-bit Direct PCM) stays Bit-Perfect.
+        val widened = AudioFidelity.assess(
+            input(
+                route = AudioRouting.Kind.WIRED,
+                verified = true,
+                bypass = true,
+                bits = 16,
+                outputBits = 24,
+                verification = TransportVerification(VerificationTier.DIRECT_REQUESTED),
+            ).copy(transportDescription = "Direct PCM"),
+        )
+        assertEquals(100, widened.score)
+        assertTrue(widened.bitPerfectVerified)
+
+        // Mismatched sample rate or narrower depth drops out of Bit-Perfect into Modified.
+        val resampled = AudioFidelity.assess(
+            input(
+                route = AudioRouting.Kind.WIRED,
+                verified = true,
+                bypass = true,
+                rate = 44_100,
+                outputRate = 48_000,
+                verification = TransportVerification(VerificationTier.DIRECT_REQUESTED),
+            ).copy(transportDescription = "Direct PCM"),
+        )
+        assertFalse(resampled.bitPerfectVerified)
+        assertEquals(AudioFidelity.Verification.MODIFIED, resampled.verification)
+
+        val narrowed = AudioFidelity.assess(
+            input(
+                route = AudioRouting.Kind.WIRED,
+                verified = true,
+                bypass = true,
+                bits = 24,
+                outputBits = 16,
+                verification = TransportVerification(VerificationTier.DIRECT_REQUESTED),
+            ).copy(transportDescription = "Direct PCM"),
+        )
+        assertFalse(narrowed.bitPerfectVerified)
+        assertEquals(AudioFidelity.Verification.MODIFIED, narrowed.verification)
+
+        // Volume scaling (including mediaGuard or 0% mute) on Direct PCM does not penalize fidelity.
+        val mediaGuarded = AudioFidelity.assess(
+            input(
+                route = AudioRouting.Kind.USB,
+                verified = true,
+                bypass = true,
+                verification = TransportVerification(VerificationTier.DIRECT_REQUESTED),
+            ).copy(
+                transportDescription = "Direct PCM",
+                selectedVolumeMode = null,
+                appliedGain = 0.5f,
+            ),
+        )
+        assertTrue(mediaGuarded.bitPerfectVerified)
+        assertEquals(AudioFidelity.Verification.VERIFIED, mediaGuarded.verification)
+        assertEquals(100, mediaGuarded.score)
+        assertTrue(mediaGuarded.deductions.isEmpty())
+
+        val mediaGuardMuted = AudioFidelity.assess(
+            input(
+                route = AudioRouting.Kind.USB,
+                verified = true,
+                bypass = true,
+                verification = TransportVerification(VerificationTier.DIRECT_REQUESTED),
+            ).copy(
+                transportDescription = "Direct PCM",
+                selectedVolumeMode = null,
+                appliedGain = 0f,
+            ),
+        )
+        assertTrue(mediaGuardMuted.bitPerfectVerified)
+        assertEquals(100, mediaGuardMuted.score)
+        assertTrue(mediaGuardMuted.deductions.isEmpty())
     }
 
     @Test fun openingUsbDoesNotUseStaleNormalOutputFormat() {
@@ -300,6 +409,14 @@ class AudioFidelityTest {
         assertEquals(AudioFidelity.Verification.UNVERIFIED, a.verification)
         assertTrue(a.deductions.isEmpty())
         assertPositiveCompact(a)
+    }
+
+    @Test fun aDacDirectUsbCouldNotOpenIsSaidToPlayThroughAndroid() {
+        val a = AudioFidelity.assess(input(route = AudioRouting.Kind.USB).copy(directUsbOpenFailed = true))
+        assertEquals("Direct USB unavailable · Handled by Android", a.verificationDetail)
+        assertEquals(100, a.score)
+        assertEquals("USB Audio", a.outputLabel)
+        assertFalse(a.bitPerfectVerified)
     }
 
     @Test fun ordinaryMixerCanBe100ButUnverified() {
@@ -426,5 +543,39 @@ class AudioFidelityTest {
     @Test fun lossyCodecNeverAppearsInScoringInputs() {
         val a = AudioFidelity.assess(input(verified = true, bypass = true))
         assertEquals(100, a.score)
+    }
+
+    @Test fun normalOutputDetectsDecoderTruncationFrom24BitTo16Bit() {
+        val a = AudioFidelity.assess(
+            input(
+                route = AudioRouting.Kind.WIRED,
+                exact = true,
+                bits = 24,
+                outputBits = 16,
+            ),
+        )
+        assertEquals(88, a.score)
+        assertEquals(AudioFidelity.Verification.MODIFIED, a.verification)
+        assertTrue(a.deductions.any { it.label == "Output cannot preserve decoded PCM precision" })
+    }
+
+    @Test fun dacLimitedRateOnlyConversionDoesNotDoublePenalizeWhenDepthPreserved() {
+        val a = AudioFidelity.assess(
+            input(
+                route = AudioRouting.Kind.USB,
+                verified = true,
+                exact = false,
+                bypass = true,
+                dacLimited = true,
+                rate = 44_100,
+                outputRate = 48_000,
+                bits = 24,
+                outputBits = 24,
+            ),
+        )
+        assertEquals(92, a.score)
+        assertEquals("Converted", a.outputLabel)
+        assertEquals(1, a.deductions.size)
+        assertTrue(a.deductions.first().label.startsWith("Resampled"))
     }
 }

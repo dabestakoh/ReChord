@@ -752,7 +752,9 @@ private fun SettingsGroupScope.DefaultLayoutSearchRows(
     val defaultLabel = nowPlayingLayoutLabel(NowPlayingLayout.DEFAULT)
     val defaultOptions = buildList {
         add(R.string.full_screen_cover_art to listOf("artwork", "cover", "player", "default"))
+        add(R.string.native_aspect_cover_art to listOf("artwork", "cover", "aspect", "ratio", "native", "scale", "square", "player", "default"))
         add(R.string.player_theme to listOf("theme", "player", "default"))
+        add(R.string.seekbar_style to listOf("seek bar", "progress bar", "slider", "style", "default"))
         if (!localOnly) {
             add(R.string.animated_cover_art to listOf("canvas", "video", "spotify", "default"))
             add(R.string.integrate_spotify_canvas to listOf("spotify", "canvas", "default"))
@@ -885,6 +887,7 @@ internal fun SettingsPerformanceSection(
 ) {
     with(prefs) {
         SearchableSettingsGroup(search, header = stringResource(R.string.performance)) {
+            BackgroundPlaybackRow()
             val highPerformanceModeTitle = stringResource(R.string.high_performance_mode)
             row(highPerformanceModeTitle, "frame rate", "refresh rate", "hz", "battery", "smooth") {
                 SettingsRow(
@@ -1135,7 +1138,53 @@ internal fun SettingsLocalMusicSection(
                     onClick = { AppSettings.setLocalMusicRespectNomedia(!localMusicRespectNomedia) },
                 )
             }
+            val checkDuplicatesOnScan by AppSettings.localCheckDuplicatesOnScan.collectAsStateWithLifecycle()
+            val checkDuplicatesTitle = stringResource(R.string.local_check_duplicates_title)
+            row(checkDuplicatesTitle, "duplicate", "duplicates", "copy", "clean", "storage", "scan") {
+                SettingsRow(
+                    icon = SfIcons.ContentCopy,
+                    title = checkDuplicatesTitle,
+                    subtitle = stringResource(R.string.local_check_duplicates_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = checkDuplicatesOnScan,
+                            onCheckedChange = AppSettings::setLocalCheckDuplicatesOnScan,
+                        )
+                    },
+                    onClick = { AppSettings.setLocalCheckDuplicatesOnScan(!checkDuplicatesOnScan) },
+                )
+            }
             if (localMusicScanMode != com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED) {
+                val findDuplicatesTitle = stringResource(R.string.local_find_duplicates_now)
+                row(findDuplicatesTitle, "duplicate", "duplicates", "find", "clean", "storage") {
+                    SettingsRow(
+                        icon = SfIcons.ContentCopy,
+                        title = findDuplicatesTitle,
+                        subtitle = stringResource(R.string.local_find_duplicates_now_subtitle),
+                        onClick = {
+                            backupScope.launch {
+                                val snapshot = com.music.bitchord.data.LocalLibraryIndex.get(context)
+                                val groups = withContext(Dispatchers.Default) {
+                                    com.music.bitchord.data.LocalDuplicateDetector.findDuplicates(
+                                        songs = snapshot,
+                                        dismissedSignatures = emptySet(),
+                                    )
+                                }
+                                if (groups.isEmpty()) {
+                                    Toast.makeText(
+                                        context,
+                                        R.string.local_no_duplicates_found,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                } else {
+                                    LocalMusicDialogRequests.duplicateSelectionState.value =
+                                        DuplicateDialogSelectionState()
+                                    LocalMusicDialogRequests.duplicateGroupsTarget.value = groups
+                                }
+                            }
+                        },
+                    )
+                }
                 val fullRescanTitle = stringResource(R.string.local_full_rescan)
                 row(fullRescanTitle, "rescan", "refresh", "index", "local") {
                     SettingsRow(
@@ -1296,18 +1345,25 @@ internal fun SettingsDiagnosticsSection(
     search: SettingsSearch,
 ) {
     val context = LocalContext.current
+    val sendTitle = stringResource(R.string.send_diagnostic_report)
+    val sendSubtitle = stringResource(R.string.send_diagnostic_report_subtitle)
+    val shareTitle = stringResource(R.string.share_diagnostic_log)
+    val shareSubtitle = stringResource(R.string.share_diagnostic_log_subtitle)
     val exportTitle = stringResource(R.string.export_diagnostic_log)
+    val exportSubtitle = stringResource(R.string.export_diagnostic_log_subtitle)
     val reportError = stringResource(R.string.diagnostic_report_error)
-    val traceTitle = stringResource(R.string.usb_feedback_trace_title)
-    val traceEnabled by BitPerfectOutput.usbFeedbackTraceEnabled.collectAsStateWithLifecycle()
-    val hasTrace by AppDiagnostics.hasUsbFeedbackTrace.collectAsStateWithLifecycle()
+    val shareError = stringResource(R.string.diagnostic_share_error)
+    val canSubmit = remember { com.music.bitchord.data.DiagnosticLogSharer.canSubmitToDeveloper() }
+    var showSendDialog by rememberSaveable { mutableStateOf(false) }
+    var sharingLog by remember { mutableStateOf(false) }
     val diagnosticsScope = rememberCoroutineScope()
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) diagnosticsScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
+                    val report = com.music.bitchord.data.DiagnosticLogSharer.buildFullReport(context)
                     checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
-                        it.write(AppDiagnostics.report(context))
+                        it.write(report)
                     }
                 }
             }
@@ -1315,34 +1371,52 @@ internal fun SettingsDiagnosticsSection(
         }
     }
     SearchableSettingsGroup(search, header = stringResource(R.string.diagnostics)) {
-        row(traceTitle, "usb", "dac", "feedback", "trace", "clock", "logs", "diagnostics") {
+        if (canSubmit) {
+            row(sendTitle, "send", "report", "bug", "discord", "crash", "logs", "usb", "dac", "feedback", "diagnostics") {
+                SettingsRow(
+                    icon = SfIcons.CloudUpload,
+                    title = sendTitle,
+                    subtitle = sendSubtitle,
+                    onClick = { showSendDialog = true },
+                )
+            }
+        }
+        row(shareTitle, "share", "send", "bug", "crash", "logs", "usb", "dac", "feedback", "trace", "diagnostics") {
             SettingsRow(
-                icon = SfIcons.Usb,
-                title = traceTitle,
-                subtitle = if (hasTrace) {
-                    stringResource(R.string.usb_feedback_trace_ready)
-                } else {
-                    stringResource(R.string.usb_feedback_trace_subtitle)
+                icon = SfIcons.Share,
+                title = shareTitle,
+                subtitle = shareSubtitle,
+                enabled = !sharingLog,
+                onClick = {
+                    if (sharingLog) return@SettingsRow
+                    sharingLog = true
+                    diagnosticsScope.launch {
+                        val result = com.music.bitchord.data.DiagnosticLogSharer.shareDiagnosticLog(
+                            context = context,
+                            chooserTitle = shareTitle,
+                        )
+                        sharingLog = false
+                        if (result.isFailure) {
+                            Toast.makeText(context, shareError, Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 },
-                trailing = {
-                    IosSwitch(
-                        checked = traceEnabled,
-                        onCheckedChange = BitPerfectOutput::setUsbFeedbackTraceEnabled,
-                    )
-                },
-                onClick = { BitPerfectOutput.setUsbFeedbackTraceEnabled(!traceEnabled) },
             )
         }
-        row(exportTitle, "crash", "logs") {
+        row(exportTitle, "save", "export", "file", "crash", "logs", "usb", "dac", "feedback", "trace", "diagnostics") {
             SettingsRow(
                 icon = SfIcons.Download,
                 title = exportTitle,
+                subtitle = exportSubtitle,
                 onClick = {
-                    runCatching { export.launch("rechord-diagnostics.txt") }
+                    runCatching { export.launch(com.music.bitchord.data.DiagnosticLogSharer.diagnosticFileName()) }
                         .onFailure { Toast.makeText(context, reportError, Toast.LENGTH_SHORT).show() }
                 },
             )
         }
+    }
+    if (showSendDialog) {
+        SendDiagnosticReportDialog(onDismiss = { showSendDialog = false })
     }
 }
 

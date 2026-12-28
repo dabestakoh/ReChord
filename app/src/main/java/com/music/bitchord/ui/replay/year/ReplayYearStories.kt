@@ -9,6 +9,7 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -47,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -63,6 +65,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -120,6 +123,12 @@ fun ReplayYearStories(
     var index by remember { mutableIntStateOf(0) }
     var forward by remember { mutableStateOf(true) }
     var held by remember { mutableStateOf(false) }
+    // Controls fade out while the card is held, and back in on release.
+    val controlsAlpha = animateFloatAsState(
+        targetValue = if (held) 0f else 1f,
+        animationSpec = tween(180),
+        label = "replayYearControls",
+    )
     var ready by remember { mutableStateOf(false) }
     var muted by remember { mutableStateOf(readMuted(context)) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -292,6 +301,7 @@ fun ReplayYearStories(
                         writeMuted(context, muted)
                     },
                     onClose = onClose,
+                    controlsAlpha = controlsAlpha,
                 )
 
                 if (ready) {
@@ -300,6 +310,7 @@ fun ReplayYearStories(
                             .align(Alignment.BottomEnd)
                             .padding(end = 20.dp, bottom = 18.dp)
                             .size(44.dp)
+                            .graphicsLayer { alpha = controlsAlpha.value }
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.18f))
                             .clickable { onShare(slide) },
@@ -401,8 +412,13 @@ private fun YearChrome(
      * is laid out exactly as it was seen.
      */
     still: Boolean = false,
+    controlsAlpha: State<Float>? = null,
 ) {
-    val controls = if (still) Modifier.alpha(0f) else Modifier
+    val controls = when {
+        still -> Modifier.alpha(0f)
+        controlsAlpha != null -> Modifier.graphicsLayer { alpha = controlsAlpha.value }
+        else -> Modifier
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(top = 10.dp).then(controls),

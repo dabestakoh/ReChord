@@ -118,8 +118,6 @@ fun SearchScreen(
     loadingMore: Boolean,
     onLoadMore: () -> Unit,
     listState: LazyListState,
-    /** Above zero while the list is still to be taken to its top; [onScrollReset] says it was. */
-    scrollResetTrigger: Int,
     focusRequested: Boolean,
     onFocusHandled: () -> Unit,
     onSongClick: (List<Song>, Int) -> Unit,
@@ -188,7 +186,6 @@ fun SearchScreen(
      * search.
      */
     sourceSwitcher: (@Composable () -> Unit)? = null,
-    onScrollReset: () -> Unit = {},
     searchElsewhere: SearchElsewhere? = null,
 ) {
     val sourceResults = if (searchingAddons) addonResults else libraryResults
@@ -222,15 +219,6 @@ fun SearchScreen(
             focusRequester.requestFocus()
             keyboardController?.show()
             onFocusHandled()
-        }
-    }
-    // Search keeps one list state while its contents change. Reset it for each
-    // new request so choosing a recent search cannot inherit the history's
-    // previous scroll position (or a previous result page's position).
-    LaunchedEffect(scrollResetTrigger) {
-        if (scrollResetTrigger > 0) {
-            listState.scrollToItem(0)
-            onScrollReset()
         }
     }
     // A non-empty suggestion list means the field is mid-edit — see

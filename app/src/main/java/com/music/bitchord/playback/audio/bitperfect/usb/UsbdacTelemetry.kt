@@ -34,6 +34,7 @@ internal object UsbdacTelemetry {
     const val BLOCKER_FEEDBACK_UNLOCKED = "FEEDBACK_UNLOCKED"
     const val BLOCKER_PAYLOAD_UNVERIFIED = "PAYLOAD_UNVERIFIED"
     const val BLOCKER_UNKNOWN = "UNKNOWN"
+    const val PACING_HOST_PACED = "Host-paced"
 
     /** Initial digital-silence grace period where PAYLOAD_UNVERIFIED shows "Checking Output". */
     const val SILENT_INTRO_GRACE_MS = 1_500L
@@ -71,7 +72,9 @@ internal object UsbdacTelemetry {
     ): TransportVerification {
         val blocker = when (bitPerfectState) {
             is BitPerfectState.Verified -> null
-            is BitPerfectState.NotVerified -> bitPerfectState.blocker ?: stats?.bitPerfectBlocker
+            // usbdac notes the state's reason only when verified turns on or off. Below full software
+            // volume it never turns on, so that reason stays the one from the start of the stream.
+            is BitPerfectState.NotVerified -> stats?.bitPerfectBlocker ?: bitPerfectState.blocker
             else -> stats?.bitPerfectBlocker
         }
         val tier = if (bitPerfectState.isVerified) {
@@ -92,6 +95,31 @@ internal object UsbdacTelemetry {
             dsdMode = dsdMode,
             dsdBitRate = dsdBitRate,
         )
+    }
+
+    /**
+     * Effective verification tier for UI fidelity, pipeline, and badge reporting.
+     *
+     * `dev.usbdac` checks conditions #1..#8 in order and reports only the first
+     * failing blocker, with `SOFTWARE_GAIN` at #6 (after `NO_STREAM`,
+     * `LOST_FRAMES`, `FORMAT_CHANGED`, `FEEDBACK_UNLOCKED`, and
+     * `CLOCK_UNVERIFIED`). Volume below 100% (including 0% muted) is intentionally
+     * non-penalizing in ReChord's UI, so a PCM `DIRECT_UNVERIFIED` snapshot blocked
+     * solely by `SOFTWARE_GAIN` (with zero lost frames and non-host-paced timing,
+     * preserving check #7 `UNSYNCHRONIZED_ASYNC`) resolves to
+     * [VerificationTier.VERIFIED]. Accepted limitation: `usbdac` does not expose
+     * check #8 (`PAYLOAD_UNVERIFIED`) independently while `SOFTWARE_GAIN` is active.
+     */
+    fun effectiveVerificationTier(verification: TransportVerification): VerificationTier {
+        if (verification.tier == VerificationTier.DIRECT_UNVERIFIED &&
+            verification.blockerCode == BLOCKER_SOFTWARE_GAIN &&
+            verification.dsdMode == DsdTransportMode.NONE &&
+            verification.lostFrames == 0L &&
+            verification.pacingMode != PACING_HOST_PACED
+        ) {
+            return VerificationTier.VERIFIED
+        }
+        return verification.tier
     }
 
     fun blockerCode(blocker: BitPerfectBlocker): String = when (blocker) {
@@ -129,7 +157,7 @@ internal object UsbdacTelemetry {
         is Pacing.ImplicitFeedback -> if (feedbackLocked == true) "Implicit (locked)" else "Implicit (syncing)"
         Pacing.Adaptive -> "Adaptive"
         Pacing.Synchronous -> "Synchronous"
-        Pacing.Unsynchronized -> "Host-paced"
+        Pacing.Unsynchronized -> PACING_HOST_PACED
         Pacing.Unknown -> "USB paced"
     }
 

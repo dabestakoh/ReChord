@@ -271,47 +271,82 @@ fun <T : Any> HeldContextMenu(
         val plateW = (itemBounds.width.roundToInt() + pad * 2).coerceAtLeast(1)
         val plateH = (itemBounds.height.roundToInt() + pad * 2).coerceAtLeast(1)
         val card = measurables[1].measure(Constraints.fixed(plateW, plateH))
-        val liftScale = ((width - margin * 2f) / plateW).coerceAtMost(1f)
+
+        // A tall card (the Home Featured card) in landscape has the room to
+        // sit beside its menu instead of squeezing it under itself: the card
+        // takes the left column and the menu the right. Short rows keep the
+        // hanging placement below/above as before.
+        val safeLeft = insets.getLeft(this, layoutDirection) + margin
+        val safeRight = width - insets.getRight(this, layoutDirection) - margin
+        val sideBySide = width > height && itemBounds.height > CARD_SIDE_MIN_HEIGHT.roundToPx()
+        val sideGap = 28.dp.roundToPx()
+        val menuWidth = (safeRight - safeLeft).coerceAtMost(IosMenuWidth.roundToPx()).coerceAtLeast(0)
+        val leftZoneW = (safeRight - safeLeft - menuWidth - sideGap).coerceAtLeast(1)
+        val contentH = (bottom - top).coerceAtLeast(0)
+        val liftScale = if (sideBySide) {
+            minOf(leftZoneW / plateW.toFloat(), contentH / plateH.toFloat()).coerceAtMost(1f)
+        } else {
+            ((width - margin * 2f) / plateW).coerceAtMost(1f)
+        }
         val visualW = plateW * liftScale
         val visualH = plateH * liftScale
 
-        val menuWidth = (width - margin * 2).coerceAtMost(IosMenuWidth.roundToPx()).coerceAtLeast(0)
-        val menuMaxHeight = (bottom - top - visualH.roundToInt() - gap).coerceAtLeast(0)
+        val menuMaxHeight = if (sideBySide) contentH else (contentH - visualH.roundToInt() - gap).coerceAtLeast(0)
         val menu = measurables[2].measure(
             Constraints(minWidth = menuWidth, maxWidth = menuWidth, maxHeight = menuMaxHeight),
         )
 
-        // Where the lifted item rests. It stays where it was held whenever the
-        // menu fits beside it; the menu goes below by preference and above
-        // when the item is low on screen, and only when neither fits does the
-        // item climb to make room.
-        val visualLeft = (itemBounds.center.x - visualW / 2f)
-            .coerceIn(margin.toFloat(), (width - margin - visualW).coerceAtLeast(margin.toFloat()))
-        var visualTop = (itemBounds.center.y - visualH / 2f)
-            .coerceIn(top.toFloat(), (bottom - visualH).coerceAtLeast(top.toFloat()))
+        var visualLeft: Float
+        var visualTop: Float
+        val alignEnd: Boolean
         val menuBelow: Boolean
-        when {
-            visualTop + visualH + gap + menu.height <= bottom -> menuBelow = true
-            visualTop - gap - menu.height >= top -> menuBelow = false
-            else -> {
-                menuBelow = true
-                visualTop = (bottom - menu.height - gap - visualH).coerceAtLeast(top.toFloat())
+        val menuPivotY: Float
+        val menuX: Int
+        val menuY: Int
+        if (sideBySide) {
+            // Both columns are centred in the safe area, with the card on the
+            // left and the menu flush to the right edge.
+            val centerY = top + contentH / 2f
+            visualLeft = safeLeft + leftZoneW / 2f - visualW / 2f
+            visualTop = centerY - visualH / 2f
+            alignEnd = false
+            menuBelow = true
+            menuPivotY = 0.5f
+            menuX = (safeRight - menuWidth).coerceAtLeast(safeLeft)
+            menuY = (top + (contentH - menu.height) / 2f).roundToInt()
+                .coerceIn(top, (bottom - menu.height).coerceAtLeast(top))
+        } else {
+            // Where the lifted item rests. It stays where it was held whenever
+            // the menu fits beside it; the menu goes below by preference and
+            // above when the item is low on screen, and only when neither fits
+            // does the item climb to make room.
+            visualLeft = (itemBounds.center.x - visualW / 2f)
+                .coerceIn(margin.toFloat(), (width - margin - visualW).coerceAtLeast(margin.toFloat()))
+            visualTop = (itemBounds.center.y - visualH / 2f)
+                .coerceIn(top.toFloat(), (bottom - visualH).coerceAtLeast(top.toFloat()))
+            menuBelow = when {
+                visualTop + visualH + gap + menu.height <= bottom -> true
+                visualTop - gap - menu.height >= top -> false
+                else -> {
+                    visualTop = (bottom - menu.height - gap - visualH).coerceAtLeast(top.toFloat())
+                    true
+                }
             }
+            // The menu hangs off the item's nearer edge: its start for an item
+            // on the left of the screen, its end for one on the right — a
+            // grid's right-hand column keeps its menu under itself.
+            alignEnd = visualLeft + visualW / 2f > width / 2f
+            menuX = (if (alignEnd) visualLeft + visualW - menuWidth else visualLeft).roundToInt()
+                .coerceIn(margin, (width - margin - menuWidth).coerceAtLeast(margin))
+            menuY = if (menuBelow) {
+                (visualTop + visualH + gap).roundToInt()
+            } else {
+                (visualTop - gap - menu.height).roundToInt()
+            }
+            menuPivotY = if (menuBelow) 0f else 1f
         }
         val visualCenterX = visualLeft + visualW / 2f
         val visualCenterY = visualTop + visualH / 2f
-
-        // The menu hangs off the item's nearer edge: its start for an item on
-        // the left of the screen, its end for one on the right — a grid's
-        // right-hand column keeps its menu under itself.
-        val alignEnd = visualCenterX > width / 2f
-        val menuX = (if (alignEnd) visualLeft + visualW - menuWidth else visualLeft).roundToInt()
-            .coerceIn(margin, (width - margin - menuWidth).coerceAtLeast(margin))
-        val menuY = if (menuBelow) {
-            (visualTop + visualH + gap).roundToInt()
-        } else {
-            (visualTop - gap - menu.height).roundToInt()
-        }
 
         // The card is placed at its natural size and scaled about its centre,
         // so its centre is where the visual rectangle's is.
@@ -349,7 +384,7 @@ fun <T : Any> HeldContextMenu(
                     // with it.
                     transformOrigin = TransformOrigin(
                         pivotFractionX = if (alignEnd) 1f else 0f,
-                        pivotFractionY = if (menuBelow) 0f else 1f,
+                        pivotFractionY = menuPivotY,
                     )
                     val scale = lerp(0.55f, 1f, p)
                     scaleX = scale
@@ -363,6 +398,9 @@ fun <T : Any> HeldContextMenu(
 }
 
 private val CARD_RADIUS = 20.dp
+
+/** Held items at least this tall are cards that sit beside their menu in landscape. */
+private val CARD_SIDE_MIN_HEIGHT = 140.dp
 
 private suspend fun PointerInputScope.swallowAll() {
     awaitPointerEventScope {

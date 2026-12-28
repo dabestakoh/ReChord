@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,9 +66,15 @@ fun ExplicitSongTitle(
     badgeColor: Color = color,
     fadeOverflow: Boolean = false,
 ) {
+    val aiFilterEnabled by com.music.bitchord.data.aifilter.AiMusicFilter.enabled.collectAsState()
+    val flaggedAi by com.music.bitchord.data.aifilter.AiMusicFilter.flaggedVideoIds.collectAsState()
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         if (song.isExplicit == true) {
             ExplicitBadge(badgeColor)
+            Spacer(Modifier.width(6.dp))
+        }
+        if (aiFilterEnabled && song.videoId in flaggedAi) {
+            AiBadge(badgeColor)
             Spacer(Modifier.width(6.dp))
         }
         if (fadeOverflow) {
@@ -182,6 +189,37 @@ fun ExplicitBadge(color: Color, modifier: Modifier = Modifier) {
             topLeft = Offset(
                 (this.size.width - letter.size.width) / 2f,
                 (this.size.height + capPx) / 2f - letter.firstBaseline,
+            ),
+            blendMode = BlendMode.DstOut,
+        )
+    }
+}
+
+/** Compact "AI" cutout badge matching [ExplicitBadge]'s visual weight and height. */
+@Composable
+fun AiBadge(color: Color, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelSmall.copy(
+        fontSize = BADGE_LETTER_SIZE,
+        fontWeight = FontWeight.W800,
+        letterSpacing = 0.sp,
+    )
+    val label = remember(measurer, style) { measurer.measure("AI", style) }
+    val density = LocalDensity.current
+    val capPx = with(density) { style.fontSize.toPx() } * CAP_HEIGHT
+    val height = with(density) { (capPx / BADGE_CAP_SHARE).toDp() }
+    val width = with(density) { (label.size.width + 6.dp.toPx()).toDp() }.coerceAtLeast(height)
+    Canvas(
+        modifier
+            .size(width = width, height = height)
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
+    ) {
+        drawRoundRect(color = color, cornerRadius = CornerRadius(2.dp.toPx()))
+        drawText(
+            textLayoutResult = label,
+            topLeft = Offset(
+                (this.size.width - label.size.width) / 2f,
+                (this.size.height + capPx) / 2f - label.firstBaseline,
             ),
             blendMode = BlendMode.DstOut,
         )

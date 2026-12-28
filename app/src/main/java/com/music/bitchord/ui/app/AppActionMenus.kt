@@ -22,6 +22,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.session.MediaController
 import com.music.bitchord.R
+import com.music.bitchord.data.FavoriteLocalArtist
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.LocalLibraryCoordinator
 import com.music.bitchord.data.LocalLibraryIndex
@@ -36,12 +37,14 @@ import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.LikeStatus
+import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.TrackMutationTarget
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.hasYouTubeIdentity
 import com.music.bitchord.data.model.resolveMutationTarget
+import com.music.bitchord.data.model.StopAfterTrack
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.EqualizerMode
 import com.music.bitchord.data.settings.LocalScanFolder
@@ -57,8 +60,10 @@ import com.music.bitchord.playback.OriginalVersion
 import com.music.bitchord.playback.PlayerReads
 import com.music.bitchord.playback.QueueShuffle
 import com.music.bitchord.playback.SessionTasteFeedback
+import com.music.bitchord.playback.SleepTimer
 import com.music.bitchord.playback.VersionDisplayAction
 import com.music.bitchord.playback.hasYouTubeOriginal
+import com.music.bitchord.playback.moveQueueEntryToUser
 import com.music.bitchord.playback.pruneArtistAutoplay
 import com.music.bitchord.playback.removeQueueItemWithUndo
 import com.music.bitchord.playback.revertToOriginal
@@ -71,6 +76,7 @@ import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.components.BrowseActionsMenu
 import com.music.bitchord.ui.components.BrowseTarget
 import com.music.bitchord.ui.components.BulkPlaylistPicker
+import com.music.bitchord.ui.components.DacVolumeKeys
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.PlaylistPickerSheet
@@ -89,6 +95,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal fun canMoveQueueEntryToPlayNext(
+    fromQueue: Boolean,
+    controlsLocked: Boolean,
+    menuQueueIndex: Int,
+    currentQueueIndex: Int,
+    songTier: QueueTier,
+): Boolean =
+    fromQueue &&
+        !controlsLocked &&
+        menuQueueIndex >= 0 &&
+        menuQueueIndex != currentQueueIndex &&
+        !(menuQueueIndex == currentQueueIndex + 1 && songTier == QueueTier.USER_QUEUE)
+
 @Composable
 internal fun PageBackdropCaptureEffect(
     shell: AppShellState,
@@ -101,7 +120,9 @@ internal fun PageBackdropCaptureEffect(
                 (shell.browseActions != null && shell.browseMenuOrigin == null && !shell.browseRenameInSheet)
         LaunchedEffect(pageMenuUp, reduceDynamicBlur) {
             if (pageMenuUp && !reduceDynamicBlur && isGlassSupported()) {
-                shell.pageBackdrop.capture()
+                if (!shell.pageBackdrop.hasStill && !shell.pageBackdrop.hasPendingCapture) {
+                    shell.pageBackdrop.capture()
+                }
             } else {
                 delay(SNAPSHOT_RELEASE_DELAY_MS)
                 shell.pageBackdrop.release()
@@ -136,6 +157,8 @@ internal fun AppSongMenuBody(
     val partyState by ListenTogether.state.collectAsStateWithLifecycle()
     val pinnedToOriginal by OriginalVersion.pinned.collectAsStateWithLifecycle()
     val qualityUpgradesInFlight by NerdStats.racingLossless.collectAsStateWithLifecycle()
+    val stopAfterCurrent by SleepTimer.afterTrack.collectAsStateWithLifecycle()
+    val stopAfterTarget by SleepTimer.stopAfterTrack.collectAsStateWithLifecycle()
 
     val needsLinks = (!fromPlayer || fromQueue) && heldSong.localUri == null &&
         heldSong.hasYouTubeIdentity() && !localOnly &&
@@ -171,7 +194,7 @@ internal fun AppSongMenuBody(
                 action = action,
                 song = song,
                 versionMenuSong = versionMenuSong,
-                inParty = partyState.inParty,
+                inParty = partyState.inParty && !localOnly,
                 context = context,
                 scope = scope,
                 shell = shell,
@@ -181,7 +204,9 @@ internal fun AppSongMenuBody(
         }
     }
 
-    LaunchedEffect(song.videoId) { viewModel.loadSongMenu(song.videoId) }
+    LaunchedEffect(song.videoId) {
+        if (song.hasYouTubeIdentity() && !localOnly) viewModel.loadSongMenu(song.videoId)
+    }
     val inOpenPlaylist = song.setVideoId != null ||
         (detail?.songs as? UiState.Success)?.data?.any { it.videoId == song.videoId } == true
     val editable = viewModel.editablePlaylist(detail?.browseId)
@@ -202,9 +227,56 @@ internal fun AppSongMenuBody(
         controller = controller,
     )
 
+    val canPlayNextInQueue = canMoveQueueEntryToPlayNext(
+        fromQueue = fromQueue,
+        controlsLocked = controlsLocked,
+        menuQueueIndex = shell.menuQueueIndex,
+        currentQueueIndex = player.queueIndex,
+        songTier = song.queueTier,
+    )
+    val canSetStopAfter = fromQueue && !controlsLocked &&
+        shell.menuQueueIndex >= 0 && shell.menuQueueIndex >= player.queueIndex
+    val isStopAfterTarget = canSetStopAfter && (
+        stopAfterTarget?.matches(song.videoId, song.queueEntryId) == true ||
+            (shell.menuQueueIndex == player.queueIndex && stopAfterCurrent)
+        )
+
+    val equalizerStatus = if (fromPlayer && !fromQueue) rememberEqualizerMenuStatus() else null
+    val speedPitchStatus = if (fromPlayer && !fromQueue) rememberSpeedPitchMenuStatus() else null
     SongActionsMenu(
         song = song,
         fromQueue = fromQueue,
+        onPlayNextInQueue = if (canPlayNextInQueue) {
+            {
+                val index = shell.menuQueueIndex
+                modals.songActions = null
+                controller?.let { c ->
+                    scope.launch {
+                        if (c.moveQueueEntryToUser(index, song, playNext = true)) {
+                            shell.showQueueNotice(context.getString(R.string.song_will_play_next))
+                        }
+                    }
+                }
+            }
+        } else null,
+        fromNowPlaying = fromPlayer && !fromQueue,
+        isStopAfterTarget = isStopAfterTarget,
+        onToggleStopAfterTrack = if (canSetStopAfter) {
+            {
+                if (isStopAfterTarget) {
+                    SleepTimer.cancel()
+                } else {
+                    SleepTimer.startAfterTrack(
+                        StopAfterTrack(
+                            mediaId = song.videoId,
+                            queueEntryId = song.queueEntryId,
+                            title = song.title,
+                        ),
+                    )
+                }
+                modals.songActions = null
+            }
+        } else null,
         onSelectSongs = if (fromQueue && !controlsLocked) {
             {
                 val index = shell.menuQueueIndex
@@ -276,6 +348,9 @@ internal fun AppSongMenuBody(
         onChangeArtwork = if (song.localUri != null) {
             { modals.songActions = null; LocalMusicDialogRequests.openSongArtwork(song) }
         } else null,
+        onSaveLyrics = if (song.localUri != null) {
+            { modals.songActions = null; LocalMusicDialogRequests.saveLyricsTarget.value = song }
+        } else null,
         onOpenFolder = if (song.isLocalDeviceFile() && song.localPath != null) {
             {
                 modals.songActions = null
@@ -330,7 +405,22 @@ internal fun AppSongMenuBody(
                 onOpenEqualizer()
             }
         } else null,
-        equalizerValue = if (fromPlayer && !fromQueue) rememberEqualizerMenuStatus() else null,
+        equalizerValue = equalizerStatus?.first,
+        equalizerDescription = equalizerStatus?.second,
+        onSpeedPitch = if (fromPlayer && !fromQueue) {
+            {
+                modals.songActions = null
+                modals.showSpeedPitch = true
+            }
+        } else null,
+        speedPitchValue = speedPitchStatus,
+        onOpenSettings = if (fromPlayer && !fromQueue) {
+            {
+                modals.songActions = null
+                actions.dismissPlayer()
+                viewModel.navigator.push(com.music.bitchord.ui.navigation.AppRoute.Settings)
+            }
+        } else null,
         isAudioVersion = menuIsAudioVersion,
         audioVersionMissing = song.videoId in shell.missingVersions,
         onShare = if (song.videoId.isNotBlank()) {
@@ -368,11 +458,17 @@ internal fun AppSongMenuBody(
 }
 
 @Composable
-private fun rememberEqualizerMenuStatus(): String {
+private fun rememberEqualizerMenuStatus(): Pair<String, String?> {
     val enabled by AppSettings.equalizerEnabled.collectAsStateWithLifecycle()
-    if (!enabled) return stringResource(R.string.off)
+    if (!enabled) return stringResource(R.string.off) to null
     val mode by AppSettings.equalizerMode.collectAsStateWithLifecycle()
-    if (mode == EqualizerMode.DYNAMIC) return mode.localizedLabel()
+    if (mode == EqualizerMode.DYNAMIC) return mode.localizedLabel() to null
+    if (mode == EqualizerMode.PARAMETRIC) {
+        val profiles by AppSettings.equalizerPeqProfiles.collectAsStateWithLifecycle()
+        val activeId by AppSettings.equalizerActivePeqId.collectAsStateWithLifecycle()
+        val active = profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull()
+        return mode.localizedLabel() to active?.name
+    }
     val bands by AppSettings.equalizerBands.collectAsStateWithLifecycle()
     val preampDb by AppSettings.equalizerPreampDb.collectAsStateWithLifecycle()
     val customPresets by AppSettings.equalizerCustomPresets.collectAsStateWithLifecycle()
@@ -380,7 +476,19 @@ private fun rememberEqualizerMenuStatus(): String {
     val matchingCustomPreset = remember(customPresets, bands, preampDb) {
         customPresets.firstOrNull { it.matches(bands, preampDb) }
     }
-    return matchingCustomPreset?.name ?: preset.localizedLabel()
+    return if (matchingCustomPreset != null) {
+        mode.localizedLabel() to matchingCustomPreset.name
+    } else {
+        preset.localizedLabel() to null
+    }
+}
+
+@Composable
+private fun rememberSpeedPitchMenuStatus(): String {
+    val speed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
+    val pitch by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
+    val concertTuning by AppSettings.concertTuning.collectAsStateWithLifecycle()
+    return com.music.bitchord.playback.PlaybackTuning.formatSummary(speed, pitch, concertTuning)
 }
 
 private fun handleSongVersionToggle(
@@ -722,26 +830,38 @@ internal fun AppPlaylistPickersHost(
         SpotifyImportAlert(
             hazeState = shell.hazeState,
             signedIn = signedIn,
-            onImported = { title, privacy, songs ->
+            initialLink = shell.pendingImportLink,
+            onImported = { title, privacy, songs, saveLocally, coverUrl ->
+                val uniqueSongs = songs.distinctBy { it.videoId }
                 viewModel.createPlaylistWithVideoIds(
-                    title,
-                    privacy,
-                    songs.map { it.videoId },
-                    songs,
+                    title = title,
+                    privacy = privacy,
+                    videoIds = uniqueSongs.map { it.videoId },
+                    songs = uniqueSongs,
+                    forceLocal = saveLocally,
+                    coverUrl = coverUrl,
                 ) { browseId, pTitle, savedLocally ->
                     shell.showQueueNotice(
                         context.getString(
-                            if (savedLocally && signedIn) R.string.spotify_import_local_fallback
+                            if (savedLocally && signedIn && !saveLocally) R.string.spotify_import_local_fallback
                             else R.string.spotify_import_done,
                             pTitle,
                         ),
                     )
                     browseId?.let { id ->
-                        viewModel.openDetail(id, pTitle, "${songs.size} songs", songs.firstOrNull()?.thumbnailUrl)
+                        viewModel.openDetail(
+                            id,
+                            pTitle,
+                            "${uniqueSongs.size} songs",
+                            coverUrl ?: uniqueSongs.firstOrNull()?.thumbnailUrl,
+                        )
                     }
                 }
             },
-            onDismiss = { shell.showSpotifyImportDialog = false },
+            onDismiss = {
+                shell.showSpotifyImportDialog = false
+                shell.pendingImportLink = null
+            },
         )
     }
 }
@@ -764,6 +884,7 @@ internal fun AppBrowseActionsHost(
                 onDismissRequest = { shell.browseActions = null },
                 containerColor = MaterialTheme.colorScheme.background,
             ) {
+                DacVolumeKeys()
                 AppBrowseMenuBody(
                     target = target,
                     shell = shell,
@@ -859,6 +980,9 @@ private fun AppBrowseMenuBody(
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
     val ownedPlaylists by viewModel.playlistOwned.collectAsStateWithLifecycle()
     val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
+    val favoriteLocalArtists by AppSettings.favoriteLocalArtists.collectAsStateWithLifecycle()
+    val favoriteLocalArtistId = target.browseId?.takeIf { LocalGroups.isArtist(it) }
+    val blockedArtists by SessionTasteFeedback.blockedArtistsFlow.collectAsStateWithLifecycle()
 
     LaunchedEffect(target.browseId) {
         viewModel.resolvePlaylistOwnership(target.browseId)
@@ -888,7 +1012,10 @@ private fun AppBrowseMenuBody(
     val remote = normalizedBrowseId?.startsWith("local:") == false &&
         normalizedBrowseId?.startsWith(Downloads.PLAYLIST_PREFIX) == false
     val downloadable = remote || target.browseId?.startsWith("local:playlist:sp_local_") == true
-    val hasPlayableSongs = target.fromCard || target.songs.isNotEmpty()
+    val isOnlineArtistOverflow = remote && target.type == BrowseType.ARTIST && !target.fromCard
+    val hasPlayableSongs = !isOnlineArtistOverflow && (target.fromCard || target.songs.isNotEmpty())
+    val canBlockArtist = remote && target.type == BrowseType.ARTIST && target.title.isNotBlank()
+    val isArtistBlocked = canBlockArtist && SessionTasteFeedback.normalizeArtist(target.title) in blockedArtists
     val pinnableId = target.browseId?.takeIf {
         target.type == BrowseType.PLAYLIST &&
             !it.startsWith(OfflinePlaylists.PREFIX) && !it.startsWith(LocalGroups.PREFIX)
@@ -980,13 +1107,19 @@ private fun AppBrowseMenuBody(
             )
         }.takeIf { downloadable && hasPlayableSongs },
         onShare = target.browseId
-            ?.takeIf { remote && (target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST) }
+            ?.takeIf {
+                remote && (
+                    target.type == BrowseType.ALBUM ||
+                        target.type == BrowseType.PLAYLIST ||
+                        target.type == BrowseType.ARTIST
+                    )
+            }
             ?.let { id ->
                 {
-                    val url = if (target.type == BrowseType.PLAYLIST) {
-                        "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
-                    } else {
-                        "https://music.youtube.com/browse/$id"
+                    val url = when (target.type) {
+                        BrowseType.PLAYLIST -> "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
+                        BrowseType.ARTIST -> "https://music.youtube.com/channel/$id"
+                        else -> "https://music.youtube.com/browse/$id"
                     }
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -1010,6 +1143,39 @@ private fun AppBrowseMenuBody(
                 shell.browseActions = null
             }
         },
+        isFavoriteLocalArtist = favoriteLocalArtistId != null &&
+            favoriteLocalArtists.any { it.browseId == favoriteLocalArtistId },
+        onToggleFavoriteLocalArtist = favoriteLocalArtistId?.let { id ->
+            {
+                AppSettings.toggleFavoriteLocalArtist(
+                    FavoriteLocalArtist(
+                        browseId = id,
+                        title = target.title,
+                        thumbnailUrl = target.thumbnailUrl,
+                    ),
+                )
+                shell.browseActions = null
+            }
+        },
+        isArtistBlocked = isArtistBlocked,
+        onToggleBlockArtist = if (canBlockArtist) {
+            {
+                val nowBlocked = viewModel.toggleBlockArtist(target.title)
+                if (nowBlocked) {
+                    val key = SessionTasteFeedback.normalizeArtist(target.title)
+                    if (key.isNotBlank()) controller?.pruneArtistAutoplay(key)
+                }
+                Toast.makeText(
+                    context,
+                    context.getString(
+                        if (nowBlocked) R.string.artist_blocked_toast else R.string.artist_unblocked_toast,
+                        target.title,
+                    ),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                shell.browseActions = null
+            }
+        } else null,
         onRename = playlist?.let { p ->
             { name: String -> shell.browseActions = null; viewModel.renamePlaylist(p, name) }
         } ?: offlineEditable?.let { p ->
@@ -1049,6 +1215,19 @@ private fun AppBrowseMenuBody(
                     subtitle = target.subtitle.orEmpty(),
                     songs = songs,
                     currentCoverUrl = target.thumbnailUrl,
+                )
+            }
+        },
+        onEditAlbumTags = target.browseId?.takeIf { LocalGroups.isAlbum(it) }?.let { albumBrowseId ->
+            {
+                val songs = target.songs.ifEmpty {
+                    LocalGroups.songsOf(albumBrowseId, LocalLibraryIndex.songs.value)
+                }
+                shell.browseActions = null
+                LocalMusicDialogRequests.openAlbumTagEditor(
+                    title = target.title,
+                    subtitle = target.subtitle.orEmpty(),
+                    songs = songs,
                 )
             }
         },
@@ -1141,7 +1320,7 @@ private fun AppBrowseMenuBody(
     )
 }
 
-private fun buildBrowseReorderAction(
+internal fun buildBrowseReorderAction(
     playlist: UserPlaylist?,
     target: BrowseTarget,
     importEditable: LocalPlaylist?,
@@ -1177,11 +1356,12 @@ private fun buildBrowseReorderAction(
 } ?: localReorderTarget(target, importEditable)?.let { (localPlaylist, songs) ->
     {
         shell.browseActions = null
-        if (detail?.browseId != localPlaylist.playlistId) {
+        val targetBrowseId = localPlaylist.customOrderBrowseId()
+        if (detail?.browseId != targetBrowseId) {
             viewModel.openDetail(
-                browseId = localPlaylist.playlistId,
+                browseId = targetBrowseId,
                 title = localPlaylist.title,
-                subtitle = "",
+                subtitle = localPlaylist.subtitle,
                 thumbnailUrl = target.thumbnailUrl,
                 type = BrowseType.PLAYLIST,
             )

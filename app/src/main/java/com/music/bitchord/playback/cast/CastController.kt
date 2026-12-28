@@ -10,6 +10,8 @@ import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
+import com.music.bitchord.data.settings.AppMode
+import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +30,12 @@ import java.util.concurrent.Executors
  */
 object CastController {
     private const val TAG = "BitChordCast"
+
+    /** Local only mode has no Cast surface, so an active session must end. */
+    internal fun shouldDisconnectForLocalOnly(mode: AppMode, casting: Boolean): Boolean =
+        casting && mode == AppMode.LOCAL_ONLY
+
+    private fun isLocalOnly(): Boolean = AppSettings.appMode.value == AppMode.LOCAL_ONLY
 
     data class Device(
         val id: String,
@@ -146,9 +154,13 @@ object CastController {
     /** Binds the service's playback half; it is handed any session already live. */
     fun attach(target: CastPlayback) {
         playback = target
-        castContext?.sessionManager?.currentCastSession
-            ?.takeIf { it.isConnected }
-            ?.let { target.onSessionBegan(it, resumed = true) }
+        val session = castContext?.sessionManager?.currentCastSession
+            ?.takeIf { it.isConnected } ?: return
+        if (isLocalOnly()) {
+            disconnect(resumeHere = true)
+        } else {
+            target.onSessionBegan(session, resumed = true)
+        }
     }
 
     fun detach(target: CastPlayback) {
@@ -162,6 +174,7 @@ object CastController {
      * somebody is looking at the list.
      */
     fun discover(active: Boolean): () -> Unit {
+        if (isLocalOnly()) return {}
         val router = router ?: return {}
         val selector = selector ?: return {}
         val callback = object : MediaRouter.Callback() {
@@ -188,6 +201,7 @@ object CastController {
     }
 
     fun connect(deviceId: String) {
+        if (isLocalOnly()) return
         val router = router ?: return
         val route = router.routes.firstOrNull { it.id == deviceId } ?: return
         update { it.copy(connecting = true) }
@@ -200,8 +214,17 @@ object CastController {
      * [CastPlayback.onSessionEnded].
      */
     fun disconnect(resumeHere: Boolean) {
+        val manager = castContext?.sessionManager ?: run {
+            playback?.resumeHereOnEnd = false
+            return
+        }
+        val session = manager.currentCastSession
+        if (session == null || !session.isConnected) {
+            playback?.resumeHereOnEnd = false
+            return
+        }
         playback?.resumeHereOnEnd = resumeHere
-        castContext?.sessionManager?.endCurrentSession(true)
+        manager.endCurrentSession(true)
     }
 
     fun setVolume(level: Float) {
@@ -215,6 +238,10 @@ object CastController {
     }
 
     private fun began(session: CastSession, resumed: Boolean) {
+        if (isLocalOnly()) {
+            disconnect(resumeHere = true)
+            return
+        }
         watch(session)
         update {
             it.copy(

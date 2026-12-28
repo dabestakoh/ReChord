@@ -11,6 +11,7 @@ import com.music.bitchord.data.model.TopPickKind
 import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.data.model.WatchTarget
 import com.music.bitchord.playback.QueueBuilder
+import com.music.bitchord.playback.SessionTasteFeedback
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -80,6 +81,7 @@ object TopPicks {
         val completedIds: Set<String> = emptySet(),
         val dismissedSeedKeys: Set<String> = emptySet(),
         val cooledArtists: Set<String> = emptySet(),
+        val blockedArtists: Set<String> = emptySet(),
         val timeOfDayVideoIds: Set<String> = emptySet(),
         val timeOfDayArtists: Set<String> = emptySet(),
         val artistAffinities: Map<String, Double> = emptyMap(),
@@ -260,7 +262,9 @@ object TopPicks {
                 song.videoId !in recentIds &&
                 song.videoId !in excludeIds &&
                 song.videoId !in local.dislikedIds &&
-                normalizedArtistName(primaryArtist(song)) !in local.cooledArtists
+                normalizedArtistName(primaryArtist(song)) !in local.cooledArtists &&
+                (local.blockedArtists.isEmpty() ||
+                    com.music.bitchord.playback.SessionTasteFeedback.allArtistKeys(song).none { it in local.blockedArtists })
         }
             .distinctBy { it.videoId }
             .sortedByDescending { it.videoId in local.completedIds }
@@ -419,7 +423,9 @@ object TopPicks {
                 youtubeVideoId.matches(song.videoId) &&
                 song.videoId !in local.dislikedIds &&
                 song.title.lowercase(Locale.ROOT) !in local.dismissedSeedKeys &&
-                normalizedArtistName(primaryArtist(song)) !in local.cooledArtists
+                normalizedArtistName(primaryArtist(song)) !in local.cooledArtists &&
+                (local.blockedArtists.isEmpty() ||
+                    com.music.bitchord.playback.SessionTasteFeedback.allArtistKeys(song).none { it in local.blockedArtists })
         }
             .distinctBy { it.videoId }
             .withIndex()
@@ -472,7 +478,9 @@ object TopPicks {
                         !QueueBuilder.isSameRecording(seed, song) &&
                             !song.isVideo &&
                             song.videoId !in local.dislikedIds &&
-                            normalizedArtistName(primaryArtist(song)) !in local.cooledArtists
+                            normalizedArtistName(primaryArtist(song)) !in local.cooledArtists &&
+                            (local.blockedArtists.isEmpty() ||
+                                com.music.bitchord.playback.SessionTasteFeedback.allArtistKeys(song).none { it in local.blockedArtists })
                     }
                         .distinctBy { it.videoId }
                         .take(24)
@@ -558,10 +566,14 @@ object TopPicks {
         target: WatchTarget,
         local: LocalTaste,
     ): Result<List<Song>> = coroutineScope {
+        val isBlocked: (Song) -> Boolean = { song ->
+            local.blockedArtists.isNotEmpty() &&
+                SessionTasteFeedback.allArtistKeys(song).any { it in local.blockedArtists }
+        }
         val mixAsync = async { YtMusicRepository.watchQueue(target) }
         val history = YtMusicRepository.recentHistory().getOrNull().orEmpty()
         val seeds = (local.liked.take(1) + history.take(SEED_POOL).shuffled() + local.songs + local.liked.take(10))
-            .filter { !it.isVideo && youtubeVideoId.matches(it.videoId) }
+            .filter { !it.isVideo && youtubeVideoId.matches(it.videoId) && !isBlocked(it) }
             .distinctBy { it.videoId }
             .distinctBy { primaryArtist(it).ifBlank { it.videoId } }
             .take(SEED_RADIOS)
@@ -588,6 +600,7 @@ object TopPicks {
             .distinctBy { it.videoId }
             .filter { song ->
                 song.videoId !in heard &&
+                    !isBlocked(song) &&
                     (seedArtist.isNullOrEmpty() || primaryArtist(song) != seedArtist)
             }
         val artistCounts = mutableMapOf<String, Int>()
@@ -598,10 +611,11 @@ object TopPicks {
             count < STATION_TRACKS_PER_ARTIST
         }
         val station = if (discovery) diverse else (diverse + candidates).distinctBy { it.videoId }
+        val unblockedMix = mix.filterNot(isBlocked)
 
         when {
             station.isNotEmpty() -> Result.success(station.take(STATION_SIZE).shuffled())
-            mix.isNotEmpty() -> Result.success(mix.distinctBy { it.videoId }.shuffled())
+            unblockedMix.isNotEmpty() -> Result.success(unblockedMix.distinctBy { it.videoId }.shuffled())
             else -> Result.failure(IllegalStateException("${pick.kind} came back empty"))
         }
     }

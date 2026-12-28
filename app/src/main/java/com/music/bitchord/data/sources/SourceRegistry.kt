@@ -5,12 +5,14 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Log
 import com.music.bitchord.auth.EncryptedPrefs
+import com.music.bitchord.auth.QobuzAuth
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.permits
 import com.music.bitchord.data.sources.addon.AddonClient
 import com.music.bitchord.data.sources.addon.AddonException
 import com.music.bitchord.data.sources.addon.AddonQualityOption
+import com.music.bitchord.data.sources.addon.AddonUrlCodec
 import com.music.bitchord.data.sources.addon.DetectedFormat
 import com.music.bitchord.data.sources.addon.SourceFormats
 import com.music.bitchord.data.settings.AudioQuality
@@ -36,8 +38,8 @@ data class SourceConfig(
     /** What the user called it. Blank falls back to the server's host, or the kind's own label. */
     val label: String = "",
     val baseUrl: String = "",
-    /** JioSaavn is opt-in because catalogue matches can select the wrong recording. */
-    val enabled: Boolean = kind != SourceKind.JIOSAAVN,
+    /** JioSaavn is opt-in; Qobuz starts off until the user signs into their Qobuz account. */
+    val enabled: Boolean = kind != SourceKind.JIOSAAVN && kind != SourceKind.QOBUZ,
     /**
      * The addon's `allowDownloads`, as its manifest last said. Stored rather
      * than asked each time so the answer is there without a request — see
@@ -56,7 +58,7 @@ data class SourceConfig(
      * same reason as [checkValidLossless]: the editor has to be able to list
      * them for a gated addon without contacting it.
      */
-    val qualityOptions: List<AddonQualityOption> = emptyList(),
+    val qualityOptions: List<AddonQualityOption> = if (kind == SourceKind.QOBUZ) QobuzSource.QUALITY_OPTIONS else emptyList(),
     /** Which of [qualityOptions] the user chose, or null for the first one listed. */
     val pickedQuality: String? = null,
 ) {
@@ -86,7 +88,10 @@ data class SourceConfig(
 
     /** Whether this has enough filled in to be worth contacting at all. */
     val isComplete: Boolean
-        get() = !kind.needsServer || baseUrl.isNotBlank()
+        get() = when {
+            kind == SourceKind.QOBUZ -> QobuzAuth.isSignedIn
+            else -> !kind.needsServer || baseUrl.isNotBlank()
+        }
 }
 
 /**
@@ -168,6 +173,8 @@ object SourceRegistry {
                 when {
                     config.kind == SourceKind.YOUTUBE && !config.enabled -> config.copy(enabled = true)
                     config.kind == SourceKind.JIOSAAVN && forceJioSaavnOff -> config.copy(enabled = false)
+                    config.kind == SourceKind.QOBUZ && config.qualityOptions.isEmpty() ->
+                        config.copy(qualityOptions = QobuzSource.QUALITY_OPTIONS)
                     else -> config
                 }
             }
@@ -332,6 +339,35 @@ object SourceRegistry {
         instances.values
             .filterIsInstance<AddonSource>()
             .forEach(AddonSource::clearCompletedTrackCalls)
+        instances.values
+            .filterIsInstance<QobuzSource>()
+            .forEach(QobuzSource::clearCompletedCalls)
+    }
+
+    fun trimMemory() {
+        instances.values
+            .filterIsInstance<QobuzSource>()
+            .forEach(QobuzSource::trimMemory)
+    }
+
+    /**
+     * Updates the Qobuz source config and forces a fresh [QobuzSource] rebuild
+     * whenever the user signs in or out so stale cached misses/tokens from an
+     * earlier session are dropped immediately.
+     */
+    fun onQobuzAuthChanged(signedIn: Boolean) {
+        val current = configs.value
+        val updated = current.map { item ->
+            if (item.kind == SourceKind.QOBUZ) {
+                item.copy(
+                    enabled = signedIn,
+                    qualityOptions = item.qualityOptions.ifEmpty { QobuzSource.QUALITY_OPTIONS },
+                )
+            } else {
+                item
+            }
+        }
+        publish(updated, forceRebuildKinds = setOf(SourceKind.QOBUZ))
     }
 
     // ── Editing ─────────────────────────────────────────────────────────
@@ -406,14 +442,19 @@ object SourceRegistry {
         publish(reordered + configs.value.filterNot { it.kind.isUserAdded })
     }
 
-    private fun publish(next: List<SourceConfig>, persist: Boolean = true) {
+    private fun publish(
+        next: List<SourceConfig>,
+        persist: Boolean = true,
+        forceRebuildKinds: Set<SourceKind> = emptySet(),
+    ) {
         configs.value = next
         // Rebuilt against the previous map so that an untouched source keeps
         // the instance it already had, rather than being replaced by an
         // identical-but-cold one every time an unrelated row is toggled.
         val previous = instances
         instances = next.associate { config ->
-            val existing = previous[config.id]?.takeIf { it.configuredBy(config) }
+            val existing = previous[config.id]
+                ?.takeIf { config.kind !in forceRebuildKinds && it.configuredBy(config) }
             config.id to (existing ?: build(config))
         }
         // Whatever the rebuild above left behind, told so. An addon that was
@@ -423,9 +464,12 @@ object SourceRegistry {
         // anything still references the source. Serving one of those afterwards
         // would be answering a question about the old address with the new one
         // selected.
-        previous.values.filterNot { it in instances.values }
-            .filterIsInstance<AddonSource>()
-            .forEach { it.release() }
+        previous.values.filterNot { it in instances.values }.forEach { retired ->
+            when (retired) {
+                is AddonSource -> retired.release()
+                is QobuzSource -> retired.release()
+            }
+        }
         if (persist && ::prefs.isInitialized) {
             prefs.edit()
                 .putString(KEY_SOURCES, json.encodeToString(ListSerializer(SourceConfig.serializer()), next))
@@ -510,7 +554,7 @@ object SourceRegistry {
      * so a malformed entry still compares equal to itself.
      */
     private fun canonicalUrl(raw: String): String {
-        val trimmed = raw.trim().trimEnd('/')
+        val trimmed = AddonUrlCodec.resolve(raw).trim().trimEnd('/')
         val parsed = trimmed.toHttpUrlOrNull() ?: return trimmed
         val path = parsed.encodedPath.trimEnd('/')
         val query = parsed.encodedQuery?.let { "?$it" }.orEmpty()
@@ -531,6 +575,7 @@ object SourceRegistry {
     suspend fun probeCandidate(config: SourceConfig): SourceHealth = build(config).health()
 
     private fun build(config: SourceConfig): MusicSource = when (config.kind) {
+        SourceKind.QOBUZ -> QobuzSource(config)
         SourceKind.ADDON -> AddonSource(config)
         // Same protocol, same implementation — the kinds differ only in rank.
         SourceKind.CUSTOM_MODULE -> ModuleSource(config)
@@ -580,7 +625,7 @@ object SourceRegistry {
             .build()
             .toString()
 
-    private val BUILT_IN_KINDS = listOf(SourceKind.JIOSAAVN, SourceKind.YOUTUBE)
+    private val BUILT_IN_KINDS = listOf(SourceKind.QOBUZ, SourceKind.JIOSAAVN, SourceKind.YOUTUBE)
 
     private const val KEY_SOURCES = "sources"
     /** One-shot migration: force JioSaavn off once when hidden behind Settings search. */

@@ -79,6 +79,12 @@ android {
                 ?: providers.environmentVariable("STATS_API_URL").orNull
             ).orEmpty().trim()
         buildConfigField("String", "STATS_API_URL", "\"${statsApiUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        // Optional diagnostic report submission relay base URL. Empty hides in-app Send while keeping Share/Export.
+        val diagnosticsApiUrl = (
+            localProps.getProperty("DIAGNOSTICS_API_URL")?.takeIf { it.isNotBlank() }
+                ?: providers.environmentVariable("DIAGNOSTICS_API_URL").orNull
+            ).orEmpty().trim()
+        buildConfigField("String", "DIAGNOSTICS_API_URL", "\"${diagnosticsApiUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         // Which release assets are this app's: the phone and TV APKs ship in
         // the same GitHub release, told apart by file name. See
         // AppUpdateChecker.apkAssetUrl.

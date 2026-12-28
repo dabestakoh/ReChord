@@ -372,4 +372,171 @@ class FastAudioTagReaderTest {
             temp.delete()
         }
     }
+
+    private fun buildId3Mp3File(
+        majorVersion: Int,
+        tagFlags: Int = 0,
+        frames: List<Triple<String, Int, ByteArray>>,
+    ): java.io.File {
+        val body = ByteArrayOutputStream()
+        for ((frameId, frameFlags2, payload) in frames) {
+            body.write(frameId.toByteArray(Charsets.ISO_8859_1))
+            val sz = payload.size
+            if (majorVersion == 4) {
+                body.write(byteArrayOf(
+                    ((sz ushr 21) and 0x7F).toByte(),
+                    ((sz ushr 14) and 0x7F).toByte(),
+                    ((sz ushr 7) and 0x7F).toByte(),
+                    (sz and 0x7F).toByte(),
+                ))
+            } else {
+                body.write(byteArrayOf(
+                    ((sz ushr 24) and 0xFF).toByte(),
+                    ((sz ushr 16) and 0xFF).toByte(),
+                    ((sz ushr 8) and 0xFF).toByte(),
+                    (sz and 0xFF).toByte(),
+                ))
+            }
+            body.write(byteArrayOf(0x00, (frameFlags2 and 0xFF).toByte()))
+            body.write(payload)
+        }
+        val bodyBytes = body.toByteArray()
+        val tagSize = bodyBytes.size
+        val header = byteArrayOf(
+            'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(),
+            majorVersion.toByte(), 0x00, (tagFlags and 0xFF).toByte(),
+            ((tagSize ushr 21) and 0x7F).toByte(),
+            ((tagSize ushr 14) and 0x7F).toByte(),
+            ((tagSize ushr 7) and 0x7F).toByte(),
+            (tagSize and 0x7F).toByte(),
+        )
+        val temp = java.io.File.createTempFile("rechord-id3-", ".mp3")
+        temp.writeBytes(header + bodyBytes + ByteArray(64))
+        return temp
+    }
+
+    @Test
+    fun decodesBomLessUtf16LeId3TagsWithoutCjkMojibake() {
+        // Reproduces RC-W2FL97: UTF-16LE without BOM ("Nina" -> "一椀渀愀" when decoded as UTF-16BE).
+        val titlePayload = byteArrayOf(0x01) + "Someday".toByteArray(Charsets.UTF_16LE) + byteArrayOf(0x00) // odd trailing byte
+        val artistPayload = byteArrayOf(0x01) + "Nina".toByteArray(Charsets.UTF_16LE)
+        val albumPayload = byteArrayOf(0x02) + "Beyoncé".toByteArray(Charsets.UTF_16LE) // declared UTF-16BE + accented Latin-1
+        val trackPayload = byteArrayOf(0x01) + "1".toByteArray(Charsets.UTF_16LE) // single-digit track number
+        val temp = buildId3Mp3File(
+            majorVersion = 3,
+            frames = listOf(
+                Triple("TIT2", 0, titlePayload),
+                Triple("TPE1", 0, artistPayload),
+                Triple("TALB", 0, albumPayload),
+                Triple("TRCK", 0, trackPayload),
+            ),
+        )
+        try {
+            val tags = FastAudioTagReader.readFile(temp)!!
+            assertEquals("Someday", tags.title)
+            assertEquals("Nina", tags.artist)
+            assertEquals("Beyoncé", tags.album)
+            assertEquals(1, tags.trackNumber)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    @Test
+    fun decodesUnsynchronisedUtf16LeBomAndId3v24FrameFlags() {
+        // ID3v2.4 with per-frame unsynchronisation (0x02) + Data Length Indicator (0x01):
+        // UTF-16LE BOM FF FE becomes FF 00 FE when unsynchronised.
+        val unsyncedTitle = byteArrayOf(
+            0x00, 0x00, 0x00, 0x10, // 4-byte Data Length Indicator
+            0x01,                   // encoding = UTF-16 with BOM
+            0xFF.toByte(), 0x00, 0xFE.toByte(), // unsynchronised FF FE BOM
+        ) + "Faint".toByteArray(Charsets.UTF_16LE)
+        // Compressed frame (0x08) must be skipped rather than decoded as garbage.
+        val compressedAlbum = byteArrayOf(0x78, 0x9C.toByte(), 0x01, 0x02, 0x03, 0x04)
+        val temp = buildId3Mp3File(
+            majorVersion = 4,
+            frames = listOf(
+                Triple("TIT2", 0x03, unsyncedTitle),
+                Triple("TALB", 0x08, compressedAlbum),
+            ),
+        )
+        try {
+            val tags = FastAudioTagReader.readFile(temp)!!
+            assertEquals("Faint", tags.title)
+            assertEquals(null, tags.album)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    @Test
+    fun decodesId3v23TagLevelUnsynchronisationAcrossMultipleFrames() {
+        // ID3v2.3 tag-level unsynchronisation (flags = 0x80): frame sizes are pre-unsync,
+        // so the whole tag body must be de-unsynchronised before reading frame headers.
+        val v23Raw = ByteArrayOutputStream().apply {
+            fun writeV23Frame(id: String, payload: ByteArray) {
+                write(id.toByteArray(Charsets.ISO_8859_1))
+                val sz = payload.size
+                write(byteArrayOf(((sz ushr 24) and 0xFF).toByte(), ((sz ushr 16) and 0xFF).toByte(), ((sz ushr 8) and 0xFF).toByte(), (sz and 0xFF).toByte()))
+                write(byteArrayOf(0x00, 0x00))
+                write(payload)
+            }
+            writeV23Frame("TIT2", byteArrayOf(0x01, 0xFF.toByte(), 0xFE.toByte()) + "Nina".toByteArray(Charsets.UTF_16LE))
+            writeV23Frame("TPE1", byteArrayOf(0x01, 0xFF.toByte(), 0xFE.toByte()) + "Someday".toByteArray(Charsets.UTF_16LE))
+        }.toByteArray()
+        val v23Unsynced = ByteArrayOutputStream().apply {
+            for (b in v23Raw) {
+                write(b.toInt() and 0xFF)
+                if (b == 0xFF.toByte()) write(0x00)
+            }
+        }.toByteArray()
+        val v23Sz = v23Unsynced.size
+        val v23Header = byteArrayOf(
+            'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(),
+            0x03, 0x00, 0x80.toByte(),
+            ((v23Sz ushr 21) and 0x7F).toByte(), ((v23Sz ushr 14) and 0x7F).toByte(),
+            ((v23Sz ushr 7) and 0x7F).toByte(), (v23Sz and 0x7F).toByte(),
+        )
+        val v23Temp = java.io.File.createTempFile("rechord-id3v23-unsync-", ".mp3")
+        try {
+            v23Temp.writeBytes(v23Header + v23Unsynced + ByteArray(64))
+            val tags = FastAudioTagReader.readFile(v23Temp)!!
+            assertEquals("Nina", tags.title)
+            assertEquals("Someday", tags.artist)
+        } finally {
+            v23Temp.delete()
+        }
+    }
+
+    @Test
+    fun preservesGenuineCjkAndRepairsByteSwappedAsciiFallback() {
+        val cjkTitle = byteArrayOf(0x01, 0xFE.toByte(), 0xFF.toByte()) + "中文歌曲".toByteArray(Charsets.UTF_16BE)
+        val jpArtist = byteArrayOf(0x02) + "宇多田ヒカル".toByteArray(Charsets.UTF_16BE)
+        val shortCjkAlbum = byteArrayOf(0x02) + "一生".toByteArray(Charsets.UTF_16BE) // U+4E00 (4E 00) + U+751F
+        val singleCjkSort = byteArrayOf(0x02) + "一".toByteArray(Charsets.UTF_16BE) // U+4E00 (4E 00)
+        val temp = buildId3Mp3File(
+            majorVersion = 3,
+            frames = listOf(
+                Triple("TIT2", 0, cjkTitle),
+                Triple("TPE1", 0, jpArtist),
+                Triple("TALB", 0, shortCjkAlbum),
+                Triple("TSOT", 0, singleCjkSort),
+            ),
+        )
+        try {
+            val tags = FastAudioTagReader.readFile(temp)!!
+            assertEquals("中文歌曲", tags.title)
+            assertEquals("宇多田ヒカル", tags.artist)
+            assertEquals("一生", tags.album)
+            assertEquals("一", tags.titleSort)
+        } finally {
+            temp.delete()
+        }
+
+        // MediaStore safety net: repairs "一椀渀愀" -> "Nina", leaves real CJK untouched.
+        assertEquals("Nina", FastAudioTagReader.repairByteSwappedUtf16Ascii("\u4E00\u6900\u6E00\u6100"))
+        assertEquals("中文歌曲", FastAudioTagReader.repairByteSwappedUtf16Ascii("中文歌曲"))
+        assertEquals("宇多田ヒカル", FastAudioTagReader.repairByteSwappedUtf16Ascii("宇多田ヒカル"))
+        assertEquals("一生", FastAudioTagReader.repairByteSwappedUtf16Ascii("一生"))
+    }
 }

@@ -21,6 +21,7 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.OriginalVersion
 import com.music.bitchord.playback.QueueShuffle
 import com.music.bitchord.playback.beginRadioQueue
+import com.music.bitchord.playback.canStartRadioFor
 import com.music.bitchord.playback.fromAutoplay
 import com.music.bitchord.playback.hasYouTubeOriginal
 import com.music.bitchord.playback.loadAutoplayTracks
@@ -32,6 +33,7 @@ import com.music.bitchord.playback.toSong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.music.bitchord.data.model.Song
@@ -39,10 +41,8 @@ import com.music.bitchord.data.model.Song
 /** A full first page for an explicitly requested station. */
 private const val INITIAL_STATION_TRACKS = 24
 
-private fun Song.canStartStation(): Boolean =
-    videoId.isNotBlank() &&
-        !videoId.startsWith("content://") &&
-        !videoId.startsWith("file://")
+private fun Song.canStartStation(localOnly: Boolean): Boolean =
+    canStartRadioFor(videoId, localOnly)
 
 /** What [SessionButtons] needs from the player's owner, on the main thread. */
 internal interface SessionButtonsHost {
@@ -121,9 +121,10 @@ internal class SessionButtons(host: SessionButtonsHost) : SessionButtonsHost by 
 
     /** Adds Radio/Revert for controllers with room for them, e.g. Android Auto. */
     private fun carButtons(): List<CommandButton> {
+        val localOnly = AppSettings.appMode.value == AppMode.LOCAL_ONLY
         val current = player?.currentMediaItem?.toSong()
         val station = current
-            ?.takeIf { it.canStartStation() }
+            ?.takeIf { it.canStartStation(localOnly) }
             ?.let {
                 CommandButton.Builder(CommandButton.ICON_RADIO)
                     .setSessionCommand(SessionCommands.startStationCommand)
@@ -175,7 +176,8 @@ internal class SessionButtons(host: SessionButtonsHost) : SessionButtonsHost by 
     fun startStationFromSession() {
         val originalPlayer = player ?: return
         val currentItem = originalPlayer.currentMediaItem ?: return
-        val seed = currentItem.toSong().takeIf { it.canStartStation() } ?: return
+        val localOnly = AppSettings.appMode.value == AppMode.LOCAL_ONLY
+        val seed = currentItem.toSong().takeIf { it.canStartStation(localOnly) } ?: return
         val originalManualQueue = (0 until originalPlayer.mediaItemCount)
             .map { originalPlayer.getMediaItemAt(it) }
             .filterNot { it.fromAutoplay }
@@ -196,6 +198,7 @@ internal class SessionButtons(host: SessionButtonsHost) : SessionButtonsHost by 
                 )
                 return@launch
             }
+            if (AppSettings.appMode.value == AppMode.LOCAL_ONLY) return@launch
             if (related.isEmpty()) return@launch
 
             val activePlayer = player ?: return@launch
@@ -250,4 +253,17 @@ internal class SessionButtons(host: SessionButtonsHost) : SessionButtonsHost by 
 
     /** Android Auto / Automotive controllers currently connected to the session. */
     val carControllers = mutableSetOf<MediaSession.ControllerInfo>()
+
+    /** Android Auto phone-projection companion controllers (`gearhead`) currently connected. */
+    val autoCompanionControllers = mutableSetOf<MediaSession.ControllerInfo>()
+
+    init {
+        scope.launch {
+            AppSettings.appMode
+                .collect { mode ->
+                    if (mode == AppMode.LOCAL_ONLY) stationActionJob?.cancel()
+                    refreshCustomLayouts()
+                }
+        }
+    }
 }

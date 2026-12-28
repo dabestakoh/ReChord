@@ -136,4 +136,43 @@ class SessionTasteFeedbackTest {
         SessionTasteFeedback.undoEarlySkip(s3)
         assertFalse(SessionTasteFeedback.isArtistCooled("Undo Band"))
     }
+
+    @Test
+    fun blockArtistPersistsAcrossPlayAndCatchesCollaborationsUntilUnblocked() {
+        val solo = song("block000001", "Blocked Artist")
+        val collab = song("block000002", "Other Singer & Blocked Artist")
+        val unrelated = song("block000003", "Friendly Artist")
+
+        val key = SessionTasteFeedback.blockArtist("Blocked Artist")
+        assertEquals("blocked artist", key)
+        assertTrue(SessionTasteFeedback.isArtistBlocked("Blocked Artist"))
+        assertTrue(SessionTasteFeedback.isArtistCooled("Blocked Artist"))
+        assertTrue(SessionTasteFeedback.isSongBlocked(solo))
+        assertTrue(SessionTasteFeedback.isSongBlocked(collab))
+        assertFalse(SessionTasteFeedback.isSongBlocked(unrelated))
+
+        // Playing or queueing a song intentionally must NOT clear a permanent artist block.
+        SessionTasteFeedback.recordCompletedOrLiked(solo, isLike = true)
+        SessionTasteFeedback.recordQueuedIntent(solo)
+        assertTrue(SessionTasteFeedback.isArtistBlocked("Blocked Artist"))
+        assertTrue(SessionTasteFeedback.isSongCooled(solo))
+
+        // Snapshot + hydrate round-trips blocked artists cleanly.
+        val snap = SessionTasteFeedback.snapshotForPersistence()
+        assertEquals("Blocked Artist", snap.blockedArtists["blocked artist"])
+        SessionTasteFeedback.reset()
+        assertFalse(SessionTasteFeedback.isArtistBlocked("Blocked Artist"))
+        SessionTasteFeedback.hydrate(snap)
+        assertTrue(SessionTasteFeedback.isArtistBlocked("Blocked Artist"))
+
+        SessionTasteFeedback.unblockArtist("Blocked Artist")
+        assertFalse(SessionTasteFeedback.isArtistBlocked("Blocked Artist"))
+        assertFalse(SessionTasteFeedback.isSongBlocked(collab))
+
+        // Compound artist names with '&' or ',' match cleanly.
+        SessionTasteFeedback.blockArtist("Simon & Garfunkel")
+        assertTrue(SessionTasteFeedback.isSongBlocked(song("compound001", "Simon & Garfunkel")))
+        assertTrue(SessionTasteFeedback.matchesArtistText("Simon & Garfunkel • 10M plays", SessionTasteFeedback.blockedArtistKeys()))
+        SessionTasteFeedback.unblockArtist("Simon & Garfunkel")
+    }
 }

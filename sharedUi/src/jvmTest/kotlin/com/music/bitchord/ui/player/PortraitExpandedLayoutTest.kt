@@ -101,6 +101,20 @@ class PortraitExpandedLayoutTest {
     }
 
     @Test
+    fun compactPortrait360x640KeepsStatsLineClearOfTransportAndVolume() {
+        val compact = computePortraitExpandedLayout(
+            maxHeight = 292.dp,
+            roomy = 292.dp,
+            maxArtWidth = 336.dp,
+            artTitleGap = 38.dp,
+            expandedHeaderHeight = 78.dp,
+            topLift = 36.dp,
+        )
+
+        assertTrue(compact.artTop + compact.fullArt <= compact.titleTop - 38.dp)
+    }
+
+    @Test
     fun portraitDapLiftsFramedCoverAndGrowsArtWithoutOverlap() {
         val dap360x640 = computePortraitExpandedLayout(
             maxHeight = 292.dp,
