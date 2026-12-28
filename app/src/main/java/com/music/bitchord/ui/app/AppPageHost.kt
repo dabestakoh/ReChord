@@ -208,12 +208,13 @@ internal fun AppPageHost(
         GlassMotion.nav.moved()
     }
     val stackDepth = navigator.entries.count { it.route !is AppRoute.ArtistShelf } + detailStack.size
+    val target = when {
+        visibleEntry != null -> AppDestination.Route(visibleEntry, depth = stackDepth)
+        detail != null -> AppDestination.Release(detail.browseId, depth = stackDepth)
+        else -> AppDestination.Tab(shell.selectedTab)
+    }
     AnimatedContent(
-        targetState = when {
-            visibleEntry != null -> AppDestination.Route(visibleEntry, depth = stackDepth)
-            detail != null -> AppDestination.Release(detail.browseId, depth = stackDepth)
-            else -> AppDestination.Tab(shell.selectedTab)
-        },
+        targetState = target,
         contentKey = { it.key },
         transitionSpec = { pageTransitionSpec(reducePlayerMotion) },
         modifier = mainContentModifier(
@@ -248,7 +249,7 @@ internal fun AppPageHost(
         }
         val nonShelfRouteCount = navigator.entries.count { it.route !is AppRoute.ArtistShelf }
         val shelfEntry = matchingArtistShelfEntry(
-            destination = destination,
+            destination = destination.withDepthOf(target),
             visibleEntry = navigator.visibleEntry(detailStack.size),
             nonShelfRouteCount = nonShelfRouteCount,
         )
@@ -1462,6 +1463,14 @@ private fun LibraryTabContent(
         localOnly = localOnly,
     )
 }
+
+/**
+ * The page switcher keeps the destination a page was first shown as, and with
+ * it that depth. Another tab can hold the same page at another depth, so the
+ * page on screen takes its depth from [target]; one on its way out keeps its own.
+ */
+internal fun AppDestination.withDepthOf(target: AppDestination): AppDestination =
+    if (this == target) target else this
 
 internal fun matchingArtistShelfEntry(
     destination: AppDestination,

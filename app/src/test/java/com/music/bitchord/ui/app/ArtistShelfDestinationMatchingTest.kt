@@ -52,4 +52,21 @@ class ArtistShelfDestinationMatchingTest {
             ),
         )
     }
+
+    @Test
+    fun anArtistOpenDeeperInAnotherTabStillShowsItsShelfOnThisOne() {
+        val entry = RouteEntry(
+            id = 42L,
+            route = AppRoute.ArtistShelf("artist", HomeShelf(title = "Albums", items = emptyList())),
+            detailDepth = 1,
+        )
+        val shownAs = AppDestination.Release(browseId = "artist", depth = 2)
+        val target = AppDestination.Release(browseId = "artist", depth = 1)
+
+        assertEquals(entry, matchingArtistShelfEntry(shownAs.withDepthOf(target), entry))
+
+        val leaving = AppDestination.Release(browseId = "album", depth = 2)
+        assertEquals(2, leaving.withDepthOf(target).depth)
+        assertNull(matchingArtistShelfEntry(leaving.withDepthOf(target), entry))
+    }
 }
