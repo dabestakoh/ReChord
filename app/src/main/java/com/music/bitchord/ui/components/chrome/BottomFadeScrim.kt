@@ -19,6 +19,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.ui.theme.skinEdgeFade
 
 /**
  * The strip the tab bar alone needs, above the gesture inset. Generous on
@@ -76,6 +77,8 @@ fun BottomFadeScrim(
      * its wash has settled into down here rather than the wash itself.
      */
     pageColor: Color = MaterialTheme.colorScheme.background,
+    /** True for the strip along the top of the screen, which the caller turns upside down. */
+    atTop: Boolean = false,
 ) {
     // The gesture bar sits below the tab pill and wants covering too, so it is
     // added on rather than being part of the fade's own run.
@@ -110,7 +113,11 @@ fun BottomFadeScrim(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .background(brush),
+            // A detail page paints a colour of its own over the skin's picture, so its edges stay that colour.
+            .then(
+                if (pageColor == MaterialTheme.colorScheme.background) Modifier.skinEdgeFade(brush, atTop)
+                else Modifier.background(brush),
+            ),
     )
 }
 

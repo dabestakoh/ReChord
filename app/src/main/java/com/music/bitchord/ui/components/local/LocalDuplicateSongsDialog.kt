@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
@@ -85,6 +84,7 @@ import com.music.bitchord.ui.components.chrome.GLASS_EDGE_WIDTH
 import com.music.bitchord.ui.components.chrome.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.chrome.isGlassSupported
 import com.music.bitchord.ui.components.chrome.liquidGlassRim
+import com.music.bitchord.ui.theme.skinCorner
 
 @Immutable
 private data class DuplicateCopyUiModel(
@@ -354,7 +354,7 @@ internal fun LocalDuplicateSongsDialog(
             val isLandscape = maxWidth >= 560.dp && maxHeight < maxWidth
             val dialogWidth = if (isLandscape) (maxWidth * 0.92f).coerceAtMost(640.dp) else maxWidth.coerceAtMost(480.dp)
             val dialogMaxHeight = (maxHeight * 0.94f).coerceAtMost(if (isLandscape) 520.dp else 700.dp)
-            val dialogShape = RoundedCornerShape(24.dp)
+            val dialogShape = skinCorner(24.dp)
 
             Surface(
                 modifier = Modifier
@@ -437,7 +437,7 @@ internal fun LocalDuplicateSongsDialog(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(skinCorner(14.dp))
                                     .background(scheme.onSurface.copy(alpha = 0.04f))
                                     .padding(vertical = 8.dp),
                             ) {
@@ -526,7 +526,7 @@ internal fun LocalDuplicateSongsDialog(
                                                 if (copy.isRecommendedKeep) {
                                                     Box(
                                                         modifier = Modifier
-                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .clip(skinCorner(6.dp))
                                                             .background(scheme.primary.copy(alpha = 0.14f))
                                                             .padding(horizontal = 6.dp, vertical = 2.dp),
                                                     ) {

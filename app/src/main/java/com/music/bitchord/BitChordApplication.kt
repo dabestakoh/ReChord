@@ -192,6 +192,8 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         }
         com.music.bitchord.playback.audio.bitperfect.route.DeviceProfiles.init(this)
         AppSettings.init(this, authStore)
+        // Before the first frame, so the stock look never shows under a skin.
+        com.music.bitchord.data.skin.SkinStore.init(this)
         // Run the heaviest playback/storage I/O (AudioCache SimpleCache, Downloads
         // SQLite+JSON hydration) on dedicated background threads without blocking
         // onCreate(); early playback, offline, or worker callers synchronize on
@@ -335,6 +337,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             com.music.bitchord.widget.MediaWidget.trimMemory()
             com.music.bitchord.widget.MediaWidgetPill.trimMemory()
             com.music.bitchord.data.local.LocalArtwork.trimMemory()
+            com.music.bitchord.ui.theme.SkinBackdrop.trimMemory()
             com.music.bitchord.data.local.EmbeddedArtDiskCache.trimToBudgetAsync(
                 java.io.File(cacheDir, com.music.bitchord.data.local.EmbeddedArtDiskCache.DIR_NAME),
             )

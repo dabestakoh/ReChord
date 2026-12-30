@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Person
@@ -41,6 +40,7 @@ import com.music.bitchord.data.model.AccountChannel
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.optimizedHazeEffect
 import com.music.bitchord.ui.components.thumbnailBorder
+import com.music.bitchord.ui.theme.skinCorner
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
@@ -71,7 +71,7 @@ fun AccountChannelDialog(
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val shape = RoundedCornerShape(ALERT_CORNER)
+    val shape = skinCorner(ALERT_CORNER)
 
     Box(
         modifier = modifier

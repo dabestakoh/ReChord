@@ -169,6 +169,7 @@ internal fun BoxScope.AppTopChromeBar(
                     .align(Alignment.TopCenter)
                     .rotate(180f)
                     .graphicsLayer { alpha = topFadeAlpha },
+                atTop = true,
             )
         } else {
             TopFadeBlur(
@@ -286,6 +287,7 @@ private fun resolveTopBarTitle(
     is AppRoute.SettingsSection -> stringResource(route.category.title)
     is AppRoute.SettingsChoice -> stringResource(route.choice.title)
     AppRoute.EqualizerPresets -> stringResource(R.string.equalizer_preset)
+    AppRoute.Skins -> stringResource(R.string.skins)
     AppRoute.Replay -> stringResource(R.string.replay)
     null -> when {
         detail != null && detailActiveShelf != null -> detailActiveShelf.title

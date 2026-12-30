@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "id": "rechord.paper",
+  "name": "Paper",
+  "author": "ReChord",
+  "version": "1.0",
+  "light": {
+    "background": "#F7F1E5",
+    "surface": "#FBF7EE",
+    "surfaceVariant": "#EFE6D4",
+    "onBackground": "#2B2419",
+    "primary": "#8A4B22",
+    "onSurfaceVariant": "#6F6350",
+    "outline": "#DDD0B8",
+    "menu": "#FBF7EE",
+    "switchOn": "#A65F2E"
+  },
+  "corners": 0.6
+}

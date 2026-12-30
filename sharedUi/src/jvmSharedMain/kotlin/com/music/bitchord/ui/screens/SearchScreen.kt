@@ -97,6 +97,8 @@ import com.music.bitchord.ui.components.SongRow
 import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.songListSkeleton
+import com.music.bitchord.ui.theme.skinCorner
+import com.music.bitchord.ui.theme.skinRowFill
 import java.util.Locale
 
 /** Another source to try the same words in, offered where this one has nothing to show. */
@@ -600,7 +602,7 @@ private fun TopResultCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
+            .background(skinRowFill())
             .padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 18.dp, bottom = 8.dp)
             .longPressMenuClickable(onClick = onPlay, onLongClick = onLongPress)
             .contextClick(onLongPress),
@@ -616,7 +618,7 @@ private fun TopResultCard(
                 model = rememberBrowseArtworkRequest(song.thumbnailUrl?.artworkAt(ROW_ART_PX), ROW_ART_PX),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.trackArtSize(72.dp, song.isVideo).clip(RoundedCornerShape(10.dp)),
+                modifier = Modifier.trackArtSize(72.dp, song.isVideo).clip(skinCorner(10.dp)),
             )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -836,7 +838,7 @@ private fun TypeaheadSongRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.background)
+                .background(skinRowFill())
                 .longPressMenuClickable(
                     onClick = onClick,
                     onLongClick = onLongPress,
@@ -853,8 +855,8 @@ private fun TypeaheadSongRow(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .matchParentSize()
-                        .clip(RoundedCornerShape(8.dp))
-                        .thumbnailBorder(RoundedCornerShape(8.dp))
+                        .clip(skinCorner(8.dp))
+                        .thumbnailBorder(skinCorner(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 )
                 if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
@@ -1032,7 +1034,7 @@ private fun RecentSearchEntityRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.background)
+                .background(skinRowFill())
                 .longPressMenuClickable(
                     onClick = onClick,
                     onLongClick = onLongPress,
@@ -1051,8 +1053,8 @@ private fun RecentSearchEntityRow(
                     contentDescription = null,
                     modifier = Modifier
                         .size(52.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .thumbnailBorder(RoundedCornerShape(8.dp))
+                        .clip(skinCorner(8.dp))
+                        .thumbnailBorder(skinCorner(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 )
                 if (isCurrent && isPlaying) {
@@ -1117,11 +1119,11 @@ private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() ->
                 .size(52.dp)
                 .clip(
                     if (item.type == BrowseType.ARTIST) CircleShape
-                    else RoundedCornerShape(8.dp),
+                    else skinCorner(8.dp),
                 )
                 .thumbnailBorder(
                     if (item.type == BrowseType.ARTIST) CircleShape
-                    else RoundedCornerShape(8.dp),
+                    else skinCorner(8.dp),
                 )
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         )

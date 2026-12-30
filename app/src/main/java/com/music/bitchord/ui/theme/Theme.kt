@@ -2,6 +2,7 @@ package com.music.bitchord.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -10,6 +11,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -20,6 +22,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppFont
+import com.music.bitchord.data.skin.ActiveSkin
+import com.music.bitchord.data.skin.SkinColors
+import java.io.File
 
 // Apple Music's signature red. No longer the primary accent, but kept for the
 // spots (Replay's rank badge) that want that specific red regardless of theme.
@@ -164,6 +169,64 @@ private val LegacyTypography = Typography(
     labelSmall = TextStyle(fontWeight = FontWeight.W600, fontSize = 11.sp),
 ).withFamily(SFProDisplayLegacy)
 
+/**
+ * This scheme in a skin's colours. Under AMOLED the surfaces stay black, as that setting promises, and the skin
+ * keeps its text and accents.
+ */
+private fun ColorScheme.withSkin(skin: SkinColors, amoled: Boolean): ColorScheme {
+    val inked = copy(
+        primary = Color(skin.primary),
+        onPrimary = Color(skin.onPrimary),
+        primaryContainer = Color(skin.primaryContainer),
+        onPrimaryContainer = Color(skin.onSurface),
+        secondary = Color(skin.secondary),
+        onSecondary = Color(skin.onSecondary),
+        secondaryContainer = Color(skin.surfaceContainerHighest),
+        onSecondaryContainer = Color(skin.onSurface),
+        tertiary = Color(skin.tertiary),
+        onTertiary = Color(skin.onTertiary),
+        tertiaryContainer = Color(skin.surfaceContainerHigh),
+        onTertiaryContainer = Color(skin.onSurface),
+        onBackground = Color(skin.onBackground),
+        onSurface = Color(skin.onSurface),
+        onSurfaceVariant = Color(skin.onSurfaceVariant),
+        outline = Color(skin.outline),
+        surfaceTint = Color(skin.primary),
+    )
+    if (amoled) return inked
+    return inked.copy(
+        background = Color(skin.background),
+        surface = Color(skin.surface),
+        surfaceVariant = Color(skin.surfaceVariant),
+        surfaceContainerLowest = Color(skin.background),
+        surfaceContainerLow = Color(skin.surface),
+        surfaceContainer = Color(skin.surfaceContainer),
+        surfaceContainerHigh = Color(skin.surfaceContainerHigh),
+        surfaceContainerHighest = Color(skin.surfaceContainerHighest),
+        surfaceDim = Color(skin.background),
+        surfaceBright = Color(skin.surfaceContainerHighest),
+    )
+}
+
+/** The app's scale in a skin's own font, without the letter spacing measured for SF Pro. */
+private fun skinTypography(files: Map<Int, File>): Typography {
+    val family = FontFamily(files.map { (weight, file) -> Font(file, FontWeight(weight)) })
+    fun TextStyle.plain() = copy(letterSpacing = 0.sp)
+    return with(BitChordTypography) {
+        copy(
+            displayLarge = displayLarge.plain(),
+            headlineLarge = headlineLarge.plain(),
+            headlineMedium = headlineMedium.plain(),
+            titleLarge = titleLarge.plain(),
+            titleMedium = titleMedium.plain(),
+            bodyLarge = bodyLarge.plain(),
+            bodyMedium = bodyMedium.plain(),
+            labelMedium = labelMedium.plain(),
+            labelSmall = labelSmall.plain(),
+        )
+    }.withFamily(family)
+}
+
 /** Applies [family] to every style in the scale, so nothing is left on Roboto. */
 private fun Typography.withFamily(family: FontFamily) = Typography(
     displayLarge = displayLarge.copy(fontFamily = family),
@@ -188,17 +251,28 @@ fun BitChordTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     font: AppFont = AppFont.DEFAULT,
     amoled: Boolean = false,
+    /** Laid over all of the above. A mode it has no colours for keeps the app's own. */
+    skin: ActiveSkin? = null,
     content: @Composable () -> Unit,
 ) {
-    val scheme = if (amoled) AmoledColors else if (darkTheme) DarkColors else LightColors
+    val stock = if (amoled) AmoledColors else if (darkTheme) DarkColors else LightColors
+    val colors = if (darkTheme) skin?.dark else skin?.light
+    val scheme = remember(stock, colors, amoled) { if (colors == null) stock else stock.withSkin(colors, amoled) }
+    val skinType = remember(skin?.fonts, skin?.stamp) { skin?.fonts?.takeIf { it.isNotEmpty() }?.let(::skinTypography) }
+    val look = SkinLook(
+        menuFill = colors?.menu?.let(::Color),
+        glassTint = colors?.glass?.let(::Color),
+        switchOn = colors?.switchOn?.let(::Color),
+        backdrop = SkinBackdrop.image(SkinBackdrop.keyFor(skin, scheme.background)),
+    )
     MaterialTheme(
         colorScheme = scheme,
-        typography = when (font) {
+        typography = skinType ?: when (font) {
             AppFont.DEFAULT -> BitChordTypography
             AppFont.LEGACY -> LegacyTypography
         },
     ) {
-        CompositionLocalProvider(LocalContentColor provides scheme.onBackground) {
+        CompositionLocalProvider(LocalContentColor provides scheme.onBackground, LocalSkin provides look) {
             content()
         }
     }

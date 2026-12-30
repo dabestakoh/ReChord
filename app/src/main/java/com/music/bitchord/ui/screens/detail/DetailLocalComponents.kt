@@ -86,6 +86,7 @@ import com.music.bitchord.ui.screens.local.LocalFolderTab
 import com.music.bitchord.ui.screens.local.coverArt
 import com.music.bitchord.ui.screens.local.label
 import com.music.bitchord.ui.screens.local.rememberLocalGroupArtwork
+import com.music.bitchord.ui.theme.skinCorner
 
 /**
  * Single source of truth for the fixed LazyColumn header row indices on
@@ -750,7 +751,7 @@ internal fun LocalChildFolderRow(
     )
     val collage = resolvedArt.collageCovers
     val coverArt = resolvedArt.singleCover
-    val thumbShape = RoundedCornerShape(10.dp)
+    val thumbShape = skinCorner(10.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()

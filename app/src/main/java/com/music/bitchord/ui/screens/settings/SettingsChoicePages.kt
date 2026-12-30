@@ -48,7 +48,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ScrollState
 import androidx.compose.material.icons.Icons
@@ -232,6 +231,7 @@ import com.music.bitchord.ui.screens.detail.PlayCircle
 import com.music.bitchord.ui.screens.local.label
 import com.music.bitchord.ui.screens.local.localizedLabel
 import com.music.bitchord.ui.screens.localizedLabel
+import com.music.bitchord.ui.theme.skinCorner
 
 
 @Composable
@@ -829,7 +829,7 @@ private fun SecureDnsChoiceSection(onChosen: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = ROW_INSET),
-            shape = RoundedCornerShape(16.dp),
+            shape = skinCorner(16.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             Column(

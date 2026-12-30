@@ -22,7 +22,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -252,6 +251,8 @@ import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
 import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.rememberArtworkPalette
+import com.music.bitchord.ui.theme.rememberSkinPage
+import com.music.bitchord.ui.theme.skinBackground
 import kotlin.math.roundToInt
 import java.util.Locale
 import com.music.bitchord.ui.screens.local.LocalFolder
@@ -1000,7 +1001,7 @@ fun DetailScreen(
             // bars at either end of the screen are already fading into.
             val pageColor = if (isArtistLayout && fullBleedArtwork) palette.wash else palette.background
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides palette.onBackground) {
-            BoxWithConstraints(Modifier.fillMaxSize().background(pageColor)) {
+            BoxWithConstraints(Modifier.fillMaxSize().skinBackground(pageColor)) {
                 if (paletteState.useMesh) {
                     DetailMeshBackdrop(
                         imageUrl = detailArtworkUrl,
@@ -1237,9 +1238,10 @@ fun DetailScreen(
                     isGlassSupported() &&
                     !reduceDynamicBlurTabs
                 val stickyTabsBackdrop = if (canPinTabs && glassTabsActive) {
-                    val backdropDraw = remember(pageColor) {
+                    val paintPage = rememberSkinPage(pageColor)
+                    val backdropDraw = remember(paintPage) {
                         val draw: androidx.compose.ui.graphics.drawscope.ContentDrawScope.() -> Unit = {
-                            drawRect(pageColor)
+                            paintPage()
                             drawContent()
                         }
                         draw

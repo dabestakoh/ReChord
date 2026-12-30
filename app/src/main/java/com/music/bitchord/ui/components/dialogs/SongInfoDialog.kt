@@ -3,7 +3,6 @@ package com.music.bitchord.ui.components.dialogs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,6 +30,7 @@ import com.music.bitchord.data.model.Song
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import com.music.bitchord.ui.components.local.LocalSongInfoDialog
+import com.music.bitchord.ui.theme.skinCorner
 
 // Body height adapts to the 5 standard rows (measured), so it fits any phone/font like before.
 
@@ -69,7 +69,7 @@ internal fun SongInfoDialog(
             Modifier
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .width(ALERT_WIDTH)
-                .clip(RoundedCornerShape(ALERT_CORNER))
+                .clip(skinCorner(ALERT_CORNER))
                 .background(MaterialTheme.colorScheme.surface)
                 .verticalScroll(rememberScrollState()),
         ) {

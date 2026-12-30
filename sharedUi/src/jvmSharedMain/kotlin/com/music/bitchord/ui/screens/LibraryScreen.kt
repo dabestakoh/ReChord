@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.ui.theme.skinPinnedHeader
 import com.music.bitchord.ui.components.uniqueKeys
 
 import com.music.bitchord.sharedui.resources.*
@@ -8,7 +9,6 @@ import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.clickable
@@ -549,7 +549,7 @@ fun LibraryGridPage(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
+                    .skinPinnedHeader()
                     .padding(top = topInset, start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 8.dp),
             ) {
                 SearchField(

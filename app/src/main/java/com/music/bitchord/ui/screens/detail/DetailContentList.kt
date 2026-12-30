@@ -22,7 +22,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -256,6 +255,7 @@ import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
 import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.rememberArtworkPalette
+import com.music.bitchord.ui.theme.skinPinnedHeader
 import kotlin.math.roundToInt
 import java.util.Locale
 import androidx.compose.foundation.layout.BoxScope
@@ -912,10 +912,7 @@ internal fun BoxScope.DetailFastScrollAndPinnedOverlays(
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .height(topBarContentPadding())
-                            .drawBehind {
-                                val a = topShieldAlphaState.value
-                                if (a > 0f) drawRect(pageColor.copy(alpha = a))
-                            },
+                            .skinPinnedHeader(pageColor) { topShieldAlphaState.value },
                     )
                 }
 
@@ -930,7 +927,7 @@ internal fun BoxScope.DetailFastScrollAndPinnedOverlays(
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .padding(top = topBarContentPadding())
-                            .then(if (floatingGlassTabs) Modifier else Modifier.background(pageColor))
+                            .then(if (floatingGlassTabs) Modifier else Modifier.skinPinnedHeader(pageColor, top = topBarContentPadding()))
                             .windowInsetsPadding(horizontalSafeInsets),
                     ) {
                         // The local search's filter field stays on screen with the tabs: a
@@ -988,7 +985,7 @@ internal fun BoxScope.DetailFastScrollAndPinnedOverlays(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .background(pageColor)
+                            .skinPinnedHeader(pageColor)
                             .windowInsetsPadding(horizontalSafeInsets)
                             .padding(top = topBarContentPadding(), start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 6.dp),
                     ) {

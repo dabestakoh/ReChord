@@ -68,6 +68,8 @@ import com.music.bitchord.ui.player.controls.rememberPlayerSkipMotion
 import com.music.bitchord.ui.player.controls.PlayerPlayPauseGlyph
 import com.music.bitchord.ui.player.controls.rememberPlayerPlayPauseMotion
 import com.music.bitchord.ui.player.AndroidMusicVideo
+import com.music.bitchord.ui.theme.skinCorner
+import com.music.bitchord.ui.theme.skinRadius
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.core.animateDpAsState
@@ -446,9 +448,9 @@ fun MiniPlayer(
             Box(
                 modifier = Modifier
                     .size(width = artWidth, height = 40.dp)
-                    .playerDockArt(dock, ART_CORNER)
-                    .clip(RoundedCornerShape(ART_CORNER))
-                    .thumbnailBorder(RoundedCornerShape(ART_CORNER))
+                    .playerDockArt(dock, skinRadius(ART_CORNER))
+                    .clip(skinCorner(ART_CORNER))
+                    .thumbnailBorder(skinCorner(ART_CORNER))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 MiniPlayerArtwork(song, autoMixArtwork, dock = dock)

@@ -95,6 +95,7 @@ import com.music.bitchord.data.listentogether.PartyActivity
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.listentogether.ServerConnectionState
 import com.music.bitchord.data.listentogether.ServerUrlError
+import com.music.bitchord.ui.theme.skinCorner
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.music.bitchord.ui.screens.local.label
@@ -700,7 +701,7 @@ private fun ServerConnectionLine(connection: ServerConnectionState) {
 private const val INVITE_SHEET_DELAY_MS = 1_000L
 
 /** The six cells of [PartyCodeField], and the Join button under them. */
-internal val CODE_CELL_SHAPE = RoundedCornerShape(12.dp)
+internal val CODE_CELL_SHAPE = skinCorner(12.dp)
 
 /**
  * The party code, entered as six cells rather than one box.

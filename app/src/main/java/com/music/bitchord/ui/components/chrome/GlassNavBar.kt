@@ -68,6 +68,8 @@ import com.music.bitchord.ui.player.controls.rememberPlayerSkipMotion
 import com.music.bitchord.ui.player.controls.PlayerPlayPauseGlyph
 import com.music.bitchord.ui.player.controls.rememberPlayerPlayPauseMotion
 import com.music.bitchord.ui.player.AndroidMusicVideo
+import com.music.bitchord.ui.theme.skinCorner
+import com.music.bitchord.ui.theme.skinRadius
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.fillMaxSize
 import com.music.bitchord.ui.components.ExplicitSongTitle
@@ -426,8 +428,8 @@ private fun GlassNowPlaying(
                     .size(width = artWidth, height = ACCESSORY_ART_SIZE)
                     // Whichever of the two densities is on screen is the one
                     // the player flies to: only one is composed at rest.
-                    .playerDockArt(dock, ACCESSORY_ART_CORNER)
-                    .clip(RoundedCornerShape(ACCESSORY_ART_CORNER))
+                    .playerDockArt(dock, skinRadius(ACCESSORY_ART_CORNER))
+                    .clip(skinCorner(ACCESSORY_ART_CORNER))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 MiniPlayerArtwork(song, autoMixArtwork, dock = dock)

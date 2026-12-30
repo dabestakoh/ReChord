@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import com.music.bitchord.ui.icons.automirrored.rounded.QueueMusic
 import com.music.bitchord.ui.icons.rounded.Album
@@ -82,6 +81,7 @@ import com.music.bitchord.ui.theme.ArtworkPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.music.bitchord.ui.screens.detail.ArtworkCollageSleeve
+import com.music.bitchord.ui.theme.skinCorner
 
 @Immutable
 internal data class ResolvedGroupArtwork(
@@ -152,7 +152,7 @@ internal fun FolderDivider(palette: ArtworkPalette) {
 internal fun selectionFill(selected: Boolean): Color =
     if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent
 
-private val CARD_SHAPE = RoundedCornerShape(12.dp)
+private val CARD_SHAPE = skinCorner(12.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -488,7 +488,7 @@ internal fun AlbumRow(
     val collage = resolvedArt.collageCovers
     val art = resolvedArt.singleCover
     val isLikedOffline = OfflinePlaylists.isLikedPage(group.browseId)
-    val shape = RoundedCornerShape(8.dp)
+    val shape = skinCorner(8.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()

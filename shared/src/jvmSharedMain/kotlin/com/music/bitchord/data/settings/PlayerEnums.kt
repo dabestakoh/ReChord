@@ -1,5 +1,7 @@
 package com.music.bitchord.data.settings
 
+import kotlinx.serialization.Serializable
+
 /**
  * Stream bitrate ceiling on the YouTube fallback path — MEDIUM, HIGH and
  * LOSSLESS all mean "whatever the best available Opus format is" there; what
@@ -39,6 +41,7 @@ enum class VinylFinish {
     SHIMMER, METALLIC, GLITTER, PICTURE_DISC, PINWHEEL, TRI_COLOR, GOLD_RECORD,
 }
 
+@Serializable
 data class VinylAppearance(
     val colorMode: VinylColorMode = VinylColorMode.BLACK,
     val finish: VinylFinish = VinylFinish.PLAIN,
@@ -61,6 +64,7 @@ enum class TapeColor { BROWN, BLACK }
  */
 enum class ReelCover { CENTER, WHOLE_REEL, FULL }
 
+@Serializable
 data class TapeDeckAppearance(
     val finish: ReelFinish = ReelFinish.ALUMINUM,
     val colorMode: ReelColorMode = ReelColorMode.NATURAL,
@@ -75,6 +79,7 @@ enum class SpeakerConeFinish { PAPER, WOVEN, ALUMINUM }
 /** What colours the Speaker layout's driver: its own graphite, the album art, or a picked colour. */
 enum class SpeakerColorMode { GRAPHITE, ALBUM, CUSTOM }
 
+@Serializable
 data class SpeakerAppearance(
     val finish: SpeakerConeFinish = SpeakerConeFinish.PAPER,
     val colorMode: SpeakerColorMode = SpeakerColorMode.GRAPHITE,

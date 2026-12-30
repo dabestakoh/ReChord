@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import org.jetbrains.compose.resources.painterResource
 import com.music.bitchord.sharedui.resources.spotify_logo
@@ -48,6 +47,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.spotify.SpotifyPlaylist
 import com.music.bitchord.data.spotify.SpotifySnapshotCache
+import com.music.bitchord.ui.theme.skinCorner
 
 /**
  * The signed-in Spotify account's playlists. A tap opens one as an ordinary
@@ -163,7 +163,7 @@ private fun LibraryRow(
             model = rememberCompactArtworkRequest(imageUrl, ROW_ART_PX),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)),
+            modifier = Modifier.size(52.dp).clip(skinCorner(8.dp)),
         )
         Column(Modifier.weight(1f)) {
             Text(

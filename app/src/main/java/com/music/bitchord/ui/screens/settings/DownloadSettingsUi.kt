@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
@@ -67,6 +66,7 @@ import com.music.bitchord.data.settings.DownloadSaveMode
 import com.music.bitchord.download.DownloadPathTemplate
 import com.music.bitchord.download.DownloadStore
 import com.music.bitchord.ui.screens.local.label
+import com.music.bitchord.ui.theme.skinCorner
 
 internal fun isTelevisionDevice(context: Context): Boolean {
     val uiMode = (context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.currentModeType
@@ -140,7 +140,7 @@ internal fun DownloadSaveToChoicePage(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
+            shape = skinCorner(14.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -329,7 +329,7 @@ internal fun DownloadTemplateEditorPage(
         if (previewPair != null) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
+                shape = skinCorner(12.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
@@ -371,9 +371,9 @@ internal fun DownloadTemplateEditorPage(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(skinCorner(10.dp))
                         .clickable { draft = TextFieldValue(text = preset, selection = TextRange(preset.length)) },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = skinCorner(10.dp),
                     color = if (active) {
                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                     } else {

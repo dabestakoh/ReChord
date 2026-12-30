@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.components.chrome
 
+import com.music.bitchord.ui.theme.LocalSkin
 import android.provider.Settings
 import com.music.bitchord.ui.player.PlayerBackHandler
 import com.music.bitchord.ui.player.controls.additiveChrome
@@ -36,7 +37,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -87,6 +87,7 @@ import kotlin.math.roundToInt
 import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.menuFrost
 import com.music.bitchord.ui.components.optimizedHazeEffect
+import com.music.bitchord.ui.theme.skinCorner
 
 /**
  * The colours of an iOS-style menu panel: a charcoal or frost slab with its
@@ -145,14 +146,21 @@ fun iosMenuColors(): IosMenuColors {
         MaterialTheme.colorScheme.background.luminance() >= 0.5f -> LightMenu
         plain -> PlainDarkMenu
         else -> DarkMenu
-    }
+    }.skinned()
+}
+
+/** These colours on the skin's slab, when it has one. */
+@Composable
+private fun IosMenuColors.skinned(): IosMenuColors {
+    val skinFill = LocalSkin.current.menuFill ?: return this
+    return remember(this, skinFill) { copy(fill = skinFill) }
 }
 
 /** The panel's silhouette: a large, continuously curved corner. */
-val IosMenuShape: Shape = RoundedCornerShape(30.dp).continuous()
+val IosMenuShape: Shape = skinCorner(30.dp).continuous()
 
 /** [IosMenuShape]'s plain rounded-rect twin, for a shadow drawn while it scales. */
-private val IosMenuShadowShape: Shape = RoundedCornerShape(30.dp)
+private val IosMenuShadowShape: Shape = skinCorner(30.dp)
 
 /** Wide enough for "Remove from listening history" on one line or two. */
 val IosMenuWidth = 256.dp
@@ -300,7 +308,7 @@ fun RowScope.IosMenuQuickAction(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(skinCorner(16.dp))
             .background(if (pressed) colors.pressed else Color.Transparent)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 8.dp),
@@ -357,7 +365,7 @@ fun IosMenuRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(skinCorner(14.dp))
             .background(if (pressed) colors.pressed else Color.Transparent)
             .then(
                 if (onClick != null) {
@@ -530,7 +538,7 @@ fun <T : Any> IosMenuPopover(
     val scrim = Color.Black.copy(alpha = if (dark) 0.30f else 0.14f)
     // Popover rows draw directly onto the panel without a nested additiveChrome
     // GraphicsLayer so tall scrollable menus never drop content inside HWUI layers.
-    val menuColors = if (dark) PlainDarkMenu else LightMenu
+    val menuColors = (if (dark) PlainDarkMenu else LightMenu).skinned()
     val showFrost = stillBackdrop == null ||
         !isGlassSupported() || reduceDynamicBlur ||
         (snapshotFrost && stillBackdrop.hasStill)

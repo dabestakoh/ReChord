@@ -204,6 +204,8 @@ internal fun AppSettings.readAll() {
     appFont.value = runCatching {
         AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
     }.getOrDefault(AppFont.DEFAULT)
+    activeSkinId.value = prefs.getString(KEY_SKIN_ACTIVE, null)
+    skinRestore.value = prefs.getString(KEY_SKIN_RESTORE, null)
     autoplay.value = prefs.getBoolean(KEY_AUTOPLAY, true)
     filterAiMusic.value = prefs.getBoolean(KEY_FILTER_AI_MUSIC, false)
     aiFilterAllowlist.value = prefs.getStringSet(KEY_AI_FILTER_ALLOWLIST, emptySet()).orEmpty().toSet()

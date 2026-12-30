@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.app
 
+import com.music.bitchord.ui.screens.SkinAlerts
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -193,6 +194,7 @@ internal class AppChromeModals {
     var confirmJioSaavn by mutableStateOf(false)
     var showAudioPipeline by mutableStateOf(false)
     val driveAlerts = DriveBackupAlerts()
+    val skinAlerts = SkinAlerts()
     val radioListState = LazyListState()
 }
 

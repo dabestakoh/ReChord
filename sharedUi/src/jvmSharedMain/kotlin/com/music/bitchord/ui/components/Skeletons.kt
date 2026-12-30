@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.theme.skinCorner
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Alignment
@@ -61,7 +62,7 @@ import androidx.compose.ui.unit.dp
 /** How long one highlight sweep takes to cross a placeholder. */
 private const val SHIMMER_PERIOD_MS = 1400
 
-private val BlockShape = RoundedCornerShape(6.dp)
+private val BlockShape = skinCorner(6.dp)
 private val LineShape = RoundedCornerShape(4.dp)
 
 // Ragged widths, so a run of rows reads as text rather than as a barcode.
@@ -188,7 +189,7 @@ fun SongRowSkeleton(index: Int = 0, circular: Boolean = false, modifier: Modifie
             .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ShimmerBox(Modifier.size(52.dp), if (circular) CircleShape else RoundedCornerShape(8.dp))
+        ShimmerBox(Modifier.size(52.dp), if (circular) CircleShape else skinCorner(8.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             SkeletonLine(fraction = TitleWidths[index % TitleWidths.size], height = 14.dp)
@@ -275,7 +276,7 @@ fun ShelfSkeleton(index: Int = 0, cardWidth: Dp = SHELF_CARD_WIDTH, cardCorner: 
                 Column(Modifier.width(cardWidth)) {
                     ShimmerBox(
                         modifier = Modifier.width(cardWidth).aspectRatio(1f),
-                        shape = RoundedCornerShape(cardCorner),
+                        shape = skinCorner(cardCorner),
                     )
                     Spacer(Modifier.height(12.dp))
                     SkeletonLine(fraction = TitleWidths[card % TitleWidths.size], height = 13.dp)
@@ -318,7 +319,7 @@ fun ReplayCardRowSkeleton(modifier: Modifier = Modifier) {
         repeat(2) {
             ShimmerBox(
                 modifier = Modifier.width(300.dp).aspectRatio(1.586f),
-                shape = RoundedCornerShape(20.dp),
+                shape = skinCorner(20.dp),
             )
         }
     }
@@ -407,7 +408,7 @@ private fun CompactSongRowSkeleton(index: Int) {
         modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ShimmerBox(Modifier.size(48.dp), RoundedCornerShape(7.dp))
+        ShimmerBox(Modifier.size(48.dp), skinCorner(7.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             SkeletonLine(fraction = TitleWidths[index % TitleWidths.size], height = 14.dp)

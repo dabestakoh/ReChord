@@ -72,7 +72,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -256,6 +255,7 @@ import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
 import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.rememberArtworkPalette
+import com.music.bitchord.ui.theme.skinCorner
 import kotlin.math.roundToInt
 import java.util.Locale
 
@@ -269,7 +269,7 @@ internal const val SLEEVE_FRACTION = 0.76f
 /** ...and of its height, so a landscape window still shows the title under it. */
 internal const val SLEEVE_MAX_HEIGHT = 0.5f
 
-internal val SLEEVE_SHAPE = RoundedCornerShape(12.dp)
+internal val SLEEVE_SHAPE = skinCorner(12.dp)
 internal val SLEEVE_SHADOW = 18.dp
 
 /**
@@ -304,7 +304,7 @@ internal val SEARCH_BAR_HEIGHT = SEARCH_FIELD_HEIGHT + SEARCH_FIELD_GAP
 
 /** Past this the Play pill stops growing, so a tablet doesn't get a bar. */
 internal val RELEASE_ACTIONS_MAX_WIDTH = 420.dp
-internal val PILL_SHAPE = RoundedCornerShape(12.dp)
+internal val PILL_SHAPE = skinCorner(12.dp)
 
 /**
  * Where the search field sits once it is open — directly under the header,

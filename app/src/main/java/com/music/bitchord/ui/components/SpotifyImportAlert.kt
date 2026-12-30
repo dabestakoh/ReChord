@@ -65,6 +65,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 import com.music.bitchord.ui.components.dialogs.AlertScaffold
+import com.music.bitchord.ui.theme.skinCorner
 
 private val IMPORT_LANGUAGES = listOf(
     "Tamil",
@@ -432,7 +433,7 @@ fun SpotifyImportAlert(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 180.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(skinCorner(12.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .verticalScroll(rememberScrollState())
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -514,7 +515,7 @@ fun SpotifyImportAlert(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(skinCorner(14.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
                             .clickable(enabled = !working) { languageExpanded = !languageExpanded }
                             .padding(horizontal = 14.dp, vertical = 11.dp),

@@ -90,6 +90,7 @@ import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.AccentRed
 import kotlinx.coroutines.launch
 import com.music.bitchord.ui.screens.local.label
+import com.music.bitchord.ui.theme.skinCorner
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -246,7 +247,7 @@ internal fun SendDiagnosticReportDialog(
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .heightIn(max = minOf(maxHeight, 680.dp)),
-                shape = RoundedCornerShape(24.dp),
+                shape = skinCorner(24.dp),
                 color = scheme.surface,
                 tonalElevation = 0.dp,
                 border = BorderStroke(1.dp, scheme.outline.copy(alpha = 0.2f)),
@@ -379,7 +380,7 @@ internal fun SendDiagnosticReportDialog(
                                         null
                                     },
                                     colors = fieldColors,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = skinCorner(12.dp),
                                 )
                             }
                         }
@@ -417,7 +418,7 @@ internal fun SendDiagnosticReportDialog(
                                 }
                             },
                             colors = fieldColors,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = skinCorner(12.dp),
                         )
 
                         // 4. Phone model + Android version (auto-filled, editable)
@@ -437,7 +438,7 @@ internal fun SendDiagnosticReportDialog(
                                         modifier = Modifier.weight(1f),
                                         label = { Text(stringResource(R.string.diagnostic_phone_model_label)) },
                                         colors = fieldColors,
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = skinCorner(12.dp),
                                     )
                                     OutlinedTextField(
                                         value = androidVersion,
@@ -449,7 +450,7 @@ internal fun SendDiagnosticReportDialog(
                                         modifier = Modifier.weight(1f),
                                         label = { Text(stringResource(R.string.diagnostic_android_version_label)) },
                                         colors = fieldColors,
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = skinCorner(12.dp),
                                     )
                                 }
                             } else {
@@ -464,7 +465,7 @@ internal fun SendDiagnosticReportDialog(
                                         modifier = Modifier.fillMaxWidth(),
                                         label = { Text(stringResource(R.string.diagnostic_phone_model_label)) },
                                         colors = fieldColors,
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = skinCorner(12.dp),
                                     )
                                     OutlinedTextField(
                                         value = androidVersion,
@@ -476,7 +477,7 @@ internal fun SendDiagnosticReportDialog(
                                         modifier = Modifier.fillMaxWidth(),
                                         label = { Text(stringResource(R.string.diagnostic_android_version_label)) },
                                         colors = fieldColors,
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = skinCorner(12.dp),
                                     )
                                 }
                             }
@@ -498,7 +499,7 @@ internal fun SendDiagnosticReportDialog(
                                 )
                             },
                             colors = fieldColors,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = skinCorner(12.dp),
                         )
 
                         // 6. Optional attachments (up to 3 screenshots or a short video <= 7.5 MB total)
@@ -532,9 +533,9 @@ internal fun SendDiagnosticReportDialog(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(skinCorner(12.dp))
                                         .background(scheme.surfaceVariant.copy(alpha = 0.4f))
-                                        .border(1.dp, scheme.outline.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+                                        .border(1.dp, scheme.outline.copy(alpha = 0.22f), skinCorner(12.dp))
                                         .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -644,9 +645,9 @@ internal fun SendDiagnosticReportDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 8.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(skinCorner(12.dp))
                                     .background(AccentRed.copy(alpha = 0.12f))
-                                    .border(1.dp, AccentRed.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                    .border(1.dp, AccentRed.copy(alpha = 0.35f), skinCorner(12.dp))
                                     .padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
@@ -819,7 +820,7 @@ private fun DiagnosticSentContent(
             Box(
                 modifier = Modifier
                     .size(36.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(skinCorner(18.dp))
                     .background(scheme.primary),
                 contentAlignment = Alignment.Center,
             ) {
@@ -847,9 +848,9 @@ private fun DiagnosticSentContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(skinCorner(14.dp))
                 .background(scheme.surfaceVariant.copy(alpha = 0.5f))
-                .border(1.dp, scheme.outline.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                .border(1.dp, scheme.outline.copy(alpha = 0.25f), skinCorner(14.dp))
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -933,7 +934,7 @@ private fun DiagnosticLogPreviewDialog(
                     .widthIn(max = 600.dp)
                     .fillMaxWidth()
                     .heightIn(max = minOf(maxHeight, 680.dp)),
-                shape = RoundedCornerShape(24.dp),
+                shape = skinCorner(24.dp),
                 color = scheme.surface,
                 tonalElevation = 0.dp,
                 border = BorderStroke(1.dp, scheme.outline.copy(alpha = 0.2f)),
@@ -997,9 +998,9 @@ private fun DiagnosticLogPreviewDialog(
                                 .fillMaxWidth()
                                 .weight(1f, fill = false)
                                 .padding(16.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(skinCorner(12.dp))
                                 .background(scheme.surfaceVariant.copy(alpha = 0.35f))
-                                .border(1.dp, scheme.outline.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
+                                .border(1.dp, scheme.outline.copy(alpha = 0.18f), skinCorner(12.dp)),
                             contentPadding = PaddingValues(12.dp),
                         ) {
                             itemsIndexed(

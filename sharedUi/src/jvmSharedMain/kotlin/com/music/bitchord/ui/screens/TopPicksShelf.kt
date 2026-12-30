@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -121,6 +120,7 @@ import com.music.bitchord.ui.components.ShimmerBox
 import com.music.bitchord.ui.components.contextClick
 import com.music.bitchord.ui.components.longPressMenuClickable
 import com.music.bitchord.ui.components.thumbnailBorder
+import com.music.bitchord.ui.theme.skinCorner
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.PI
@@ -140,7 +140,7 @@ import kotlin.math.sin
  */
 
 private fun featuredHeight(width: Dp, limit: Dp): Dp = minOf(width * 1.18f, limit, 460.dp)
-private val TopPickShape = RoundedCornerShape(12.dp)
+private val TopPickShape = skinCorner(12.dp)
 
 private fun topPickWidth(available: Dp): Dp = (available - PAGE_GUTTER * 2 - 24.dp).coerceIn(1.dp, 540.dp)
 
@@ -485,7 +485,7 @@ private fun CardCaption(text: CardText, eyebrowColor: Color, modifier: Modifier,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .padding(top = 8.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    .background(Color.Black.copy(alpha = 0.55f), skinCorner(16.dp))
                     .padding(horizontal = 12.dp, vertical = 5.dp),
             )
         }
@@ -1699,8 +1699,8 @@ private fun MoodTile(mood: TopPickMood, onClick: (TopPickMood, String) -> Unit, 
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(12.dp))
-                .thumbnailBorder(RoundedCornerShape(12.dp)),
+                .clip(skinCorner(12.dp))
+                .thumbnailBorder(skinCorner(12.dp)),
         ) {
             // Still. A shelf of tiles each breathing on its own loop kept the
             // page under the glass bars redrawing — and the bars' blur with

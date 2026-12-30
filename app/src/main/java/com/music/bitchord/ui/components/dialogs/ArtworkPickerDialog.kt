@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -100,6 +99,7 @@ import com.music.bitchord.ui.components.chrome.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.chrome.glassIndicatorColor
 import com.music.bitchord.ui.components.chrome.isGlassSupported
 import com.music.bitchord.ui.components.chrome.liquidGlassRim
+import com.music.bitchord.ui.theme.skinCorner
 
 /** Target payload for [ArtworkPickerDialog] — a local song, local album, or owned online playlist. */
 data class ArtworkEditRequest(
@@ -301,7 +301,7 @@ internal fun ArtworkPickerDialog(
             val dialogWidth = if (isLandscape) (maxWidth * 0.90f).coerceAtMost(680.dp) else maxWidth.coerceAtMost(500.dp)
             val dialogMaxHeight = (maxHeight * 0.92f).coerceAtMost(if (isLandscape) 520.dp else 720.dp)
 
-            val dialogShape = RoundedCornerShape(24.dp)
+            val dialogShape = skinCorner(24.dp)
             Surface(
                 modifier = Modifier
                     .width(dialogWidth)
@@ -325,7 +325,7 @@ internal fun ArtworkPickerDialog(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(skinCorner(10.dp))
                                 .background(scheme.surfaceVariant),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -410,9 +410,9 @@ internal fun ArtworkPickerDialog(
                                 Box(
                                     modifier = Modifier
                                         .size(previewBoxSize)
-                                        .clip(RoundedCornerShape(16.dp))
+                                        .clip(skinCorner(16.dp))
                                         .background(scheme.surfaceVariant)
-                                        .border(1.dp, scheme.outline, RoundedCornerShape(16.dp)),
+                                        .border(1.dp, scheme.outline, skinCorner(16.dp)),
                                 ) {
                                     AsyncImage(
                                         model = model,
@@ -553,7 +553,7 @@ internal fun ArtworkPickerDialog(
                                 unfocusedTextColor = scheme.onSurface,
                                 cursorColor = scheme.primary,
                             ),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = skinCorner(14.dp),
                             modifier = Modifier.fillMaxWidth(),
                         )
 
@@ -758,14 +758,14 @@ private fun ArtworkCandidateTile(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(skinCorner(12.dp))
             .clickable(onClick = onClick),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(skinCorner(12.dp))
                 .background(scheme.surfaceVariant),
         ) {
             AsyncImage(
@@ -790,7 +790,7 @@ private fun ArtworkCandidateTile(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(5.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(skinCorner(6.dp))
                     .background(Color.Black.copy(alpha = 0.65f))
                     .padding(horizontal = 5.dp, vertical = 2.dp),
             )

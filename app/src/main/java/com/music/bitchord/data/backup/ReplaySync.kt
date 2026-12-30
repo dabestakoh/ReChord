@@ -533,6 +533,7 @@ object ReplaySync {
 
             ListeningStats.importFromDirectory(combinedStage)
             AppSettings.importPrefs(manifest.settings.mapValues { it.value.decoded() })
+            com.music.bitchord.data.skin.SkinStore.reconcile()
             SearchHistory.reload()
 
             clearSynced(context)

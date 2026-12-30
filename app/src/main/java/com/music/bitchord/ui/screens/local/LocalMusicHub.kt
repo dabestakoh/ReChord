@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import com.music.bitchord.ui.icons.automirrored.rounded.QueueMusic
@@ -95,6 +94,7 @@ import com.music.bitchord.ui.components.thumbnailBorder
 import androidx.compose.runtime.getValue
 import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.screens.detail.ArtworkCollageSleeve
+import com.music.bitchord.ui.theme.skinCorner
 
 @Immutable
 internal data class LocalHubCounts(
@@ -481,8 +481,8 @@ private fun WalkmanHubTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    val badgeShape = RoundedCornerShape(10.dp)
+    val shape = skinCorner(16.dp)
+    val badgeShape = skinCorner(10.dp)
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported() && !reduceDynamicBlur
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
@@ -572,7 +572,7 @@ private fun LocalGroupSearchRow(
     )
     val collage = resolvedArt.collageCovers
     val coverArt = resolvedArt.singleCover
-    val thumbShape = if (isArtistGroup) CircleShape else RoundedCornerShape(8.dp)
+    val thumbShape = if (isArtistGroup) CircleShape else skinCorner(8.dp)
     val fallbackIcon = when {
         isArtistGroup -> Icons.Rounded.Person
         isDirGroup -> Icons.Rounded.Folder
@@ -702,7 +702,7 @@ fun LocalHubCustomizeDialog(
                 modifier = Modifier
                     .width(dialogWidth)
                     .heightIn(max = dialogMaxHeight),
-                shape = RoundedCornerShape(24.dp),
+                shape = skinCorner(24.dp),
                 color = scheme.surface,
                 contentColor = scheme.onSurface,
                 border = BorderStroke(1.dp, scheme.outline),
@@ -739,7 +739,7 @@ fun LocalHubCustomizeDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(skinCorner(10.dp))
                                     .clickable(enabled = canDisable) {
                                         onToggle(entry.tab.name, !visible)
                                     }

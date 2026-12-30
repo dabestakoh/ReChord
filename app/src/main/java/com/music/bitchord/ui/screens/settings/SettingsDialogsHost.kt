@@ -51,7 +51,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ScrollState
 import androidx.compose.material.icons.Icons
@@ -219,6 +218,7 @@ import kotlin.math.roundToInt
 import java.util.Locale
 import com.music.bitchord.ui.screens.local.LocalFolderPickerDialog
 import com.music.bitchord.ui.screens.local.label
+import com.music.bitchord.ui.theme.skinCorner
 
 @Composable
 internal fun SettingsDialogsHost(
@@ -400,7 +400,7 @@ internal fun SettingsDialogsHost(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(skinCorner(8.dp))
                             .clickable { onResetLocalHistoryCheckedChange(!resetLocalHistoryChecked) }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,

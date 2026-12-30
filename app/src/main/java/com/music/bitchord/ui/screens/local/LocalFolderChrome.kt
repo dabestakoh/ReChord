@@ -80,6 +80,7 @@ import com.music.bitchord.ui.effects.effectShadow
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.theme.AccentRed
 import com.music.bitchord.ui.theme.ArtworkPalette
+import com.music.bitchord.ui.theme.skinCorner
 import kotlinx.coroutines.launch
 
 /**
@@ -226,7 +227,7 @@ internal fun LocalScanProgressBanner(
     onCancel: (() -> Unit)?,
     onManageFolders: (() -> Unit)?,
 ) {
-    val cardShape = RoundedCornerShape(16.dp)
+    val cardShape = skinCorner(16.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -453,7 +454,7 @@ internal fun LocalBackgroundStatusLine(
 
 @Composable
 internal fun NewPlaylistRow(palette: ArtworkPalette, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = skinCorner(8.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -489,7 +490,7 @@ internal fun NewPlaylistRow(palette: ArtworkPalette, onClick: () -> Unit) {
 
 @Composable
 internal fun ImportPlaylistRow(palette: ArtworkPalette, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = skinCorner(8.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -626,7 +627,7 @@ internal fun LocalFolderSelectionBar(
     val count = state.selectedIds.size
     val allSelected = songs.isNotEmpty() && songs.all { it.videoId in state.selectedIds }
     fun chosen() = songs.filter { it.videoId in state.selectedIds }.also { state.clear() }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = skinCorner(14.dp)
     val scheme = MaterialTheme.colorScheme
     var overflowOpen by remember { mutableStateOf(false) }
     val canInvert = state.selectedGroups.isEmpty() && songs.isNotEmpty()

@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "id": "rechord.midnight",
+  "name": "Midnight",
+  "author": "ReChord",
+  "version": "1.0",
+  "dark": {
+    "background": "#0B1020",
+    "surface": "#121933",
+    "onBackground": "#F2F4FF",
+    "primary": "#8FB0FF",
+    "onSurfaceVariant": "#9AA5C9",
+    "switchOn": "#5B84F0"
+  },
+  "corners": 1.25
+}

@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -78,6 +77,7 @@ import com.music.bitchord.data.tags.TagSaveResult
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.theme.AccentRed
+import com.music.bitchord.ui.theme.skinCorner
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -299,7 +299,7 @@ internal fun LocalTagEditorDialog(
             val dialogWidth = if (isLandscape) (maxWidth * 0.92f).coerceAtMost(640.dp) else maxWidth.coerceAtMost(480.dp)
             val dialogMaxHeight = (maxHeight * 0.96f).coerceAtMost(if (isLandscape) 520.dp else 700.dp)
 
-            val dialogShape = RoundedCornerShape(24.dp)
+            val dialogShape = skinCorner(24.dp)
 
             Surface(
                 modifier = Modifier
@@ -337,9 +337,9 @@ internal fun LocalTagEditorDialog(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = scheme.onSurfaceVariant,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .clip(skinCorner(6.dp))
                                         .background(scheme.onSurface.copy(alpha = 0.08f))
-                                        .border(1.dp, scheme.outline.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                        .border(1.dp, scheme.outline.copy(alpha = 0.5f), skinCorner(6.dp))
                                         .padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
                             }
@@ -364,7 +364,7 @@ internal fun LocalTagEditorDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(skinCorner(12.dp))
                                     .background(scheme.onSurface.copy(alpha = 0.05f))
                                     .padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -373,7 +373,7 @@ internal fun LocalTagEditorDialog(
                                 Box(
                                     modifier = Modifier
                                         .size(52.dp)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(skinCorner(10.dp))
                                         .background(scheme.surfaceVariant),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -577,9 +577,9 @@ internal fun LocalTagEditorDialog(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(skinCorner(12.dp))
                                     .background(scheme.onSurface.copy(alpha = 0.06f))
-                                    .border(1.dp, scheme.outline.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                    .border(1.dp, scheme.outline.copy(alpha = 0.7f), skinCorner(12.dp))
                                     .padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {

@@ -247,6 +247,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import java.util.Locale
 import com.music.bitchord.ui.screens.local.label
+import com.music.bitchord.ui.theme.skinCorner
 
 private class UsbDacSectionPrefs(
     val dolbyAtmos: Boolean,
@@ -1088,8 +1089,8 @@ internal fun LiveAudioFidelitySettingsCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(warnAccent.copy(alpha = if (darkTheme) 0.12f else 0.10f), RoundedCornerShape(10.dp))
-                    .border(0.5.dp, warnAccent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                    .background(warnAccent.copy(alpha = if (darkTheme) 0.12f else 0.10f), skinCorner(10.dp))
+                    .border(0.5.dp, warnAccent.copy(alpha = 0.35f), skinCorner(10.dp))
                     .then(
                         if (onFix != null) {
                             Modifier

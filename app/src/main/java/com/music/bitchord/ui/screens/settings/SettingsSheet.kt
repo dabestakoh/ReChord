@@ -244,6 +244,7 @@ fun SettingsScreen(
     onWearOs: () -> Unit,
     onSpotifyCanvasAuth: () -> Unit,
     onAppLanguage: () -> Unit,
+    onSkins: () -> Unit,
     onEditSignatureApi: () -> Unit,
     /** Opens the full Audio Pipeline dialog from Settings -> Playback. */
     onOpenAudioPipeline: () -> Unit = {},
@@ -536,6 +537,7 @@ fun SettingsScreen(
                 searching = searching,
                 localOnly = localOnly,
                 onOpenChoice = onOpenChoice,
+                onSkins = onSkins,
                 onEditSignatureApi = onEditSignatureApi,
                 onSpotifyCanvasAuth = onSpotifyCanvasAuth,
                 onLyricsSources = onLyricsSources,

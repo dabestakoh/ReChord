@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -47,6 +46,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.local.LocalTagWriter
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.theme.AccentRed
+import com.music.bitchord.ui.theme.skinCorner
 import kotlinx.coroutines.launch
 
 internal data class BatchTagEditRequest(
@@ -214,7 +214,7 @@ internal fun LocalBatchTagEditorDialog(
         titleContentColor = scheme.onSurface,
         textContentColor = scheme.onSurfaceVariant,
         tonalElevation = 0.dp,
-        shape = RoundedCornerShape(22.dp),
+        shape = skinCorner(22.dp),
         title = {
             Column {
                 Text(

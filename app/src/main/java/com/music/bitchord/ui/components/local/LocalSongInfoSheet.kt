@@ -73,6 +73,7 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.music.bitchord.ui.components.HiResBadge
+import com.music.bitchord.ui.theme.skinCorner
 
 internal data class LocalSongDetails(
     val format: String?,
@@ -151,7 +152,7 @@ internal fun LocalSongInfoDialog(
                 modifier = Modifier
                     .width(dialogWidth)
                     .heightIn(max = dialogMaxHeight),
-                shape = RoundedCornerShape(24.dp),
+                shape = skinCorner(24.dp),
                 color = scheme.surface,
                 contentColor = scheme.onSurface,
                 border = BorderStroke(1.dp, scheme.outline),
@@ -365,9 +366,9 @@ private fun InfoSectionCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(skinCorner(14.dp))
             .background(scheme.onSurface.copy(alpha = 0.06f))
-            .border(1.dp, scheme.outline.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+            .border(1.dp, scheme.outline.copy(alpha = 0.55f), skinCorner(14.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {

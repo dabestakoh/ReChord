@@ -50,6 +50,7 @@ Built on upstream **[BitChord](docs/UPSTREAM-SYNC-POLICY.md)** (YouTube Music, s
 
 - **Bit-Perfect & USB DAC Audio** — Direct USB (`usbdac` v0.2.6) with PCM up to 32-bit/384 kHz, Native DSD & DoP passthrough, LG Quad DAC / DAP hi-res Direct PCM, gapless rate switching, quick-access 12-band EQ, ReplayGain, and live Fidelity Score.
 - **Now Playing Skins (Phone & TV)** — **Default**, **Vinyl** (16 finishes + tonearm), **Poster** (interactive multi-line lyrics + motion artwork + rim visualizer), **Tape deck** (reel-to-reel deck with 5 metallic finishes), and **Speaker**, plus audio-first music videos.
+- **App Skins** — Change the whole app's colors, font, corners, and background from a link or file, or [make your own](docs/SKINS.md).
 - **Local Hi-Res, Jellyfin & Downloads** — Multi-folder indexing (internal/SD/USB), **Jellyfin** personal server streaming, AIFF/MKA/ALAC/FLAC/DSD support, `.cue` splitting, multi-value genre splitting, `.m3u8`/`.pls` playlists, safe atomic tag editing, and custom download templates.
 - **Lyrics & Discovery** — Distinct Lyrics Styles, Auto-translate, Auto-romanize, Swap translated lyrics, unlocked share cards & videos, global & per-song offset, Auto-Sync, and Familiar / Discovery Autoplay.
 - **Smooth Everywhere** — Adaptive phone, tablet, **Android TV**, DAP, and car layouts with 22 liquid glass/chrome app icons and fast cold startup.

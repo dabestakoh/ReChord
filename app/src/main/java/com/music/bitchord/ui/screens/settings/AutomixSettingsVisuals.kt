@@ -62,9 +62,10 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
 import com.music.bitchord.ui.screens.local.label
+import com.music.bitchord.ui.theme.skinCorner
 
 private const val STATIC_PREVIEW_PHASE = 0.52f
-private val PREVIEW_CORNER = RoundedCornerShape(12.dp)
+private val PREVIEW_CORNER = skinCorner(12.dp)
 
 // Airy musical bar heights (0.42..1.0) matching ReChord's rounded capsule EQ/waveform language.
 private val CAPSULE_SAMPLES = floatArrayOf(
@@ -420,7 +421,7 @@ internal fun AutomixArtTransitionPreview(enabled: Boolean, phase: () -> Float) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(skinCorner(8.dp))
                         .background(Brush.linearGradient(listOf(onSurface.copy(alpha = 0.24f), onSurface.copy(alpha = 0.12f)))),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -431,7 +432,7 @@ internal fun AutomixArtTransitionPreview(enabled: Boolean, phase: () -> Float) {
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer { alpha = smoothFadeWave(phase()) }
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(skinCorner(8.dp))
                             .background(onSurface.copy(alpha = 0.88f)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -481,9 +482,9 @@ internal fun AutomixMiniArtTransitionPreview(enabled: Boolean, phase: () -> Floa
             modifier = Modifier
                 .fillMaxWidth()
                 .height(36.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(skinCorner(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(0.5.dp, onSurface.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                .border(0.5.dp, onSurface.copy(alpha = 0.12f), skinCorner(10.dp))
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -492,7 +493,7 @@ internal fun AutomixMiniArtTransitionPreview(enabled: Boolean, phase: () -> Floa
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(skinCorner(6.dp))
                         .background(onSurface.copy(alpha = 0.24f)),
                 )
                 if (enabled) {
@@ -500,7 +501,7 @@ internal fun AutomixMiniArtTransitionPreview(enabled: Boolean, phase: () -> Floa
                         Modifier
                             .fillMaxSize()
                             .graphicsLayer { alpha = smoothFadeWave(phase()) }
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(skinCorner(6.dp))
                             .background(onSurface.copy(alpha = 0.85f)),
                     )
                 }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -39,6 +38,7 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.ConcertTuning
 import com.music.bitchord.playback.PlaybackTuning
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
+import com.music.bitchord.ui.theme.skinCorner
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -121,7 +121,7 @@ fun SpeedPitchDialog(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(skinCorner(8.dp))
                                     .background(
                                         if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                                         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -130,7 +130,7 @@ fun SpeedPitchDialog(
                                         width = 1.dp,
                                         color = if (selected) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = skinCorner(8.dp),
                                     )
                                     .clickable {
                                         draftSpeed = preset
@@ -213,7 +213,7 @@ fun SpeedPitchDialog(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(skinCorner(8.dp))
                                     .background(
                                         if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                                         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -222,7 +222,7 @@ fun SpeedPitchDialog(
                                         width = 1.dp,
                                         color = if (selected) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = skinCorner(8.dp),
                                     )
                                     .clickable { AppSettings.setConcertTuning(option) }
                                     .padding(vertical = 8.dp),

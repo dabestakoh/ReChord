@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.app
 
+import com.music.bitchord.ui.screens.SkinAlertsHost
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -1043,6 +1044,8 @@ private fun AppSourceAndSystemDialogs(
         hazeState = shell.hazeState,
         onRestoreStarted = { if (viewModel.navigator.visibleRoute() == AppRoute.DriveDevices) viewModel.navigator.pop() },
     )
+
+    SkinAlertsHost(alerts = modals.skinAlerts, hazeState = shell.hazeState)
 
     if (modals.showAudioPipeline) {
         BackHandler { modals.showAudioPipeline = false }

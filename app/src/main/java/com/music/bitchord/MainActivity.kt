@@ -1,5 +1,8 @@
 package com.music.bitchord
 
+import com.music.bitchord.ui.theme.skinBackground
+import com.music.bitchord.ui.theme.rememberSkinPage
+import com.music.bitchord.ui.theme.SkinnedBitChordTheme
 import android.app.Activity
 import android.content.Intent
 import android.media.AudioManager
@@ -15,7 +18,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -53,7 +55,6 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppMode
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.AppTelemetry
-import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.data.spotify.LocalPlaylistStore
 import com.music.bitchord.data.playlists.toGroup
 import com.music.bitchord.download.Downloads
@@ -110,7 +111,6 @@ import com.music.bitchord.ui.performance.resolvePerformanceRefreshRate
 import com.music.bitchord.ui.rememberIsForeground
 import com.music.bitchord.ui.screens.local.rememberLocalPlaylistExportLauncher
 import com.music.bitchord.ui.screens.local.rememberLocalPlaylistImportLauncher
-import com.music.bitchord.ui.theme.BitChordTheme
 import com.music.bitchord.ui.utils.rememberIosOverscrollFactory
 
 internal fun shouldSkipAfterDislike(
@@ -158,8 +158,6 @@ class MainActivity : AppCompatActivity() {
             MusicLink.consume(intent)
         }
         setContent {
-            val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
-            val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
             val highPerformance by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
@@ -175,16 +173,11 @@ class MainActivity : AppCompatActivity() {
                     com.music.bitchord.ui.components.backdrop.GlassShaderWarmup.warmUp()
                 }
             }
-            val darkTheme = when (theme) {
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK, ThemeMode.AMOLED -> true
-            }
-            BitChordTheme(darkTheme = darkTheme, amoled = theme == ThemeMode.AMOLED, font = appFont) {
-                val windowBackground = MaterialTheme.colorScheme.background
-                val paintBackdrop: ContentDrawScope.() -> Unit = remember(windowBackground) {
+            SkinnedBitChordTheme { darkTheme ->
+                val paintPage = rememberSkinPage()
+                val paintBackdrop: ContentDrawScope.() -> Unit = remember(paintPage) {
                     {
-                        drawRect(windowBackground)
+                        paintPage()
                         drawContent()
                     }
                 }
@@ -198,7 +191,7 @@ class MainActivity : AppCompatActivity() {
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .background(windowBackground),
+                            .skinBackground(),
                     ) {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
                             BitChordApp(
@@ -425,7 +418,7 @@ private fun BitChordApp(
     Box(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .skinBackground()
             .drawWithContent {
                 if (!coveredByPlayer) drawContent()
             },

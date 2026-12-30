@@ -258,12 +258,16 @@ import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
 import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.rememberArtworkPalette
+import com.music.bitchord.ui.theme.skinBackground
+import com.music.bitchord.ui.theme.skinPinnedHeader
 import kotlin.math.roundToInt
 import java.util.Locale
 import com.music.bitchord.ui.screens.VideoShelfCard
 import com.music.bitchord.ui.screens.deviceFolderIcon
 import com.music.bitchord.ui.screens.settings.description
 import com.music.bitchord.ui.screens.shelfItemReleaseYear
+import com.music.bitchord.ui.theme.skinCorner
+import com.music.bitchord.ui.theme.skinRadius
 
 /**
  * The filter box, shown under the header while the top bar's search button is on.
@@ -545,8 +549,8 @@ internal fun CompactSongRow(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(RoundedCornerShape(7.dp))
-                    .thumbnailBorder(RoundedCornerShape(7.dp))
+                    .clip(skinCorner(7.dp))
+                    .thumbnailBorder(skinCorner(7.dp))
                     .background(palette.elevated),
             )
             if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
@@ -620,8 +624,8 @@ internal fun SuggestedSongRow(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(RoundedCornerShape(8.dp))
-                    .thumbnailBorder(RoundedCornerShape(8.dp))
+                    .clip(skinCorner(8.dp))
+                    .thumbnailBorder(skinCorner(8.dp))
                     .background(palette.elevated),
             )
             if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
@@ -720,9 +724,11 @@ internal fun TopReleaseCard(
     onToggleSaved: (() -> Unit)?,
     fallbackSongs: List<Song> = emptyList(),
 ) {
-    val shape = remember { RoundedCornerShape(TOP_RELEASE_CORNER).continuous() }
+    val shape = remember { skinCorner(TOP_RELEASE_CORNER).continuous() }
     // Concentric with the panel: its corner less the inset the sleeve sits at.
-    val coverShape = remember { RoundedCornerShape(TOP_RELEASE_CORNER - TOP_RELEASE_INSET).continuous() }
+    val coverShape = remember {
+        RoundedCornerShape((skinRadius(TOP_RELEASE_CORNER) - TOP_RELEASE_INSET).coerceAtLeast(0.dp)).continuous()
+    }
     val haptics = rememberHaptics()
     val hasButton = onToggleSaved != null && saved != null
     val remoteCover = rememberRemoteGroupArtworkUrl(
@@ -872,8 +878,8 @@ internal fun SectionCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(10.dp))
-                .thumbnailBorder(RoundedCornerShape(10.dp))
+                .clip(skinCorner(10.dp))
+                .thumbnailBorder(skinCorner(10.dp))
                 .background(palette.elevated),
         )
         Spacer(Modifier.height(8.dp))
@@ -987,7 +993,7 @@ internal fun ArtistShelfGridPage(
             gridState.scrollToItem(0)
         }
     }
-    BoxWithConstraints(modifier.fillMaxSize().background(palette.background)) {
+    BoxWithConstraints(modifier.fillMaxSize().skinBackground(palette.background)) {
         val layoutDir = LocalLayoutDirection.current
         val safeH = horizontalSafeInsets.asPaddingValues()
         val safeW = (maxWidth - safeH.calculateStartPadding(layoutDir) - safeH.calculateEndPadding(layoutDir))
@@ -1041,7 +1047,7 @@ internal fun ArtistShelfGridPage(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .background(palette.background)
+                    .skinPinnedHeader(palette.background)
                     .windowInsetsPadding(horizontalSafeInsets)
                     .padding(top = topInset),
             ) {
@@ -1229,7 +1235,7 @@ internal fun ArtistAllSongsPage(
             listState.scrollToItem(0)
         }
     }
-    Box(modifier.fillMaxSize().background(palette.background)) {
+    Box(modifier.fillMaxSize().skinBackground(palette.background)) {
         val topInset = topBarContentPadding()
         LazyColumn(
             state = listState,
@@ -1301,7 +1307,7 @@ internal fun ArtistAllSongsPage(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .background(palette.background)
+                    .skinPinnedHeader(palette.background)
                     .windowInsetsPadding(horizontalSafeInsets)
                     .padding(top = topInset),
             ) {

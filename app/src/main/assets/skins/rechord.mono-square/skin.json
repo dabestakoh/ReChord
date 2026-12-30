@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "id": "rechord.mono-square",
+  "name": "Mono Square",
+  "author": "ReChord",
+  "version": "1.0",
+  "dark": {
+    "background": "#111111",
+    "surface": "#191919",
+    "onBackground": "#F5F5F5",
+    "primary": "#F5F5F5"
+  },
+  "light": {
+    "background": "#F4F4F4",
+    "surface": "#FFFFFF",
+    "surfaceVariant": "#E8E8E8",
+    "onBackground": "#111111",
+    "primary": "#111111"
+  },
+  "corners": 0
+}

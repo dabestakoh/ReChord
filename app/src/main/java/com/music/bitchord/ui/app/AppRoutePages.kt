@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.app
 
+import com.music.bitchord.ui.screens.SkinsScreen
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
@@ -394,6 +395,7 @@ internal fun isSettingsOrIntegrationRoute(route: AppRoute?): Boolean = when (rou
     AppRoute.ListenTogether,
     AppRoute.Equalizer,
     AppRoute.EqualizerPresets,
+    AppRoute.Skins,
     AppRoute.Settings,
     is AppRoute.SettingsChoice,
     is AppRoute.SettingsSection,
@@ -502,6 +504,7 @@ internal fun SettingsAndIntegrationRoute(
                 contentPadding = contentPadding,
                 onOpenPresets = { navigator.push(AppRoute.EqualizerPresets) },
             )
+            AppRoute.Skins -> SkinsScreen(alerts = skinAlerts, contentPadding = contentPadding)
             AppRoute.EqualizerPresets -> EqualizerPresetPage(
                 onChosen = { navigator.pop() },
                 contentPadding = contentPadding,
@@ -536,6 +539,7 @@ internal fun SettingsAndIntegrationRoute(
                 onWearOs = { navigator.push(AppRoute.WearOs) },
                 onSpotifyCanvasAuth = { showSpotifyCanvasAuth = true },
                 onAppLanguage = { navigator.push(AppRoute.SettingsChoice(SettingsChoiceKind.APP_LANGUAGE)) },
+                onSkins = { navigator.push(AppRoute.Skins) },
                 onEditSignatureApi = { editingSignatureApi = true },
                 onOpenAudioPipeline = { showAudioPipeline = true },
                 onConfirmJioSaavn = { confirmJioSaavn = true },

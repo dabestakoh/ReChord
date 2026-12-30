@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -66,6 +65,7 @@ import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 import com.music.bitchord.ui.components.PillTextField
 import com.music.bitchord.ui.components.optimizedHazeEffect
+import com.music.bitchord.ui.theme.skinCorner
 
 /**
  * Same UIAlertController shape as [UpdateAvailableDialog] — frosted card,
@@ -203,6 +203,7 @@ fun TextValueAlert(
     saveEnabled: Boolean = true,
     /** A third action between Save and Cancel, for a value that can be cleared. */
     onRemove: (() -> Unit)? = null,
+    saveLabel: String = stringResource(R.string.save),
 ) {
     AlertScaffold(hazeState = hazeState, onDismiss = onDismiss) {
         Column(
@@ -229,12 +230,12 @@ fun TextValueAlert(
                 onValueChange = onValueChange,
                 placeholder = placeholder,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onSave() }),
+                keyboardActions = KeyboardActions(onDone = { if (saveEnabled) onSave() }),
             )
         }
         AlertRule()
         AlertAction(
-            label = stringResource(R.string.save),
+            label = saveLabel,
             emphasised = true,
             onClick = onSave,
             enabled = saveEnabled,
@@ -960,7 +961,7 @@ internal fun AlertScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val shape = RoundedCornerShape(24.dp)
+    val shape = skinCorner(24.dp)
     val glassSheen = Brush.verticalGradient(
         colors = listOf(
             Color.White.copy(alpha = 0.07f),

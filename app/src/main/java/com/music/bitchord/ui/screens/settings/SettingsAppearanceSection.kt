@@ -51,7 +51,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ScrollState
 import androidx.compose.material.icons.Icons
@@ -65,7 +64,6 @@ import com.music.bitchord.ui.icons.rounded.BarChart
 import com.music.bitchord.ui.icons.rounded.AutoAwesome
 import com.music.bitchord.ui.icons.rounded.BlurOff
 import com.music.bitchord.ui.icons.rounded.BlurOn
-import com.music.bitchord.ui.icons.rounded.Brightness4
 import com.music.bitchord.ui.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.Check
 import com.music.bitchord.ui.icons.rounded.ChevronRight
@@ -220,6 +218,7 @@ import java.util.Locale
 import com.music.bitchord.ui.screens.local.label
 import com.music.bitchord.ui.screens.local.localizedLabel
 import com.music.bitchord.ui.screens.localizedLabel
+import com.music.bitchord.ui.theme.skinCorner
 
 private class AppearanceSectionPrefs(
     val theme: ThemeMode,
@@ -295,6 +294,7 @@ internal fun SettingsAppearanceSection(
     searching: Boolean,
     localOnly: Boolean,
     onOpenChoice: (SettingsChoiceKind) -> Unit,
+    onSkins: () -> Unit,
     onEditSignatureApi: () -> Unit,
     onSpotifyCanvasAuth: () -> Unit,
     onLyricsSources: () -> Unit,
@@ -303,30 +303,13 @@ internal fun SettingsAppearanceSection(
     val prefs = rememberAppearanceSectionPrefs()
     with(prefs) {
             SearchableSettingsGroup(search, header = stringResource(R.string.appearance)) {
-                val themeTitle = stringResource(R.string.theme)
-                row(themeTitle, "dark mode", "light mode") {
-                    SettingsRow(icon = Icons.Rounded.Brightness4, title = themeTitle)
-                    SegmentedControl(
-                        options = ThemeMode.entries.map { it.localizedLabel() },
-                        selectedIndex = ThemeMode.entries.indexOf(theme),
-                        onSelect = { AppSettings.setThemeMode(ThemeMode.entries[it]) },
-                        modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
-                    )
-                }
+                skinsRow(onSkins)
+                themeRow(theme)
                 val keepScreenOnTitle = stringResource(R.string.keep_screen_on)
                 row(keepScreenOnTitle, "awake", "sleep", "timeout", "display", "now playing", "screen") {
                     KeepScreenOnSettingsRow(keepScreenOnTitle)
                 }
-                val fontTitle = stringResource(R.string.font)
-                row(fontTitle, "typeface", "sf pro", "legacy") {
-                    SettingsRow(
-                        icon = SfIcons.Font,
-                        title = fontTitle,
-                        subtitle = appFont.description(),
-                        value = appFont.localizedLabel(),
-                        onClick = { onOpenChoice(SettingsChoiceKind.FONT) },
-                    )
-                }
+                fontRow(appFont, onOpenChoice)
                 val reduceAnimationTitle = stringResource(R.string.reduce_animation)
                 row(reduceAnimationTitle, "motion") {
                     SettingsRow(
@@ -675,7 +658,7 @@ internal fun SettingsAppearanceSection(
                             Column(
                                 modifier = Modifier
                                     .width(84.dp)
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(skinCorner(16.dp))
                                     .then(
                                         if (selected) {
                                             Modifier
@@ -683,7 +666,7 @@ internal fun SettingsAppearanceSection(
                                                 .border(
                                                     1.5.dp,
                                                     MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                                                    RoundedCornerShape(16.dp),
+                                                    skinCorner(16.dp),
                                                 )
                                         } else {
                                             Modifier
@@ -712,7 +695,7 @@ internal fun SettingsAppearanceSection(
                                         update = { it.setImageResource(option.iconRes) },
                                         modifier = Modifier
                                             .size(64.dp)
-                                            .clip(RoundedCornerShape(18.dp)),
+                                            .clip(skinCorner(18.dp)),
                                     )
                                 } else {
                                     Box(

@@ -58,6 +58,8 @@ import dev.chrisbanes.haze.materials.HazeMaterials
 import kotlin.math.roundToInt
 import com.music.bitchord.ui.components.HeldItem
 import com.music.bitchord.ui.components.optimizedHazeEffect
+import com.music.bitchord.ui.theme.skinCorner
+import com.music.bitchord.ui.theme.skinRadius
 
 /**
  * The menu a *held* item lifts into, in the shape Apple Music uses: the item
@@ -163,12 +165,12 @@ fun <T : Any> HeldContextMenu(
         dark -> Color.Black.copy(alpha = 0.30f)
         else -> Color.Black.copy(alpha = 0.10f)
     }
-    val cardShape = RoundedCornerShape(CARD_RADIUS)
+    val cardShape = skinCorner(CARD_RADIUS)
     val platePadding = 8.dp
     // The picture's corners run parallel to the plate's. It is taken inside
     // whatever clip the item had, so a card rounded by a parent comes up
     // square — and a square on a rounded plate reads as cut out of it.
-    val pictureShape = RoundedCornerShape(CARD_RADIUS - platePadding)
+    val pictureShape = RoundedCornerShape((skinRadius(CARD_RADIUS) - platePadding).coerceAtLeast(0.dp))
 
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }

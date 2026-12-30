@@ -219,6 +219,7 @@ import com.music.bitchord.ui.screens.detail.PlayCircle
 import com.music.bitchord.ui.screens.local.label
 import com.music.bitchord.ui.screens.local.localizedLabel
 import com.music.bitchord.ui.screens.localizedLabel
+import com.music.bitchord.ui.theme.skinCorner
 
 
 
@@ -463,7 +464,7 @@ internal fun BitPerfectMode.description(): String = stringResource(
 
 // ---- Building blocks --------------------------------------------------------
 
-internal val GroupShape = RoundedCornerShape(14.dp)
+internal val GroupShape = skinCorner(14.dp)
 internal val GROUP_INSET = 16.dp
 internal val ROW_INSET = 16.dp
 internal val ICON_SIZE = 22.dp

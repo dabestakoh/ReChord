@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -88,6 +87,7 @@ import com.music.bitchord.data.settings.LocalScanFolder
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.components.chrome.liquidGlassRim
 import com.music.bitchord.ui.theme.AccentRed
+import com.music.bitchord.ui.theme.skinCorner
 import java.io.File
 import java.util.Locale
 
@@ -203,7 +203,7 @@ internal fun LocalFolderPickerDialog(
             val dialogMaxWidth = if (isLandscape) (maxWidth * 0.96f).coerceAtMost(860.dp) else maxWidth.coerceAtMost(520.dp)
             val dialogMaxHeight = (maxHeight * 0.94f).coerceAtMost(if (isLandscape) 520.dp else 720.dp)
 
-            val dialogShape = RoundedCornerShape(24.dp)
+            val dialogShape = skinCorner(24.dp)
             Surface(
                 modifier = Modifier
                     .width(dialogMaxWidth)
@@ -522,9 +522,9 @@ private fun SelectedFoldersPane(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(skinCorner(12.dp))
                     .background(scheme.onSurface.copy(alpha = 0.06f))
-                    .border(1.dp, scheme.outline.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                    .border(1.dp, scheme.outline.copy(alpha = 0.55f), skinCorner(12.dp))
                     .padding(14.dp),
             ) {
                 Text(
@@ -557,9 +557,9 @@ private fun SelectedFoldersPane(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(skinCorner(12.dp))
                             .background(scheme.onSurface.copy(alpha = 0.07f))
-                            .border(1.dp, scheme.outline.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                            .border(1.dp, scheme.outline.copy(alpha = 0.55f), skinCorner(12.dp))
                             .heightIn(min = 44.dp)
                             .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -644,9 +644,9 @@ private fun ExcludeFoldersHeader(count: Int, expanded: Boolean, onToggle: () -> 
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(skinCorner(12.dp))
             .background(scheme.onSurface.copy(alpha = 0.07f))
-            .border(1.dp, scheme.outline.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .border(1.dp, scheme.outline.copy(alpha = 0.55f), skinCorner(12.dp))
             .clickable(onClick = onToggle)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -813,9 +813,9 @@ private fun FolderBrowserPane(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(skinCorner(10.dp))
                     .background(scheme.onSurface.copy(alpha = 0.07f))
-                    .border(1.dp, scheme.outline.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                    .border(1.dp, scheme.outline.copy(alpha = 0.55f), skinCorner(10.dp))
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

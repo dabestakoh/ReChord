@@ -72,7 +72,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -259,6 +258,7 @@ import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlin.math.roundToInt
 import java.util.Locale
 import com.music.bitchord.ui.screens.local.label
+import com.music.bitchord.ui.theme.skinCorner
 
 @Composable
 internal fun ReleaseHeader(
@@ -466,7 +466,7 @@ internal fun ReleaseHeader(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.let { m ->
                             if (artistTargetId == null || onArtistClick == null) m
-                            else m.clip(RoundedCornerShape(6.dp)).clickable { onArtistClick(artistTargetId, artistTargetName) }
+                            else m.clip(skinCorner(6.dp)).clickable { onArtistClick(artistTargetId, artistTargetName) }
                         },
                     )
                 }
@@ -802,7 +802,7 @@ internal fun ReleaseHeader(
                         if (artistTargetId == null || onArtistClick == null) {
                             m
                         } else {
-                            m.clip(RoundedCornerShape(6.dp))
+                            m.clip(skinCorner(6.dp))
                                 .clickable { onArtistClick(artistTargetId, artistTargetName) }
                         }
                     },

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +38,7 @@ import com.music.bitchord.ui.components.dialogs.ALERT_WIDTH
 import com.music.bitchord.ui.components.dialogs.AlertAction
 import com.music.bitchord.ui.components.dialogs.AlertRule
 import com.music.bitchord.ui.screens.local.label
+import com.music.bitchord.ui.theme.skinCorner
 
 @Composable
 internal fun BlockedArtistsDialog(onDismiss: () -> Unit) {
@@ -56,7 +56,7 @@ internal fun BlockedArtistsDialog(onDismiss: () -> Unit) {
             Modifier
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .width(ALERT_WIDTH)
-                .clip(RoundedCornerShape(ALERT_CORNER))
+                .clip(skinCorner(ALERT_CORNER))
                 .background(MaterialTheme.colorScheme.surface),
         ) {
             Column(

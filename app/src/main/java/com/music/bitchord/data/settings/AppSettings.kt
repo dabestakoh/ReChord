@@ -354,6 +354,12 @@ object AppSettings {
     val themeMode = MutableStateFlow(ThemeMode.DARK)
     val appFont = MutableStateFlow(AppFont.DEFAULT)
 
+    /** The skin that is on, or null for the app's own look. Written only by [com.music.bitchord.data.skin.SkinStore]. */
+    val activeSkinId = MutableStateFlow<String?>(null)
+
+    /** The player settings [activeSkinId] stands in for, as [com.music.bitchord.data.skin.SkinRestore] JSON. */
+    val skinRestore = MutableStateFlow<String?>(null)
+
     /** Keep playing similar music once the queue runs out. */
     val autoplay = MutableStateFlow(true)
 
@@ -1217,6 +1223,7 @@ object AppSettings {
     fun setShowListenTogetherButton(value: Boolean)= setShowListenTogetherButtonImpl(value)
     fun setThemeMode(value: ThemeMode)= setThemeModeImpl(value)
     fun setAppFont(value: AppFont)= setAppFontImpl(value)
+    fun setActiveSkin(id: String?, restore: String?) = setActiveSkinImpl(id, restore)
     fun setKeepScreenOn(value: KeepScreenOnMode)= setKeepScreenOnImpl(value)
     fun setReduceAnimation(value: Boolean)= setReduceAnimationImpl(value)
     fun setOnboardingComplete()= setOnboardingCompleteImpl()
@@ -1289,6 +1296,16 @@ object AppSettings {
     fun setLyricsStyle(value: LyricsStyle)= setLyricsStyleImpl(value)
     fun setShowTotalDuration(value: Boolean)= setShowTotalDurationImpl(value)
     fun setPlayerTheme(value: PlayerTheme)= setPlayerThemeImpl(value)
+    fun setPlayerThemeFor(layout: NowPlayingLayout, value: PlayerTheme) = setPlayerThemeForImpl(layout, value)
+
+    /** [layout]'s own background; each one keeps the choice made for it. */
+    fun playerThemeFor(layout: NowPlayingLayout): MutableStateFlow<PlayerTheme> = when (layout) {
+        NowPlayingLayout.DEFAULT -> playerTheme
+        NowPlayingLayout.VINYL -> vinylPlayerTheme
+        NowPlayingLayout.POSTER -> posterPlayerTheme
+        NowPlayingLayout.TAPE_DECK -> tapeDeckPlayerTheme
+        NowPlayingLayout.SPEAKER -> speakerPlayerTheme
+    }
     fun setLastPlayerScreen(value: LastPlayerScreen)= setLastPlayerScreenImpl(value)
     fun setAudioCacheLimitBytes(value: Long)= setAudioCacheLimitBytesImpl(value)
     fun setShowCacheFolder(value: Boolean)= setShowCacheFolderImpl(value)

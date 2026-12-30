@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.theme.LocalSkin
 
 /**
  * The iOS 26 switch: a wide green capsule and a white pill of a thumb, which
@@ -45,7 +46,7 @@ import com.music.bitchord.ui.haptics.rememberHaptics
  * It takes Material3's `Switch` call shape so a settings row adopts it by name
  * alone. [thumbContent] and [colors] are accepted and ignored: on is iOS green
  * whatever the theme's accent — the one place the platform keeps its own
- * colour, and the reason it reads as a switch.
+ * colour, and the reason it reads as a switch — unless a skin names another.
  *
  * A null [onCheckedChange] makes it a read-out, the way M3's does: the row
  * around it owns the tap.
@@ -68,6 +69,7 @@ fun IosSwitch(
     @Suppress("UNUSED_PARAMETER") colors: SwitchColors? = null,
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val skinOn = LocalSkin.current.switchOn
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val position by animateFloatAsState(
@@ -82,6 +84,7 @@ fun IosSwitch(
     )
     val track by animateColorAsState(
         targetValue = when {
+            checked && skinOn != null -> skinOn
             checked && dark -> Color(0xFF30D158)
             checked -> Color(0xFF34C759)
             else -> Color(0xFF8E8E93).copy(alpha = if (dark) 0.36f else 0.22f)

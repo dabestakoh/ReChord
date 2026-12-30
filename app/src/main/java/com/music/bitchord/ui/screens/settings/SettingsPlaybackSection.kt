@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.screens.settings
 
+import com.music.bitchord.ui.theme.skinPinnedHeader
 import com.music.bitchord.data.settings.AutomixStylePreset
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.wear.WatchInstaller
@@ -355,7 +356,7 @@ internal fun PinnedAudioFidelityScaffold(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background)
+                        .skinPinnedHeader()
                         .padding(
                             top = contentPadding.calculateTopPadding() + 4.dp,
                             start = startPad,

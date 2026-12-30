@@ -49,6 +49,13 @@ internal fun AppSettings.setAppFontImpl(value: AppFont) {
     prefs.edit().putString(KEY_APP_FONT, value.name).apply()
 }
 
+/** The two go together: a skin with no record of what it replaced could never be taken off cleanly. */
+internal fun AppSettings.setActiveSkinImpl(id: String?, restore: String?) {
+    activeSkinId.value = id
+    skinRestore.value = restore
+    prefs.edit().putString(KEY_SKIN_ACTIVE, id).putString(KEY_SKIN_RESTORE, restore).apply()
+}
+
 internal fun AppSettings.setKeepScreenOnImpl(value: KeepScreenOnMode) {
     keepScreenOn.value = value
     prefs.edit().putString(KEY_KEEP_SCREEN_ON, value.name).apply()
@@ -603,9 +610,18 @@ internal fun AppSettings.setShowTotalDurationImpl(value: Boolean) {
     prefs.edit().putBoolean(KEY_SHOW_TOTAL_DURATION, value).apply()
 }
 
-internal fun AppSettings.setPlayerThemeImpl(value: PlayerTheme) {
-    playerTheme.value = value
-    prefs.edit().putString(KEY_PLAYER_THEME, value.name).apply()
+internal fun AppSettings.setPlayerThemeImpl(value: PlayerTheme) = setPlayerThemeForImpl(NowPlayingLayout.DEFAULT, value)
+
+internal fun AppSettings.setPlayerThemeForImpl(layout: NowPlayingLayout, value: PlayerTheme) {
+    playerThemeFor(layout).value = value
+    val key = when (layout) {
+        NowPlayingLayout.DEFAULT -> KEY_PLAYER_THEME
+        NowPlayingLayout.VINYL -> KEY_VINYL_PLAYER_THEME
+        NowPlayingLayout.POSTER -> KEY_POSTER_PLAYER_THEME
+        NowPlayingLayout.TAPE_DECK -> KEY_TAPE_DECK_PLAYER_THEME
+        NowPlayingLayout.SPEAKER -> KEY_SPEAKER_PLAYER_THEME
+    }
+    prefs.edit().putString(key, value.name).apply()
 }
 
 internal fun AppSettings.setLastPlayerScreenImpl(value: LastPlayerScreen) {

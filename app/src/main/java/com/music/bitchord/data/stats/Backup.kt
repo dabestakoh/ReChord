@@ -153,6 +153,8 @@ object Backup {
             }
             // Sync restored backup search history from AppSettings' preference file into SQLite.
             SearchHistory.reload()
+            // Last: it can rebuild the window this was started from, and take the caller with it.
+            com.music.bitchord.data.skin.SkinStore.reconcile()
             Summary(
                 months = file.listening.size,
                 settings = file.settings.size + file.localViewPrefs.size,

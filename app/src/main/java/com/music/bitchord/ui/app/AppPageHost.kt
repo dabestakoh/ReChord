@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.app
 
+import com.music.bitchord.ui.theme.skinBackground
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
@@ -14,7 +15,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -430,7 +429,7 @@ internal fun PageDestinationSlot(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
+                    .skinBackground()
                     .then(
                         if (managesOwnHorizontalInsets) Modifier
                         else Modifier.windowInsetsPadding(horizontalSafeInsets),
@@ -443,7 +442,7 @@ internal fun PageDestinationSlot(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
+                    .skinBackground()
                     .windowInsetsPadding(horizontalSafeInsets),
             ) {
                 pageStates.SaveableStateProvider(key, pageContent)
@@ -453,7 +452,7 @@ internal fun PageDestinationSlot(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
+                    .skinBackground()
                     .then(
                         if (managesOwnHorizontalInsets) Modifier
                         else Modifier.windowInsetsPadding(horizontalSafeInsets),

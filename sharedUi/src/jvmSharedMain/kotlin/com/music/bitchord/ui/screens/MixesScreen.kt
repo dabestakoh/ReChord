@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +63,7 @@ import com.music.bitchord.ui.graphics.rememberBrowseArtworkRequest
 import com.music.bitchord.ui.player.PlayerSettings
 import com.music.bitchord.ui.player.renderEffectBlurSupported
 import com.music.bitchord.ui.theme.rememberArtworkPalette
+import com.music.bitchord.ui.theme.skinCorner
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -241,7 +241,7 @@ private fun StationTile(
     onLongPress: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(TILE_CORNER)
+    val shape = skinCorner(TILE_CORNER)
     val useBlur = renderEffectBlurSupported && !reduceDynamicBlur
     val veilAlpha = if (useBlur) TILE_VEIL_ALPHA else TILE_VEIL_FALLBACK_ALPHA
     Box(
@@ -346,7 +346,7 @@ private fun FeatureCard(
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberArtworkPalette(item.thumbnailUrl, artPx = CARD_ART_PX)
-    val shape = RoundedCornerShape(FEATURE_CORNER)
+    val shape = skinCorner(FEATURE_CORNER)
     Column(
         modifier = modifier
             .clip(shape)

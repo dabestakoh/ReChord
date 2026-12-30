@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import com.music.bitchord.ui.icons.rounded.DragHandle
@@ -77,6 +76,7 @@ import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.playlist.dedupeSongsByVideoId
 import com.music.bitchord.ui.theme.ArtworkPalette
+import com.music.bitchord.ui.theme.skinCorner
 import kotlinx.coroutines.delay
 
 internal data class ReorderEntry(
@@ -571,8 +571,8 @@ private fun ReorderRow(
             contentDescription = null,
             modifier = Modifier
                 .size(44.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .thumbnailBorder(RoundedCornerShape(7.dp))
+                .clip(skinCorner(7.dp))
+                .thumbnailBorder(skinCorner(7.dp))
                 .background(palette.elevated),
         )
         Spacer(Modifier.width(16.dp))
