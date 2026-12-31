@@ -207,6 +207,7 @@ import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.NowPlayingLayout
+import com.music.bitchord.data.settings.ShownPlayerLayout
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.SeekbarStyle
 import com.music.bitchord.data.stats.Backup
@@ -891,7 +892,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
     onOpenChoice: (SettingsChoiceKind) -> Unit,
     onSpotifyCanvasAuth: () -> Unit,
 ) {
-    val layout by AppSettings.nowPlayingLayout.collectAsStateWithLifecycle()
+    val layout by ShownPlayerLayout.layout.collectAsStateWithLifecycle()
     var defaultHide by rememberSaveable { mutableStateOf(AppSettings.hideVolumeBar.value) }
     var vinylHide by rememberSaveable { mutableStateOf(AppSettings.hideVinylVolumeBar.value) }
     var posterHide by rememberSaveable { mutableStateOf(AppSettings.hidePosterVolumeBar.value) }
@@ -916,7 +917,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
     val vinylLandscapeFullDisc by AppSettings.vinylLandscapeFullDisc.collectAsStateWithLifecycle()
     val hideVolume: (NowPlayingLayout) -> Boolean = { skin ->
         when (skin) {
-            NowPlayingLayout.DEFAULT -> defaultHide
+            NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultHide
             NowPlayingLayout.VINYL -> vinylHide
             NowPlayingLayout.POSTER -> posterHide
             NowPlayingLayout.TAPE_DECK -> tapeDeckHide
@@ -926,7 +927,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
     val previewCache = rememberLayoutPreviewCache()
     val themeFor: (NowPlayingLayout) -> PlayerTheme = { skin ->
         when (skin) {
-            NowPlayingLayout.DEFAULT -> defaultTheme
+            NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultTheme
             NowPlayingLayout.VINYL -> vinylTheme
             NowPlayingLayout.POSTER -> posterTheme
             NowPlayingLayout.TAPE_DECK -> tapeDeckTheme
@@ -945,8 +946,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
         },
         onApply = {
             AppSettings.applyNowPlayingLayoutSettings(
-                it, defaultHide, vinylHide, posterHide, fullBleed, defaultTheme, cellular, autoHide, tapeDeckHide,
+                // Under an extension's layout the built-in one stays what it was.
+                if (it.extensionKey == null) it.layout else AppSettings.nowPlayingLayout.value,
+                defaultHide, vinylHide, posterHide, fullBleed, defaultTheme, cellular, autoHide, tapeDeckHide,
                 speakerHide, nativeAspect, seekbarStyle, vinylTheme, posterTheme, tapeDeckTheme, speakerTheme,
+                extensionLayout = it.extensionKey ?: ShownPlayerLayout.keptExtension(it.layout),
             )
             onChosen()
         },
@@ -986,7 +990,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                 val volumeHidden = hideVolume(skin)
                 val setVolumeHidden: (Boolean) -> Unit = { hidden ->
                     when (skin) {
-                        NowPlayingLayout.DEFAULT -> defaultHide = hidden
+                        NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultHide = hidden
                         NowPlayingLayout.VINYL -> vinylHide = hidden
                         NowPlayingLayout.POSTER -> posterHide = hidden
                         NowPlayingLayout.TAPE_DECK -> tapeDeckHide = hidden
@@ -1009,7 +1013,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                 }
                 val setSkinTheme: (PlayerTheme) -> Unit = { selectedTheme ->
                     when (skin) {
-                        NowPlayingLayout.DEFAULT -> defaultTheme = selectedTheme
+                        NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultTheme = selectedTheme
                         NowPlayingLayout.VINYL -> vinylTheme = selectedTheme
                         NowPlayingLayout.POSTER -> posterTheme = selectedTheme
                         NowPlayingLayout.TAPE_DECK -> tapeDeckTheme = selectedTheme

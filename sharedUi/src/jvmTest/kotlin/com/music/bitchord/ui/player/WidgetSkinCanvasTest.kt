@@ -66,8 +66,8 @@ class WidgetSkinCanvasTest {
 
     @Test
     fun `cache keys stay distinct across skins forms play state rtl and accents`() {
-        val skinKeys = NowPlayingLayout.entries.map { baseSpec(skin = it).cacheKey("cover1") }.toSet()
-        assertEquals(NowPlayingLayout.entries.size, skinKeys.size)
+        val skinKeys = NowPlayingLayout.builtIn.map { baseSpec(skin = it).cacheKey("cover1") }.toSet()
+        assertEquals(NowPlayingLayout.builtIn.size, skinKeys.size)
 
         val formKeys = WidgetSkinForm.entries.map { baseSpec(form = it).cacheKey("cover1") }.toSet()
         assertEquals(WidgetSkinForm.entries.size, formKeys.size)
@@ -440,7 +440,7 @@ class WidgetSkinCanvasTest {
     @Test
     fun `cache keys are deterministic and distinct across every skin form play state and rtl`() {
         val seen = HashSet<String>()
-        for (skin in NowPlayingLayout.entries) {
+        for (skin in NowPlayingLayout.builtIn) {
             for (form in WidgetSkinForm.entries) {
                 val (w, h) = when (form) {
                     WidgetSkinForm.COMPACT -> 160 to 160
@@ -462,6 +462,6 @@ class WidgetSkinCanvasTest {
                 }
             }
         }
-        assertEquals(NowPlayingLayout.entries.size * WidgetSkinForm.entries.size * 2, seen.size)
+        assertEquals(NowPlayingLayout.builtIn.size * WidgetSkinForm.entries.size * 2, seen.size)
     }
 }

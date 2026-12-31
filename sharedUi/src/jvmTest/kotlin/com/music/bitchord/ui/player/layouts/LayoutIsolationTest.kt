@@ -12,7 +12,7 @@ class LayoutIsolationTest {
     private val root = listOf("", "sharedUi/")
         .map { File(it + "src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/layouts") }
         .first { it.isDirectory }
-    private val layouts = listOf("standard", "vinyl", "poster", "tapedeck", "speaker")
+    private val layouts = listOf("standard", "vinyl", "poster", "tapedeck", "speaker", "extension")
 
     private val comments = Regex("""/\*.*?\*/|//[^\n]*""", RegexOption.DOT_MATCHES_ALL)
 

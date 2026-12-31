@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the layout picker shows. A screenshot as a PNG or WebP works as well. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="180dp"
+    android:height="390dp"
+    android:viewportWidth="180"
+    android:viewportHeight="390">
+    <path android:fillColor="#232734" android:pathData="M0,0h180v390h-180z" />
+    <path android:fillColor="#7C8CF8" android:pathData="M90,142m-46,0a46,46 0,1 1,92 0a46,46 0,1 1,-92 0" />
+    <path android:strokeColor="#40FFFFFF" android:strokeWidth="5" android:pathData="M90,142m-58,0a58,58 0,1 1,116 0a58,58 0,1 1,-116 0" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M90,84a58,58 0,0 1,50.2,87" />
+    <path android:fillColor="#FFFFFF" android:pathData="M20,262h84v9h-84z" />
+    <path android:fillColor="#80FFFFFF" android:pathData="M20,279h54v6h-54z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M82,318l20,12l-20,12z" />
+</vector>

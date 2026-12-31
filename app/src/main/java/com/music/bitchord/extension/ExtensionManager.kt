@@ -72,6 +72,15 @@ internal object ExtensionManager {
     private var activity = WeakReference<Activity>(null)
     private var watching = false
 
+    /**
+     * By the hash of the file, and kept while the app runs: Android lets a native library be loaded by one class
+     * loader only, so an extension turned off and on again has to get its old one back.
+     */
+    private val loaders = HashMap<String, ExtensionClassLoader>()
+
+    /** The extensions whose player layouts are on screen. A new one comes before the old one goes, so there can be two. */
+    private val drawing = ArrayList<String>()
+
     /** One change to what is installed at a time. */
     private val changes = Mutex()
     private val main = Handler(Looper.getMainLooper())
@@ -197,6 +206,21 @@ internal object ExtensionManager {
         }
     }
 
+    /** [id]'s player layout goes on screen, or off it. Main thread. */
+    fun showing(id: String, shown: Boolean) {
+        if (shown) drawing += id else drawing -= id
+        noteDrawing(drawing.lastOrNull())
+    }
+
+    private fun noteDrawing(id: String?) {
+        try {
+            if (id != null) guard.drawing(id) else guard.notDrawing()
+        } catch (failure: IOException) {
+            // A full disk. Only the crash that may never come goes unexplained.
+            AppDiagnostics.record("Extension's layout wasn't noted", failure)
+        }
+    }
+
     /** Finished even if the page that asked for it is closed: half a change would be worse than a late one. */
     private suspend fun change(block: suspend () -> Unit) = withContext(NonCancellable + Dispatchers.IO) {
         changes.withLock {
@@ -265,7 +289,7 @@ internal object ExtensionManager {
         guard.whileLoading(item.id) {
             var host: ExtensionHostImpl? = null
             try {
-                val loader = ExtensionClassLoader(file, app.classLoader)
+                val loader = loaders.getOrPut(item.sha256) { ExtensionClassLoader(file, app.classLoader) }
                 val resources = app.resourcesOf(file, item.id)
                 host = ExtensionHostImpl(
                     id = item.id,
@@ -301,6 +325,7 @@ internal object ExtensionManager {
         watching = true
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             private var opened = false
+            private val visible = HashSet<Activity>()
 
             override fun onActivityCreated(created: Activity, savedInstanceState: Bundle?) {
                 activity = WeakReference(created)
@@ -317,17 +342,31 @@ internal object ExtensionManager {
                 if (activity.get() === destroyed) activity.clear()
             }
 
-            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityStarted(started: Activity) {
+                visible += started
+                drawing.lastOrNull()?.let(::noteDrawing)
+            }
+
             override fun onActivityPaused(activity: Activity) = Unit
-            override fun onActivityStopped(activity: Activity) = Unit
+
+            /** Being closed from the recent apps isn't a crash, but older versions of Android can't tell. */
+            override fun onActivityStopped(stopped: Activity) {
+                visible -= stopped
+                if (visible.isEmpty() && drawing.isNotEmpty()) noteDrawing(null)
+            }
+
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
         })
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, failure ->
             runCatching {
-                culprit(failure)?.let { id ->
+                val id = culprit(failure)
+                if (id != null) {
                     turnOff(id, ExtensionProblem.CRASHED, failure)
                     guard.forgive()
+                } else if (thread !== Looper.getMainLooper().thread) {
+                    // Layouts are drawn on the main thread, so this wasn't the one on screen.
+                    guard.notDrawing()
                 }
             }
             previous?.uncaughtException(thread, failure)

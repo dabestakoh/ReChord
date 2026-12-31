@@ -148,10 +148,16 @@ internal fun LandscapeTitle(
 internal fun LandscapeControls(args: LayoutPlayerArgs, sizes: LandscapeSizes, transport: LayoutTransport) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(sizes.spacing)) {
         transport.FittedRow(Modifier.fillMaxWidth().padding(vertical = if (sizes.short) 0.dp else 2.dp))
-        if (!args.preview) {
-            SleeveNerdStats(args.song, Modifier.fillMaxWidth(), reserveSpace = false, bestPart = args.bestPart)
-        }
-        args.volume?.invoke()
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { args.quality() }
+        LandscapeStatus(args)
     }
+}
+
+/** What is under those buttons in any layout: the stats, volume and quality, for a column to space out. */
+@Composable
+internal fun LandscapeStatus(args: LayoutPlayerArgs) {
+    if (!args.preview) {
+        SleeveNerdStats(args.song, Modifier.fillMaxWidth(), reserveSpace = false, bestPart = args.bestPart)
+    }
+    args.volume?.invoke()
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { args.quality() }
 }

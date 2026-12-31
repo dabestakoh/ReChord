@@ -1,5 +1,6 @@
 package com.music.bitchord.data.settings
 
+import com.music.bitchord.ui.extension.ExtensionLayouts
 import com.music.bitchord.data.settings.AppSettings.DiscordAuthKind
 import com.music.bitchord.data.settings.AppSettings.DiscordTokenSession
 import com.music.bitchord.data.jellyfin.updateFromUrl
@@ -361,8 +362,10 @@ internal fun AppSettings.readAll() {
         ?: SeekbarStyle.CAPSULE
     // The old legacy mesh switch answers until a theme has been picked.
     val savedLayout = prefs.getString(KEY_NOW_PLAYING_LAYOUT, null)
-    nowPlayingLayout.value = NowPlayingLayout.entries.firstOrNull { it.name == savedLayout }
+    nowPlayingLayout.value = NowPlayingLayout.builtIn.firstOrNull { it.name == savedLayout }
         ?: NowPlayingLayout.DEFAULT
+    nowPlayingExtensionLayout.value = prefs.getString(KEY_NOW_PLAYING_EXTENSION_LAYOUT, null)
+        ?.takeIf(ExtensionLayouts::isKey)
     val defaultVinyl = VinylAppearance()
     val vinylColor = prefs.getString(VINYL_COLOR_MODE, null)
     val vinylFinish = prefs.getString(VINYL_FINISH, null)

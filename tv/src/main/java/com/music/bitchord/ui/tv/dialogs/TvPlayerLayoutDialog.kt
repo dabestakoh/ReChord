@@ -182,7 +182,7 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
             }
 
             when (layout) {
-                NowPlayingLayout.DEFAULT -> {
+                NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> {
                     item(key = "default_bg") {
                         val playerStyle by TvSettings.tvPlayerStyle.collectAsState()
                         TvListRow(
@@ -645,7 +645,7 @@ private fun LayoutPreviewCard(
                 val w = size.width
                 val h = size.height
                 when (option) {
-                    NowPlayingLayout.DEFAULT -> {
+                    NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> {
                         val art = h * 0.58f
                         drawRoundRect(
                             color = Color.White.copy(alpha = 0.85f),

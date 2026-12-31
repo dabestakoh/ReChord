@@ -3,16 +3,19 @@ package com.music.bitchord.extension
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.res.Resources
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.media3.common.Player
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.components.dialogs.ExtensionMenuRow
+import com.music.bitchord.ui.extension.ExtensionLayouts
 import com.music.bitchord.ui.extension.ExtensionSlots
 import com.rechord.extension.ExtensionHost
 import com.rechord.extension.ExtensionPlayback
@@ -20,6 +23,8 @@ import com.rechord.extension.ExtensionUi
 import com.rechord.extension.MethodHooks
 import com.rechord.extension.MethodInterceptor
 import com.rechord.extension.PlaybackListener
+import com.rechord.extension.PlayerLayout
+import com.rechord.extension.PlayerLayoutScope
 import com.rechord.extension.SlotScope
 import com.rechord.extension.UiSlot
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -75,6 +80,8 @@ internal class ExtensionHostImpl(
                 }),
             )
 
+        override fun playerLayout(layout: PlayerLayout): AutoCloseable = give(ExtensionLayouts.add(entryFor(layout)))
+
         override fun openPage(id: String) = ExtensionPages.open(this@ExtensionHostImpl.id, id)
     }
 
@@ -108,6 +115,41 @@ internal class ExtensionHostImpl(
         }
     }
 
+    private fun entryFor(layout: PlayerLayout): ExtensionLayouts.Entry {
+        val portrait = layout.preview
+        val landscape = layout.previewLandscape.takeIf { it != 0 } ?: portrait
+        return ExtensionLayouts.Entry(
+            key = ExtensionLayouts.keyOf(id, layout.id),
+            name = layoutName(layout.name).ifEmpty { layout.id },
+            seeksOnStage = layout.seeksOnStage,
+            layout = LayoutWithOwnResources(layout),
+            preview = { sideways, maxPx -> context.resources.picture(if (sideways) landscape else portrait, maxPx) },
+            onShowing = { shown -> ExtensionManager.showing(id, shown) },
+        )
+    }
+
+    /** Like [WithOwnResources], for each part of a player layout. */
+    private inner class LayoutWithOwnResources(private val layout: PlayerLayout) : PlayerLayout by layout {
+        @Composable
+        override fun Stage(player: PlayerLayoutScope) = Inside(player) { layout.Stage(it) }
+
+        @Composable
+        override fun Background(player: PlayerLayoutScope) = Inside(player) { layout.Background(it) }
+
+        @Composable
+        override fun Controls(player: PlayerLayoutScope) = Inside(player) { layout.Controls(it) }
+
+        @Composable
+        private fun Inside(player: PlayerLayoutScope, content: @Composable (PlayerLayoutScope) -> Unit) {
+            val appContext = LocalContext.current
+            val appResources = LocalResources.current
+            val own = remember(player, appContext, appResources) {
+                ScopeWithAppResources(player, appContext, appResources)
+            }
+            ProvideOwnResources { content(own) }
+        }
+    }
+
     /** The extension's part sees its own resources; the original inside it gets ReChord's back. */
     @Composable
     private fun SlotScope.WithOwnResources(content: @Composable SlotScope.() -> Unit) {
@@ -136,3 +178,42 @@ internal class ExtensionHostImpl(
         CompositionLocalProvider(LocalContext provides own, LocalResources provides own.resources, content = content)
     }
 }
+
+/** ReChord's parts of the player, drawn with its own resources from inside an extension's. */
+private class ScopeWithAppResources(
+    private val player: PlayerLayoutScope,
+    private val context: Context,
+    private val resources: Resources,
+) : PlayerLayoutScope by player {
+    @Composable
+    override fun Title(modifier: Modifier) = InApp { player.Title(modifier) }
+
+    @Composable
+    override fun Buttons(modifier: Modifier) = InApp { player.Buttons(modifier) }
+
+    @Composable
+    override fun SeekBar(modifier: Modifier) = InApp { player.SeekBar(modifier) }
+
+    @Composable
+    override fun LyricsLine(modifier: Modifier) = InApp { player.LyricsLine(modifier) }
+
+    @Composable
+    override fun StandardControls() = InApp { player.StandardControls() }
+
+    @Composable
+    override fun StandardBackground() = InApp { player.StandardBackground() }
+
+    @Composable
+    private fun InApp(content: @Composable () -> Unit) =
+        CompositionLocalProvider(LocalContext provides context, LocalResources provides resources, content = content)
+}
+
+/** [name], shortened to what fits on a tab of the layout picker. */
+internal fun layoutName(name: String): String {
+    val trimmed = name.trim()
+    if (trimmed.length <= MAX_LAYOUT_NAME) return trimmed
+    // An emoji is two characters, and half of one can't be shown.
+    return trimmed.take(MAX_LAYOUT_NAME - 1).dropLastWhile(Char::isHighSurrogate).trimEnd() + "…"
+}
+
+private const val MAX_LAYOUT_NAME = 24

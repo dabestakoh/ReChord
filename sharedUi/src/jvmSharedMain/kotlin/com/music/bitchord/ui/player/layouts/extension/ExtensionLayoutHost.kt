@@ -1,0 +1,267 @@
+package com.music.bitchord.ui.player.layouts.extension
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.RememberObserver
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.ui.extension.ExtensionLayouts
+import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.player.controls.rememberPlayerOpenSettled
+import com.music.bitchord.ui.player.layouts.common.BACKDROP_BASE
+import com.music.bitchord.ui.player.layouts.common.LAYOUT_HANDLE_HEIGHT
+import com.music.bitchord.ui.player.layouts.common.LandscapeSizes
+import com.music.bitchord.ui.player.layouts.common.LandscapeSplit
+import com.music.bitchord.ui.player.layouts.common.LandscapeStageVideo
+import com.music.bitchord.ui.player.layouts.common.LandscapeStatus
+import com.music.bitchord.ui.player.layouts.common.LayoutDockAnchor
+import com.music.bitchord.ui.player.layouts.common.LayoutDockCover
+import com.music.bitchord.ui.player.layouts.common.LayoutFrame
+import com.music.bitchord.ui.player.layouts.common.LayoutPlayerArgs
+import com.music.bitchord.ui.player.layouts.common.LayoutTransport
+import com.music.bitchord.ui.player.layouts.common.PANE_COVER_CORNER
+import com.music.bitchord.ui.player.layouts.common.PortraitControls
+import com.music.bitchord.ui.player.layouts.common.PortraitMeasures
+import com.music.bitchord.ui.player.layouts.common.PortraitPanes
+import com.music.bitchord.ui.player.layouts.common.PortraitSizes
+import com.music.bitchord.ui.player.layouts.common.PortraitStageVideo
+import com.music.bitchord.ui.player.layouts.common.StageFloorMemory
+import com.music.bitchord.ui.player.layouts.common.StatusScrim
+import com.music.bitchord.ui.player.layouts.common.rememberControlsReveal
+import com.music.bitchord.ui.player.layouts.common.rememberLayoutDockAnchor
+import com.music.bitchord.ui.player.layouts.common.rememberLayoutTrackSwipe
+import com.music.bitchord.ui.player.layouts.common.rememberLayoutTransport
+import com.music.bitchord.ui.player.layouts.common.rememberNeighborCovers
+import com.music.bitchord.ui.player.layouts.common.rememberStageFloor
+import com.music.bitchord.ui.player.layouts.common.rememberStagePresence
+import com.music.bitchord.ui.player.layouts.common.roundDockCover
+import com.music.bitchord.ui.player.layouts.common.trackSwipeAndHold
+import com.music.bitchord.ui.theme.stableStatusBarInsets
+
+/** How many of its own widths the stage moves when the song changes. */
+internal const val STAGE_STRIDE = 1f
+
+/** How much of the stage's shorter side the cover flies to when the layout doesn't say where it is. */
+private const val DEFAULT_COVER_SHARE = 0.6f
+
+// Kept while the app runs, so opening the player finds the stage already the right size.
+private val floors = StageFloorMemory()
+
+/** The layout of an extension, in the same frame as the built-in ones. */
+@Composable
+internal fun ExtensionLayout(args: LayoutPlayerArgs) {
+    val chosen by PlayerSettings.nowPlayingExtensionLayout.collectAsStateWithLifecycle()
+    val there by ExtensionLayouts.entries.collectAsStateWithLifecycle()
+    // Without one there is only the frame, for the moment before the built-in layout takes over.
+    val entry = there[chosen]
+    key(entry) { Framed(args, entry) }
+}
+
+@Composable
+private fun Framed(args: LayoutPlayerArgs, entry: ExtensionLayouts.Entry?) {
+    // First, so that it is noted before any of the extension's code is run.
+    remember { ShowingMark(entry) }
+    val swipe = rememberLayoutTrackSwipe(
+        args.song, args.previousSong, args.nextSong,
+        animate = (args.onMainPane || args.landscape) && !args.reduceAnimation,
+        lift = false,
+    )
+    val openSettled = rememberPlayerOpenSettled(args.dock)
+    val covers = rememberNeighborCovers(args, openSettled)
+    val anchor = rememberLayoutDockAnchor(args)
+    val transport = rememberLayoutTransport(args, swipe)
+    val player = rememberPlayerLayoutScope(args, entry, swipe, covers, anchor, transport, openSettled)
+    val measures = remember { PortraitMeasures() }
+    LaunchedEffect(args.onMainPane) { player.reportCover() }
+
+    LayoutFrame(
+        args = args,
+        anchor = anchor,
+        cover = covers.model(0),
+        backdrop = Modifier.background(BACKDROP_BASE),
+        dockCover = {
+            LayoutDockCover(anchor, covers.model(0), args.song.videoId) { dock ->
+                roundDockCover(
+                    dock,
+                    corner = if (args.onMainPane) player.coverCorner else PANE_COVER_CORNER,
+                    opacity = 1f - anchor.coverAlpha(),
+                )
+            }
+        },
+        behind = { entry?.layout?.Background(player) },
+    ) {
+        if (args.landscape) Landscape(args, entry, player, anchor)
+        else Portrait(args, entry, player, anchor, transport, measures)
+    }
+}
+
+/** The stage over the whole player, going on behind the controls. */
+@Composable
+private fun BoxWithConstraintsScope.Portrait(
+    args: LayoutPlayerArgs,
+    entry: ExtensionLayouts.Entry?,
+    player: PlayerLayoutAdapter,
+    anchor: LayoutDockAnchor,
+    transport: LayoutTransport,
+    measures: PortraitMeasures,
+) {
+    val sizes = PortraitSizes(maxHeight)
+    val reveal = rememberControlsReveal(args)
+    val floor = rememberStageFloor(floors, maxWidth, maxHeight)
+    val front = args.onMainPane && !args.showingVideo
+    val presence = rememberStagePresence(front, args.reduceAnimation)
+    val density = LocalDensity.current
+    val top = with(density) { stableStatusBarInsets().getTop(this).toDp() } + LAYOUT_HANDLE_HEIGHT
+    val bottom = floor.bottom?.let { maxHeight - with(density) { it.toDp() } } ?: (maxHeight / 2)
+    val padding = remember(top, bottom) { PaddingValues(top = top, bottom = bottom.coerceAtLeast(0.dp)) }
+
+    Box(Modifier.fillMaxSize().onGloballyPositioned(floor::reportStage)) {
+        if (presence.visible) {
+            Box(
+                Modifier.fillMaxSize()
+                    .then(
+                        if (front) Modifier.trackSwipeAndHold(args, player.swipe, STAGE_STRIDE, floor.touchLimit)
+                        else Modifier.clearAndSetSemantics {},
+                    )
+                    .then(presence.modifier(args.queuePreview)),
+            ) {
+                Stage(entry, player, anchor, padding, front)
+                StatusScrim(args.statusScrimAlpha)
+            }
+        }
+        Column(Modifier.fillMaxSize()) {
+            PortraitPanes(args, clip = false) {
+                if (args.showingVideo) PortraitStageVideo(args, player.swipe, sizes, STAGE_STRIDE)
+                else Spacer(Modifier.fillMaxSize())
+            }
+            PortraitControls(
+                args, transport, sizes, measures, reveal,
+                caption = args.song,
+                stageBehind = front && args.queuePreview == null,
+            ) {
+                val clearance = with(density) { 8.dp.toPx() }
+                Box(Modifier.fillMaxWidth().onGloballyPositioned { floor.reportTitle(it, clearance) }) {
+                    entry?.layout?.Controls(player)
+                }
+            }
+        }
+    }
+}
+
+/** The stage on one side, and the controls on the other. */
+@Composable
+private fun BoxWithConstraintsScope.Landscape(
+    args: LayoutPlayerArgs,
+    entry: ExtensionLayouts.Entry?,
+    player: PlayerLayoutAdapter,
+    anchor: LayoutDockAnchor,
+) {
+    val sizes = LandscapeSizes(maxWidth, maxHeight)
+    LandscapeSplit(
+        args, sizes,
+        controlsTop = LAYOUT_HANDLE_HEIGHT,
+        stage = {
+            if (args.showingVideo) {
+                LandscapeStageVideo(args, player.swipe, STAGE_STRIDE)
+            } else {
+                Box(Modifier.fillMaxSize().trackSwipeAndHold(args, player.swipe, STAGE_STRIDE)) {
+                    Stage(entry, player, anchor, NoPadding, front = args.onMainPane)
+                }
+            }
+        },
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(sizes.spacing),
+            ) {
+                entry?.layout?.Controls(player)
+                LandscapeStatus(args)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Stage(
+    entry: ExtensionLayouts.Entry?,
+    player: PlayerLayoutAdapter,
+    anchor: LayoutDockAnchor,
+    padding: PaddingValues,
+    /** The stage is the main thing on screen, so the cover flies to it. */
+    front: Boolean,
+) {
+    player.stagePadding = padding
+    DisposableEffect(player) { onDispose(player::forgetCover) }
+    Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { player.stageWidth = it.width }) {
+        entry?.layout?.Stage(player)
+        if (!front || player.namesCover || anchor.dock == null) return@Box
+        // The player waits for a place for its cover before it opens, so a layout that names none is given one.
+        var unnamed by remember { mutableStateOf(false) }
+        LaunchedEffect(anchor) {
+            withFrameNanos {}
+            withFrameNanos {}
+            unnamed = true
+        }
+        if (unnamed) DefaultCoverTarget(anchor, padding)
+    }
+}
+
+/** An empty square in the middle of the stage. */
+@Composable
+private fun DefaultCoverTarget(anchor: LayoutDockAnchor, padding: PaddingValues) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize().padding(padding),
+        contentAlignment = Alignment.Center,
+    ) {
+        Spacer(
+            Modifier.size(minOf(maxWidth, maxHeight) * DEFAULT_COVER_SHARE)
+                .onGloballyPositioned(anchor::reportArtwork),
+        )
+    }
+}
+
+private val NoPadding = PaddingValues(0.dp)
+
+/** Tells the extension's side of the app that its layout is on screen, from before it is drawn until it is gone. */
+private class ShowingMark(private val entry: ExtensionLayouts.Entry?) : RememberObserver {
+    init {
+        entry?.onShowing?.invoke(true)
+    }
+
+    override fun onRemembered() = Unit
+    override fun onForgotten() = gone()
+    override fun onAbandoned() = gone()
+
+    private fun gone() {
+        entry?.onShowing?.invoke(false)
+    }
+}

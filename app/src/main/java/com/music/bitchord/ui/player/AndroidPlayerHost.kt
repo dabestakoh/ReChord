@@ -36,6 +36,7 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.NowPlayingLayout
+import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.VinylAppearance
 import com.music.bitchord.data.settings.LastPlayerScreen
 import com.music.bitchord.playback.MusicOnlyPlayback
@@ -171,7 +172,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val showQueueHistory get() = AppSettings.showQueueHistory
         override val hideVolumeBar get() = AppSettings.hideVolumeBar
         override fun hideVolumeBarFor(layout: NowPlayingLayout) = when (layout) {
-            NowPlayingLayout.DEFAULT -> AppSettings.hideVolumeBar
+            NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> AppSettings.hideVolumeBar
             NowPlayingLayout.VINYL -> AppSettings.hideVinylVolumeBar
             NowPlayingLayout.POSTER -> AppSettings.hidePosterVolumeBar
             NowPlayingLayout.TAPE_DECK -> AppSettings.hideTapeDeckVolumeBar
@@ -190,6 +191,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val speakerAppearance get() = AppSettings.speakerAppearance
         override val tapeDeckWholeReels get() = AppSettings.tapeDeckWholeReels
         override val tapeDeckReelsLevel get() = AppSettings.tapeDeckReelsLevel
+        override val nowPlayingExtensionLayout get() = AppSettings.nowPlayingExtensionLayout
         override val playerTheme get() = AppSettings.playerTheme
         override fun playerThemeFor(layout: NowPlayingLayout) = when (layout) {
             NowPlayingLayout.DEFAULT -> AppSettings.playerTheme
@@ -197,6 +199,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
             NowPlayingLayout.POSTER -> AppSettings.posterPlayerTheme
             NowPlayingLayout.TAPE_DECK -> AppSettings.tapeDeckPlayerTheme
             NowPlayingLayout.SPEAKER -> AppSettings.speakerPlayerTheme
+            NowPlayingLayout.EXTENSION -> ExtensionLayoutTheme
         }
         override val lyricsBlur get() = AppSettings.lyricsBlur
         override val lyricsOffsetMs get() = AppSettings.lyricsOffsetMs
@@ -745,3 +748,6 @@ private class BackdropPlayerFrost(private val backdrop: SnapshotBackdrop) : Play
 
     override fun Modifier.frostPanel(shape: Shape, fill: Color): Modifier = menuBackdropFrost(backdrop, shape, fill)
 }
+
+/** An extension brings its own background, so there is no choosing one for it. */
+private val ExtensionLayoutTheme = MutableStateFlow(PlayerTheme.DEFAULT)

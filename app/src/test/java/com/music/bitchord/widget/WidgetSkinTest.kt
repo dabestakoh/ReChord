@@ -19,7 +19,7 @@ class WidgetSkinTest {
         assertEquals(R.layout.widget_media_wide, MediaWidget.layoutResFor(WidgetSizeClass.WIDE, NowPlayingLayout.DEFAULT))
         assertEquals(R.layout.widget_media_wide, MediaWidget.layoutResFor(WidgetSizeClass.WIDE, NowPlayingLayout.TAPE_DECK))
 
-        for (skin in NowPlayingLayout.entries) {
+        for (skin in NowPlayingLayout.builtIn) {
             assertEquals(R.layout.widget_media_pill, MediaWidget.layoutResFor(WidgetSizeClass.PILL, skin))
             assertEquals(R.layout.widget_media_compact, MediaWidget.layoutResFor(WidgetSizeClass.COMPACT, skin))
             assertEquals(R.layout.widget_media_large, MediaWidget.layoutResFor(WidgetSizeClass.LARGE, skin))

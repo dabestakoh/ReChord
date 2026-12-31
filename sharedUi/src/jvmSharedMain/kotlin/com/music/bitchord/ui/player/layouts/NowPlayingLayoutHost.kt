@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.ui.player.layouts.common.LayoutPlayerArgs
+import com.music.bitchord.ui.player.layouts.extension.ExtensionLayout
 import com.music.bitchord.ui.player.layouts.poster.PosterLayout
 import com.music.bitchord.ui.player.layouts.speaker.SpeakerLayout
 import com.music.bitchord.ui.player.layouts.speaker.SpeakerSwap
@@ -25,6 +26,7 @@ internal fun NowPlayingLayoutHost(layout: NowPlayingLayout, args: LayoutPlayerAr
         NowPlayingLayout.POSTER -> PosterLayout(args)
         NowPlayingLayout.TAPE_DECK -> TapeDeckLayout(args)
         NowPlayingLayout.SPEAKER -> SpeakerLayout(args)
+        NowPlayingLayout.EXTENSION -> ExtensionLayout(args)
     }
 }
 

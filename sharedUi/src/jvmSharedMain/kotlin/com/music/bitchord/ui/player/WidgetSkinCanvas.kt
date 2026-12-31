@@ -135,6 +135,7 @@ data class WidgetSkinSpec(
                 "${speakerAppearance.finish.ordinal}:${speakerAppearance.colorMode.ordinal}:${speakerAppearance.customColor}:${if (speakerAppearance.fullSpeaker) 1 else 0}:${if (vinylLandscapeFullDisc) 1 else 0}"
             NowPlayingLayout.POSTER,
             NowPlayingLayout.DEFAULT,
+            NowPlayingLayout.EXTENSION,
             -> "base"
         }
         val stateSensitive = skin == NowPlayingLayout.VINYL ||
@@ -188,6 +189,7 @@ object WidgetSkinCanvas {
         -> true
         NowPlayingLayout.DEFAULT,
         NowPlayingLayout.TAPE_DECK,
+        NowPlayingLayout.EXTENSION,
         -> false
     }
 
@@ -466,7 +468,7 @@ object WidgetSkinCanvas {
                 NowPlayingLayout.POSTER -> drawPosterSkin(spec, cover, blurredBackdrop, artKey, palette, accent)
                 NowPlayingLayout.TAPE_DECK -> drawTapeDeckSkin(spec, cover, blurredBackdrop, artKey, palette, accent)
                 NowPlayingLayout.SPEAKER -> drawSpeakerSkin(spec, cover, blurredBackdrop, artKey, palette, accent)
-                NowPlayingLayout.DEFAULT -> drawStandardFallback(spec, cover, blurredBackdrop, artKey, palette, accent)
+                NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> drawStandardFallback(spec, cover, blurredBackdrop, artKey, palette, accent)
             }
         }
         return bitmap

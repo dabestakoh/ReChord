@@ -347,6 +347,8 @@ interface PlayerSettingsSource {
     val tapeDeckWholeReels: StateFlow<Boolean> get() = DefaultTrue
     /** Tape Deck layout in landscape, with whole reels: level with each other instead of staggered. */
     val tapeDeckReelsLevel: StateFlow<Boolean> get() = DefaultFalse
+    /** The key of the extension's layout chosen for the player, or null. */
+    val nowPlayingExtensionLayout: StateFlow<String?> get() = NoExtensionLayout
     val playerTheme: StateFlow<PlayerTheme>
     fun playerThemeFor(layout: NowPlayingLayout): StateFlow<PlayerTheme> = playerTheme
     val lyricsBlur: StateFlow<Boolean>
@@ -417,6 +419,7 @@ sealed interface LyricsAutoSyncState {
 }
 
 private val DefaultFalse = MutableStateFlow(false)
+private val NoExtensionLayout = MutableStateFlow<String?>(null)
 private val DefaultTrue = MutableStateFlow(true)
 private val DefaultSeekbarStyle = MutableStateFlow(SeekbarStyle.CAPSULE)
 private val DefaultLyricsStyle = MutableStateFlow(LyricsStyle.DEFAULT)

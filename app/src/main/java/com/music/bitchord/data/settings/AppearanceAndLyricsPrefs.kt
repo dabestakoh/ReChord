@@ -478,9 +478,11 @@ internal fun AppSettings.setDetailMeshBackgroundImpl(value: Boolean) {
     prefs.edit().putBoolean(KEY_DETAIL_MESH_BACKGROUND, value).apply()
 }
 
-internal fun AppSettings.applyNowPlayingLayoutSettingsImpl(layout: NowPlayingLayout, defaultHideVolume: Boolean, vinylHideVolume: Boolean, posterHideVolume: Boolean, fullBleed: Boolean, theme: PlayerTheme, coverOverCellular: Boolean, canvasAutoHide: Boolean, tapeDeckHideVolume: Boolean, speakerHideVolume: Boolean, nativeAspect: Boolean, seekbarStyle: SeekbarStyle, vinylTheme: PlayerTheme, posterTheme: PlayerTheme, tapeDeckTheme: PlayerTheme, speakerTheme: PlayerTheme) {
+internal fun AppSettings.applyNowPlayingLayoutSettingsImpl(layout: NowPlayingLayout, defaultHideVolume: Boolean, vinylHideVolume: Boolean, posterHideVolume: Boolean, fullBleed: Boolean, theme: PlayerTheme, coverOverCellular: Boolean, canvasAutoHide: Boolean, tapeDeckHideVolume: Boolean, speakerHideVolume: Boolean, nativeAspect: Boolean, seekbarStyle: SeekbarStyle, vinylTheme: PlayerTheme, posterTheme: PlayerTheme, tapeDeckTheme: PlayerTheme, speakerTheme: PlayerTheme, extensionLayout: String?) {
     prefs.edit()
         .putString(KEY_NOW_PLAYING_LAYOUT, layout.name)
+        // Null removes it.
+        .putString(KEY_NOW_PLAYING_EXTENSION_LAYOUT, extensionLayout)
         .putBoolean(KEY_HIDE_VOLUME_BAR, defaultHideVolume)
         .putBoolean(KEY_HIDE_VINYL_VOLUME_BAR, vinylHideVolume)
         .putBoolean(KEY_HIDE_POSTER_VOLUME_BAR, posterHideVolume)
@@ -514,6 +516,7 @@ internal fun AppSettings.applyNowPlayingLayoutSettingsImpl(layout: NowPlayingLay
     spotifyCanvasAutoHide.value = canvasAutoHide
     updateEffectiveSpotifyCanvasSettings()
     nowPlayingLayout.value = layout
+    nowPlayingExtensionLayout.value = extensionLayout
     onVisualAppearanceChanged?.invoke()
 }
 
@@ -524,10 +527,19 @@ internal fun AppSettings.setSeekbarStyleImpl(value: SeekbarStyle) {
 }
 
 internal fun AppSettings.setNowPlayingLayoutImpl(value: NowPlayingLayout) {
-    if (nowPlayingLayout.value == value) return
+    // The same one as before is still a change if an extension's layout was chosen over it.
+    if (nowPlayingLayout.value == value && nowPlayingExtensionLayout.value == null) return
     nowPlayingLayout.value = value
-    prefs.edit().putString(KEY_NOW_PLAYING_LAYOUT, value.name).apply()
+    nowPlayingExtensionLayout.value = null
+    prefs.edit().putString(KEY_NOW_PLAYING_LAYOUT, value.name).remove(KEY_NOW_PLAYING_EXTENSION_LAYOUT).apply()
     onVisualAppearanceChanged?.invoke()
+}
+
+/** The built-in layout stays as it is, for whenever the extension isn't there. */
+internal fun AppSettings.setNowPlayingExtensionLayoutImpl(key: String) {
+    if (nowPlayingExtensionLayout.value == key) return
+    nowPlayingExtensionLayout.value = key
+    prefs.edit().putString(KEY_NOW_PLAYING_EXTENSION_LAYOUT, key).apply()
 }
 
 internal fun AppSettings.setPosterVisualizerImpl(enabled: Boolean) {
@@ -672,6 +684,7 @@ internal fun AppSettings.setPlayerThemeForImpl(layout: NowPlayingLayout, value: 
         NowPlayingLayout.POSTER -> posterPlayerTheme to KEY_POSTER_PLAYER_THEME
         NowPlayingLayout.TAPE_DECK -> tapeDeckPlayerTheme to KEY_TAPE_DECK_PLAYER_THEME
         NowPlayingLayout.SPEAKER -> speakerPlayerTheme to KEY_SPEAKER_PLAYER_THEME
+        NowPlayingLayout.EXTENSION -> return
     }
     if (flow.value == value) return
     flow.value = value
