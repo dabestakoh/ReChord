@@ -25,7 +25,7 @@ import com.music.bitchord.data.lyrics.providers.LrcLib
  * preferring `BITCHORD_LYRICS` (enhanced A2 word-timed LRC) over standard lyrics tags.
  *
  * Offline HLS/DASH packages (`playlist.m3u8`) check their sibling `lyrics.lrc`
- * sidecar first; local audio files also check `<basename>.lrc` sidecars (skipping `#cue:`).
+ * directly; local audio files prefer embedded tags and fall back to `<basename>.lrc` (skipping `#cue:`).
  */
 object EmbeddedLyrics {
 
@@ -68,12 +68,14 @@ object EmbeddedLyrics {
     /** The raw LRC text for the file, preferring this app's word-timed field. */
     internal fun read(context: Context, uri: Uri): String? {
         val filePath = uri.path.takeIf { uri.scheme == "file" }
-        sidecar(filePath)?.let { return it }
+        if (filePath?.endsWith(".m3u8", ignoreCase = true) == true) return sidecar(filePath)
         if (filePath != null) {
             val file = File(filePath).takeIf { it.isFile && it.canRead() }
-            if (file != null) {
-                return runCatching { ReChordNative.extractEmbeddedLyricsFromPath(file.path) }.getOrNull()
+            val embedded = file?.let {
+                runCatching { ReChordNative.extractEmbeddedLyricsFromPath(it.path) }
+                    .getOrNull()?.takeIf { text -> text.isNotBlank() }
             }
+            return embedded ?: sidecar(filePath)
         }
         openContentSeekableReader(context, uri)?.let { reader ->
             return try {
