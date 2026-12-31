@@ -53,6 +53,9 @@ interface PlayerLayout {
     }
 }
 
+/** ReChord's own Now Playing layouts, for [PlayerLayout]s shown in place of one. Since API 2. */
+enum class BuiltInLayout { DEFAULT, VINYL, POSTER, TAPE_DECK, SPEAKER }
+
 /**
  * The player as a [PlayerLayout] sees it. ReChord makes this; an extension only reads it.
  *

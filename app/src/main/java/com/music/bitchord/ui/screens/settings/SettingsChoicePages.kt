@@ -924,6 +924,15 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
             NowPlayingLayout.SPEAKER -> speakerHide
         }
     }
+    val setHideVolume: (NowPlayingLayout, Boolean) -> Unit = { skin, hidden ->
+        when (skin) {
+            NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultHide = hidden
+            NowPlayingLayout.VINYL -> vinylHide = hidden
+            NowPlayingLayout.POSTER -> posterHide = hidden
+            NowPlayingLayout.TAPE_DECK -> tapeDeckHide = hidden
+            NowPlayingLayout.SPEAKER -> speakerHide = hidden
+        }
+    }
     val previewCache = rememberLayoutPreviewCache()
     val themeFor: (NowPlayingLayout) -> PlayerTheme = { skin ->
         when (skin) {
@@ -966,8 +975,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
         defaultSeekbarStyle = seekbarStyle,
         availableHeight = windowHeight,
         previewCache = previewCache,
-        options = { skin ->
+        options = { choice ->
+            val skin = choice.layout
             Column(Modifier.fillMaxWidth()) {
+                if (choice.isReplaced) {
+                    HideVolumeBarRow(hideVolume(skin)) { setHideVolume(skin, it) }
+                    return@Column
+                }
                 if (skin == NowPlayingLayout.VINYL) {
                     SettingsRow(
                         icon = SfIcons.Appearance,
@@ -987,22 +1001,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                         onClick = { onOpenChoice(SettingsChoiceKind.SPEAKER_APPEARANCE) },
                     )
                 }
-                val volumeHidden = hideVolume(skin)
-                val setVolumeHidden: (Boolean) -> Unit = { hidden ->
-                    when (skin) {
-                        NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultHide = hidden
-                        NowPlayingLayout.VINYL -> vinylHide = hidden
-                        NowPlayingLayout.POSTER -> posterHide = hidden
-                        NowPlayingLayout.TAPE_DECK -> tapeDeckHide = hidden
-                        NowPlayingLayout.SPEAKER -> speakerHide = hidden
-                    }
-                }
-                SettingsRow(
-                    icon = SfIcons.VolumeOff,
-                    title = stringResource(R.string.hide_volume_bar),
-                    trailing = { IosSwitch(checked = volumeHidden, onCheckedChange = setVolumeHidden) },
-                    onClick = { setVolumeHidden(!volumeHidden) },
-                )
+                HideVolumeBarRow(hideVolume(skin)) { setHideVolume(skin, it) }
                 val themeOptions = if (skin == NowPlayingLayout.DEFAULT) {
                     listOf(PlayerTheme.DEFAULT, PlayerTheme.LEGACY, PlayerTheme.SIMPLE)
                 } else {
@@ -1253,4 +1252,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.SpeakerAppearancePage
             onClick = { AppSettings.setSpeakerAppearance(appearance.copy(moveWithMusic = !moving)) },
         )
     }
+}
+
+@Composable
+private fun HideVolumeBarRow(hidden: Boolean, onChange: (Boolean) -> Unit) {
+    SettingsRow(
+        icon = SfIcons.VolumeOff,
+        title = stringResource(R.string.hide_volume_bar),
+        trailing = { IosSwitch(checked = hidden, onCheckedChange = onChange) },
+        onClick = { onChange(!hidden) },
+    )
 }

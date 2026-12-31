@@ -24,9 +24,9 @@ class ExtensionLayoutsTest {
         override fun Stage(player: PlayerLayoutScope) = Unit
     }
 
-    private fun entry(id: String, name: String = id) = ExtensionLayouts.Entry(
+    private fun entry(id: String, name: String = id, replaces: NowPlayingLayout? = null) = ExtensionLayouts.Entry(
         key = ExtensionLayouts.keyOf("a.b", id), name = name, seeksOnStage = false, layout = Empty,
-        preview = { _, _ -> null }, onShowing = {},
+        preview = { _, _ -> null }, onShowing = {}, replaces = replaces,
     )
 
     @Test fun `a layout is there until its registration is closed`() {
@@ -66,9 +66,34 @@ class ExtensionLayoutsTest {
     @Test fun `the picker opens at the choice, and stays in range when an extension goes`() {
         val choices = layoutChoices(listOf(entry("one")))
         assertEquals(NowPlayingLayout.VINYL, choices.at(choices.pageOf(NowPlayingLayout.VINYL, null)).layout)
-        val page = choices.pageOf(NowPlayingLayout.EXTENSION, "a.b/one")
+        val page = choices.pageOf(NowPlayingLayout.EXTENSION, entry("one"))
         assertEquals("a.b/one", choices.at(page).extensionKey)
-        assertEquals(0, choices.pageOf(NowPlayingLayout.EXTENSION, "a.b/gone"))
+        assertEquals(0, choices.pageOf(NowPlayingLayout.EXTENSION, entry("gone")))
         assertNull(layoutChoices(emptyList()).at(page).extensionKey)
+    }
+
+    @Test fun `of several in place of one layout the last added is shown`() {
+        val vinyl = NowPlayingLayout.VINYL
+        fun shown() = ExtensionLayouts.replacements.value.inPlaceOf(vinyl)
+        val first = entry("one", replaces = vinyl)
+        val second = entry("two", replaces = vinyl)
+        val added = listOf(first, second).map(ExtensionLayouts::add)
+        assertSame(second, shown())
+        assertNull(ExtensionLayouts.replacements.value.inPlaceOf(NowPlayingLayout.POSTER))
+        assertTrue(ExtensionLayouts.entries.value.isEmpty())
+        assertThrows(IllegalArgumentException::class.java) { ExtensionLayouts.add(entry("one", replaces = vinyl)) }
+        added[1].close()
+        assertSame(first, shown())
+        added[0].close()
+        assertNull(shown())
+    }
+
+    @Test fun `a replaced layout keeps its place in the picker`() {
+        val ring = entry("ring", replaces = NowPlayingLayout.VINYL)
+        val choices = layoutChoices(emptyList(), listOf(ring))
+        assertEquals(NowPlayingLayout.builtIn, choices.map { it.layout })
+        assertEquals(listOf(NowPlayingLayout.VINYL), choices.filter { it.isReplaced }.map { it.layout })
+        assertTrue(choices.all { it.extensionKey == null })
+        assertEquals(NowPlayingLayout.VINYL, choices.at(choices.pageOf(NowPlayingLayout.EXTENSION, ring)).layout)
     }
 }

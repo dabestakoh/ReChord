@@ -128,7 +128,7 @@ fun NowPlayingLayoutPicker(
     initialPage: NowPlayingLayout = selected,
     hideVolumeFor: ((NowPlayingLayout) -> Boolean)? = null,
     playerThemeFor: ((NowPlayingLayout) -> PlayerTheme)? = null,
-    options: (@Composable (NowPlayingLayout) -> Unit)? = null,
+    options: (@Composable (PlayerLayoutChoice) -> Unit)? = null,
     defaultArtworkFullBleed: Boolean? = null,
     defaultArtworkNativeAspect: Boolean? = null,
     defaultPlayerTheme: PlayerTheme? = null,
@@ -137,9 +137,8 @@ fun NowPlayingLayoutPicker(
     previewCache: LayoutPreviewCache? = null,
 ) {
     val layouts = rememberLayoutChoices()
-    val chosenExtension by PlayerSettings.nowPlayingExtensionLayout.collectAsStateWithLifecycle()
     val pages = rememberPagerState(
-        initialPage = remember { layouts.pageOf(initialPage, chosenExtension) },
+        initialPage = remember { layouts.pageOf(initialPage, PlayerSettings.shownExtensionLayout.value) },
     ) { layouts.size }
     val scope = rememberCoroutineScope()
     // One artwork read shared by every layout card; cards no longer each run their
@@ -429,7 +428,7 @@ fun NowPlayingLayoutPicker(
         if (previewCache != null) {
             HiddenLayoutPrewarm(
                 // An extension's picture is read, not drawn.
-                layouts = NowPlayingLayout.builtIn,
+                layouts = layouts.filter { it.extension == null && !it.isReplaced }.map { it.layout },
                 pages = pages,
                 artwork = previewArtwork,
                 artworkAccent = sharedArtworkAccent,
@@ -469,10 +468,10 @@ private fun LayoutTabs(pages: PagerState, labels: List<String>, modifier: Modifi
 private fun CurrentLayoutOptions(
     pages: PagerState,
     layouts: List<PlayerLayoutChoice>,
-    options: @Composable (NowPlayingLayout) -> Unit,
+    options: @Composable (PlayerLayoutChoice) -> Unit,
 ) {
-    val layout = layouts.at(pages.currentPage).layout
-    if (layout != NowPlayingLayout.EXTENSION) options(layout)
+    val choice = layouts.at(pages.currentPage)
+    if (choice.extension == null) options(choice)
 }
 
 /** The phone-sized screen a preview draws before scaling it into its card. */
@@ -503,7 +502,7 @@ private fun HiddenLayoutPrewarm(
     previewCache: LayoutPreviewCache,
     modifier: Modifier,
 ) {
-    val current = pages.currentPage
+    val current = pages.currentPage.let { NowPlayingLayout.builtIn.getOrNull(it) }
     BoxWithConstraints(modifier) {
         val ratio = if (landscape) LANDSCAPE_PREVIEW_RATIO else PORTRAIT_PREVIEW_RATIO
         val maxW = maxWidth.takeIf { it != androidx.compose.ui.unit.Dp.Infinity } ?: 240.dp
@@ -511,8 +510,8 @@ private fun HiddenLayoutPrewarm(
         val cardHeight = minOf(maxH, maxW / ratio).coerceAtLeast(1.dp)
         val cardWidth = cardHeight * ratio
         Box(Modifier.size(cardWidth, cardHeight)) {
-            layouts.forEachIndexed { index, layout ->
-                if (index != current) {
+            layouts.forEach { layout ->
+                if (layout != current) {
                     key(layout) {
                         LayoutPreview(
                             layout = layout,
@@ -547,8 +546,9 @@ private fun LayoutPreview(
     previewCache: LayoutPreviewCache?, artworkReady: Boolean, artworkUnavailable: Boolean,
     landscape: Boolean = false,
 ) {
-    if (choice.extension != null) {
-        ExtensionLayoutPreview(choice.extension, artwork, landscape, modifier.previewCard(highlighted))
+    val extension = choice.extension ?: choice.replacement
+    if (extension != null) {
+        ExtensionLayoutPreview(extension, artwork, landscape, modifier.previewCard(highlighted))
         return
     }
     LayoutPreview(

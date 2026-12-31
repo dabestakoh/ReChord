@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.extension
 
 import androidx.compose.ui.graphics.ImageBitmap
+import com.music.bitchord.data.settings.NowPlayingLayout
 import com.rechord.extension.PlayerLayout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,10 +18,17 @@ object ExtensionLayouts {
         val preview: (landscape: Boolean, maxPx: Int) -> ImageBitmap?,
         /** Told before the layout is first drawn, and once it no longer is. */
         val onShowing: (Boolean) -> Unit,
+        /** The built-in layout it is shown in place of, or null for one to pick by itself. */
+        val replaces: NowPlayingLayout? = null,
     )
 
     private val all = MutableStateFlow(emptyMap<String, Entry>())
     val entries: StateFlow<Map<String, Entry>> = all.asStateFlow()
+
+    private val replacing = MutableStateFlow(emptyList<Entry>())
+
+    /** Those shown in place of a built-in layout, in the order they were added. */
+    val replacements: StateFlow<List<Entry>> = replacing.asStateFlow()
 
     private val layoutId = Regex("[a-z0-9_-]{1,40}")
     private val savedKey = Regex("[A-Za-z][A-Za-z0-9_.]*/[a-z0-9_-]{1,40}")
@@ -35,6 +43,13 @@ object ExtensionLayouts {
 
     @Synchronized
     fun add(entry: Entry): AutoCloseable {
+        if (entry.replaces != null) {
+            require(replacing.value.none { it.key == entry.key && it.replaces == entry.replaces }) {
+                "${entry.key} is in place of ${entry.replaces} already"
+            }
+            replacing.value += entry
+            return AutoCloseable { remove(entry) }
+        }
         require(entry.key !in all.value) { "There is a layout ${entry.key} already" }
         all.value += entry.key to entry
         return AutoCloseable { remove(entry) }
@@ -43,5 +58,9 @@ object ExtensionLayouts {
     @Synchronized
     private fun remove(entry: Entry) {
         if (all.value[entry.key] === entry) all.value -= entry.key
+        replacing.value = replacing.value.filter { it !== entry }
     }
 }
+
+/** What is shown in place of [layout]: of several, the one added last. */
+fun List<ExtensionLayouts.Entry>.inPlaceOf(layout: NowPlayingLayout): ExtensionLayouts.Entry? = lastOrNull { it.replaces == layout }

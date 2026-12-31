@@ -25,14 +25,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.ui.extension.ExtensionLayouts
+import com.music.bitchord.ui.extension.inPlaceOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Something to pick in the layout picker: a built-in [layout], or one of an [extension]. */
+/** Something to pick in the layout picker: a built-in [layout], maybe with a [replacement], or one of an [extension]. */
 class PlayerLayoutChoice internal constructor(
     val layout: NowPlayingLayout,
     internal val extension: ExtensionLayouts.Entry? = null,
+    internal val replacement: ExtensionLayouts.Entry? = null,
 ) {
+    /** Whether an extension's layout is shown in place of the built-in one, which then has little left to set. */
+    val isReplaced: Boolean get() = replacement != null
+
     /** What the choice of an extension's layout is saved as, or null for a built-in one. */
     val extensionKey: String? get() = extension?.key
 
@@ -41,31 +46,38 @@ class PlayerLayoutChoice internal constructor(
 }
 
 /** ReChord's layouts, then those of extensions by name. */
-internal fun layoutChoices(extensions: Collection<ExtensionLayouts.Entry>): List<PlayerLayoutChoice> =
-    NowPlayingLayout.builtIn.map { PlayerLayoutChoice(it) } +
+internal fun layoutChoices(
+    extensions: Collection<ExtensionLayouts.Entry>,
+    replacements: List<ExtensionLayouts.Entry> = emptyList(),
+): List<PlayerLayoutChoice> =
+    NowPlayingLayout.builtIn.map { PlayerLayoutChoice(it, replacement = replacements.inPlaceOf(it)) } +
         extensions.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, ExtensionLayouts.Entry::name).thenBy { it.key })
             .map { PlayerLayoutChoice(NowPlayingLayout.EXTENSION, it) }
 
 @Composable
 internal fun rememberLayoutChoices(): List<PlayerLayoutChoice> {
     val extensions by ExtensionLayouts.entries.collectAsStateWithLifecycle()
-    return remember(extensions) { layoutChoices(extensions.values) }
+    val replacements by ExtensionLayouts.replacements.collectAsStateWithLifecycle()
+    return remember(extensions, replacements) { layoutChoices(extensions.values, replacements) }
 }
 
 /** The pager can be a frame behind when an extension goes away while the picker is open. */
 internal fun List<PlayerLayoutChoice>.at(page: Int): PlayerLayoutChoice = this[page.coerceIn(indices)]
 
-internal fun List<PlayerLayoutChoice>.pageOf(layout: NowPlayingLayout, extensionKey: String?): Int =
-    indexOfFirst { it.layout == layout && (layout != NowPlayingLayout.EXTENSION || it.extensionKey == extensionKey) }
+/** The page of [layout], which for [NowPlayingLayout.EXTENSION] is that of [shown] or the one it is in place of. */
+internal fun List<PlayerLayoutChoice>.pageOf(layout: NowPlayingLayout, shown: ExtensionLayouts.Entry?): Int {
+    val target = if (layout == NowPlayingLayout.EXTENSION) shown?.replaces ?: layout else layout
+    return indexOfFirst { it.layout == target && (target != NowPlayingLayout.EXTENSION || it.extensionKey == shown?.key) }
         .coerceAtLeast(0)
+}
 
 /** The name of the layout the player has, for a line under the setting. */
 @Composable
 fun shownLayoutLabel(shown: NowPlayingLayout): String {
-    val key by PlayerSettings.nowPlayingExtensionLayout.collectAsStateWithLifecycle()
-    val extensions by ExtensionLayouts.entries.collectAsStateWithLifecycle()
-    val extension = extensions[key].takeIf { shown == NowPlayingLayout.EXTENSION }
-    return extension?.name ?: nowPlayingLayoutLabel(shown)
+    val entry by PlayerSettings.shownExtensionLayout.collectAsStateWithLifecycle()
+    val extension = entry.takeIf { shown == NowPlayingLayout.EXTENSION } ?: return nowPlayingLayoutLabel(shown)
+    // One in place of a built-in layout goes by its name, as in the picker.
+    return extension.replaces?.let { nowPlayingLayoutLabel(it) } ?: extension.name
 }
 
 private class PreviewPicture(val image: ImageBitmap?)

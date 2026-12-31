@@ -78,10 +78,8 @@ private val floors = StageFloorMemory()
 /** The layout of an extension, in the same frame as the built-in ones. */
 @Composable
 internal fun ExtensionLayout(args: LayoutPlayerArgs) {
-    val chosen by PlayerSettings.nowPlayingExtensionLayout.collectAsStateWithLifecycle()
-    val there by ExtensionLayouts.entries.collectAsStateWithLifecycle()
     // Without one there is only the frame, for the moment before the built-in layout takes over.
-    val entry = there[chosen]
+    val entry by PlayerSettings.shownExtensionLayout.collectAsStateWithLifecycle()
     key(entry) { Framed(args, entry) }
 }
 

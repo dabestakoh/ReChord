@@ -67,6 +67,7 @@ ReChord's release build removes library code that nothing uses. Everything in Re
 | `host.ui.songAction(title, icon) { song -> … }` | A row in every song's menu. |
 | `host.ui.page(id, title) { padding -> … }` | A page, listed in Settings → Extensions. Open it with `host.ui.openPage(id)`. The title is for that list; draw a heading of your own. |
 | `host.ui.playerLayout(layout)` | A whole Now Playing layout. See below. |
+| `host.ui.replacePlayerLayout(target, layout)` | The same, in place of one of ReChord's own. |
 | `host.playback.listen(…)` | Song changed, playing or paused, song listened to, queue ended. |
 | `host.playback.player` | The Media3 `Player`, on the main thread. |
 | `host.hooks.intercept(method) { call -> … }` | Changes any method. See below. |
@@ -94,6 +95,7 @@ ReChord keeps everything else working: opening and closing, the lyrics and queue
 - **Resting.** Stop animations while `active` is false, keep still what doesn't have to move with `reduceAnimation`, and follow `graphics`, which is what the user's graphics quality allows.
 - **Views.** One that draws by itself has to be a `TextureView`. A `SurfaceView` doesn't move or fade along with the player.
 - **The preview.** `preview` is a drawable of yours, best a screenshot of the layout. None of your code runs in the picker.
+- **In place of a built-in one.** `replacePlayerLayout` shows a layout wherever the user has picked `target`. That one keeps its name in the picker, with your preview on its card, and is back as soon as the extension is off. Of several extensions replacing the same one, the one added last is shown. Widgets and Android TV keep the built-in one.
 - **The id.** The user's choice is saved as your package name and the layout's `id`, so don't change either.
 
 If a layout crashes ReChord its extension is turned off, even when the crash was in native code or the app stopped responding. ReChord still closes that one time: an extension shares its process. Nothing says whose native code it was, so a native crash of ReChord's own while a layout is showing turns that layout's extension off too. It can be turned back on from the Extensions page.

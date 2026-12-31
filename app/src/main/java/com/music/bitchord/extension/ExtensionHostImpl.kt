@@ -14,9 +14,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.media3.common.Player
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.ui.components.dialogs.ExtensionMenuRow
 import com.music.bitchord.ui.extension.ExtensionLayouts
 import com.music.bitchord.ui.extension.ExtensionSlots
+import com.rechord.extension.BuiltInLayout
 import com.rechord.extension.ExtensionHost
 import com.rechord.extension.ExtensionPlayback
 import com.rechord.extension.ExtensionUi
@@ -82,6 +84,9 @@ internal class ExtensionHostImpl(
 
         override fun playerLayout(layout: PlayerLayout): AutoCloseable = give(ExtensionLayouts.add(entryFor(layout)))
 
+        override fun replacePlayerLayout(target: BuiltInLayout, layout: PlayerLayout): AutoCloseable =
+            give(ExtensionLayouts.add(entryFor(layout, replaces = target.layout)))
+
         override fun openPage(id: String) = ExtensionPages.open(this@ExtensionHostImpl.id, id)
     }
 
@@ -115,7 +120,7 @@ internal class ExtensionHostImpl(
         }
     }
 
-    private fun entryFor(layout: PlayerLayout): ExtensionLayouts.Entry {
+    private fun entryFor(layout: PlayerLayout, replaces: NowPlayingLayout? = null): ExtensionLayouts.Entry {
         val portrait = layout.preview
         val landscape = layout.previewLandscape.takeIf { it != 0 } ?: portrait
         return ExtensionLayouts.Entry(
@@ -125,6 +130,7 @@ internal class ExtensionHostImpl(
             layout = LayoutWithOwnResources(layout),
             preview = { sideways, maxPx -> context.resources.picture(if (sideways) landscape else portrait, maxPx) },
             onShowing = { shown -> ExtensionManager.showing(id, shown) },
+            replaces = replaces,
         )
     }
 
@@ -207,6 +213,15 @@ private class ScopeWithAppResources(
     private fun InApp(content: @Composable () -> Unit) =
         CompositionLocalProvider(LocalContext provides context, LocalResources provides resources, content = content)
 }
+
+private val BuiltInLayout.layout: NowPlayingLayout
+    get() = when (this) {
+        BuiltInLayout.DEFAULT -> NowPlayingLayout.DEFAULT
+        BuiltInLayout.VINYL -> NowPlayingLayout.VINYL
+        BuiltInLayout.POSTER -> NowPlayingLayout.POSTER
+        BuiltInLayout.TAPE_DECK -> NowPlayingLayout.TAPE_DECK
+        BuiltInLayout.SPEAKER -> NowPlayingLayout.SPEAKER
+    }
 
 /** [name], shortened to what fits on a tab of the layout picker. */
 internal fun layoutName(name: String): String {

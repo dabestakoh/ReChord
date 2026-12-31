@@ -43,6 +43,8 @@ import kotlin.math.min
 class LayoutExtension : RechordExtension {
     override fun onLoad(host: ExtensionHost) {
         host.ui.playerLayout(RingLayout(host.context.getString(R.string.ring)))
+        // To show it in place of one of ReChord's own instead:
+        // host.ui.replacePlayerLayout(BuiltInLayout.VINYL, RingLayout(host.context.getString(R.string.ring)))
     }
 }
 

@@ -1,15 +1,20 @@
 package com.music.bitchord
 
+import androidx.compose.runtime.Composable
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.keptExtensionLayout
-import com.music.bitchord.data.settings.resolveShownLayout
+import com.music.bitchord.data.settings.resolveShownEntry
 import com.music.bitchord.extension.layoutName
 import com.music.bitchord.extension.sampleSize
+import com.music.bitchord.ui.extension.ExtensionLayouts
+import com.rechord.extension.PlayerLayout
+import com.rechord.extension.PlayerLayoutScope
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
 
@@ -32,13 +37,50 @@ class ShownPlayerLayoutTest {
         AppSettings.nowPlayingExtensionLayout.value = previousExtension
     }
 
+    private object Empty : PlayerLayout {
+        override val id = "empty"
+        override val name = "Empty"
+
+        @Composable
+        override fun Stage(player: PlayerLayoutScope) = Unit
+    }
+
+    private fun entry(key: String, replaces: NowPlayingLayout? = null) = ExtensionLayouts.Entry(
+        key = key, name = key, seeksOnStage = false, layout = Empty,
+        preview = { _, _ -> null }, onShowing = {}, replaces = replaces,
+    )
+
     @Test fun `an extension's layout is shown only while it is there`() {
         fun shown(chosen: String?, vararg there: String) =
-            resolveShownLayout(NowPlayingLayout.VINYL, chosen, there.toSet())
-        assertEquals(NowPlayingLayout.VINYL, shown(null, "a.b/one"))
-        assertEquals(NowPlayingLayout.EXTENSION, shown("a.b/one", "a.b/one"))
-        assertEquals(NowPlayingLayout.VINYL, shown("a.b/one"))
-        assertEquals(NowPlayingLayout.VINYL, shown("a.b/one", "a.b/two"))
+            resolveShownEntry(NowPlayingLayout.VINYL, chosen, there.associateWith { entry(it) }, emptyList())?.key
+        assertNull(shown(null, "a.b/one"))
+        assertEquals("a.b/one", shown("a.b/one", "a.b/one"))
+        assertNull(shown("a.b/one"))
+        assertNull(shown("a.b/one", "a.b/two"))
+    }
+
+    @Test fun `a built-in layout is replaced unless an extension's is chosen over it`() {
+        val picked = entry("a.b/picked")
+        val instead = entry("a.b/instead", replaces = NowPlayingLayout.VINYL)
+        fun shown(builtIn: NowPlayingLayout, chosen: String?, there: Map<String, ExtensionLayouts.Entry>) =
+            resolveShownEntry(builtIn, chosen, there, listOf(instead))
+        assertSame(instead, shown(NowPlayingLayout.VINYL, null, emptyMap()))
+        assertNull(shown(NowPlayingLayout.POSTER, null, emptyMap()))
+        assertSame(picked, shown(NowPlayingLayout.VINYL, picked.key, mapOf(picked.key to picked)))
+        // The chosen one is missing, so what is under it shows, replaced or not.
+        assertSame(instead, shown(NowPlayingLayout.VINYL, picked.key, emptyMap()))
+    }
+
+    @Test fun `replacing a layout changes nothing that is saved`() {
+        val added = ExtensionLayouts.add(entry("a.b/instead", replaces = NowPlayingLayout.VINYL))
+        try {
+            assertEquals(NowPlayingLayout.VINYL, AppSettings.nowPlayingLayout.value)
+            assertNull(AppSettings.nowPlayingExtensionLayout.value)
+            assertFalse(prefs.contains(KEY))
+            assertFalse(prefs.contains("now_playing_layout"))
+        } finally {
+            added.close()
+        }
     }
 
     @Test fun `choosing an extension's layout keeps the built-in one under it`() {

@@ -76,6 +76,12 @@ interface ExtensionUi {
      * shown, and this one comes back along with the extension. Since API 2.
      */
     fun playerLayout(layout: PlayerLayout): AutoCloseable
+
+    /**
+     * Shows [layout] in place of ReChord's own [target], which keeps its name and place in the layout picker and is
+     * back as soon as the extension is off. Of several for the same one, the one added last is shown. Since API 2.
+     */
+    fun replacePlayerLayout(target: BuiltInLayout, layout: PlayerLayout): AutoCloseable
 }
 
 interface ExtensionPlayback {
