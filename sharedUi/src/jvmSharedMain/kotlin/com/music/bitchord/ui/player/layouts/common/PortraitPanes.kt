@@ -57,12 +57,15 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Sizes that depend on how tall the portrait player is. */
-internal class PortraitSizes(height: Dp) {
+internal class PortraitSizes(height: Dp, seekBar: Dp = 0.dp) {
     /** Too low for the buttons to stand in one column. */
     val compact: Boolean = height < 465.dp
 
+    /** The same for a column with a seek bar of [seekBar]'s height under it. */
+    val compactColumn: Boolean = height - seekBar < 465.dp
+
     /** Room for the buttons beside the title. */
-    val transportHeight: Dp = if (compact) 144.dp else 240.dp
+    val transportHeight: Dp = if (compactColumn) 144.dp else 240.dp
 }
 
 /** The controls' heights as last laid out, for what is placed above them. Kept by the layout through a rotation. */

@@ -34,6 +34,12 @@ interface PlayerLayout {
     val seeksOnStage: Boolean get() = false
 
     /**
+     * Whether the standard controls have the buttons in a column beside the title, as Vinyl and Tape deck do, and
+     * not in a row under it. Only upright. The column stands over the right side of the [Stage].
+     */
+    val buttonsInColumn: Boolean get() = false
+
+    /**
      * What is played, drawn large. Upright it fills the whole player and goes on behind the controls; on its
      * side it has a half of its own. [PlayerLayoutScope.stagePadding] is what to keep clear of.
      */

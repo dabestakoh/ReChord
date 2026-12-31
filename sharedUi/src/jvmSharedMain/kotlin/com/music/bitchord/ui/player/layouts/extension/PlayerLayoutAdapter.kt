@@ -4,9 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -15,6 +19,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -49,6 +54,7 @@ import com.music.bitchord.ui.player.layouts.common.LayoutTrackSwipe
 import com.music.bitchord.ui.player.layouts.common.LayoutTransport
 import com.music.bitchord.ui.player.layouts.common.NeighborCovers
 import com.music.bitchord.ui.player.layouts.common.PlaybackOrigin
+import com.music.bitchord.ui.player.layouts.common.PortraitSizes
 import com.music.bitchord.ui.player.layouts.common.rememberSliding
 import com.music.bitchord.ui.player.layouts.common.swipeIdentity
 import com.music.bitchord.ui.player.layouts.common.titleOpacity
@@ -62,7 +68,8 @@ internal class PlayerLayoutAdapter(
     args: LayoutPlayerArgs,
     val swipe: LayoutTrackSwipe,
     private val anchor: LayoutDockAnchor,
-    private val seeksOnStage: Boolean,
+    val seeksOnStage: Boolean,
+    private val buttonsInColumn: Boolean,
 ) : PlayerLayoutScope {
     /** Set as the player is composed, before the extension's parts of it are. */
     var args by mutableStateOf(args)
@@ -70,6 +77,13 @@ internal class PlayerLayoutAdapter(
     var neighbors by mutableStateOf<NeighborCovers?>(null)
     var inView by mutableStateOf(true)
     var stageWidth by mutableStateOf(0)
+    /** The upright player's sizes, or null on its side. */
+    var uprightSizes by mutableStateOf<PortraitSizes?>(null)
+
+    /** Whether the standard controls are shown with their buttons in a column, and say where the title is themselves. */
+    var showsColumn by mutableStateOf(false)
+        private set
+    var onTitlePlaced: (LayoutCoordinates) -> Unit = {}
     var coverCorner by mutableStateOf(0.dp)
         private set
 
@@ -208,6 +222,8 @@ internal class PlayerLayoutAdapter(
 
     @Composable
     override fun StandardControls() {
+        val sizes = uprightSizes
+        if (buttonsInColumn && sizes != null) return ColumnControls(sizes)
         val sideways = landscape
         Column(
             Modifier.fillMaxWidth().then(if (sideways) Modifier else Modifier.padding(horizontal = 20.dp)),
@@ -217,6 +233,35 @@ internal class PlayerLayoutAdapter(
             LyricsLine(Modifier.fillMaxWidth())
             if (!seeksOnStage) SeekBar(Modifier.fillMaxWidth())
             Buttons(Modifier.fillMaxWidth())
+        }
+    }
+
+    /** As in the built-in layouts: the title at the bottom left, and the buttons beside it. Never mirrored, like them. */
+    @Composable
+    private fun ColumnControls(sizes: PortraitSizes) {
+        // Known before anything is placed, or the stage would first end above the whole column.
+        if (!showsColumn) showsColumn = true
+        DisposableEffect(Unit) { onDispose { showsColumn = false } }
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().height(sizes.transportHeight).absolutePadding(left = 20.dp, right = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Absolute.spacedBy(10.dp),
+            ) {
+                Column(
+                    Modifier.weight(1f).align(Alignment.Bottom).padding(bottom = 10.dp)
+                        .onGloballyPositioned { onTitlePlaced(it) },
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Title(Modifier.fillMaxWidth())
+                    // Always this high, so the title never moves.
+                    Box(Modifier.fillMaxWidth().height(32.dp), contentAlignment = Alignment.CenterStart) {
+                        LyricsLine(Modifier.fillMaxWidth())
+                    }
+                }
+                if (sizes.compactColumn) transport?.CompactStacks() else transport?.Stack()
+            }
+            if (!seeksOnStage) SeekBar(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
         }
     }
 
@@ -245,7 +290,9 @@ internal fun rememberPlayerLayoutScope(
     transport: LayoutTransport,
     openSettled: Boolean,
 ): PlayerLayoutAdapter {
-    val player = remember(swipe, anchor) { PlayerLayoutAdapter(args, swipe, anchor, entry?.seeksOnStage == true) }
+    val player = remember(swipe, anchor) {
+        PlayerLayoutAdapter(args, swipe, anchor, entry?.seeksOnStage == true, entry?.buttonsInColumn == true)
+    }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     player.inView = lifecycle.isAtLeast(Lifecycle.State.STARTED)
     player.transport = transport

@@ -90,6 +90,7 @@ A [`PlayerLayout`](../sharedUi/src/jvmSharedMain/kotlin/com/rechord/extension/Pl
 ReChord keeps everything else working: opening and closing, the lyrics and queue, swiping to another song, video, volume and the buttons at the bottom.
 
 - **Seeking.** The standard controls have a seek bar. Set `seeksOnStage` if the stage can be used to seek, and they leave it out. If you replace the controls, one of the two has to be there. Consume the touches you seek with, or ReChord swipes to another song with them.
+- **The buttons.** The standard controls have them in a row under the title. Set `buttonsInColumn` for a column at the right instead, as in Vinyl and Tape deck. `stagePadding` then ends at the title, so the stage reaches down beside the buttons; keep its right side clear of them. On its side the player always has the row.
 - **What moves.** `progress()`, `swipeOffset()`, `openFraction()` and `coverAlpha()` change on every frame. Read them while drawing or in `graphicsLayer { }`, never straight in a composable.
 - **The cover.** Put `Modifier.coverTarget(corner)` on it, and it flies there from the mini player as the player opens. Draw it with `coverAlpha()`, or it is seen twice on the way. Without a target it flies to the middle of the stage.
 - **Resting.** Stop animations while `active` is false, keep still what doesn't have to move with `reduceAnimation`, and follow `graphics`, which is what the user's graphics quality allows.

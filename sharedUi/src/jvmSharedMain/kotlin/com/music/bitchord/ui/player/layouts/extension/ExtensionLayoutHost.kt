@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -55,6 +57,8 @@ import com.music.bitchord.ui.player.layouts.common.PortraitSizes
 import com.music.bitchord.ui.player.layouts.common.PortraitStageVideo
 import com.music.bitchord.ui.player.layouts.common.StageFloorMemory
 import com.music.bitchord.ui.player.layouts.common.StatusScrim
+import com.music.bitchord.ui.player.layouts.common.floatingControlsShown
+import com.music.bitchord.ui.player.layouts.common.floatsWithControls
 import com.music.bitchord.ui.player.layouts.common.rememberControlsReveal
 import com.music.bitchord.ui.player.layouts.common.rememberLayoutDockAnchor
 import com.music.bitchord.ui.player.layouts.common.rememberLayoutTrackSwipe
@@ -71,6 +75,9 @@ internal const val STAGE_STRIDE = 1f
 
 /** How much of the stage's shorter side the cover flies to when the layout doesn't say where it is. */
 private const val DEFAULT_COVER_SHARE = 0.6f
+
+/** Room for the standard controls' seek bar, when they have one. */
+private val SEEK_BAR_HEIGHT = 48.dp
 
 // Kept while the app runs, so opening the player finds the stage already the right size.
 private val floors = StageFloorMemory()
@@ -131,7 +138,7 @@ private fun BoxWithConstraintsScope.Portrait(
     transport: LayoutTransport,
     measures: PortraitMeasures,
 ) {
-    val sizes = PortraitSizes(maxHeight)
+    val sizes = remember(maxHeight) { PortraitSizes(maxHeight, if (player.seeksOnStage) 0.dp else SEEK_BAR_HEIGHT) }
     val reveal = rememberControlsReveal(args)
     val floor = rememberStageFloor(floors, maxWidth, maxHeight)
     val front = args.onMainPane && !args.showingVideo
@@ -139,6 +146,9 @@ private fun BoxWithConstraintsScope.Portrait(
     val density = LocalDensity.current
     val top = with(density) { stableStatusBarInsets().getTop(this).toDp() } + LAYOUT_HANDLE_HEIGHT
     val bottom = floor.bottom?.let { maxHeight - with(density) { it.toDp() } } ?: (maxHeight / 2)
+    val clearance = with(density) { 8.dp.toPx() }
+    player.uprightSizes = sizes
+    player.onTitlePlaced = { floor.reportTitle(it, clearance) }
     val padding = remember(top, bottom) { PaddingValues(top = top, bottom = bottom.coerceAtLeast(0.dp)) }
 
     Box(Modifier.fillMaxSize().onGloballyPositioned(floor::reportStage)) {
@@ -165,11 +175,20 @@ private fun BoxWithConstraintsScope.Portrait(
                 caption = args.song,
                 stageBehind = front && args.queuePreview == null,
             ) {
-                val clearance = with(density) { 8.dp.toPx() }
-                Box(Modifier.fillMaxWidth().onGloballyPositioned { floor.reportTitle(it, clearance) }) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .onGloballyPositioned { if (!player.showsColumn) floor.reportTitle(it, clearance) },
+                ) {
                     entry?.layout?.Controls(player)
                 }
             }
+        }
+        if (player.showsColumn && !sizes.compactColumn && args.canRotate && floatingControlsShown(args, reveal)) {
+            Box(
+                Modifier.align(AbsoluteAlignment.BottomRight).absolutePadding(right = 14.dp).floatsWithControls(
+                    reveal, measures, above = with(density) { (measures.controls - measures.footer).toDp() },
+                ),
+            ) { transport.Rotate() }
         }
     }
 }
@@ -182,6 +201,7 @@ private fun BoxWithConstraintsScope.Landscape(
     player: PlayerLayoutAdapter,
     anchor: LayoutDockAnchor,
 ) {
+    player.uprightSizes = null
     val sizes = LandscapeSizes(maxWidth, maxHeight)
     LandscapeSplit(
         args, sizes,

@@ -20,6 +20,7 @@ object ExtensionLayouts {
         val onShowing: (Boolean) -> Unit,
         /** The built-in layout it is shown in place of, or null for one to pick by itself. */
         val replaces: NowPlayingLayout? = null,
+        val buttonsInColumn: Boolean = false,
     )
 
     private val all = MutableStateFlow(emptyMap<String, Entry>())

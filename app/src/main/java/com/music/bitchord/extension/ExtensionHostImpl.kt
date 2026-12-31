@@ -131,6 +131,7 @@ internal class ExtensionHostImpl(
             preview = { sideways, maxPx -> context.resources.picture(if (sideways) landscape else portrait, maxPx) },
             onShowing = { shown -> ExtensionManager.showing(id, shown) },
             replaces = replaces,
+            buttonsInColumn = layout.buttonsInColumn,
         )
     }
 
