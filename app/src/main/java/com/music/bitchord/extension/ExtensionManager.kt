@@ -298,6 +298,7 @@ internal object ExtensionManager {
                     currentActivity = { activity.get() },
                     contextOver = { base -> ExtensionContext(base, resources, loader) },
                     dataDir = store.dataDir(item.id),
+                    build = item.sha256,
                 )
                 val extension = loader.loadClass(item.entry).getDeclaredConstructor().newInstance() as RechordExtension
                 extension.onLoad(host)

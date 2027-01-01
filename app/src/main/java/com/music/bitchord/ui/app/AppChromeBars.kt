@@ -356,6 +356,7 @@ private fun resolveTopBarTitle(
     AppRoute.Settings -> stringResource(R.string.settings)
     is AppRoute.SettingsSection -> stringResource(route.category.title)
     is AppRoute.SettingsChoice -> stringResource(route.choice.title)
+    is AppRoute.LayoutAppearance -> stringResource(R.string.appearance)
     AppRoute.EqualizerPresets -> stringResource(R.string.equalizer_preset)
     AppRoute.Extensions -> stringResource(R.string.extensions)
     is AppRoute.ExtensionPage -> ExtensionPages.find(route.extensionId, route.pageId)?.title.orEmpty()

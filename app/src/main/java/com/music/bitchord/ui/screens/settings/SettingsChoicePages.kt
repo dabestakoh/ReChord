@@ -509,6 +509,7 @@ fun SettingsChoicePage(
     windowWidth: Dp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp,
     windowHeight: Dp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp,
     onOpenChoice: (SettingsChoiceKind) -> Unit = {},
+    onOpenLayoutAppearance: (layoutKey: String) -> Unit = {},
     onSpotifyCanvasAuth: () -> Unit = {},
 ) {
     // The vinyl editor, and the skin picker in landscape, keep their preview on
@@ -709,6 +710,7 @@ fun SettingsChoicePage(
                 windowHeight = windowHeight,
                 onChosen = onChosen,
                 onOpenChoice = onOpenChoice,
+                onOpenLayoutAppearance = onOpenLayoutAppearance,
                 onSpotifyCanvasAuth = onSpotifyCanvasAuth,
             )
             SettingsChoiceKind.VINYL_APPEARANCE -> {
@@ -890,6 +892,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
     windowHeight: Dp,
     onChosen: () -> Unit,
     onOpenChoice: (SettingsChoiceKind) -> Unit,
+    onOpenLayoutAppearance: (layoutKey: String) -> Unit,
     onSpotifyCanvasAuth: () -> Unit,
 ) {
     val layout by ShownPlayerLayout.layout.collectAsStateWithLifecycle()
@@ -978,6 +981,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
         options = { choice ->
             val skin = choice.layout
             Column(Modifier.fillMaxWidth()) {
+                choice.appearanceKey?.let { key -> LayoutAppearanceRow { onOpenLayoutAppearance(key) } }
+                // The rest of an extension's options are on that page.
+                if (choice.extensionKey != null) return@Column
                 if (choice.isReplaced) {
                     HideVolumeBarRow(hideVolume(skin)) { setHideVolume(skin, it) }
                     return@Column
@@ -1160,6 +1166,17 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                 }
             }
         },
+    )
+}
+
+/** An extension's layout options: opens its own appearance page. */
+@Composable
+private fun LayoutAppearanceRow(onOpen: () -> Unit) {
+    SettingsRow(
+        icon = SfIcons.Appearance,
+        title = stringResource(R.string.appearance),
+        trailing = { Chevron() },
+        onClick = onOpen,
     )
 }
 

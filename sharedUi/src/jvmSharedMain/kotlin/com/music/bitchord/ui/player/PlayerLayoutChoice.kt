@@ -26,6 +26,7 @@ import coil3.compose.AsyncImage
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.ui.extension.ExtensionLayouts
 import com.music.bitchord.ui.extension.inPlaceOf
+import com.rechord.extension.PlayerGraphics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -40,6 +41,9 @@ class PlayerLayoutChoice internal constructor(
 
     /** What the choice of an extension's layout is saved as, or null for a built-in one. */
     val extensionKey: String? get() = extension?.key
+
+    /** The extension's layout on the card, if it has an appearance page: what the page is opened by. */
+    val appearanceKey: String? get() = (extension ?: replacement)?.takeIf { it.hasAppearance }?.key
 
     @Composable
     internal fun label(): String = extension?.name ?: nowPlayingLayoutLabel(layout)
@@ -82,7 +86,20 @@ fun shownLayoutLabel(shown: NowPlayingLayout): String {
 
 private class PreviewPicture(val image: ImageBitmap?)
 
-/** The picture an extension has of its layout, or the song's cover and the layout's name. None of its code is drawn. */
+/**
+ * What tells the kept pictures of an extension's layout apart, beside the song and theme: the extension and its
+ * version, and everything its own picture is made from.
+ */
+internal fun extensionPictureSignature(extension: ExtensionLayouts.Entry, pictureKey: String, graphics: PlayerGraphics): String =
+    listOf(extension.key, extension.build, graphics.shadows, graphics.blur, graphics.detailedTextures, pictureKey).joinToString("|")
+
+/** Where the last picture of a card is kept, to show until there is a new one. Each extension's layout has its own. */
+internal fun previewSlot(layout: NowPlayingLayout, extension: ExtensionLayouts.Entry?, landscape: Boolean, artworkKey: String): String {
+    val name = if (extension == null) layout.name else "${layout.name}_${extension.replaces?.name.orEmpty()}_${extension.key}"
+    return "theme-v5_${name}_${if (landscape) "landscape" else "portrait"}_$artworkKey"
+}
+
+/** The drawable an extension has of its layout, or the song's cover and the layout's name. None of its code is run. */
 @Composable
 internal fun ExtensionLayoutPreview(
     extension: ExtensionLayouts.Entry,

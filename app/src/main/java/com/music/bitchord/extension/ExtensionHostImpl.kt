@@ -9,19 +9,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.media3.common.Player
+import com.music.bitchord.data.AppDiagnostics
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.ui.components.dialogs.ExtensionMenuRow
 import com.music.bitchord.ui.extension.ExtensionLayouts
 import com.music.bitchord.ui.extension.ExtensionSlots
+import com.rechord.extension.AppearanceScope
 import com.rechord.extension.BuiltInLayout
 import com.rechord.extension.ExtensionHost
 import com.rechord.extension.ExtensionPlayback
 import com.rechord.extension.ExtensionUi
+import com.rechord.extension.LayoutPicture
 import com.rechord.extension.MethodHooks
 import com.rechord.extension.MethodInterceptor
 import com.rechord.extension.PlaybackListener
@@ -29,11 +33,14 @@ import com.rechord.extension.PlayerLayout
 import com.rechord.extension.PlayerLayoutScope
 import com.rechord.extension.SlotScope
 import com.rechord.extension.UiSlot
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.lang.reflect.Executable
 import java.util.concurrent.CopyOnWriteArrayList
@@ -47,6 +54,8 @@ internal class ExtensionHostImpl(
     /** [base] with this extension's resources. */
     private val contextOver: (base: Context) -> Context,
     override val dataDir: File,
+    /** Changes with the extension's file. */
+    private val build: String,
 ) : ExtensionHost, AutoCloseable {
     private val given = CopyOnWriteArrayList<AutoCloseable>()
 
@@ -132,7 +141,35 @@ internal class ExtensionHostImpl(
             onShowing = { shown -> ExtensionManager.showing(id, shown) },
             replaces = replaces,
             buttonsInColumn = layout.buttonsInColumn,
+            build = build,
+            pictureKey = { pictureKeyOf(layout) },
+            picture = { pictureFrom(layout, it) },
+            hasAppearance = layout.hasAppearance,
         )
+    }
+
+    private fun pictureKeyOf(layout: PlayerLayout): String? = try {
+        layout.pictureKey
+    } catch (failure: CancellationException) {
+        throw failure
+    } catch (failure: Exception) {
+        AppDiagnostics.record("Extension's picture has no key", failure)
+        null
+    }
+
+    /** The layout's picture. Failing to make one leaves the extension on: the picker has its drawable to show. */
+    private suspend fun pictureFrom(layout: PlayerLayout, of: LayoutPicture): ImageBitmap? {
+        ExtensionManager.showing(id, true)
+        return try {
+            layout.picture(of)
+        } catch (failure: Throwable) {
+            // Cancelled from here, or only something of its own, such as a time limit.
+            currentCoroutineContext().ensureActive()
+            AppDiagnostics.record("Extension's picture wasn't made", failure)
+            null
+        } finally {
+            ExtensionManager.showing(id, false)
+        }
     }
 
     /** Like [WithOwnResources], for each part of a player layout. */
@@ -145,6 +182,9 @@ internal class ExtensionHostImpl(
 
         @Composable
         override fun Controls(player: PlayerLayoutScope) = Inside(player) { layout.Controls(it) }
+
+        @Composable
+        override fun Appearance(scope: AppearanceScope) = ProvideOwnResources { layout.Appearance(scope) }
 
         @Composable
         private fun Inside(player: PlayerLayoutScope, content: @Composable (PlayerLayoutScope) -> Unit) {

@@ -2,6 +2,7 @@ package com.music.bitchord.ui.extension
 
 import androidx.compose.ui.graphics.ImageBitmap
 import com.music.bitchord.data.settings.NowPlayingLayout
+import com.rechord.extension.LayoutPicture
 import com.rechord.extension.PlayerLayout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,13 @@ object ExtensionLayouts {
         /** The built-in layout it is shown in place of, or null for one to pick by itself. */
         val replaces: NowPlayingLayout? = null,
         val buttonsInColumn: Boolean = false,
+        /** Tells one version of the extension from another, whose pictures may look different. */
+        val build: String = "",
+        /** What the layout's own picture depends on, or null if it has none. Compose state. */
+        val pictureKey: () -> String? = { null },
+        /** Has the layout draw its stage, or gives null if it can't. Main thread. */
+        val picture: suspend (LayoutPicture) -> ImageBitmap? = { null },
+        val hasAppearance: Boolean = false,
     )
 
     private val all = MutableStateFlow(emptyMap<String, Entry>())
@@ -41,6 +49,10 @@ object ExtensionLayouts {
     }
 
     fun isKey(text: String): Boolean = savedKey.matches(text)
+
+    /** The layout saved as [key], to pick by itself or in place of a built-in one. */
+    fun find(key: String, entries: Map<String, Entry>, replacements: List<Entry>): Entry? =
+        entries[key] ?: replacements.lastOrNull { it.key == key }
 
     @Synchronized
     fun add(entry: Entry): AutoCloseable {

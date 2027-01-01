@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import com.music.bitchord.data.model.Song
 
@@ -15,7 +16,7 @@ import com.music.bitchord.data.model.Song
  * the rest: opening and closing, the lyrics and queue, swiping to another song, video, volume and the buttons
  * at the bottom.
  *
- * Everything but the composables is read once, as the layout is added.
+ * Everything but [pictureKey] and the functions is read once, as the layout is added.
  */
 interface PlayerLayout {
     /** Lowercase letters, digits, `-` and `_`, up to 40. Keep it: it is what the user's choice is saved as. */
@@ -24,11 +25,24 @@ interface PlayerLayout {
     /** What the user picks it by, already in their language. */
     val name: String
 
-    /** A drawable of the extension's own showing the layout, for the picker. With 0 it shows the song's cover. */
+    /**
+     * A drawable of the extension's own showing the layout, for the picker. With 0 it shows the song's cover. Shown
+     * when there is no [picture].
+     */
     val preview: Int get() = 0
 
     /** The same for a player on its side, or 0 to use [preview] there too. */
     val previewLandscape: Int get() = 0
+
+    /**
+     * What [picture] depends on besides what it is given, such as the layout's own settings, or null to have the
+     * picker show [preview]. Read as Compose state: when it changes, the picker asks for a new picture. Pictures are
+     * kept by it, so the same key has to mean the same look.
+     */
+    val pictureKey: String? get() = null
+
+    /** Whether the layout has an [Appearance] page. */
+    val hasAppearance: Boolean get() = false
 
     /** Whether the [Stage] can be used to seek. If not, the standard controls have a seek bar. */
     val seeksOnStage: Boolean get() = false
@@ -57,6 +71,50 @@ interface PlayerLayout {
     fun Controls(player: PlayerLayoutScope) {
         player.StandardControls()
     }
+
+    /**
+     * The [Stage] as a picture, for the layout's card in the picker, with nothing drawn where the background is to
+     * show. ReChord adds its own background and controls. It is called on the main thread and may take its time
+     * elsewhere; it is cancelled when the picture is no longer wanted. Null, or an exception, shows [preview].
+     */
+    suspend fun picture(of: LayoutPicture): ImageBitmap? = null
+
+    /** A page of settings for how the layout looks, opened from the layout's options. It scrolls by itself. */
+    @Composable
+    fun Appearance(scope: AppearanceScope) {
+    }
+}
+
+/** What [PlayerLayout.picture] is to show. Since API 2. */
+interface LayoutPicture {
+    /** The song's cover, or null where there is none. */
+    val cover: ImageBitmap?
+    val accent: Color
+
+    /** The size of the stage in pixels, and so of the picture. */
+    val width: Int
+    val height: Int
+
+    /** The parts of the stage under the drag handle and the controls. */
+    val stagePadding: PaddingValues
+    val density: Density
+    val landscape: Boolean
+
+    /** How far through the song to show it, from 0 to 1. */
+    val progress: Float
+    val graphics: PlayerGraphics
+}
+
+/** ReChord's side of a [PlayerLayout.Appearance] page. The properties are Compose state. Since API 2. */
+interface AppearanceScope {
+    /** The cover of the song that is playing, or null while it is being read and where there is none. */
+    val cover: ImageBitmap?
+    val accent: Color
+    val graphics: PlayerGraphics
+    val reduceAnimation: Boolean
+
+    /** What to keep clear of: the edges of the screen, and ReChord's bars at the bottom. Scroll under those. */
+    val contentPadding: PaddingValues
 }
 
 /** ReChord's own Now Playing layouts, for [PlayerLayout]s shown in place of one. Since API 2. */

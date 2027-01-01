@@ -300,7 +300,8 @@ internal fun rememberPlayerLayoutScope(
     player.accent = LocalPlayerAccent.current
     player.graphics = PlayerLayoutAdapter.Graphics(LocalGraphicsEffects.current)
     val pictures = rememberPictures(
-        wanted = listOfNotNull(
+        // A card in the picker shows a picture, made with a cover of its own.
+        wanted = if (args.preview) emptyList() else listOfNotNull(
             args.artworkUrl,
             covers.nextUrl.takeIf { openSettled },
             covers.previousUrl.takeIf { openSettled },
@@ -328,7 +329,7 @@ private fun rememberPictures(wanted: List<String>, artPx: Int): Map<String, Imag
     return read
 }
 
-private suspend fun loadPicture(context: PlatformContext, url: String, artPx: Int): ImageBitmap? {
+internal suspend fun loadPicture(context: PlatformContext, url: String, artPx: Int): ImageBitmap? {
     // In plain memory rather than the graphics chip's, for an extension that reads its pixels.
     val request = artworkPixelsRequest(context, url, artPx, artPx)
     repeat(PICTURE_ATTEMPTS) { attempt ->
