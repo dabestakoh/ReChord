@@ -34,7 +34,7 @@ Delegate Gradle/CI to `flash_lite` (`gradle-ci-scout`); Windows RAM/daemon guard
 
 ## Subagent & Review Policy
 Follow [tiered-subagent-workflow](.agents/skills/tiered-subagent-workflow/SKILL.md). Emit a 1-line coding effort recommendation (`Low`/`Medium`/`High`) at every `/plan` gate; flag upfront if planning needs `High`.
-- **Effort Cap:** Medium max for scouts/reviewers — never `Carbon`, bare `flash`/`pro`, `(High)`, or `(XHigh)`. Pins: `gradle-ci-scout` → `flash_lite`/`Gemini Hydrogen (Low)`; `search-scout` → `Gemini Helium (Low)`/`(Medium)`; `UI Layout Reviewer` → `Gemini Helium (Medium)`/`Gemini Neon (Medium)`.
+- **Effort Cap:** Medium max for scouts/reviewers — never `Carbon`, bare `flash`/`pro`, `(High)`, or `(XHigh)`. Pins: `gradle-ci-scout` → `flash_lite`/`Gemini Helium (Low)`; `search-scout` → `Gemini Helium (Low)`/`(Medium)`; `UI Layout Reviewer` → `Gemini Helium (Medium)`/`Gemini Neon (Medium)`.
 - **Post-Coding Order:** (1) 1st-pass review loop until clean via [neon-review.md](.agents/workflows/neon-review.md) (other model `--effort medium`; DeepSeek: self-audit in [DEEPSEEK.md](DEEPSEEK.md)), (2) approval-gated 2nd-pass Neon (Gemini leads only), (3) single compile + tests via `gradle-ci-scout`, (4) emulator QA ([testing.md](.agents/rules/testing.md)).
 
 ## Documentation Map

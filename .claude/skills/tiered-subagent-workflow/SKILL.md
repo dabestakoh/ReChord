@@ -17,6 +17,6 @@ Read `.agents/skills/tiered-subagent-workflow/SKILL.md` for the gates and flow. 
 | `/plan`, `implementation_plan.md` | Plan mode and its plan file |
 | `manage_task`, `NotificationTimeoutSeconds` | Background commands; you are notified when they finish |
 | `agy-fast` | Grep, Glob and targeted Read |
-| Model recommendation (Hydrogen / Neon) | Omit |
+| Model recommendation (Helium / Neon) | Omit |
 
 Gates that still apply: evidence before a plan, no code before approval, plain-English summaries in chat.

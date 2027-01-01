@@ -1,6 +1,6 @@
 ---
 name: tiered-subagent-workflow
-description: MANDATORY for every /plan, feature, bug fix, codebase exploration, UI layout review, and build/CI verification across all projects. Automatically applies the user's pre-authorized tiered subagent routing (flash_lite/Hydrogen Low runner, Helium Low/Medium scout, Helium/Neon Medium UI layout reviewer, lead planner & coder) without manual prompting.
+description: MANDATORY for every /plan, feature, bug fix, codebase exploration, UI layout review, and build/CI verification across all projects. Automatically applies the user's pre-authorized tiered subagent routing (flash_lite/Helium Low runner, Helium Low/Medium scout, Helium/Neon Medium UI layout reviewer, lead planner & coder) without manual prompting.
 ---
 # Tiered Subagent Workflow (Auto-Applied)
 
@@ -23,7 +23,7 @@ Pre-authorized 3-tier routing—apply automatically without asking the user to c
 
 | Tier | Role | Responsibilities | Guardrails |
 | :--- | :--- | :--- | :--- |
-| **`flash_lite` / `Gemini Hydrogen (Low)`** | `gradle-ci-scout` | Runs `./gradlew`, CI (`gh run watch`), `git status`, clean merges (`< 200` tok). | Hard pin: never `Carbon`, bare `flash`/`pro`, `(High)`, or `(XHigh)`. Follow [gradle-ci-scout](../../agents/gradle-ci-scout.md) (single command, Windows RAM/daemon guard, no polling). |
+| **`flash_lite` / `Gemini Helium (Low)`** | `gradle-ci-scout` | Runs `./gradlew`, CI (`gh run watch`), `git status`, clean merges (`< 200` tok). | Hard pin: never `Carbon`, bare `flash`/`pro`, `(High)`, or `(XHigh)`. Follow [gradle-ci-scout](../../agents/gradle-ci-scout.md) (single command, Windows RAM/daemon guard, no polling). |
 | **`Gemini Helium (Low)` / `Gemini Helium (Medium)`** | `search-scout` | Traces callers/state owners; returns exact `file:line` evidence (`< 250` tok). | `Low` for simple lookups/logs; `Medium` for multi-file traces. Follow [search-scout](../../agents/search-scout.md); read-only. |
 | **`Gemini Helium (Medium)` / `Gemini Neon (Medium)`** | `ui-layout-reviewer` | Whole-screen top-to-bottom visual review across Portrait, Landscape, DAP, Car, Tablet (`< 250` tok). | `Helium (Medium)` for 1–2 screen smoke; `Neon (Medium)` for complex/multi-form-factor audits. Follow [ui-compose](../../rules/ui-compose.md); read-only. |
 | **`inherit`** | Lead Agent | Plans, codes surgical edits, runs `android preview render`, diagnoses failures. | Never read giant files in full; no code before approval. |
