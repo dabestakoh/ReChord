@@ -50,6 +50,10 @@ object AppSettings {
 
     internal lateinit var prefs: SharedPreferences
 
+    /** Application context set during [init] for background worker scheduling/cancellation. */
+    @Volatile
+    internal var appContext: Context? = null
+
     /** Only for the Discord, WebDAV and SMB secrets — everything else on here is plain prefs. */
     internal lateinit var authStore: AuthStore
 
@@ -1118,6 +1122,7 @@ object AppSettings {
      * one here was a measurable slice of cold start.
      */
     fun init(context: Context, authStore: AuthStore) {
+        appContext = context.applicationContext
         prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
         this.authStore = authStore
         if (prefs.all.isEmpty()) {

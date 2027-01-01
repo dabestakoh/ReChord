@@ -2473,6 +2473,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">Spotify oturumu sona erdi</string>
+    <string name="spotify_liked_sync_error_load_failed">Spotify Beğenilen Şarkılar yüklenemedi</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify 0 şarkı döndürdü — çalma listenizi korumak için kaldırmalar duraklatıldı</string>
+    <string name="spotify_liked_sync_note_pending_paused">Tüm Spotify parçaları eşitlenene kadar kaldırmalar duraklatıldı</string>
+    <string name="spotify_liked_sync_error_partial_retry">Bazı parçalar eşitlenemedi; yeniden denenecek</string>
+    <string name="spotify_liked_sync_error_account_changed">Eşitleme sırasında hesap değiştirildi</string>
+    <string name="spotify_liked_sync_error_failed">Spotify eşitlemesi başarısız oldu</string>
+    <string name="spotify_liked_sync_note_read_partial">Çalma listesinin tamamı okunamadı — kaldırmalar ve yeniden sıralama atlandı</string>
+    <string name="spotify_liked_sync_note_reorder_failed">Şarkılar eşitlendi, ancak yeniden sıralama başarısız oldu</string>
+    <string name="spotify_liked_sync_note_batches_failed">Bazı gruplar eşitlenemedi — tekrar denemek için Şimdi eşitle\'ye dokunun</string>
+    <string name="spotify_liked_sync_note_created_partial">Çalma listesi oluşturuldu, ancak bazı gruplar başarısız oldu — tamamlamak için Şimdi eşitle\'ye dokunun</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

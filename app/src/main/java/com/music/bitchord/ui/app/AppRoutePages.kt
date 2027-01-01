@@ -481,6 +481,9 @@ internal fun SettingsAndIntegrationRoute(
                     )
                 },
                 onSyncCompleted = { viewModel.loadLibrary() },
+                onCoverReset = { browseId, fallbackUrl ->
+                    viewModel.updateOfflinePlaylistCoverInOpenPages(browseId, fallbackUrl)
+                },
                 onNotice = onNotice,
                 onOpenLogin = { showSpotifyLogin = true },
                 onOpenTokenSetup = { showSpotifyCanvasAuth = true },

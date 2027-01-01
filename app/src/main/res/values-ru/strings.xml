@@ -2568,6 +2568,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">Срок входа в Spotify истёк</string>
+    <string name="spotify_liked_sync_error_load_failed">Не удалось загрузить любимые треки Spotify</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify вернул 0 треков — удаление приостановлено для защиты плейлиста</string>
+    <string name="spotify_liked_sync_note_pending_paused">Удаление приостановлено до завершения синхронизации всех треков Spotify</string>
+    <string name="spotify_liked_sync_error_partial_retry">Некоторые треки не удалось синхронизировать; будет повторная попытка</string>
+    <string name="spotify_liked_sync_error_account_changed">Аккаунт сменился во время синхронизации</string>
+    <string name="spotify_liked_sync_error_failed">Ошибка синхронизации Spotify</string>
+    <string name="spotify_liked_sync_note_read_partial">Не удалось прочитать весь плейлист — удаление и сортировка пропущены</string>
+    <string name="spotify_liked_sync_note_reorder_failed">Треки синхронизированы, но сортировка не удалась</string>
+    <string name="spotify_liked_sync_note_batches_failed">Некоторые пакеты не синхронизированы — нажмите «Синхронизировать сейчас», чтобы повторить</string>
+    <string name="spotify_liked_sync_note_created_partial">Плейлист создан, но некоторые пакеты не удались — нажмите «Синхронизировать сейчас», чтобы завершить</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

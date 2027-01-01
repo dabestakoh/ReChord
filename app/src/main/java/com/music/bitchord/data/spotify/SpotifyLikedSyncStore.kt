@@ -8,6 +8,7 @@ import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -114,14 +115,14 @@ object SpotifyLikedSyncStore {
         val raw = prefs?.getString(KEY_PREFIX + accountKey, null) ?: return AccountSyncMetadata()
         val parsed = runCatching { json.decodeFromString<AccountSyncMetadata>(raw) }
             .getOrDefault(AccountSyncMetadata())
-        _metadata.value = _metadata.value + (accountKey to parsed)
+        _metadata.update { it + (accountKey to parsed) }
         return parsed
     }
 
     fun save(context: Context, accountKey: String, metadata: AccountSyncMetadata) {
         if (accountKey.isBlank()) return
         init(context)
-        _metadata.value = _metadata.value + (accountKey to metadata)
+        _metadata.update { it + (accountKey to metadata) }
         prefs?.edit()?.putString(KEY_PREFIX + accountKey, json.encodeToString(metadata))?.apply()
     }
 
@@ -135,7 +136,7 @@ object SpotifyLikedSyncStore {
     fun clearAccount(context: Context, accountKey: String) {
         if (accountKey.isBlank()) return
         init(context)
-        _metadata.value = _metadata.value - accountKey
+        _metadata.update { it - accountKey }
         prefs?.edit()?.remove(KEY_PREFIX + accountKey)?.apply()
     }
 

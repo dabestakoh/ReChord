@@ -1,6 +1,7 @@
 package com.music.bitchord.data.spotify
 
 import android.content.Context
+import com.music.bitchord.R
 import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.PlaylistPrivacy
@@ -62,7 +63,7 @@ object SpotifyLikedSyncCoordinator {
         data object SkippedSignedOut : SyncOutcome
     }
 
-    private class AccountSwitchedException : RuntimeException("Account changed during sync")
+    private class AccountSwitchedException : RuntimeException()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
@@ -179,7 +180,7 @@ object SpotifyLikedSyncCoordinator {
 
                 if (awaited.authFailed) {
                     SpotifyLikedSyncStore.markAuthExpired(appContext, accountKey, true)
-                    val msg = awaited.error ?: "Spotify sign-in expired"
+                    val msg = awaited.error ?: appContext.getString(R.string.spotify_liked_sync_error_auth_expired)
                     _state.value = _state.value.copy(
                         phase = SyncPhase.Idle,
                         authExpired = true,
@@ -190,7 +191,7 @@ object SpotifyLikedSyncCoordinator {
 
                 // Do not treat a failed Spotify fetch as a successful sync (even if a stale cache exists).
                 if (awaited.error != null || awaited.snapshot == null) {
-                    val msg = awaited.error ?: "Could not load Spotify Liked Songs"
+                    val msg = awaited.error ?: appContext.getString(R.string.spotify_liked_sync_error_load_failed)
                     _state.value = _state.value.copy(phase = SyncPhase.Idle, error = msg)
                     return@withLock SyncOutcome.Failed(msg, transient = true)
                 }
@@ -234,9 +235,9 @@ object SpotifyLikedSyncCoordinator {
                 var partialNote: String? = null
                 if (abortRemovals && previous.lastSyncedCount > 0) {
                     partialNote = if (desiredSpotifyIds.isEmpty()) {
-                        "Spotify returned 0 songs — removals paused to protect your playlist"
+                        appContext.getString(R.string.spotify_liked_sync_note_empty_paused)
                     } else {
-                        "Removals paused until all Spotify tracks finish syncing"
+                        appContext.getString(R.string.spotify_liked_sync_note_pending_paused)
                     }
                 }
 
@@ -263,6 +264,7 @@ object SpotifyLikedSyncCoordinator {
 
                 val syncResult = if (ytListenerKey != null) {
                     syncToYouTubeMusic(
+                        appContext = appContext,
                         existingBrowseId = existingBrowseId,
                         desiredSpotifyIds = desiredSpotifyIds,
                         matchedBySpotifyId = matchedBySpotifyId,
@@ -301,7 +303,7 @@ object SpotifyLikedSyncCoordinator {
                 SpotifyLikedSyncStore.save(appContext, accountKey, updatedMeta)
 
                 if (syncResult.hadFailures) {
-                    val failureMsg = partialNote ?: "Some tracks failed to sync; will retry"
+                    val failureMsg = partialNote ?: appContext.getString(R.string.spotify_liked_sync_error_partial_retry)
                     _state.value = SyncUiState(
                         phase = SyncPhase.Idle,
                         lastAdded = syncResult.added,
@@ -339,11 +341,11 @@ object SpotifyLikedSyncCoordinator {
                 _state.value = _state.value.copy(phase = SyncPhase.Idle)
                 throw cancel
             } catch (switched: AccountSwitchedException) {
-                val msg = switched.message ?: "Account changed during sync"
+                val msg = appContext.getString(R.string.spotify_liked_sync_error_account_changed)
                 _state.value = _state.value.copy(phase = SyncPhase.Idle, error = msg)
                 SyncOutcome.Failed(msg, transient = true)
             } catch (err: Exception) {
-                val msg = err.message ?: "Spotify sync failed"
+                val msg = err.message ?: appContext.getString(R.string.spotify_liked_sync_error_failed)
                 _state.value = _state.value.copy(phase = SyncPhase.Idle, error = msg)
                 SyncOutcome.Failed(msg, transient = true)
             } finally {
@@ -379,6 +381,7 @@ object SpotifyLikedSyncCoordinator {
     }
 
     private suspend fun syncToYouTubeMusic(
+        appContext: Context,
         existingBrowseId: String?,
         desiredSpotifyIds: List<String>,
         matchedBySpotifyId: Map<String, Song>,
@@ -393,7 +396,7 @@ object SpotifyLikedSyncCoordinator {
             .distinctBy { it.videoId }
 
         if (existingBrowseId.isNullOrBlank()) {
-            return createYtPlaylistInOrder(desiredSongsInOrder, ensureSameAccount, onCreatedBrowseId, onPartial)
+            return createYtPlaylistInOrder(appContext, desiredSongsInOrder, ensureSameAccount, onCreatedBrowseId, onPartial)
         }
 
         val playlistId = existingBrowseId.removePrefix("VL")
@@ -402,7 +405,7 @@ object SpotifyLikedSyncCoordinator {
         val existingEntries = entriesResult.getOrElse { err ->
             ensureSameAccount()
             if (SpotifyLikedSyncStore.isDefinitelyDeletedPlaylistError(err.message)) {
-                return createYtPlaylistInOrder(desiredSongsInOrder, ensureSameAccount, onCreatedBrowseId, onPartial)
+                return createYtPlaylistInOrder(appContext, desiredSongsInOrder, ensureSameAccount, onCreatedBrowseId, onPartial)
             }
             // Playlist unreadable or past MAX_PLAYLIST_PAGES: still append truly new songs,
             // skip removals & reordering safely.
@@ -420,7 +423,7 @@ object SpotifyLikedSyncCoordinator {
                 }
                 if (toAddFallback.size > ADD_BATCH_SIZE) delay(BATCH_DELAY_MS)
             }
-            onPartial("Could not read full playlist — removals & reordering skipped")
+            onPartial(appContext.getString(R.string.spotify_liked_sync_note_read_partial))
             return BackendResult(
                 browseId = existingBrowseId,
                 added = addedFallback,
@@ -491,14 +494,14 @@ object SpotifyLikedSyncCoordinator {
                 _state.value = _state.value.copy(phase = SyncPhase.Reordering)
                 val reorderResult = YtMusicRepository.reorderPlaylist(playlistId, currentSetIds, targetSetIds)
                 if (reorderResult.isFailure) {
-                    onPartial("Songs synced, but reordering failed")
+                    onPartial(appContext.getString(R.string.spotify_liked_sync_note_reorder_failed))
                 }
             }
         }
 
         val hadFailures = failedAddIds.isNotEmpty() || failedRemoveChunks > 0
         if (hadFailures) {
-            onPartial("Some batches failed to sync — tap Sync now to retry")
+            onPartial(appContext.getString(R.string.spotify_liked_sync_note_batches_failed))
         }
 
         return BackendResult(
@@ -511,6 +514,7 @@ object SpotifyLikedSyncCoordinator {
     }
 
     private suspend fun createYtPlaylistInOrder(
+        appContext: Context,
         songsInOrder: List<Song>,
         ensureSameAccount: () -> Unit,
         onCreatedBrowseId: (String) -> Unit,
@@ -545,7 +549,7 @@ object SpotifyLikedSyncCoordinator {
             if (remaining.size > ADD_BATCH_SIZE) delay(BATCH_DELAY_MS)
         }
         if (failedAddIds.isNotEmpty()) {
-            onPartial("Playlist created, but some batches failed — tap Sync now to finish")
+            onPartial(appContext.getString(R.string.spotify_liked_sync_note_created_partial))
         }
         return BackendResult(
             browseId = browseId,
@@ -576,7 +580,7 @@ object SpotifyLikedSyncCoordinator {
             val saved = LocalPlaylistStore.savePlaylist(
                 title = SpotifyLikedSyncStore.DEFAULT_PLAYLIST_TITLE,
                 songs = desiredSongsInOrder,
-                coverUrl = "https://misc.scdn.co/liked-songs/liked-songs-640.png",
+                coverUrl = SpotifyCustomCoverStore.LIKED_SONGS_FALLBACK_COVER,
             )
             return BackendResult(
                 browseId = saved.browseId,

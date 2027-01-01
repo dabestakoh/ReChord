@@ -2401,6 +2401,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">Spotify sign-in expired</string>
+    <string name="spotify_liked_sync_error_load_failed">Could not load Spotify Liked Songs</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify returned 0 songs — removals paused to protect your playlist</string>
+    <string name="spotify_liked_sync_note_pending_paused">Removals paused until all Spotify tracks finish syncing</string>
+    <string name="spotify_liked_sync_error_partial_retry">Some tracks failed to sync; will retry</string>
+    <string name="spotify_liked_sync_error_account_changed">Account changed during sync</string>
+    <string name="spotify_liked_sync_error_failed">Spotify sync failed</string>
+    <string name="spotify_liked_sync_note_read_partial">Could not read full playlist — removals &amp; reordering skipped</string>
+    <string name="spotify_liked_sync_note_reorder_failed">Songs synced, but reordering failed</string>
+    <string name="spotify_liked_sync_note_batches_failed">Some batches failed to sync — tap Sync now to retry</string>
+    <string name="spotify_liked_sync_note_created_partial">Playlist created, but some batches failed — tap Sync now to finish</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

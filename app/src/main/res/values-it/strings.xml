@@ -2455,6 +2455,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">Accesso a Spotify scaduto</string>
+    <string name="spotify_liked_sync_error_load_failed">Impossibile caricare i Brani che ti piacciono di Spotify</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify ha restituito 0 brani — rimozioni in pausa per proteggere la playlist</string>
+    <string name="spotify_liked_sync_note_pending_paused">Rimozioni in pausa finché tutti i brani Spotify non sono sincronizzati</string>
+    <string name="spotify_liked_sync_error_partial_retry">Alcuni brani non sono stati sincronizzati; nuovo tentativo</string>
+    <string name="spotify_liked_sync_error_account_changed">Account cambiato durante la sincronizzazione</string>
+    <string name="spotify_liked_sync_error_failed">Sincronizzazione Spotify non riuscita</string>
+    <string name="spotify_liked_sync_note_read_partial">Impossibile leggere l\'intera playlist — rimozioni e riordino saltati</string>
+    <string name="spotify_liked_sync_note_reorder_failed">Brani sincronizzati, ma il riordino non è riuscito</string>
+    <string name="spotify_liked_sync_note_batches_failed">Alcuni gruppi non sono stati sincronizzati — tocca Sincronizza ora per riprovare</string>
+    <string name="spotify_liked_sync_note_created_partial">Playlist creata, ma alcuni gruppi non sono riusciti — tocca Sincronizza ora per completare</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

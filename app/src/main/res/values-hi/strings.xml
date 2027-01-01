@@ -2516,6 +2516,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">Spotify साइन-इन समाप्त हो गया</string>
+    <string name="spotify_liked_sync_error_load_failed">Spotify पसंद किए गए गाने लोड नहीं हो सके</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify ने 0 गाने लौटाए — आपकी प्लेलिस्ट की सुरक्षा के लिए हटाना रोका गया</string>
+    <string name="spotify_liked_sync_note_pending_paused">सभी Spotify ट्रैक सिंक होने तक हटाना रोका गया</string>
+    <string name="spotify_liked_sync_error_partial_retry">कुछ ट्रैक सिंक नहीं हो सके; पुनः प्रयास किया जाएगा</string>
+    <string name="spotify_liked_sync_error_account_changed">सिंक के दौरान खाता बदल गया</string>
+    <string name="spotify_liked_sync_error_failed">Spotify सिंक विफल रहा</string>
+    <string name="spotify_liked_sync_note_read_partial">पूरी प्लेलिस्ट नहीं पढ़ी जा सकी — हटाना और क्रम बदलना छोड़ा गया</string>
+    <string name="spotify_liked_sync_note_reorder_failed">गाने सिंक हो गए, लेकिन क्रम बदलना विफल रहा</string>
+    <string name="spotify_liked_sync_note_batches_failed">कुछ बैच सिंक नहीं हो सके — पुनः प्रयास करने के लिए अभी सिंक करें दबाएँ</string>
+    <string name="spotify_liked_sync_note_created_partial">प्लेलिस्ट बन गई, लेकिन कुछ बैच विफल रहे — पूरा करने के लिए अभी सिंक करें दबाएँ</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

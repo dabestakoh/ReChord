@@ -2517,6 +2517,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">Session Spotify expirée</string>
+    <string name="spotify_liked_sync_error_load_failed">Impossible de charger les Titres likés de Spotify</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify a renvoyé 0 titre — suppressions en pause pour protéger votre playlist</string>
+    <string name="spotify_liked_sync_note_pending_paused">Suppressions en pause jusqu\'à la fin de la synchronisation des titres Spotify</string>
+    <string name="spotify_liked_sync_error_partial_retry">Certains titres n\'ont pas pu être synchronisés ; nouvelle tentative</string>
+    <string name="spotify_liked_sync_error_account_changed">Compte modifié pendant la synchronisation</string>
+    <string name="spotify_liked_sync_error_failed">Échec de la synchronisation Spotify</string>
+    <string name="spotify_liked_sync_note_read_partial">Impossible de lire toute la playlist — suppressions et réorganisation ignorées</string>
+    <string name="spotify_liked_sync_note_reorder_failed">Titres synchronisés, mais la réorganisation a échoué</string>
+    <string name="spotify_liked_sync_note_batches_failed">Certains lots n\'ont pas pu être synchronisés — appuyez sur Synchroniser pour réessayer</string>
+    <string name="spotify_liked_sync_note_created_partial">Playlist créée, mais certains lots ont échoué — appuyez sur Synchroniser pour terminer</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

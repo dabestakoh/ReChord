@@ -2516,6 +2516,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">Spotify-Anmeldung abgelaufen</string>
+    <string name="spotify_liked_sync_error_load_failed">Spotify-Lieblingssongs konnten nicht geladen werden</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify hat 0 Songs zurückgegeben — Entfernungen pausiert, um deine Playlist zu schützen</string>
+    <string name="spotify_liked_sync_note_pending_paused">Entfernungen pausiert, bis alle Spotify-Titel synchronisiert sind</string>
+    <string name="spotify_liked_sync_error_partial_retry">Einige Titel konnten nicht synchronisiert werden; wird wiederholt</string>
+    <string name="spotify_liked_sync_error_account_changed">Konto während der Synchronisierung gewechselt</string>
+    <string name="spotify_liked_sync_error_failed">Spotify-Synchronisierung fehlgeschlagen</string>
+    <string name="spotify_liked_sync_note_read_partial">Playlist konnte nicht vollständig gelesen werden — Entfernungen &amp; Umsortierung übersprungen</string>
+    <string name="spotify_liked_sync_note_reorder_failed">Songs synchronisiert, aber Umsortierung fehlgeschlagen</string>
+    <string name="spotify_liked_sync_note_batches_failed">Einige Batches konnten nicht synchronisiert werden — tippe auf Jetzt synchronisieren zum Wiederholen</string>
+    <string name="spotify_liked_sync_note_created_partial">Playlist erstellt, aber einige Batches sind fehlgeschlagen — tippe auf Jetzt synchronisieren zum Abschließen</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

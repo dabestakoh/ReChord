@@ -2484,6 +2484,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">Spotify のサインイン有効期限が切れました</string>
+    <string name="spotify_liked_sync_error_load_failed">Spotify のお気に入りの曲を読み込めませんでした</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify から 0 曲が返されました — プレイリスト保護のため削除を一時停止しました</string>
+    <string name="spotify_liked_sync_note_pending_paused">すべての Spotify 楽曲の同期が完了するまで削除を一時停止しています</string>
+    <string name="spotify_liked_sync_error_partial_retry">一部の楽曲の同期に失敗しました。再試行します</string>
+    <string name="spotify_liked_sync_error_account_changed">同期中にアカウントが変更されました</string>
+    <string name="spotify_liked_sync_error_failed">Spotify の同期に失敗しました</string>
+    <string name="spotify_liked_sync_note_read_partial">プレイリスト全体を読み取れませんでした — 削除と並べ替えをスキップしました</string>
+    <string name="spotify_liked_sync_note_reorder_failed">曲は同期されましたが、並べ替えに失敗しました</string>
+    <string name="spotify_liked_sync_note_batches_failed">一部のバッチの同期に失敗しました —「今すぐ同期」をタップして再試行してください</string>
+    <string name="spotify_liked_sync_note_created_partial">プレイリストは作成されましたが、一部のバッチが失敗しました —「今すぐ同期」をタップして完了してください</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

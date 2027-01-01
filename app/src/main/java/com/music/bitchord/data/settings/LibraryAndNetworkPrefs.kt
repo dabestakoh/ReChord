@@ -104,6 +104,22 @@ internal fun AppSettings.setSpotifySpdcTokenImpl(value: String) {
     spotifySpdcToken.value = value
     putSecret(KEY_SPOTIFY_SPDC_TOKEN, value)
     SpotifyToken.invalidate()
+    if (value.isBlank()) {
+        com.music.bitchord.data.spotify.SpotifyLikedSyncCoordinator.cancelSync()
+        appContext?.let { ctx ->
+            runCatching { com.music.bitchord.data.spotify.SpotifyLikedSyncWorker.cancel(ctx) }
+        }
+    } else if (spotifyLikedSyncAutoEnabled.value) {
+        appContext?.let { ctx ->
+            runCatching {
+                com.music.bitchord.data.spotify.SpotifyLikedSyncWorker.schedule(
+                    ctx,
+                    enabled = true,
+                    wifiOnly = spotifyLikedSyncWifiOnly.value,
+                )
+            }
+        }
+    }
 }
 
 fun AppSettings.setSpotifyLikedSyncAutoEnabled(value: Boolean) {

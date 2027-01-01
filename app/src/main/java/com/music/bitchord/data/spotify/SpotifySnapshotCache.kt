@@ -18,6 +18,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -292,7 +293,9 @@ object SpotifySnapshotCache {
             size > maxMemoryEntries
     }
     private val locks = ConcurrentHashMap<PlaylistKey, Any>()
-    private val jobs = ConcurrentHashMap<PlaylistKey, Job>()
+    private data class ActiveSyncJob(val job: Job, val forced: Boolean)
+
+    private val jobs = ConcurrentHashMap<PlaylistKey, ActiveSyncJob>()
     private val lastProbe = ConcurrentHashMap<PlaylistKey, Long>()
     private val retriedMatches = ConcurrentHashMap<PlaylistKey, ConcurrentHashMap<String, StoredSong>>()
 
@@ -343,7 +346,7 @@ object SpotifySnapshotCache {
 
     private fun cancelAllPlaylistJobs() {
         val activeJobs = synchronized(jobs) {
-            val copy = jobs.values.toList()
+            val copy = jobs.values.map { it.job }
             jobs.clear()
             copy
         }
@@ -574,6 +577,12 @@ object SpotifySnapshotCache {
             synchronized(lock(key)) { readPlaylistLocked(context.applicationContext ?: context, key) }
         }
 
+    internal fun shouldReplaceActiveJob(
+        existingActive: Boolean,
+        existingForced: Boolean,
+        requestForced: Boolean,
+    ): Boolean = existingActive && requestForced && !existingForced
+
     /**
      * Triggers a forced refresh for [playlistId], waits for the detached match job
      * to settle, and returns the resulting snapshot alongside any error captured.
@@ -585,13 +594,13 @@ object SpotifySnapshotCache {
     ): AwaitedSyncResult {
         val account = accountKey(cookie)
         if (account.isEmpty()) {
-            return AwaitedSyncResult(snapshot = null, error = "Spotify sign-in required", authFailed = true)
+            return AwaitedSyncResult(snapshot = null, error = null, authFailed = true)
         }
         val key = PlaylistKey(account, playlistId)
         lastSyncErrors.remove(key)
         lastSyncCompleted[key] = false
         val job = requestPlaylistSync(context, cookie, playlistId, force = true)
-            ?: return AwaitedSyncResult(snapshot = null, error = "Spotify sign-in required", authFailed = true)
+            ?: return AwaitedSyncResult(snapshot = null, error = null, authFailed = true)
         job.join()
         val error = lastSyncErrors[key]
         val completed = lastSyncCompleted[key] == true
@@ -637,9 +646,18 @@ object SpotifySnapshotCache {
         val key = PlaylistKey(account, playlistId)
         val appContext = context.applicationContext
         synchronized(jobs) {
-            jobs[key]?.takeIf { it.isActive }?.let { return it }
+            val existing = jobs[key]
+            var previousJob: Job? = null
+            if (existing != null && existing.job.isActive) {
+                if (!shouldReplaceActiveJob(existingActive = true, existingForced = existing.forced, requestForced = force)) {
+                    return existing.job
+                }
+                previousJob = existing.job
+                existing.job.cancel()
+            }
             val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
+                    previousJob?.join()
                     syncPlaylist(appContext, key, title, subtitle, thumbnailUrl, force)
                 } catch (cancel: CancellationException) {
                     throw cancel
@@ -647,8 +665,9 @@ object SpotifySnapshotCache {
                     Log.w(TAG, "Spotify playlist sync failed; keeping existing cache", error)
                 }
             }
-            jobs[key] = job
-            job.invokeOnCompletion { jobs.remove(key, job) }
+            val entry = ActiveSyncJob(job, forced = force)
+            jobs[key] = entry
+            job.invokeOnCompletion { jobs.remove(key, entry) }
             job.start()
             return job
         }
@@ -713,6 +732,7 @@ object SpotifySnapshotCache {
                 throw cancel
             } catch (err: Exception) {
                 coverDeferred.cancel()
+                currentCoroutineContext().ensureActive()
                 lastSyncErrors[key] = err.message ?: err.javaClass.simpleName
                 lastSyncCompleted[key] = false
                 if (cached == null && activeAccountKey == key.accountKey) {
@@ -767,9 +787,11 @@ object SpotifySnapshotCache {
                 resolvedSubtitle == cached.subtitle
             if (merged.unchanged && metadataUnchanged) {
                 val refreshed = cached!!.copy(checkedAt = checkedAt, matchVersion = CURRENT_MATCH_VERSION)
+                currentCoroutineContext().ensureActive()
                 if (activeAccountKey == key.accountKey) {
                     synchronized(lock(key)) { writePlaylistLocked(appCtx, key, refreshed) }
                 }
+                currentCoroutineContext().ensureActive()
                 lastSyncErrors.remove(key)
                 lastSyncCompleted[key] = true
                 return
@@ -801,6 +823,7 @@ object SpotifySnapshotCache {
             )
 
             if (merged.pendingIndices.isEmpty()) {
+                currentCoroutineContext().ensureActive()
                 lastSyncErrors.remove(key)
                 lastSyncCompleted[key] = true
                 return
@@ -938,7 +961,9 @@ object SpotifySnapshotCache {
                 entries = finalEntries,
                 matchVersion = CURRENT_MATCH_VERSION,
             )
+            currentCoroutineContext().ensureActive()
             synchronized(lock(key)) { writePlaylistLocked(appCtx, key, finalSnapshot) }
+            currentCoroutineContext().ensureActive()
             lastSyncErrors.remove(key)
             lastSyncCompleted[key] = true
             updatesFlow.emit(

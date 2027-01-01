@@ -2423,6 +2423,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">Phiên đăng nhập Spotify đã hết hạn</string>
+    <string name="spotify_liked_sync_error_load_failed">Không thể tải Bài hát đã thích trên Spotify</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify trả về 0 bài hát — tạm dừng xóa để bảo vệ danh sách phát của bạn</string>
+    <string name="spotify_liked_sync_note_pending_paused">Tạm dừng xóa cho đến khi tất cả bản nhạc Spotify đồng bộ xong</string>
+    <string name="spotify_liked_sync_error_partial_retry">Một số bản nhạc không đồng bộ được; sẽ thử lại</string>
+    <string name="spotify_liked_sync_error_account_changed">Tài khoản đã thay đổi trong khi đồng bộ</string>
+    <string name="spotify_liked_sync_error_failed">Đồng bộ Spotify thất bại</string>
+    <string name="spotify_liked_sync_note_read_partial">Không thể đọc toàn bộ danh sách phát — đã bỏ qua xóa &amp; sắp xếp lại</string>
+    <string name="spotify_liked_sync_note_reorder_failed">Đã đồng bộ bài hát, nhưng sắp xếp lại thất bại</string>
+    <string name="spotify_liked_sync_note_batches_failed">Một số lô không đồng bộ được — chạm Đồng bộ ngay để thử lại</string>
+    <string name="spotify_liked_sync_note_created_partial">Đã tạo danh sách phát, nhưng một số lô thất bại — chạm Đồng bộ ngay để hoàn tất</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

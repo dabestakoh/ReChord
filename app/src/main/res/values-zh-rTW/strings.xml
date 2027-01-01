@@ -2483,6 +2483,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">Spotify 登入已過期</string>
+    <string name="spotify_liked_sync_error_load_failed">無法載入 Spotify 已按讚的歌曲</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify 回傳了 0 首歌曲 — 已暫停移除以保護你的播放清單</string>
+    <string name="spotify_liked_sync_note_pending_paused">在所有 Spotify 曲目完成同步前已暫停移除</string>
+    <string name="spotify_liked_sync_error_partial_retry">部分曲目同步失敗，將稍後重試</string>
+    <string name="spotify_liked_sync_error_account_changed">同步期間帳號已切換</string>
+    <string name="spotify_liked_sync_error_failed">Spotify 同步失敗</string>
+    <string name="spotify_liked_sync_note_read_partial">無法讀取完整播放清單 — 已略過移除與重新排序</string>
+    <string name="spotify_liked_sync_note_reorder_failed">歌曲已同步，但重新排序失敗</string>
+    <string name="spotify_liked_sync_note_batches_failed">部分批次同步失敗 — 點選立即同步重試</string>
+    <string name="spotify_liked_sync_note_created_partial">播放清單已建立，但部分批次失敗 — 點選立即同步完成</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

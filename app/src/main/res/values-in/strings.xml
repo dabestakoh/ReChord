@@ -2483,6 +2483,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">Sesi Spotify kedaluwarsa</string>
+    <string name="spotify_liked_sync_error_load_failed">Tidak dapat memuat Lagu yang Disukai Spotify</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify mengembalikan 0 lagu — penghapusan dijeda untuk melindungi playlist Anda</string>
+    <string name="spotify_liked_sync_note_pending_paused">Penghapusan dijeda hingga semua trek Spotify selesai disinkronkan</string>
+    <string name="spotify_liked_sync_error_partial_retry">Beberapa trek gagal disinkronkan; akan dicoba lagi</string>
+    <string name="spotify_liked_sync_error_account_changed">Akun berubah saat sinkronisasi</string>
+    <string name="spotify_liked_sync_error_failed">Sinkronisasi Spotify gagal</string>
+    <string name="spotify_liked_sync_note_read_partial">Tidak dapat membaca seluruh playlist — penghapusan &amp; pengurutan dilewati</string>
+    <string name="spotify_liked_sync_note_reorder_failed">Lagu disinkronkan, tetapi pengurutan gagal</string>
+    <string name="spotify_liked_sync_note_batches_failed">Beberapa batch gagal disinkronkan — ketuk Sinkronkan sekarang untuk mencoba lagi</string>
+    <string name="spotify_liked_sync_note_created_partial">Playlist dibuat, tetapi beberapa batch gagal — ketuk Sinkronkan sekarang untuk menyelesaikan</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

@@ -2489,6 +2489,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">การลงชื่อเข้าใช้ Spotify หมดอายุแล้ว</string>
+    <string name="spotify_liked_sync_error_load_failed">ไม่สามารถโหลดเพลงที่ถูกใจจาก Spotify ได้</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify ส่งกลับมา 0 เพลง — หยุดการลบชั่วคราวเพื่อปกป้องเพลย์ลิสต์ของคุณ</string>
+    <string name="spotify_liked_sync_note_pending_paused">หยุดการลบชั่วคราวจนกว่าจะซิงก์เพลง Spotify ทั้งหมดเสร็จ</string>
+    <string name="spotify_liked_sync_error_partial_retry">บางเพลงซิงก์ไม่สำเร็จ จะลองใหม่อีกครั้ง</string>
+    <string name="spotify_liked_sync_error_account_changed">บัญชีเปลี่ยนระหว่างการซิงก์</string>
+    <string name="spotify_liked_sync_error_failed">การซิงก์ Spotify ล้มเหลว</string>
+    <string name="spotify_liked_sync_note_read_partial">ไม่สามารถอ่านเพลย์ลิสต์ทั้งหมดได้ — ข้ามการลบและจัดเรียงใหม่</string>
+    <string name="spotify_liked_sync_note_reorder_failed">ซิงก์เพลงแล้ว แต่การจัดเรียงใหม่ล้มเหลว</string>
+    <string name="spotify_liked_sync_note_batches_failed">บางชุดซิงก์ไม่สำเร็จ — แตะซิงก์ตอนนี้เพื่อลองใหม่</string>
+    <string name="spotify_liked_sync_note_created_partial">สร้างเพลย์ลิสต์แล้ว แต่บางชุดล้มเหลว — แตะซิงก์ตอนนี้เพื่อทำให้เสร็จ</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

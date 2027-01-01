@@ -2521,6 +2521,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">ההתחברות ל-Spotify פגה</string>
+    <string name="spotify_liked_sync_error_load_failed">לא ניתן היה לטעון את השירים שאהבת ב-Spotify</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify החזיר 0 שירים — ההסרות הושהו כדי להגן על הפלייליסט שלך</string>
+    <string name="spotify_liked_sync_note_pending_paused">ההסרות הושהו עד שכל רצועות Spotify יסונכרנו</string>
+    <string name="spotify_liked_sync_error_partial_retry">חלק מהרצועות לא סונכרנו; ינוסה שוב</string>
+    <string name="spotify_liked_sync_error_account_changed">החשבון הוחלף במהלך הסנכרון</string>
+    <string name="spotify_liked_sync_error_failed">סנכרון Spotify נכשל</string>
+    <string name="spotify_liked_sync_note_read_partial">לא ניתן היה לקרוא את כל הפלייליסט — הסרות וסידור מחדש דולגו</string>
+    <string name="spotify_liked_sync_note_reorder_failed">השירים סונכרנו, אך הסידור מחדש נכשל</string>
+    <string name="spotify_liked_sync_note_batches_failed">חלק מהקבוצות לא סונכרנו — הקש על סנכרן עכשיו לניסיון חוזר</string>
+    <string name="spotify_liked_sync_note_created_partial">הפלייליסט נוצר, אך חלק מהקבוצות נכשלו — הקש על סנכרן עכשיו לסיום</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

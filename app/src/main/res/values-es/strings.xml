@@ -2488,6 +2488,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">La sesión de Spotify caducó</string>
+    <string name="spotify_liked_sync_error_load_failed">No se pudieron cargar las canciones que te gustan de Spotify</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify devolvió 0 canciones — eliminaciones en pausa para proteger tu lista</string>
+    <string name="spotify_liked_sync_note_pending_paused">Eliminaciones en pausa hasta que se sincronicen todas las pistas de Spotify</string>
+    <string name="spotify_liked_sync_error_partial_retry">Algunas pistas no se sincronizaron; se reintentará</string>
+    <string name="spotify_liked_sync_error_account_changed">La cuenta cambió durante la sincronización</string>
+    <string name="spotify_liked_sync_error_failed">Falló la sincronización de Spotify</string>
+    <string name="spotify_liked_sync_note_read_partial">No se pudo leer la lista completa — eliminaciones y reordenación omitidas</string>
+    <string name="spotify_liked_sync_note_reorder_failed">Canciones sincronizadas, pero falló la reordenación</string>
+    <string name="spotify_liked_sync_note_batches_failed">Algunos lotes no se sincronizaron — pulsa Sincronizar ahora para reintentar</string>
+    <string name="spotify_liked_sync_note_created_partial">Lista creada, pero algunos lotes fallaron — pulsa Sincronizar ahora para terminar</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

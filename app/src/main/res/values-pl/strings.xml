@@ -2574,6 +2574,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">Sesja Spotify wygasła</string>
+    <string name="spotify_liked_sync_error_load_failed">Nie udało się wczytać polubionych utworów ze Spotify</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify zwróciło 0 utworów — usuwanie wstrzymane, aby chronić playlistę</string>
+    <string name="spotify_liked_sync_note_pending_paused">Usuwanie wstrzymane do zakończenia synchronizacji wszystkich utworów ze Spotify</string>
+    <string name="spotify_liked_sync_error_partial_retry">Nie udało się zsynchronizować części utworów; ponowimy próbę</string>
+    <string name="spotify_liked_sync_error_account_changed">Zmieniono konto podczas synchronizacji</string>
+    <string name="spotify_liked_sync_error_failed">Synchronizacja Spotify nie powiodła się</string>
+    <string name="spotify_liked_sync_note_read_partial">Nie udało się odczytać całej playlisty — pominięto usuwanie i zmianę kolejności</string>
+    <string name="spotify_liked_sync_note_reorder_failed">Utwory zsynchronizowane, ale zmiana kolejności nie powiodła się</string>
+    <string name="spotify_liked_sync_note_batches_failed">Niektóre partie nie zostały zsynchronizowane — dotknij Synchronizuj teraz, aby ponowić</string>
+    <string name="spotify_liked_sync_note_created_partial">Utworzono playlistę, ale niektóre partie się nie powiodły — dotknij Synchronizuj teraz, aby dokończyć</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>

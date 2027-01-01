@@ -2521,6 +2521,17 @@
     <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
     <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
     <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">Sessão do Spotify expirada</string>
+    <string name="spotify_liked_sync_error_load_failed">Não foi possível carregar as Músicas Curtidas do Spotify</string>
+    <string name="spotify_liked_sync_note_empty_paused">O Spotify retornou 0 músicas — remoções pausadas para proteger sua playlist</string>
+    <string name="spotify_liked_sync_note_pending_paused">Remoções pausadas até todas as faixas do Spotify terminarem de sincronizar</string>
+    <string name="spotify_liked_sync_error_partial_retry">Algumas faixas falharam ao sincronizar; tentaremos novamente</string>
+    <string name="spotify_liked_sync_error_account_changed">A conta mudou durante a sincronização</string>
+    <string name="spotify_liked_sync_error_failed">Falha na sincronização do Spotify</string>
+    <string name="spotify_liked_sync_note_read_partial">Não foi possível ler a playlist completa — remoções e reordenação ignoradas</string>
+    <string name="spotify_liked_sync_note_reorder_failed">Músicas sincronizadas, mas a reordenação falhou</string>
+    <string name="spotify_liked_sync_note_batches_failed">Alguns lotes falharam ao sincronizar — toque em Sincronizar agora para tentar novamente</string>
+    <string name="spotify_liked_sync_note_created_partial">Playlist criada, mas alguns lotes falharam — toque em Sincronizar agora para concluir</string>
     <string name="spotify_filter_all">All</string>
     <string name="spotify_filter_playlists">Playlists</string>
     <string name="spotify_filter_folders">Folders</string>
