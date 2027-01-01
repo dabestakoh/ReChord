@@ -443,6 +443,7 @@ fun SettingsChoicePage(
     windowWidth: Dp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp,
     windowHeight: Dp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp,
     onOpenChoice: (SettingsChoiceKind) -> Unit = {},
+    onOpenLayoutAppearance: (layoutKey: String) -> Unit = {},
     onSpotifyCanvasAuth: () -> Unit = {},
 ) {
     // The vinyl editor, and the skin picker in landscape, keep their preview on
@@ -670,6 +671,7 @@ fun SettingsChoicePage(
                     onApplied = onChosen,
                     onDismiss = onChosen,
                     onOpenAppearance = onOpenChoice,
+                    onOpenLayoutAppearance = { it.appearanceKey?.let(onOpenLayoutAppearance) },
                     onSpotifyCanvasAuth = onSpotifyCanvasAuth,
                     modifier = if (fixedPage) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
                 )

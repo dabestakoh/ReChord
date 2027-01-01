@@ -64,6 +64,12 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.player.layouts.NowPlayingLayoutHost
 import com.music.bitchord.ui.player.layouts.common.LayoutPlayerArgs
 import com.music.bitchord.ui.player.layouts.showsLyricsLine
+import com.music.bitchord.ui.player.layouts.extension.ExtensionLayoutCard
+import com.music.bitchord.ui.player.layouts.extension.ExtensionPicture
+import com.music.bitchord.ui.player.layouts.extension.ExtensionPictureRequest
+import com.music.bitchord.ui.player.layouts.extension.PlayerLayoutAdapter
+import com.music.bitchord.ui.effects.LocalGraphicsEffects
+import com.music.bitchord.ui.extension.ExtensionLayouts
 import com.music.bitchord.ui.theme.rememberArtworkPlayerAnalysis
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -128,8 +134,10 @@ fun NowPlayingLayoutPicker(
     artwork: Any? = null,
     showTitle: Boolean = true,
     initialPage: NowPlayingLayout = selected,
-    hideVolumeFor: ((NowPlayingLayout) -> Boolean)? = null,
-    playerThemeFor: ((NowPlayingLayout) -> PlayerTheme)? = null,
+    /** The extension's layout to open on, over [initialPage]. */
+    initialExtension: String? = null,
+    hideVolumeFor: ((PlayerLayoutChoice) -> Boolean)? = null,
+    playerThemeFor: ((PlayerLayoutChoice) -> PlayerTheme)? = null,
     options: (@Composable (PlayerLayoutChoice) -> Unit)? = null,
     defaultArtworkFullBleed: Boolean? = null,
     defaultArtworkNativeAspect: Boolean? = null,
@@ -140,13 +148,18 @@ fun NowPlayingLayoutPicker(
 ) {
     val layouts = rememberLayoutChoices()
     val pages = rememberPagerState(
-        initialPage = remember { layouts.pageOf(initialPage, PlayerSettings.shownExtensionLayout.value) },
+        initialPage = remember {
+            layouts.indexOfFirst { initialExtension != null && it.extensionKey == initialExtension }.takeIf { it >= 0 }
+                ?: layouts.pageOf(initialPage, PlayerSettings.shownExtensionLayout.value)
+        },
     ) { layouts.size }
     val beyondPageCount = (layouts.size - 1).coerceIn(1, 8)
     val scope = rememberCoroutineScope()
     // One artwork read shared by every layout card; cards no longer each run their
     // own palette analysis when they enter composition during a swipe.
-    val sharedArtworkAccent = rememberArtworkPlayerAnalysis(artwork as? String).accent
+    val artworkAnalysis = rememberArtworkPlayerAnalysis(artwork as? String)
+    val sharedArtworkAccent = artworkAnalysis.accent
+    val accentKnown = sharedArtworkAccent != null || artworkAnalysis.unavailable || (artwork as? String).isNullOrBlank()
     val platformContext = LocalPlatformContext.current
     val artworkUrl = artwork as? String
     val previewArtworkBase = remember(artworkUrl) { artworkUrl?.artworkAt(ART_PX) }
@@ -230,8 +243,14 @@ fun NowPlayingLayoutPicker(
             )
         LaunchedEffect(previewCache, layouts, useWideLandscape) {
             if (previewCache != null) {
-                val slots = layouts.filter { it.extension == null && !it.isReplaced }
-                    .map { layoutPreviewSlot(it.layout, useWideLandscape) }
+                val slots = layouts.mapNotNull { choice ->
+                    val extension = choice.extension ?: choice.replacement
+                    when {
+                        extension == null -> previewSlot(choice.layout, null, useWideLandscape)
+                        extension.pictureKey() == null -> null
+                        else -> previewSlot(NowPlayingLayout.EXTENSION, extension, useWideLandscape)
+                    }
+                }
                 previewCache.preloadSlots(slots)
             }
             preloadExtensionPreviews(layouts, useWideLandscape)
@@ -267,10 +286,10 @@ fun NowPlayingLayoutPicker(
                                 choice = layouts.at(page),
                                 artwork = previewArtwork,
                                 artworkAccent = sharedArtworkAccent,
-                                hideVolume = hideVolumeFor?.invoke(layouts.at(page).layout),
+                                hideVolume = hideVolumeFor?.invoke(layouts.at(page)),
                                 fullBleed = defaultArtworkFullBleed,
                                 nativeAspect = defaultArtworkNativeAspect,
-                                playerTheme = playerThemeFor?.invoke(layouts.at(page).layout) ?: defaultPlayerTheme,
+                                playerTheme = playerThemeFor?.invoke(layouts.at(page)) ?: defaultPlayerTheme,
                                 seekbarStyle = defaultSeekbarStyle,
                                 modifier = Modifier.fillMaxSize(),
                                 landscape = true,
@@ -280,6 +299,7 @@ fun NowPlayingLayoutPicker(
                                 previewCache = previewCache,
                                 artworkReady = artworkLoaded,
                                 artworkUnavailable = artworkUnavailable,
+                                accentKnown = accentKnown,
                             )
                         }
                     }
@@ -340,10 +360,10 @@ fun NowPlayingLayoutPicker(
                                     choice = layouts.at(page),
                                     artwork = previewArtwork,
                                     artworkAccent = sharedArtworkAccent,
-                                    hideVolume = hideVolumeFor?.invoke(layouts.at(page).layout),
+                                    hideVolume = hideVolumeFor?.invoke(layouts.at(page)),
                                     fullBleed = defaultArtworkFullBleed,
                                     nativeAspect = defaultArtworkNativeAspect,
-                                    playerTheme = playerThemeFor?.invoke(layouts.at(page).layout) ?: defaultPlayerTheme,
+                                    playerTheme = playerThemeFor?.invoke(layouts.at(page)) ?: defaultPlayerTheme,
                                     seekbarStyle = defaultSeekbarStyle,
                                     modifier = Modifier.fillMaxSize(),
                                     landscape = true,
@@ -353,6 +373,7 @@ fun NowPlayingLayoutPicker(
                                     previewCache = previewCache,
                                     artworkReady = artworkLoaded,
                                     artworkUnavailable = artworkUnavailable,
+                                    accentKnown = accentKnown,
                                 )
                             }
                         }
@@ -412,10 +433,10 @@ fun NowPlayingLayoutPicker(
                                 choice = layouts.at(page),
                                 artwork = previewArtwork,
                                 artworkAccent = sharedArtworkAccent,
-                                hideVolume = hideVolumeFor?.invoke(layouts.at(page).layout),
+                                hideVolume = hideVolumeFor?.invoke(layouts.at(page)),
                                 fullBleed = defaultArtworkFullBleed,
                                 nativeAspect = defaultArtworkNativeAspect,
-                                playerTheme = playerThemeFor?.invoke(layouts.at(page).layout) ?: defaultPlayerTheme,
+                                playerTheme = playerThemeFor?.invoke(layouts.at(page)) ?: defaultPlayerTheme,
                                 seekbarStyle = defaultSeekbarStyle,
                                 modifier = Modifier.fillMaxWidth().height(cardHeight),
                                 highlighted = { pages.currentPage == page },
@@ -424,6 +445,7 @@ fun NowPlayingLayoutPicker(
                                 previewCache = previewCache,
                                 artworkReady = artworkLoaded,
                                 artworkUnavailable = artworkUnavailable,
+                                accentKnown = accentKnown,
                             )
                         }
                     }
@@ -472,10 +494,10 @@ fun NowPlayingLayoutPicker(
                                 choice = layouts.at(page),
                                 artwork = previewArtwork,
                                 artworkAccent = sharedArtworkAccent,
-                                hideVolume = hideVolumeFor?.invoke(layouts.at(page).layout),
+                                hideVolume = hideVolumeFor?.invoke(layouts.at(page)),
                                 fullBleed = defaultArtworkFullBleed,
                                 nativeAspect = defaultArtworkNativeAspect,
-                                playerTheme = playerThemeFor?.invoke(layouts.at(page).layout) ?: defaultPlayerTheme,
+                                playerTheme = playerThemeFor?.invoke(layouts.at(page)) ?: defaultPlayerTheme,
                                 seekbarStyle = defaultSeekbarStyle,
                                 modifier = Modifier.fillMaxWidth().height(cardHeight),
                                 highlighted = { pages.currentPage == page },
@@ -484,6 +506,7 @@ fun NowPlayingLayoutPicker(
                                 previewCache = previewCache,
                                 artworkReady = artworkLoaded,
                                 artworkUnavailable = artworkUnavailable,
+                                accentKnown = accentKnown,
                             )
                         }
                     }
@@ -531,7 +554,7 @@ fun NowPlayingLayoutPicker(
         }
         if (previewCache != null) {
             HiddenLayoutPrewarm(
-                // An extension's picture is read, not drawn.
+                // An extension's picture is read, or made by it once its card is looked at.
                 allChoices = layouts,
                 layouts = layouts.filter { it.extension == null && !it.isReplaced }.map { it.layout },
                 pages = pages,
@@ -575,8 +598,7 @@ private fun CurrentLayoutOptions(
     layouts: List<PlayerLayoutChoice>,
     options: @Composable (PlayerLayoutChoice) -> Unit,
 ) {
-    val choice = layouts.at(pages.currentPage)
-    if (choice.extension == null) options(choice)
+    options(layouts.at(pages.currentPage))
 }
 
 /** The phone-sized screen a preview draws before scaling it into its card. */
@@ -586,6 +608,7 @@ private val PORTRAIT_PREVIEW_RATIO = STAGE_SHORT_SIDE / STAGE_LONG_SIDE
 private val LANDSCAPE_PREVIEW_RATIO = STAGE_LONG_SIDE / STAGE_SHORT_SIDE
 private const val PREVIEW_CAPTURE_DELAY_MS = 350L
 private const val PREWARM_STEP_TIMEOUT_MS = 2_500L
+private const val PREVIEW_PROGRESS = 0.38f
 private const val ARTWORK_RETRY_MS = 1000L
 private const val MAX_ARTWORK_RETRIES = 4
 private val NoPreviewCacheChanges = MutableStateFlow(0L)
@@ -598,10 +621,10 @@ private fun HiddenLayoutPrewarm(
     pages: PagerState,
     artwork: Any?,
     artworkAccent: Color?,
-    hideVolumeFor: ((NowPlayingLayout) -> Boolean)?,
+    hideVolumeFor: ((PlayerLayoutChoice) -> Boolean)?,
     fullBleed: Boolean?,
     nativeAspect: Boolean?,
-    playerThemeFor: ((NowPlayingLayout) -> PlayerTheme?)?,
+    playerThemeFor: ((PlayerLayoutChoice) -> PlayerTheme)?,
     playerTheme: PlayerTheme?,
     seekbarStyle: SeekbarStyle?,
     landscape: Boolean,
@@ -615,6 +638,7 @@ private fun HiddenLayoutPrewarm(
     val queue = remember(layouts, current) { layouts.filter { it != current } }
     var activeIndex by remember(queue, artwork, landscape) { mutableIntStateOf(0) }
     val activeLayout = queue.getOrNull(activeIndex)
+    val activeChoice = allChoices.firstOrNull { it.layout == activeLayout }
     LaunchedEffect(activeLayout, artworkReady) {
         if (activeLayout == null || !artworkReady) return@LaunchedEffect
         delay(PREWARM_STEP_TIMEOUT_MS)
@@ -633,10 +657,10 @@ private fun HiddenLayoutPrewarm(
                         layout = activeLayout,
                         artwork = artwork,
                         artworkAccent = artworkAccent,
-                        hideVolume = hideVolumeFor?.invoke(activeLayout),
+                        hideVolume = activeChoice?.let { hideVolumeFor?.invoke(it) },
                         fullBleed = fullBleed,
                         nativeAspect = nativeAspect,
-                        playerTheme = playerThemeFor?.invoke(activeLayout) ?: playerTheme,
+                        playerTheme = activeChoice?.let { playerThemeFor?.invoke(it) } ?: playerTheme,
                         seekbarStyle = seekbarStyle,
                         modifier = Modifier.fillMaxSize(),
                         landscape = landscape,
@@ -657,18 +681,40 @@ private fun HiddenLayoutPrewarm(
     }
 }
 
-/** One layout's card: a built-in one drawn, or the picture an extension has of its own. */
+/** One layout's card: a built-in one drawn, or an extension's with the picture it has or makes of its own. */
 @Composable
 private fun LayoutPreview(
     choice: PlayerLayoutChoice, artwork: Any?, artworkAccent: Color?, hideVolume: Boolean?,
     fullBleed: Boolean?, nativeAspect: Boolean?, playerTheme: PlayerTheme?, modifier: Modifier,
     seekbarStyle: SeekbarStyle?, highlighted: () -> Boolean, pagerState: PagerState, pageIndex: Int,
-    previewCache: LayoutPreviewCache?, artworkReady: Boolean, artworkUnavailable: Boolean,
+    previewCache: LayoutPreviewCache?, artworkReady: Boolean, artworkUnavailable: Boolean, accentKnown: Boolean,
     landscape: Boolean = false,
 ) {
     val extension = choice.extension ?: choice.replacement
     if (extension != null) {
-        ExtensionLayoutPreview(extension, artwork, landscape, modifier.previewCard(highlighted))
+        val pictureKey = extension.pictureKey()
+        // Asked for again when the cover does come after all: without it there may have been no picture.
+        val coverless = !artworkReady && artworkUnavailable
+        val picture = remember(extension, pictureKey, artwork, landscape, coverless) { ExtensionPicture() }
+        if (pictureKey == null || picture.missing) {
+            ExtensionLayoutPreview(extension, artwork, landscape, modifier.previewCard(highlighted))
+            return
+        }
+        val under = extension.replaces ?: NowPlayingLayout.DEFAULT
+        val usualHideVolume by PlayerSettings.hideVolumeBarFor(under).collectAsStateWithLifecycle()
+        val replacedTheme by PlayerSettings.playerThemeFor(under).collectAsStateWithLifecycle()
+        val ownHideVolume by PlayerSettings.extensionLayoutHideVolume.collectAsStateWithLifecycle()
+        val ownThemes by PlayerSettings.extensionLayoutThemes.collectAsStateWithLifecycle()
+        LayoutPreview(
+            layout = NowPlayingLayout.EXTENSION, artwork = artwork, artworkAccent = artworkAccent,
+            hideVolume = hideVolume ?: extension.hidesVolumeBar(ownHideVolume, usualHideVolume),
+            fullBleed = null, nativeAspect = null,
+            playerTheme = playerTheme ?: extension.playerTheme(ownThemes, replacedTheme),
+            modifier = modifier, landscape = landscape, highlighted = highlighted, pagerState = pagerState,
+            pageIndex = pageIndex, previewCache = previewCache, artworkReady = artworkReady,
+            artworkUnavailable = artworkUnavailable,
+            drawn = ExtensionDrawn(extension, pictureKey, picture, choice.label(), accentKnown),
+        )
         return
     }
     LayoutPreview(
@@ -679,6 +725,16 @@ private fun LayoutPreview(
         artworkUnavailable = artworkUnavailable,
     )
 }
+
+/** What the card of an extension's layout is drawn from. */
+private class ExtensionDrawn(
+    val entry: ExtensionLayouts.Entry,
+    val pictureKey: String,
+    val picture: ExtensionPicture,
+    val label: String,
+    /** The cover's colour is known, or there is none to wait for. */
+    val accentKnown: Boolean,
+)
 
 /** The shape and border of a card, marked while [highlighted]. */
 @Composable
@@ -715,6 +771,7 @@ private fun LayoutPreview(
     artworkUnavailable: Boolean = false,
     prewarm: Boolean = false,
     onPrewarmDone: (() -> Unit)? = null,
+    drawn: ExtensionDrawn? = null,
 ) {
     val savedHideVolume by PlayerSettings.hideVolumeBarFor(layout).collectAsStateWithLifecycle()
     val savedFullBleed by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
@@ -734,7 +791,7 @@ private fun LayoutPreview(
     val effectiveTheme = playerTheme ?: savedPlayerTheme
     val effectiveSeekbar = seekbarStyle ?: savedSeekbarStyle
     val tint = MaterialTheme.colorScheme.primary
-    val track = Song("layout-preview", nowPlayingLayoutLabel(layout), "", artwork as? String)
+    val track = Song("layout-preview", drawn?.label ?: nowPlayingLayoutLabel(layout), "", artwork as? String)
     val palette = artworkAccent ?: tint
     val line = stringResource(Res.string.lyrics_style_sample)
     val artworkKey = artwork?.toString() ?: "none"
@@ -743,7 +800,11 @@ private fun LayoutPreview(
         "${MaterialTheme.colorScheme.onSurface.value}-" +
         "${MaterialTheme.colorScheme.onSurfaceVariant.value}"
     val materialSignature = when (layout) {
-        NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> listOf(
+        NowPlayingLayout.EXTENSION -> drawn?.let {
+            val graphics = PlayerLayoutAdapter.Graphics(LocalGraphicsEffects.current)
+            "$effectiveTheme|${it.label}|${extensionPictureSignature(it.entry, it.pictureKey, graphics)}"
+        }.orEmpty()
+        NowPlayingLayout.DEFAULT -> listOf(
             effectiveFullBleed, effectiveNativeAspect, effectiveTheme, effectiveSeekbar,
         ).joinToString("|")
         NowPlayingLayout.VINYL -> listOf(
@@ -770,8 +831,8 @@ private fun LayoutPreview(
             volumeHidden, line, themeSignature, materialSignature,
         ).joinToString("|")
     }
-    val slot = remember(layout, landscape) {
-        layoutPreviewSlot(layout, landscape)
+    val slot = remember(layout, drawn?.entry, landscape) {
+        previewSlot(layout, drawn?.entry, landscape)
     }
     var exact by remember(key, cache) { mutableStateOf(cache?.memory(key)) }
     var stale by remember(slot, cache) { mutableStateOf(cache?.memoryLatest(slot)) }
@@ -847,8 +908,10 @@ private fun LayoutPreview(
             var captureRequest by remember(key) { mutableIntStateOf(0) }
             var captured by remember(key) { mutableStateOf(false) }
             val handledRequest = remember(key) { intArrayOf(0) }
-            LaunchedEffect(cache, key, slot, settled, exact, captured, lookupDone, artworkReady, prewarm) {
-                val ready = artworkReady && (prewarm || settled)
+            // Without the extension's picture there is only an empty stage, which isn't to be kept.
+            val whole = drawn == null || drawn.picture.complete
+            LaunchedEffect(cache, key, slot, settled, exact, captured, lookupDone, artworkReady, prewarm, whole) {
+                val ready = artworkReady && whole && (prewarm || settled)
                 if (cache != null && ready && exact == null && lookupDone && !captured) {
                     delay(PREVIEW_CAPTURE_DELAY_MS)
                     if (prewarm || (pagerState?.isScrollInProgress != true &&
@@ -919,13 +982,12 @@ private fun LayoutPreview(
                         previewArtPx = ART_PX,
                     )
                 } else androidx.compose.runtime.CompositionLocalProvider(LocalPlayerAccent provides palette) {
-                    NowPlayingLayoutHost(
-                        layout,
+                    val args =
                         LayoutPlayerArgs(
                             song = track, previousSong = null, nextSong = null,
                             artwork = artwork, durationMs = 225_000L, isPlaying = false, isLoading = false,
                             liked = false, previousEnabled = true, nextEnabled = true, canSeek = false,
-                            shown = { 0.38f }, onScrub = {}, onScrubFinished = {}, onScrubCanceled = {},
+                            shown = { PREVIEW_PROGRESS }, onScrub = {}, onScrubFinished = {}, onScrubCanceled = {},
                             onFavorite = {}, onPrevious = {}, onPlayPause = {}, onNext = {}, onMenu = {},
                             onOpenPicker = null, reduceAnimation = true, coverAccent = palette,
                             statusScrimAlpha = 0f, pane = PlayerPane.Main, lyricsPane = {}, queuePane = {},
@@ -944,8 +1006,9 @@ private fun LayoutPreview(
                             preview = true,
                             landscape = landscape,
                             theme = effectiveTheme,
-                        ),
-                    )
+                        )
+                    if (drawn == null) NowPlayingLayoutHost(layout, args)
+                    else ExtensionLayoutCard(args, drawn.entry, drawn.picture)
                 }
                 // Keep the preview inert while leaving horizontal paging to its parent.
                 Box(Modifier.matchParentSize().pointerInput(Unit) {
@@ -974,15 +1037,26 @@ private fun LayoutPreview(
                     }
                 }
             }
+            if (drawn != null) {
+                ExtensionPictureRequest(
+                    drawn.picture, drawn.entry, (artwork as? String)?.takeIf(String::isNotBlank),
+                    artworkUnavailable = !artworkReady && artworkUnavailable,
+                    accent = palette, landscape = landscape, progress = PREVIEW_PROGRESS,
+                    ready = settled && drawn.accentKnown && (artworkReady || artworkUnavailable),
+                )
+            }
         }
-        if (picture != null && (!showLive || (!prewarm && exact == null && !artworkUnavailable))) {
+        // An extension's picture can take a while. Its card has to be laid out meanwhile to know the stage's size.
+        val waiting = showLive && drawn != null && drawn.picture.image == null
+        if (waiting) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+        if (picture != null && (!showLive || waiting || (!prewarm && exact == null && !artworkUnavailable))) {
             Image(
                 bitmap = picture,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
-        } else if (picture == null && !showLive && !prewarm) {
+        } else if (picture == null && (!showLive || waiting) && !prewarm) {
             ProvideShimmerClock(active = true) {
                 ShimmerBox(Modifier.fillMaxSize(), PreviewCardShape)
             }

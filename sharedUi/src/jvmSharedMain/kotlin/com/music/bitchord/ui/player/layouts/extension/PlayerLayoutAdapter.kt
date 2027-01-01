@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -55,6 +57,7 @@ import com.music.bitchord.ui.player.layouts.common.LayoutTransport
 import com.music.bitchord.ui.player.layouts.common.NeighborCovers
 import com.music.bitchord.ui.player.layouts.common.PlaybackOrigin
 import com.music.bitchord.ui.player.layouts.common.PortraitSizes
+import com.music.bitchord.ui.player.layouts.common.coverToneBackdrop
 import com.music.bitchord.ui.player.layouts.common.rememberSliding
 import com.music.bitchord.ui.player.layouts.common.swipeIdentity
 import com.music.bitchord.ui.player.layouts.common.titleOpacity
@@ -70,6 +73,7 @@ internal class PlayerLayoutAdapter(
     private val anchor: LayoutDockAnchor,
     val seeksOnStage: Boolean,
     private val buttonsInColumn: Boolean,
+    val flyingCover: FlyingCover,
 ) : PlayerLayoutScope {
     /** Set as the player is composed, before the extension's parts of it are. */
     var args by mutableStateOf(args)
@@ -84,8 +88,6 @@ internal class PlayerLayoutAdapter(
     var showsColumn by mutableStateOf(false)
         private set
     var onTitlePlaced: (LayoutCoordinates) -> Unit = {}
-    var coverCorner by mutableStateOf(0.dp)
-        private set
 
     // A state for each, so that a change to one doesn't compose what only reads another.
     override var song by mutableStateOf(args.song)
@@ -160,8 +162,13 @@ internal class PlayerLayoutAdapter(
         private set
     private var coverAt: LayoutCoordinates? = null
 
-    override fun Modifier.coverTarget(corner: Dp): Modifier = onGloballyPositioned {
-        coverCorner = corner
+    override fun Modifier.coverTarget(corner: Dp): Modifier = target(corner, null)
+
+    override fun Modifier.coverTarget(corner: Dp, look: GraphicsLayerScope.(open: Float) -> Unit): Modifier =
+        target(corner, look)
+
+    private fun Modifier.target(corner: Dp, look: (GraphicsLayerScope.(Float) -> Unit)?) = onGloballyPositioned {
+        flyingCover.set(corner, look)
         coverAt = it
         namesCover = true
         reportCover()
@@ -176,6 +183,7 @@ internal class PlayerLayoutAdapter(
     fun forgetCover() {
         namesCover = false
         coverAt = null
+        flyingCover.forgetLook()
     }
 
     @Composable
@@ -269,7 +277,9 @@ internal class PlayerLayoutAdapter(
     override fun StandardBackground() {
         val covers = neighbors ?: return
         val sliding by swipe.rememberSliding(song)
-        LayoutThemeBackdrop(args, swipe, covers, showsNeighbors = sliding)
+        LayoutThemeBackdrop(args, swipe, covers, showsNeighbors = sliding) {
+            Box(Modifier.fillMaxSize().then(coverToneBackdrop(args, swipe, covers)))
+        }
     }
 
     data class Graphics(private val effects: GraphicsEffects) : PlayerGraphics {
@@ -291,7 +301,7 @@ internal fun rememberPlayerLayoutScope(
     openSettled: Boolean,
 ): PlayerLayoutAdapter {
     val player = remember(swipe, anchor) {
-        PlayerLayoutAdapter(args, swipe, anchor, entry?.seeksOnStage == true, entry?.buttonsInColumn == true)
+        PlayerLayoutAdapter(args, swipe, anchor, entry?.seeksOnStage == true, entry?.buttonsInColumn == true, FlyingCover { entry?.onFault?.invoke(it) })
     }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     player.inView = lifecycle.isAtLeast(Lifecycle.State.STARTED)
@@ -300,7 +310,8 @@ internal fun rememberPlayerLayoutScope(
     player.accent = LocalPlayerAccent.current
     player.graphics = PlayerLayoutAdapter.Graphics(LocalGraphicsEffects.current)
     val pictures = rememberPictures(
-        wanted = listOfNotNull(
+        // A card in the picker shows a picture, made with a cover of its own.
+        wanted = if (args.preview) emptyList() else listOfNotNull(
             args.artworkUrl,
             covers.nextUrl.takeIf { openSettled },
             covers.previousUrl.takeIf { openSettled },
@@ -328,7 +339,7 @@ private fun rememberPictures(wanted: List<String>, artPx: Int): Map<String, Imag
     return read
 }
 
-private suspend fun loadPicture(context: PlatformContext, url: String, artPx: Int): ImageBitmap? {
+internal suspend fun loadPicture(context: PlatformContext, url: String, artPx: Int): ImageBitmap? {
     // In plain memory rather than the graphics chip's, for an extension that reads its pixels.
     val request = artworkPixelsRequest(context, url, artPx, artPx)
     repeat(PICTURE_ATTEMPTS) { attempt ->

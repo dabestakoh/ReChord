@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -132,6 +133,7 @@ import com.music.bitchord.ui.player.panels.QueueBulkAction
 import com.music.bitchord.ui.player.panels.QueueSongPreview
 import com.music.bitchord.ui.replay.ReplayStoryPage
 import com.music.bitchord.ui.screens.settings.NowPlayingAppearanceEditorPage
+import com.music.bitchord.ui.screens.settings.LayoutAppearanceEditor
 import com.music.bitchord.ui.screens.settings.NowPlayingLayoutSettingsContent
 import com.music.bitchord.ui.screens.settings.SettingsCategory
 import com.music.bitchord.ui.screens.settings.SettingsChoiceKind
@@ -352,12 +354,18 @@ private fun PlayerLayoutPickerDialog(
     val dialogMaxWidth = if (windowWidth > windowHeight) 780.dp else 460.dp
     val dialogMaxHeight = (windowHeight - 24.dp).coerceAtLeast(240.dp)
     var activeSubEditor by rememberSaveable { mutableStateOf<SettingsChoiceKind?>(null) }
+    var activeLayoutAppearance by rememberSaveable { mutableStateOf<String?>(null) }
     var resumePage by rememberSaveable { mutableStateOf(nowPlayingLayout) }
+    var resumeExtension by rememberSaveable { mutableStateOf<String?>(null) }
+    val closeSubEditor = {
+        activeSubEditor = null
+        activeLayoutAppearance = null
+    }
     val draft = rememberNowPlayingLayoutDraft()
 
     ReChordGlassDialogContainer(
         onDismissRequest = {
-            if (activeSubEditor != null) activeSubEditor = null else onDismiss()
+            if (activeSubEditor != null || activeLayoutAppearance != null) closeSubEditor() else onDismiss()
         },
         shape = MaterialTheme.shapes.extraLarge,
         cardModifier = {
@@ -369,7 +377,8 @@ private fun PlayerLayoutPickerDialog(
         val resolvedMaxWidth = minOf(maxWidth, dialogMaxWidth)
         val resolvedMaxHeight = minOf(maxHeight, dialogMaxHeight)
         val sub = activeSubEditor
-        if (sub != null) {
+        val layoutKey = activeLayoutAppearance
+        if (sub != null || layoutKey != null) {
             Column(Modifier.fillMaxWidth().height(resolvedMaxHeight)) {
                 Row(
                     modifier = Modifier
@@ -377,7 +386,7 @@ private fun PlayerLayoutPickerDialog(
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { activeSubEditor = null }) {
+                    IconButton(onClick = closeSubEditor) {
                         Icon(
                             imageVector = SfIcons.ArrowBack,
                             contentDescription = stringResource(R.string.back),
@@ -385,26 +394,36 @@ private fun PlayerLayoutPickerDialog(
                     }
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = stringResource(sub.title),
+                        text = stringResource(sub?.title ?: R.string.appearance),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                NowPlayingAppearanceEditorPage(
-                    choice = sub,
-                    artwork = artwork,
-                    windowHeight = (resolvedMaxHeight - 60.dp).coerceAtLeast(220.dp),
-                    bottomClearance = 12.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 4.dp),
-                )
+                if (sub != null) {
+                    NowPlayingAppearanceEditorPage(
+                        choice = sub,
+                        artwork = artwork,
+                        windowHeight = (resolvedMaxHeight - 60.dp).coerceAtLeast(220.dp),
+                        bottomClearance = 12.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(horizontal = 4.dp),
+                    )
+                } else if (layoutKey != null) {
+                    LayoutAppearanceEditor(
+                        layoutKey, artwork,
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                        onGone = closeSubEditor,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                }
             }
         } else {
             NowPlayingLayoutSettingsContent(
                 initialPage = resumePage,
+                initialExtension = resumeExtension,
                 localOnly = localOnly,
                 currentArtwork = artwork,
                 windowWidth = resolvedMaxWidth,
@@ -420,7 +439,13 @@ private fun PlayerLayoutPickerDialog(
                         SettingsChoiceKind.SPECTRUM_APPEARANCE -> NowPlayingLayout.SPECTRUM
                         else -> resumePage
                     }
+                    resumeExtension = null
                     activeSubEditor = kind
+                },
+                onOpenLayoutAppearance = { card ->
+                    resumePage = card.layout
+                    resumeExtension = card.extensionKey
+                    activeLayoutAppearance = card.appearanceKey
                 },
                 onSpotifyCanvasAuth = onSpotifyCanvasAuth,
                 modifier = Modifier.fillMaxWidth().height(resolvedMaxHeight),

@@ -133,6 +133,7 @@ import com.music.bitchord.ui.screens.SearchScreen
 import com.music.bitchord.ui.screens.settings.SegmentedControl
 import com.music.bitchord.ui.screens.settings.SettingsAdaptiveHost
 import com.music.bitchord.ui.screens.settings.SettingsChoicePage
+import com.music.bitchord.ui.screens.settings.LayoutAppearancePage
 import com.music.bitchord.ui.screens.settings.SettingsChoiceKind
 import com.music.bitchord.ui.screens.integrations.SourcesScreen
 import com.music.bitchord.ui.screens.integrations.SpotifyLibraryScreen
@@ -426,6 +427,7 @@ internal fun isSettingsOrIntegrationRoute(route: AppRoute?): Boolean = when (rou
     is AppRoute.ExtensionPage,
     AppRoute.Settings,
     is AppRoute.SettingsChoice,
+    is AppRoute.LayoutAppearance,
     is AppRoute.SettingsSection,
     -> true
     else -> false
@@ -599,7 +601,16 @@ internal fun SettingsAndIntegrationRoute(
                 contentPadding = contentPadding,
                 currentArtwork = rememberRemoteArtworkUrl(player.song),
                 onOpenChoice = { navigator.push(AppRoute.SettingsChoice(it)) },
+                onOpenLayoutAppearance = { navigator.push(AppRoute.LayoutAppearance(it)) },
                 onSpotifyCanvasAuth = { showSpotifyCanvasAuth = true },
+            )
+            is AppRoute.LayoutAppearance -> LayoutAppearancePage(
+                layoutKey = pageRoute.layoutKey,
+                artwork = rememberRemoteArtworkUrl(player.song),
+                contentPadding = contentPadding,
+                windowWidth = windowWidth,
+                windowHeight = windowHeight,
+                onGone = { if (navigator.visibleRoute() == pageRoute) navigator.pop() },
             )
             AppRoute.Settings, is AppRoute.SettingsSection -> SettingsAdaptiveHost(
                 section = (pageRoute as? AppRoute.SettingsSection)?.category,
