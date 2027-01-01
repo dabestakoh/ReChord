@@ -106,27 +106,27 @@ internal fun AppSettings.setSpotifySpdcTokenImpl(value: String) {
     SpotifyToken.invalidate()
 }
 
-internal fun AppSettings.setSpotifyLikedSyncAutoEnabledImpl(value: Boolean) {
+fun AppSettings.setSpotifyLikedSyncAutoEnabled(value: Boolean) {
     spotifyLikedSyncAutoEnabled.value = value
     prefs.edit().putBoolean(KEY_SPOTIFY_LIKED_SYNC_AUTO_ENABLED, value).apply()
 }
 
-internal fun AppSettings.setSpotifyLikedSyncWifiOnlyImpl(value: Boolean) {
+fun AppSettings.setSpotifyLikedSyncWifiOnly(value: Boolean) {
     spotifyLikedSyncWifiOnly.value = value
     prefs.edit().putBoolean(KEY_SPOTIFY_LIKED_SYNC_WIFI_ONLY, value).apply()
 }
 
-internal fun AppSettings.setSpotifyViewTypeImpl(value: LibraryViewType) {
+fun AppSettings.setSpotifyViewType(value: LibraryViewType) {
     spotifyViewType.value = value
     prefs.edit().putString(KEY_SPOTIFY_VIEW_TYPE, value.name).apply()
 }
 
-internal fun AppSettings.setSpotifySortImpl(value: com.music.bitchord.data.spotify.SpotifySort) {
+fun AppSettings.setSpotifySort(value: com.music.bitchord.data.spotify.SpotifySort) {
     spotifySort.value = value
     prefs.edit().putString(KEY_SPOTIFY_SORT, value.name).apply()
 }
 
-internal fun AppSettings.toggleSpotifyPinnedItemImpl(key: String): Boolean {
+fun AppSettings.toggleSpotifyPinnedItem(key: String): Boolean {
     if (key.isBlank()) return false
     val current = spotifyPinnedItems.value
     val nowPinned = key !in current

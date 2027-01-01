@@ -36,14 +36,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
@@ -73,6 +71,11 @@ import com.music.bitchord.R
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LibraryViewType
+import com.music.bitchord.data.settings.setSpotifyLikedSyncAutoEnabled
+import com.music.bitchord.data.settings.setSpotifyLikedSyncWifiOnly
+import com.music.bitchord.data.settings.setSpotifySort
+import com.music.bitchord.data.settings.setSpotifyViewType
+import com.music.bitchord.data.settings.toggleSpotifyPinnedItem
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.data.spotify.SpotifyCustomCoverStore
 import com.music.bitchord.data.spotify.SpotifyFilter
@@ -91,7 +94,9 @@ import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.filterPlaylists
+import com.music.bitchord.ui.components.glass.IosSwitch
 import com.music.bitchord.ui.components.glass.ReChordGlassButton
+import com.music.bitchord.ui.components.glass.ReChordGlassDropdownMenu
 import com.music.bitchord.ui.components.glass.ReChordGlassModalBottomSheet
 import com.music.bitchord.ui.components.glass.ReChordPrimaryButton
 import com.music.bitchord.ui.components.libraryGrid
@@ -432,7 +437,7 @@ fun SpotifyLibraryScreen(
                                         tint = MaterialTheme.colorScheme.onBackground,
                                     )
                                 }
-                                DropdownMenu(
+                                ReChordGlassDropdownMenu(
                                     expanded = sortMenuExpanded,
                                     onDismissRequest = { sortMenuExpanded = false },
                                 ) {
@@ -1260,7 +1265,7 @@ private fun SpotifyLikedSyncSheet(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Switch(checked = autoSyncEnabled, onCheckedChange = onToggleAutoSync)
+                IosSwitch(checked = autoSyncEnabled, onCheckedChange = onToggleAutoSync)
             }
             if (autoSyncEnabled) {
                 Row(
@@ -1273,7 +1278,7 @@ private fun SpotifyLikedSyncSheet(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Switch(checked = wifiOnly, onCheckedChange = onToggleWifiOnly)
+                    IosSwitch(checked = wifiOnly, onCheckedChange = onToggleWifiOnly)
                 }
             }
             Spacer(Modifier.height(8.dp))
