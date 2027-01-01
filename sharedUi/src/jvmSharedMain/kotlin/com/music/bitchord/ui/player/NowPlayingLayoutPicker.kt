@@ -51,7 +51,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
@@ -147,6 +146,7 @@ fun NowPlayingLayoutPicker(
     val pages = rememberPagerState(
         initialPage = remember { layouts.pageOf(initialPage, PlayerSettings.shownExtensionLayout.value) },
     ) { layouts.size }
+    val beyondPageCount = (layouts.size - 1).coerceIn(1, 8)
     val scope = rememberCoroutineScope()
     // One artwork read shared by every layout card; cards no longer each run their
     // own palette analysis when they enter composition during a swipe.
@@ -233,6 +233,20 @@ fun NowPlayingLayoutPicker(
                 (viewportHeight > 0.dp && maxWidth.value / viewportHeight.value >= LANDSCAPE_ASPECT_TOLERANCE) ||
                 viewportHeight < 520.dp
             )
+        LaunchedEffect(previewCache, layouts, useWideLandscape) {
+            if (previewCache != null) {
+                val slots = layouts.mapNotNull { choice ->
+                    val extension = choice.extension ?: choice.replacement
+                    when {
+                        extension == null -> previewSlot(choice.layout, null, useWideLandscape)
+                        extension.pictureKey() == null -> null
+                        else -> previewSlot(NowPlayingLayout.EXTENSION, extension, useWideLandscape)
+                    }
+                }
+                previewCache.preloadSlots(slots)
+            }
+            preloadExtensionPreviews(layouts, useWideLandscape)
+        }
 
         if (useWideLandscape && options == null) {
             // In-player landscape picker (no per-layout options): full-width centered
@@ -252,7 +266,7 @@ fun NowPlayingLayoutPicker(
                         pageSize = PageSize.Fixed(cardWidth),
                         contentPadding = PaddingValues(horizontal = ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)),
                         pageSpacing = 14.dp,
-                        beyondViewportPageCount = 1,
+                        beyondViewportPageCount = beyondPageCount,
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxSize(),
                     ) { page ->
@@ -326,7 +340,7 @@ fun NowPlayingLayoutPicker(
                             pageSize = PageSize.Fixed(cardHeight),
                             contentPadding = PaddingValues(vertical = ((maxHeight - cardHeight) / 2).coerceAtLeast(0.dp)),
                             pageSpacing = 10.dp,
-                            beyondViewportPageCount = 1,
+                            beyondViewportPageCount = beyondPageCount,
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.fillMaxSize(),
                         ) { page ->
@@ -397,7 +411,7 @@ fun NowPlayingLayoutPicker(
                         pageSize = PageSize.Fixed(cardWidth),
                         contentPadding = PaddingValues(horizontal = ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)),
                         pageSpacing = 12.dp,
-                        beyondViewportPageCount = 1,
+                        beyondViewportPageCount = beyondPageCount,
                         modifier = Modifier.fillMaxWidth(),
                     ) { page ->
                         LayoutPreview(
@@ -440,6 +454,7 @@ fun NowPlayingLayoutPicker(
         if (previewCache != null) {
             HiddenLayoutPrewarm(
                 // An extension's picture is read, or made by it once its card is looked at.
+                allChoices = layouts,
                 layouts = layouts.filter { it.extension == null && !it.isReplaced }.map { it.layout },
                 pages = pages,
                 artwork = previewArtwork,
@@ -490,7 +505,8 @@ private val STAGE_SHORT_SIDE = 408.dp
 private val STAGE_LONG_SIDE = 776.dp
 private val PORTRAIT_PREVIEW_RATIO = STAGE_SHORT_SIDE / STAGE_LONG_SIDE
 private val LANDSCAPE_PREVIEW_RATIO = STAGE_LONG_SIDE / STAGE_SHORT_SIDE
-private const val PREVIEW_CAPTURE_DELAY_MS = 1200L
+private const val PREVIEW_CAPTURE_DELAY_MS = 350L
+private const val PREWARM_STEP_TIMEOUT_MS = 2_500L
 private const val PREVIEW_PROGRESS = 0.38f
 private const val ARTWORK_RETRY_MS = 1000L
 private const val MAX_ARTWORK_RETRIES = 4
@@ -499,6 +515,7 @@ private val PreviewCardShape = RoundedCornerShape(22.dp)
 
 @Composable
 private fun HiddenLayoutPrewarm(
+    allChoices: List<PlayerLayoutChoice>,
     layouts: List<NowPlayingLayout>,
     pages: PagerState,
     artwork: Any?,
@@ -514,7 +531,17 @@ private fun HiddenLayoutPrewarm(
     previewCache: LayoutPreviewCache,
     modifier: Modifier,
 ) {
-    val current = pages.currentPage.let { NowPlayingLayout.builtIn.getOrNull(it) }
+    val current = allChoices.getOrNull(pages.currentPage)
+        ?.takeIf { it.extension == null && !it.isReplaced }
+        ?.layout
+    val queue = remember(layouts, current) { layouts.filter { it != current } }
+    var activeIndex by remember(queue, artwork, landscape) { mutableIntStateOf(0) }
+    val activeLayout = queue.getOrNull(activeIndex)
+    LaunchedEffect(activeLayout, artworkReady) {
+        if (activeLayout == null || !artworkReady) return@LaunchedEffect
+        delay(PREWARM_STEP_TIMEOUT_MS)
+        if (activeIndex < queue.size) activeIndex += 1
+    }
     BoxWithConstraints(modifier) {
         val ratio = if (landscape) LANDSCAPE_PREVIEW_RATIO else PORTRAIT_PREVIEW_RATIO
         val maxW = maxWidth.takeIf { it != androidx.compose.ui.unit.Dp.Infinity } ?: 240.dp
@@ -522,27 +549,30 @@ private fun HiddenLayoutPrewarm(
         val cardHeight = minOf(maxH, maxW / ratio).coerceAtLeast(1.dp)
         val cardWidth = cardHeight * ratio
         Box(Modifier.size(cardWidth, cardHeight)) {
-            layouts.forEach { layout ->
-                if (layout != current) {
-                    key(layout) {
-                        LayoutPreview(
-                            layout = layout,
-                            artwork = artwork,
-                            artworkAccent = artworkAccent,
-                            hideVolume = hideVolumeFor?.invoke(layout),
-                            fullBleed = fullBleed,
-                            nativeAspect = nativeAspect,
-                            playerTheme = playerThemeFor?.invoke(layout) ?: playerTheme,
-                            seekbarStyle = seekbarStyle,
-                            modifier = Modifier.fillMaxSize(),
-                            landscape = landscape,
-                            pagerState = null,
-                            pageIndex = 0,
-                            previewCache = previewCache,
-                            artworkReady = artworkReady,
-                            prewarm = true,
-                        )
-                    }
+            if (activeLayout != null) {
+                key(activeLayout) {
+                    LayoutPreview(
+                        layout = activeLayout,
+                        artwork = artwork,
+                        artworkAccent = artworkAccent,
+                        hideVolume = hideVolumeFor?.invoke(activeLayout),
+                        fullBleed = fullBleed,
+                        nativeAspect = nativeAspect,
+                        playerTheme = playerThemeFor?.invoke(activeLayout) ?: playerTheme,
+                        seekbarStyle = seekbarStyle,
+                        modifier = Modifier.fillMaxSize(),
+                        landscape = landscape,
+                        pagerState = null,
+                        pageIndex = 0,
+                        previewCache = previewCache,
+                        artworkReady = artworkReady,
+                        prewarm = true,
+                        onPrewarmDone = {
+                            if (queue.getOrNull(activeIndex) == activeLayout) {
+                                activeIndex += 1
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -634,6 +664,7 @@ private fun LayoutPreview(
     artworkReady: Boolean = true,
     artworkUnavailable: Boolean = false,
     prewarm: Boolean = false,
+    onPrewarmDone: (() -> Unit)? = null,
     drawn: ExtensionDrawn? = null,
 ) {
     val savedHideVolume by PlayerSettings.hideVolumeBarFor(layout).collectAsStateWithLifecycle()
@@ -692,8 +723,8 @@ private fun LayoutPreview(
             volumeHidden, line, themeSignature, materialSignature,
         ).joinToString("|")
     }
-    val slot = remember(layout, drawn?.entry, landscape, artworkKey) {
-        previewSlot(layout, drawn?.entry, landscape, artworkKey)
+    val slot = remember(layout, drawn?.entry, landscape) {
+        previewSlot(layout, drawn?.entry, landscape)
     }
     var exact by remember(key, cache) { mutableStateOf(cache?.memory(key)) }
     var stale by remember(slot, cache) { mutableStateOf(cache?.memoryLatest(slot)) }
@@ -730,6 +761,10 @@ private fun LayoutPreview(
                 lookupDone = true
             }
         }
+        if (stale == null) {
+            val fallback = activeCache.memoryLatest(slot)
+            if (fallback != null) stale = fallback
+        }
     }
     LaunchedEffect(cache, pagerState, pageIndex, prewarm) {
         if (cache == null || pagerState == null || prewarm) {
@@ -740,9 +775,22 @@ private fun LayoutPreview(
             .collectLatest { settled = it }
     }
 
+    LaunchedEffect(prewarm, exact, lookupDone) {
+        if (prewarm && cache != null && lookupDone && exact != null) {
+            onPrewarmDone?.invoke()
+        }
+    }
     if (prewarm && cache != null && exact != null) return
-    val liveGate = if (prewarm) artworkReady else (artworkReady || artworkUnavailable) && settled
-    val showLive = cache == null || (exact == null && lookupDone && liveGate)
+    val picture = exact ?: stale
+    // Never gate first-ever render behind shimmer; show cached exact/stale instantly when present,
+    // and capture live frames smoothly once artwork is ready.
+    val isActivePage = prewarm || pagerState == null || pagerState.currentPage == pageIndex
+    val showLive = cache == null || (
+        exact == null && lookupDone && (
+            (picture == null && isActivePage) ||
+                (picture != null && (artworkReady || artworkUnavailable) && (prewarm || settled))
+            )
+        )
     Box(
         modifier = modifier.previewCard(highlighted),
     ) {
@@ -789,6 +837,7 @@ private fun LayoutPreview(
                             }
                             exact = cache?.memory(key) ?: picture
                             captured = true
+                            onPrewarmDone?.invoke()
                         }
                     }
                 }
@@ -885,25 +934,24 @@ private fun LayoutPreview(
                     drawn.picture, drawn.entry, (artwork as? String)?.takeIf(String::isNotBlank),
                     artworkUnavailable = !artworkReady && artworkUnavailable,
                     accent = palette, landscape = landscape, progress = PREVIEW_PROGRESS,
-                    ready = drawn.accentKnown && (artworkReady || artworkUnavailable),
+                    ready = settled && drawn.accentKnown && (artworkReady || artworkUnavailable),
                 )
-                // It can take a while. Over the card, which has to be laid out to know the stage's size.
-                if (drawn.picture.image == null) {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { KeptPreview(stale) }
-                }
             }
-        } else {
-            KeptPreview(exact ?: stale, loading = !prewarm)
         }
-    }
-}
-
-/** A card as it was last drawn, or a sign that it is on its way. */
-@Composable
-private fun KeptPreview(picture: ImageBitmap?, loading: Boolean = true) {
-    if (picture != null) {
-        Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-    } else if (loading) {
-        ProvideShimmerClock(active = true) { ShimmerBox(Modifier.fillMaxSize(), PreviewCardShape) }
+        // An extension's picture can take a while. Its card has to be laid out meanwhile to know the stage's size.
+        val waiting = showLive && drawn != null && drawn.picture.image == null
+        if (waiting) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+        if (picture != null && (!showLive || waiting || (!prewarm && exact == null && !artworkUnavailable))) {
+            Image(
+                bitmap = picture,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else if (picture == null && (!showLive || waiting) && !prewarm) {
+            ProvideShimmerClock(active = true) {
+                ShimmerBox(Modifier.fillMaxSize(), PreviewCardShape)
+            }
+        }
     }
 }

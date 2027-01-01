@@ -118,26 +118,25 @@ internal fun computeLocalHubSearch(
     allSongs: List<Song>,
     playlists: List<LocalGroup> = emptyList(),
     query: String,
+    prematchedSongs: List<Song>? = null,
 ): LocalHubSearchResult {
     if (query.isBlank() || (allSongs.isEmpty() && playlists.isEmpty())) return LocalHubSearchResult()
     val term = com.music.bitchord.data.local.SearchTerm(query)
-    val matchedSongs = allSongs.filter { it.matchesSearch(term) }
-    val matchedAlbums = LocalGroups.albumsOf("local:all", allSongs, emptyList())
+    val matchedSongs = prematchedSongs ?: allSongs.filter { it.matchesSearch(term) }
+    val groups = LocalGroups.hubSearchGroupsOf(allSongs)
+    val matchedAlbums = groups.albums
         .filter { term.matches(it.title) || term.matches(it.subtitle) }
         .take(8)
-    val matchedArtists = LocalGroups.artistsOf("local:all", allSongs)
+    val matchedArtists = groups.artists
         .filter { term.matches(it.title) }
         .take(6)
     val matchedPlaylists = playlists
         .filter { term.matches(it.title) }
         .take(6)
-    val matchedFolders = LocalGroups.foldersOf("local:all", allSongs)
+    val matchedFolders = groups.folders
         .filter { term.matches(it.title) || term.matches(it.subtitle) }
         .take(6)
-    val matchedGenres = LocalGroups.genresOf(
-        "local:all",
-        allSongs.filter { LocalGenreSplitter.split(it.localGenre).isNotEmpty() },
-    )
+    val matchedGenres = groups.genres
         .filter { term.matches(it.title) }
         .take(6)
     return LocalHubSearchResult(

@@ -69,6 +69,7 @@ internal object LocalLibraryIndex {
     private val indexScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val lock = Mutex()
+    private val initialLoadMutex = Mutex()
     private val jobsLock = Any()
     private val artworkLock = Any()
 
@@ -122,6 +123,10 @@ internal object LocalLibraryIndex {
 
     private val mutableSongs = MutableStateFlow<List<Song>>(emptyList())
     val songs: StateFlow<List<Song>> = mutableSongs.asStateFlow()
+
+    private val mutableInitialLoadPending = MutableStateFlow(true)
+    /** True until the first persisted index read or scan publish completes in this session. */
+    val initialLoadPending: StateFlow<Boolean> = mutableInitialLoadPending.asStateFlow()
 
     private val mutableClearing = MutableStateFlow(false)
     /** True while [clearLibrary] is resetting state, so UI can ignore repeat taps. */
@@ -416,28 +421,101 @@ internal object LocalLibraryIndex {
      */
     suspend fun get(context: Context): List<Song> {
         if (mutableClearing.value || AppSettings.localMusicScanMode.value == LocalMusicScanMode.NOT_CONFIGURED) {
+            mutableInitialLoadPending.value = false
             return emptyList()
         }
         val live = mutableSongs.value
-        if (live.isNotEmpty()) return live
+        if (live.isNotEmpty()) {
+            mutableInitialLoadPending.value = false
+            return live
+        }
 
         return withContext(Dispatchers.IO) {
-            val secondCheck = mutableSongs.value
-            if (secondCheck.isNotEmpty() || activeJob?.isActive == true || mutableClearing.value) {
-                return@withContext secondCheck
-            }
-            val gen = scanGeneration.get()
-            val saved = readCachedIndex(context)
-            if (saved != null && saved.entries.isNotEmpty()) {
-                val loaded = filterIgnored(saved.publishedSongs())
-                synchronized(jobsLock) {
-                    if (scanGeneration.get() == gen && !mutableClearing.value && mutableSongs.value.isEmpty()) {
-                        mutableSongs.value = loaded
+            initialLoadMutex.withLock {
+                val secondCheck = mutableSongs.value
+                if (secondCheck.isNotEmpty() || activeJob?.isActive == true || mutableClearing.value) {
+                    if (secondCheck.isNotEmpty() || mutableClearing.value) {
+                        mutableInitialLoadPending.value = false
                     }
-                    return@withContext mutableSongs.value
+                    return@withLock secondCheck
                 }
+                val gen = scanGeneration.get()
+                val saved = readCachedIndex(context)
+                if (saved != null && saved.entries.isNotEmpty()) {
+                    val loaded = filterIgnored(saved.publishedSongs())
+                    val published = synchronized(jobsLock) {
+                        if (scanGeneration.get() == gen && !mutableClearing.value && mutableSongs.value.isEmpty()) {
+                            mutableSongs.value = loaded
+                        }
+                        mutableInitialLoadPending.value = false
+                        mutableSongs.value
+                    }
+                    prewarmCachesAsync(published)
+                    return@withLock published
+                }
+                mutableInitialLoadPending.value = false
+                emptyList()
             }
-            emptyList()
+        }
+    }
+
+    /**
+     * Searches live in-memory [allSongs] using fast substring/accent/filename matching so
+     * zero valid matches (mid-word substrings, untagged filenames, >500 hits, edited tags,
+     * CUE clips) are ever dropped. Queries Rust SQLite FTS5 (`keys` only) purely to boost
+     * BM25 prefix hits to the front of the result list.
+     */
+    internal fun searchIndexedSongs(
+        context: Context,
+        allSongs: List<Song>,
+        query: String,
+        limit: Int = 500,
+    ): List<Song> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() || allSongs.isEmpty()) return emptyList()
+        val term = SearchTerm(trimmed)
+        val matched = allSongs.filter { it.matchesSearch(term) }
+        if (matched.size <= 1) return matched
+        val ftsKeys = LocalLibraryStore.searchLocalTracksFtsKeys(context, sourceKey(), trimmed, limit)
+        if (ftsKeys.isNullOrEmpty()) return matched
+        val rankByKey = HashMap<String, Int>(ftsKeys.size * 2)
+        for ((index, key) in ftsKeys.withIndex()) {
+            rankByKey.putIfAbsent(key, index)
+        }
+        return matched.sortedBy { song -> rankByKey[songStableKey(song)] ?: Int.MAX_VALUE }
+    }
+
+    private fun prewarmCachesAsync(songs: List<Song>) {
+        if (songs.isEmpty() || songs.size > 10_000) return
+        indexScope.launch(Dispatchers.Default) {
+            LocalGroups.staticHubCountsOf(songs, playlistsCount = 0)
+        }
+    }
+
+    internal fun scheduleDuplicateCheckAsync(
+        sourceKey: String,
+        songs: List<Song>,
+        isSilentCheck: Boolean,
+        newUris: Set<String>,
+    ) {
+        if (!AppSettings.localCheckDuplicatesOnScan.value || songs.size < 2) return
+        indexScope.launch(Dispatchers.Default) {
+            if (mutableClearing.value || sourceKey() != sourceKey) return@launch
+            val groups = LocalDuplicateDetector.findDuplicates(
+                songs = songs,
+                dismissedSignatures = AppSettings.localDismissedDuplicateSignatures.value,
+            )
+            if (mutableClearing.value || sourceKey() != sourceKey) return@launch
+            val relevant = if (isSilentCheck) {
+                groups.filter { group ->
+                    group.allCopies.any { song -> song.localUri != null && song.localUri in newUris }
+                }
+            } else {
+                groups
+            }
+            if (relevant.isNotEmpty()) {
+                emitDuplicateAlert(relevant)
+            }
         }
     }
 
@@ -534,6 +612,7 @@ internal object LocalLibraryIndex {
                             reasons = reasons,
                         )
                     } finally {
+                        mutableInitialLoadPending.value = false
                         if (progress.value.isActive) updateScanProgress(gen, ScanProgress())
                     }
                 }
@@ -587,6 +666,7 @@ internal object LocalLibraryIndex {
             mutableArtworkProgress.value = null
         }
         mutableProgress.value = ScanProgress(phase = ScanPhase.IDLE)
+        mutableInitialLoadPending.value = false
     }
 
     /**
@@ -606,6 +686,7 @@ internal object LocalLibraryIndex {
                 AppSettings.resetLocalMusicConfig()
                 mutablePendingDuplicateAlert.value = emptyList()
                 mutableSongs.value = emptyList()
+                mutableInitialLoadPending.value = false
                 lock.withLock {
                     debouncedPersistJob?.cancel()
                     debouncedPersistJob = null
@@ -653,6 +734,30 @@ internal object LocalLibraryIndex {
                 } else {
                     commit()
                     cached = saved
+                    true
+                }
+            }
+        },
+    )
+
+    internal fun writeDeltaCheckpoint(
+        context: Context,
+        sourceKey: String,
+        deltaEntries: List<LocalIndexCachedEntry>,
+        deltaRejected: Map<String, LocalIndexFileRevision>,
+        canCommit: () -> Boolean = { !mutableClearing.value },
+    ): Boolean = LocalLibraryStore.upsertDeltaToDisk(
+        context = context,
+        sourceKey = sourceKey,
+        deltaEntries = deltaEntries,
+        deltaRejected = deltaRejected,
+        canCommit = canCommit,
+        commitUnderLock = { commit ->
+            synchronized(jobsLock) {
+                if (!canCommit()) {
+                    false
+                } else {
+                    commit()
                     true
                 }
             }
@@ -839,6 +944,8 @@ internal object LocalLibraryIndex {
         if (scanGeneration.get() == gen && !mutableClearing.value) {
             if (mutableSongs.value !== songs) LocalGroups.evictStaleListCaches(songs)
             mutableSongs.value = songs
+            mutableInitialLoadPending.value = false
+            prewarmCachesAsync(songs)
         }
     }
 

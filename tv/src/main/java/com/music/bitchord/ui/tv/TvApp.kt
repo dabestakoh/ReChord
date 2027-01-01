@@ -570,8 +570,7 @@ private fun TvTopBar(
             tint = TvGlass.TextPrimary,
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .height(21.dp)
-                .aspectRatio(730f / 484f),
+                .size(21.dp),
         )
         TvAvatarButton(
             imageUrl = if (signedIn) avatarUrl else null,

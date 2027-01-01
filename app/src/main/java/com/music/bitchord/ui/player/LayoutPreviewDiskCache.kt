@@ -19,6 +19,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,6 +71,19 @@ internal class LayoutPreviewDiskCache(context: Context) : LayoutPreviewCache {
             rememberLatest(slot, key)
             image
         }
+    }
+
+    override suspend fun preloadSlots(slots: List<String>) {
+        val missing = slots.distinct().filter { memoryLatest(it) == null }
+        if (missing.isEmpty()) return
+        val loadedAny = withContext(Dispatchers.IO) {
+            coroutineScope {
+                missing.map { slot ->
+                    async { loadLatest(slot) != null }
+                }.awaitAll().any { it }
+            }
+        }
+        if (loadedAny) _changes.update { it + 1 }
     }
 
     override suspend fun store(key: String, slot: String, image: ImageBitmap) {

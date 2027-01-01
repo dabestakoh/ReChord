@@ -8,6 +8,7 @@ import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.ui.player.at
 import com.music.bitchord.ui.player.extensionPictureSignature
 import com.music.bitchord.ui.player.layoutChoices
+import com.music.bitchord.ui.player.layoutPreviewSlot
 import com.music.bitchord.ui.player.layouts.extension.ExtensionPicture
 import com.music.bitchord.ui.player.pageOf
 import com.music.bitchord.ui.player.previewSlot
@@ -149,15 +150,15 @@ class ExtensionLayoutsTest {
     @Test fun `extensions never share the place of their last picture`() {
         val layout = NowPlayingLayout.EXTENSION
         val slots = listOf(
-            previewSlot(layout, entry("one"), false, "art"),
-            previewSlot(layout, entry("one"), true, "art"),
-            previewSlot(layout, entry("two"), false, "art"),
-            previewSlot(layout, entry("one", extension = "c.d"), false, "art"),
-            previewSlot(layout, entry("one", replaces = NowPlayingLayout.VINYL), false, "art"),
-            previewSlot(NowPlayingLayout.VINYL, null, false, "art"),
+            previewSlot(layout, entry("one"), false),
+            previewSlot(layout, entry("one"), true),
+            previewSlot(layout, entry("two"), false),
+            previewSlot(layout, entry("one", extension = "c.d"), false),
+            previewSlot(layout, entry("one", replaces = NowPlayingLayout.VINYL), false),
+            previewSlot(NowPlayingLayout.VINYL, null, false),
         )
         assertEquals(slots.size, slots.toSet().size)
-        assertEquals("theme-v5_VINYL_portrait_art", slots.last())
+        assertEquals(layoutPreviewSlot(NowPlayingLayout.VINYL, false), slots.last())
     }
 
     @Test fun `no picture shows the drawable, and one without its cover isn't kept`() {

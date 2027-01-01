@@ -132,6 +132,8 @@ internal fun FrostedLibrarySortMenu(
     hazeState: HazeState,
     shelf: HomeShelf?,
     selected: LibrarySort,
+    viewType: LibraryViewType = LibraryViewType.LIST,
+    onToggleViewType: (() -> Unit)? = null,
     onSelect: (LibrarySort, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -141,6 +143,20 @@ internal fun FrostedLibrarySortMenu(
     }
     val specs = if (extraSpec != null) baseSpecs + extraSpec else baseSpecs
     FrostedMenuPanel(hazeState = hazeState, onDismiss = onDismiss) {
+        onToggleViewType?.let { toggleView ->
+            val grid = viewType == LibraryViewType.GRID
+            FrostedMenuRow(
+                label = stringResource(if (grid) R.string.switch_to_list_view else R.string.switch_to_grid_view),
+                checked = false,
+                onClick = toggleView,
+                icon = if (grid) BitChordIcons.ListView else BitChordIcons.GridView,
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 4.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+        }
         FrostedMenuRow(
             label = stringResource(R.string.sort_default),
             checked = selected == LibrarySort.DEFAULT,
@@ -189,6 +205,8 @@ internal fun FrostedSortMenu(
     isLocalFolder: Boolean = false,
     isDownloadRelease: Boolean = false,
     offerTrackNumber: Boolean = false,
+    viewType: LibraryViewType? = null,
+    onToggleViewType: (() -> Unit)? = null,
     onSelect: (SongSort, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -216,6 +234,20 @@ internal fun FrostedSortMenu(
     }
     val specs = if (extraSpec != null) baseSpecs + extraSpec else baseSpecs
     FrostedMenuPanel(hazeState = hazeState, onDismiss = onDismiss) {
+        if (viewType != null && onToggleViewType != null) {
+            val grid = viewType == LibraryViewType.GRID
+            FrostedMenuRow(
+                label = stringResource(if (grid) R.string.switch_to_list_view else R.string.switch_to_grid_view),
+                checked = false,
+                onClick = onToggleViewType,
+                icon = if (grid) BitChordIcons.ListView else BitChordIcons.GridView,
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 4.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+        }
         FrostedMenuRow(
             label = stringResource(R.string.sort_default),
             checked = selected == SongSort.DEFAULT,

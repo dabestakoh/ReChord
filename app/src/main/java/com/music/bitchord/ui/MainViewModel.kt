@@ -805,14 +805,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 snapshot?.let { applyBoundedContextSnapshot(it) }
             }
         }
-        if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) {
-            localDelegate.ensureObserversStarted()
-        } else {
-            viewModelScope.launch {
-                kotlinx.coroutines.delay(400)
-                localDelegate.ensureObserversStarted()
-            }
-        }
+        localDelegate.ensureObserversStarted()
         viewModelScope.launch {
             kotlinx.coroutines.delay(2500)
             // A leftover APK only means "Install Now" for the session that
@@ -1185,6 +1178,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshLocalLibrary() = localDelegate.refreshLocalLibrary()
 
+    fun ensureLocalIndexLoaded() = localDelegate.ensureLocalIndexLoaded()
     fun refreshLocalLibraryIfConfigured() = localDelegate.refreshLocalLibraryIfConfigured()
 
     fun forceFullLocalRescan() = localDelegate.forceFullLocalRescan()

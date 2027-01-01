@@ -51,7 +51,15 @@ internal class LocalLibraryViewModelDelegate(
             title = text(R.string.local_music),
             subtitle = text(R.string.audio_files_on_device),
             thumbnailUrl = null,
-            songs = UiState.Success(com.music.bitchord.data.local.LocalLibraryIndex.songs.value),
+            songs = if (
+                com.music.bitchord.data.local.LocalLibraryIndex.songs.value.isEmpty() &&
+                com.music.bitchord.data.local.LocalLibraryIndex.initialLoadPending.value &&
+                AppSettings.localMusicScanMode.value != com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED
+            ) {
+                UiState.Loading
+            } else {
+                UiState.Success(com.music.bitchord.data.local.LocalLibraryIndex.songs.value)
+            },
             type = BrowseType.PLAYLIST,
         ),
     )
@@ -67,12 +75,7 @@ internal class LocalLibraryViewModelDelegate(
     @OptIn(FlowPreview::class)
     fun ensureObserversStarted() {
         if (!observersStarted.compareAndSet(false, true)) return
-        scope.launch(Dispatchers.IO) {
-            delay(500)
-            if (AppSettings.localMusicScanMode.value != com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED) {
-                com.music.bitchord.data.local.LocalLibraryIndex.get(app)
-            }
-        }
+        ensureLocalIndexLoaded()
         scope.launch {
             AppSettings.filterNonMusicAudio.drop(1).collect {
                 if (AppSettings.localMusicScanMode.value != com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED) {
@@ -81,7 +84,10 @@ internal class LocalLibraryViewModelDelegate(
             }
         }
         scope.launch {
-            com.music.bitchord.data.local.LocalLibraryIndex.songs.collect { songs ->
+            combine(
+                com.music.bitchord.data.local.LocalLibraryIndex.songs,
+                com.music.bitchord.data.local.LocalLibraryIndex.initialLoadPending,
+            ) { songs, loadPending -> songs to loadPending }.collect { (songs, loadPending) ->
                 val scanMode = AppSettings.localMusicScanMode.value
                 val rootSongsState = if (
                     songs.isEmpty() &&
@@ -90,6 +96,12 @@ internal class LocalLibraryViewModelDelegate(
                     !LocalMediaRepository.hasStoragePermission(app)
                 ) {
                     UiState.Error(text(R.string.storage_required_read))
+                } else if (
+                    songs.isEmpty() &&
+                    loadPending &&
+                    scanMode != com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED
+                ) {
+                    UiState.Loading
                 } else {
                     UiState.Success(songs)
                 }
@@ -380,9 +392,26 @@ internal class LocalLibraryViewModelDelegate(
         com.music.bitchord.data.local.LocalLibraryIndex.startScan(app, forceFull = false)
     }
 
+    fun ensureLocalIndexLoaded() {
+        if (AppSettings.localMusicScanMode.value == com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED) return
+        if (com.music.bitchord.data.local.LocalLibraryIndex.songs.value.isNotEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            com.music.bitchord.data.local.LocalLibraryIndex.get(app)
+        }
+    }
+
     fun refreshLocalLibraryIfConfigured() {
         ensureObserversStarted()
-        com.music.bitchord.data.local.LocalLibraryIndex.refreshIfConfigured(app)
+        if (AppSettings.localMusicScanMode.value == com.music.bitchord.data.settings.LocalMusicScanMode.NOT_CONFIGURED) return
+        if (com.music.bitchord.data.local.LocalLibraryIndex.songs.value.isNotEmpty()) {
+            com.music.bitchord.data.local.LocalLibraryIndex.refreshIfConfigured(app)
+        } else {
+            // Read persisted SQLite index BEFORE queueing refresh so a quick scan can never race ahead of get().
+            scope.launch(Dispatchers.IO) {
+                com.music.bitchord.data.local.LocalLibraryIndex.get(app)
+                com.music.bitchord.data.local.LocalLibraryIndex.refreshIfConfigured(app)
+            }
+        }
     }
 
     fun forceFullLocalRescan() {

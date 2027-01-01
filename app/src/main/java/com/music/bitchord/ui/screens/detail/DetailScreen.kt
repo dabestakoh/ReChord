@@ -546,7 +546,9 @@ fun DetailScreen(
     }
     val playlistCount = folder?.playlists?.size ?: 0
     val initialStaticHubCounts = remember(rawSongs, playlistCount, isLocalHub) {
-        if (isLocalHub && rawSongs.size <= 400) computeStaticHubCounts(rawSongs, playlistCount) else LocalHubCounts()
+        if (!isLocalHub) LocalHubCounts()
+        else if (rawSongs.size <= 400) LocalGroups.staticHubCountsOf(rawSongs, playlistCount)
+        else LocalGroups.peekStaticHubCounts(rawSongs, playlistCount) ?: LocalHubCounts()
     }
     val staticHubCounts by produceState(
         initialValue = initialStaticHubCounts,
@@ -559,7 +561,7 @@ fun DetailScreen(
         } else if (rawSongs.size <= 400) {
             initialStaticHubCounts
         } else {
-            withContext(Dispatchers.Default) { computeStaticHubCounts(rawSongs, playlistCount) }
+            withContext(Dispatchers.Default) { LocalGroups.staticHubCountsOf(rawSongs, playlistCount) }
         }
     }
     val initialHubCounts = remember(staticHubCounts, rawSongs, recentPlayedKeys, localPlayCounts, isLocalHub) {
@@ -789,8 +791,13 @@ fun DetailScreen(
         if (!isLocalHub || !searching || effectiveQuery.isBlank()) {
             value = LocalHubSearchResult()
         } else {
-            value = withContext(Dispatchers.Default) {
-                computeLocalHubSearch(rawSongs, hubPlaylists, effectiveQuery)
+            value = withContext(Dispatchers.IO) {
+                val matchedSongs = com.music.bitchord.data.local.LocalLibraryIndex.searchIndexedSongs(
+                    context = context,
+                    allSongs = rawSongs,
+                    query = effectiveQuery,
+                )
+                computeLocalHubSearch(rawSongs, hubPlaylists, effectiveQuery, prematchedSongs = matchedSongs)
             }
         }
     }

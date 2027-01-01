@@ -5,6 +5,10 @@ import android.util.Log
 import com.music.bitchord.data.model.Song
 import java.io.BufferedInputStream
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -83,7 +87,12 @@ internal object LocalLibraryStore {
             fileHasIndexedEntries(legacyFileV1(context))
     }.getOrDefault(false)
 
-    /** Sub-millisecond SQLite FTS5 search over indexed local tracks. */
+    fun hasSqlTracksForSource(context: Context, sourceKey: String): Boolean = runCatching {
+        val store = ReChordStoreBridge.store(context) ?: return@runCatching false
+        store.countLocalTracks(sourceKey) > 0L
+    }.getOrDefault(false)
+
+    /** Sub-millisecond SQLite FTS5 search over indexed local tracks returning full songs. */
     fun searchLocalTracksFts(
         context: Context,
         sourceKey: String,
@@ -96,6 +105,50 @@ internal object LocalLibraryStore {
         }.getOrNull() ?: return null
         return rows.mapNotNull { raw ->
             runCatching { json.decodeFromString(Song.serializer(), raw) }.getOrNull()
+        }
+    }
+
+    /** Sub-millisecond SQLite FTS5 search returning only `stable_key` strings (zero JSON decode). */
+    fun searchLocalTracksFtsKeys(
+        context: Context,
+        sourceKey: String,
+        query: String,
+        limit: Int = 500,
+    ): List<String>? {
+        val store = ReChordStoreBridge.store(context) ?: return null
+        return runCatching {
+            store.searchLocalTracksFtsKeys(sourceKey, query, limit.toLong())
+        }.getOrNull()
+    }
+
+    private const val PARALLEL_DECODE_THRESHOLD = 500
+
+    private fun decodeTracks(
+        tracks: List<FfiLocalTrackRecord>,
+    ): List<LocalIndexCachedEntry> {
+        fun decodeOne(rec: FfiLocalTrackRecord): LocalIndexCachedEntry? {
+            val song = runCatching {
+                json.decodeFromString(Song.serializer(), rec.songJson)
+            }.getOrNull() ?: return null
+            return LocalIndexCachedEntry(
+                song = song,
+                lastModifiedMs = rec.lastModifiedMs,
+                sizeBytes = rec.sizeBytes,
+                coverSignature = rec.coverSignature,
+                artworkRevisionVersion = rec.artworkRevision,
+                tagSchemaVersion = rec.tagSchemaVersion,
+            )
+        }
+        if (tracks.size <= PARALLEL_DECODE_THRESHOLD) {
+            return tracks.mapNotNull(::decodeOne)
+        }
+        val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+        val chunkSize = (tracks.size + workers - 1) / workers
+        val chunks = tracks.chunked(chunkSize)
+        return runBlocking(Dispatchers.Default) {
+            chunks.map { chunk ->
+                async { chunk.mapNotNull(::decodeOne) }
+            }.awaitAll().flatten()
         }
     }
 
@@ -126,19 +179,7 @@ internal object LocalLibraryStore {
             // Primary path: normalized SQLite tables (zero monolithic JSON string allocation).
             val normalized = runCatching {
                 val snap = store.loadLocalLibrary() ?: return@runCatching null
-                val entries = snap.tracks.mapNotNull { rec ->
-                    val song = runCatching {
-                        json.decodeFromString(Song.serializer(), rec.songJson)
-                    }.getOrNull() ?: return@mapNotNull null
-                    LocalIndexCachedEntry(
-                        song = song,
-                        lastModifiedMs = rec.lastModifiedMs,
-                        sizeBytes = rec.sizeBytes,
-                        coverSignature = rec.coverSignature,
-                        artworkRevisionVersion = rec.artworkRevision,
-                        tagSchemaVersion = rec.tagSchemaVersion,
-                    )
-                }
+                val entries = decodeTracks(snap.tracks)
                 val rejected = LinkedHashMap<String, LocalIndexFileRevision>(snap.rejected.size)
                 for (r in snap.rejected) {
                     rejected[r.fileKey] = LocalIndexFileRevision(
@@ -234,31 +275,7 @@ internal object LocalLibraryStore {
                 },
                 updatedAtMs = System.currentTimeMillis(),
             )
-            val tracks = saved.entries.map { entry ->
-                val s = entry.song
-                FfiLocalTrackRecord(
-                    stableKey = LocalLibraryIndex.songStableKey(s),
-                    sourceKey = saved.source,
-                    title = s.title,
-                    artist = s.artist,
-                    album = s.albumName.orEmpty(),
-                    albumArtist = s.localAlbumArtist.orEmpty(),
-                    genre = s.localGenre.orEmpty(),
-                    year = s.normalizedYear(),
-                    releaseDateKey = s.normalizedReleaseDateKey(),
-                    durationMs = (parseDurationSeconds(s.durationText) ?: 0) * 1000L,
-                    sampleRateHz = s.normalizedSampleRateHz(),
-                    bitsPerSample = s.normalizedBitsPerSample(),
-                    dateAddedSec = s.normalizedDateAddedSeconds(),
-                    lastModifiedMs = entry.lastModifiedMs,
-                    sizeBytes = entry.sizeBytes,
-                    folderPath = s.normalizedFolderPath().orEmpty(),
-                    coverSignature = entry.coverSignature,
-                    artworkRevision = entry.artworkRevisionVersion,
-                    tagSchemaVersion = entry.tagSchemaVersion,
-                    songJson = json.encodeToString(Song.serializer(), s),
-                )
-            }
+            val tracks = saved.entries.map { entry -> toFfiTrackRecord(saved.source, entry) }
             val rejected = saved.rejectedFiles.entries.map { (k, rev) ->
                 FfiLocalRejectedRecord(
                     fileKey = k,
@@ -280,6 +297,72 @@ internal object LocalLibraryStore {
             Log.w("LocalLibraryIndex", "Could not save Local Music index to SQLite", e)
             false
         }
+    }
+
+    /**
+     * Incrementally upserts only newly parsed/changed tracks and rejected files during a scan
+     * checkpoint, avoiding O(N^2) full-table delete + re-encode + re-insert on large libraries.
+     */
+    fun upsertDeltaToDisk(
+        context: Context,
+        sourceKey: String,
+        deltaEntries: List<LocalIndexCachedEntry>,
+        deltaRejected: Map<String, LocalIndexFileRevision>,
+        canCommit: () -> Boolean,
+        commitUnderLock: (commit: () -> Unit) -> Boolean,
+    ): Boolean {
+        if (!canCommit()) return false
+        if (deltaEntries.isEmpty() && deltaRejected.isEmpty()) return true
+        val store = ReChordStoreBridge.store(context) ?: return false
+        return try {
+            val meta = FfiLocalIndexMeta(
+                sourceKey = sourceKey,
+                mediaStoreSignature = null,
+                cueSignature = "",
+                cueExpansionJson = null,
+                updatedAtMs = System.currentTimeMillis(),
+            )
+            val tracks = deltaEntries.map { entry -> toFfiTrackRecord(sourceKey, entry) }
+            val rejected = deltaRejected.entries.map { (k, rev) ->
+                FfiLocalRejectedRecord(
+                    fileKey = k,
+                    modifiedMs = rev.modifiedMs,
+                    sizeBytes = rev.sizeBytes,
+                )
+            }
+            commitUnderLock {
+                store.upsertLocalTracksBatch(meta, tracks, rejected)
+            }
+        } catch (e: Throwable) {
+            Log.w("LocalLibraryIndex", "Could not checkpoint delta local tracks to SQLite", e)
+            false
+        }
+    }
+
+    private fun toFfiTrackRecord(sourceKey: String, entry: LocalIndexCachedEntry): FfiLocalTrackRecord {
+        val s = entry.song
+        return FfiLocalTrackRecord(
+            stableKey = LocalLibraryIndex.songStableKey(s),
+            sourceKey = sourceKey,
+            title = s.title,
+            artist = s.artist,
+            album = s.albumName.orEmpty(),
+            albumArtist = s.localAlbumArtist.orEmpty(),
+            genre = s.localGenre.orEmpty(),
+            year = s.normalizedYear(),
+            releaseDateKey = s.normalizedReleaseDateKey(),
+            durationMs = (parseDurationSeconds(s.durationText) ?: 0) * 1000L,
+            sampleRateHz = s.normalizedSampleRateHz(),
+            bitsPerSample = s.normalizedBitsPerSample(),
+            dateAddedSec = s.normalizedDateAddedSeconds(),
+            lastModifiedMs = entry.lastModifiedMs,
+            sizeBytes = entry.sizeBytes,
+            folderPath = s.normalizedFolderPath().orEmpty(),
+            coverSignature = entry.coverSignature,
+            artworkRevision = entry.artworkRevisionVersion,
+            tagSchemaVersion = entry.tagSchemaVersion,
+            songJson = json.encodeToString(Song.serializer(), s),
+        )
     }
 
     fun deleteFiles(context: Context) {

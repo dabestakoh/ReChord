@@ -694,6 +694,47 @@ object LocalGroups {
     private val letterPositionsCache = BoundedLruCache<String, Map<String, Int>>(32)
     private val collageCoversCache = BoundedLruCache<String, List<String>>(256)
     private val folderTreeCache = BoundedLruCache<String, FolderTreeNode>(16)
+    private val hubCountsCache = BoundedLruCache<String, com.music.bitchord.ui.screens.local.LocalHubCounts>(4)
+    private val hubSearchGroupsCache = BoundedLruCache<String, LocalHubSearchGroups>(2)
+
+    internal data class LocalHubSearchGroups(
+        val albums: List<LocalGroup>,
+        val artists: List<LocalGroup>,
+        val folders: List<LocalGroup>,
+        val genres: List<LocalGroup>,
+    )
+
+    internal fun staticHubCountsOf(
+        songs: List<Song>,
+        playlistsCount: Int,
+    ): com.music.bitchord.ui.screens.local.LocalHubCounts {
+        val key = listScopedKey(songs, "hubCounts")
+        val cached = hubCountsCache.getOrPut(key, maxEntries = 4) {
+            com.music.bitchord.ui.screens.local.computeStaticHubCounts(songs, 0)
+        }
+        return if (cached.playlists == playlistsCount) cached else cached.copy(playlists = playlistsCount)
+    }
+
+    internal fun peekStaticHubCounts(
+        songs: List<Song>,
+        playlistsCount: Int,
+    ): com.music.bitchord.ui.screens.local.LocalHubCounts? =
+        hubCountsCache[listScopedKey(songs, "hubCounts")]?.let { cached ->
+            if (cached.playlists == playlistsCount) cached else cached.copy(playlists = playlistsCount)
+        }
+
+    internal fun hubSearchGroupsOf(songs: List<Song>): LocalHubSearchGroups {
+        val key = listScopedKey(songs, "hubSearchGroups")
+        return hubSearchGroupsCache.getOrPut(key, maxEntries = 2) {
+            val withGenre = songs.filter { !it.localGenre.isNullOrBlank() }
+            LocalHubSearchGroups(
+                albums = albumsOf("local:all", songs, emptyList()),
+                artists = artistsOf("local:all", songs),
+                folders = foldersOf("local:all", songs),
+                genres = genresOf("local:all", withGenre),
+            )
+        }
+    }
 
     private fun listPrefix(songs: List<Song>): String {
         val firstId = songs.firstOrNull()?.videoId.orEmpty()
@@ -737,6 +778,8 @@ object LocalGroups {
         sortedSongsCache.removeIf { k, _ -> !k.startsWith(activeKeyPrefix) }
         collageCoversCache.removeIf { k, _ -> !k.startsWith(activeKeyPrefix) }
         folderTreeCache.removeIf { k, _ -> !k.startsWith(activeKeyPrefix) }
+        hubCountsCache.removeIf { k, _ -> !k.startsWith(activeKeyPrefix) }
+        hubSearchGroupsCache.removeIf { k, _ -> !k.startsWith(activeKeyPrefix) }
         groupByIdCache.removeIf { _, v -> v.first != activePrefix }
     }
 
@@ -748,6 +791,8 @@ object LocalGroups {
         letterPositionsCache.clear()
         collageCoversCache.clear()
         folderTreeCache.clear()
+        hubCountsCache.clear()
+        hubSearchGroupsCache.clear()
     }
 
     internal fun peekLetterPositions(cacheKey: String): Map<String, Int>? =
@@ -1125,7 +1170,7 @@ fun Song.matchesSearch(term: SearchTerm): Boolean =
         term.matches(localAlbumArtist) ||
         // An untagged file is still found by the name it has on disk.
         term.matches(localPath?.substringAfterLast('/')) ||
-        LocalGenreSplitter.split(localGenre).any { term.matches(it) }
+        term.matches(localGenre)
 
 /**
  * What was typed into a search box, with its accent-free form, so "beyonce"
