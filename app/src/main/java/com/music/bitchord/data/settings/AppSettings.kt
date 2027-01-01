@@ -897,6 +897,11 @@ object AppSettings {
     val listenBrainzToken = MutableStateFlow("")
     val listenBrainzPrimaryArtistOnly = MutableStateFlow(false)
     val spotifySpdcToken = MutableStateFlow("")
+    val spotifyLikedSyncAutoEnabled = MutableStateFlow(false)
+    val spotifyLikedSyncWifiOnly = MutableStateFlow(true)
+    val spotifyViewType = MutableStateFlow(LibraryViewType.GRID)
+    val spotifySort = MutableStateFlow(com.music.bitchord.data.spotify.SpotifySort.SPOTIFY_ORDER)
+    val spotifyPinnedItems = MutableStateFlow<Set<String>>(emptySet())
 
     // ── Discord Rich Presence ───────────────────────────────────────────
 
@@ -1351,6 +1356,11 @@ object AppSettings {
     fun setAudioCacheLimitBytes(value: Long)= setAudioCacheLimitBytesImpl(value)
     fun setShowCacheFolder(value: Boolean)= setShowCacheFolderImpl(value)
     fun setSpotifySpdcToken(value: String)= setSpotifySpdcTokenImpl(value)
+    fun setSpotifyLikedSyncAutoEnabled(value: Boolean)= setSpotifyLikedSyncAutoEnabledImpl(value)
+    fun setSpotifyLikedSyncWifiOnly(value: Boolean)= setSpotifyLikedSyncWifiOnlyImpl(value)
+    fun setSpotifyViewType(value: LibraryViewType)= setSpotifyViewTypeImpl(value)
+    fun setSpotifySort(value: com.music.bitchord.data.spotify.SpotifySort)= setSpotifySortImpl(value)
+    fun toggleSpotifyPinnedItem(key: String): Boolean = toggleSpotifyPinnedItemImpl(key)
     fun setOutputPcmMode(value: OutputPcmMode)= setOutputPcmModeImpl(value)
     fun setBitPerfectMode(value: BitPerfectMode)= setBitPerfectModeImpl(value)
     fun setBitPerfectEnabled(enabled: Boolean)= setBitPerfectEnabledImpl(enabled)

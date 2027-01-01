@@ -220,6 +220,13 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         com.music.bitchord.data.presence.AndroidPresence.install(this)
         val versionUpdated = AppSettings.consumeVersionUpdate(BuildConfig.VERSION_CODE)
         PlaylistSync.init(this)
+        if (AppSettings.spotifyLikedSyncAutoEnabled.value && AppSettings.spotifySpdcToken.value.isNotBlank()) {
+            com.music.bitchord.data.spotify.SpotifyLikedSyncWorker.schedule(
+                context = this,
+                enabled = true,
+                wifiOnly = AppSettings.spotifyLikedSyncWifiOnly.value,
+            )
+        }
         // Bind listening and peer directories synchronously (lightweight; month warm-up
         // runs on ListeningStats' background writer) before DriveBackup registers its
         // foreground catch-up worker so a cold-start sync never sees an uninitialized store.

@@ -563,6 +563,12 @@ internal fun MainViewModel.openSpotifyPage(browseId: String, title: String, subt
             return@launch
         }
         val playlistId = browseId.removePrefix(SPOTIFY_PAGE_PREFIX)
+        val accountKey = com.music.bitchord.data.spotify.SpotifySnapshotCache.accountKey(cookie)
+        val customCover = com.music.bitchord.data.spotify.SpotifyCustomCoverStore.coverUrlFor(
+            getApplication(),
+            accountKey,
+            playlistId,
+        )
         val cached = com.music.bitchord.data.spotify.SpotifySnapshotCache.readPlaylist(
             getApplication(),
             cookie,
@@ -574,7 +580,7 @@ internal fun MainViewModel.openSpotifyPage(browseId: String, title: String, subt
                 playlistCacheListener(),
                 cached.toSongs(),
             )
-            val bestCover = cached.coverUrl?.takeIf(String::isNotBlank) ?: thumbnailUrl
+            val bestCover = customCover ?: cached.coverUrl?.takeIf(String::isNotBlank) ?: thumbnailUrl
             releasePages.edit { page ->
                 if (page.browseId == browseId && page.songs is UiState.Loading) {
                     page.copy(

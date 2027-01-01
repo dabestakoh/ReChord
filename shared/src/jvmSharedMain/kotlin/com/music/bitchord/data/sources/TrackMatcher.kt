@@ -175,10 +175,7 @@ object TrackMatcher {
             titleCoreMatches(wanted, gotByTarget) -> gotByTarget
             else -> return null
         }
-        val albumMarks = albumVersionMarkers(candidate.albumName)
-        val effectiveVersions = got.versions + (albumMarks intersect NOVOCAL_TAKES) +
-            (albumMarks intersect wanted.versions)
-        if (wanted.versions != effectiveVersions) return null
+        if (!versionsMatch(wanted, target.album, got, candidate.albumName)) return null
 
         val channelArtist = if (hasKnownArtist(target.artist)) {
             artistScore(target.artist, candidate.artist)
@@ -256,10 +253,7 @@ object TrackMatcher {
                     romajiOf(wanted.core) == romajiOf(got.core) ||
                     isTranslationMatch(wanted, got)
                 if (!coreMatches) return@mapNotNull null
-                val albumMarks = albumVersionMarkers(candidate.albumName)
-                val effectiveVersions = got.versions + (albumMarks intersect NOVOCAL_TAKES) +
-                    (albumMarks intersect wanted.versions)
-                if (wanted.versions != effectiveVersions) return@mapNotNull null
+                if (!versionsMatch(wanted, target.album, got, candidate.albumName)) return@mapNotNull null
                 if (!sharesArtist(target.artist, candidate.artist)) return@mapNotNull null
                 val artist = artistScore(target.artist, candidate.artist) ?: return@mapNotNull null
                 val explicit = explicitScore(target.isExplicit, candidate.isExplicit) ?: return@mapNotNull null
@@ -329,10 +323,31 @@ object TrackMatcher {
             else -> false
         }
         if (!coreMatches) return false
-        val albumMarks = albumVersionMarkers(candidate.albumName)
-        val effectiveVersions = got.versions + (albumMarks intersect NOVOCAL_TAKES) +
-            (albumMarks intersect wanted.versions)
-        return wanted.versions == effectiveVersions
+        return versionsMatch(wanted, target.album, got, candidate.albumName)
+    }
+
+    private fun versionsMatch(
+        wanted: TitleParts,
+        targetAlbum: String?,
+        got: TitleParts,
+        candidateAlbum: String?,
+    ): Boolean {
+        val candidateAlbumMarks = albumVersionMarkers(candidateAlbum)
+        val effectiveGot = got.versions +
+            (candidateAlbumMarks intersect ALBUM_PROPAGATED_TAKES) +
+            (candidateAlbumMarks intersect wanted.versions)
+        if (wanted.versions == effectiveGot) return true
+        // When both sides carry album metadata, also propagate language markers from
+        // the target's album so a plain-titled track on a Japanese edition album
+        // matches the same Japanese edition album without rejecting albumless results.
+        if (targetAlbum.isNullOrBlank() || candidateAlbum.isNullOrBlank()) return false
+        val wantedAlbumMarks = albumVersionMarkers(targetAlbum)
+        val effectiveWanted = wanted.versions + (wantedAlbumMarks intersect LANGUAGE_MARKERS)
+        if (effectiveWanted == wanted.versions) return false
+        val effectiveGotWithTargetAlbum = got.versions +
+            (candidateAlbumMarks intersect ALBUM_PROPAGATED_TAKES) +
+            (candidateAlbumMarks intersect effectiveWanted)
+        return effectiveWanted == effectiveGotWithTargetAlbum
     }
 
     /**
@@ -375,10 +390,7 @@ object TrackMatcher {
         // Only markers the request asked for are taken from the album: the
         // rest of an album name ("Song (Remixes)", "MTV Unplugged") describes
         // the release, and adding it would refuse the right row.
-        val albumMarks = albumVersionMarkers(candidate.albumName)
-        val effectiveVersions = got.versions + (albumMarks intersect NOVOCAL_TAKES) +
-            (albumMarks intersect wanted.versions)
-        if (wanted.versions != effectiveVersions) return null
+        if (!versionsMatch(wanted, target.album, got, candidate.albumName)) return null
 
         val creditedArtist = artistScore(target.artist, candidate.artist)
         val duration = durationScore(
@@ -543,6 +555,14 @@ object TrackMatcher {
             text = text.substring(0, open)
         }
 
+        // Trailing dash-wrapped asides without a space after the opening dash,
+        // common in K-pop/J-pop releases on Spotify ("Feel Special -Japanese ver.-").
+        repeat(DASH_PASSES) {
+            val wrapped = DASH_WRAPPED_ASIDE.find(text) ?: return@repeat
+            classify(wrapped.groupValues[1], versions, context)
+            text = text.substring(0, wrapped.range.first)
+        }
+
         // Dash- and pipe-separated tails: "Paniyon Sa - Satyamev Jayate",
         // "Song | Official Video". The head is normally the title, but the
         // "Artist - Title" upload convention inverts that, so a head that is
@@ -636,15 +656,44 @@ object TrackMatcher {
             .filter { it.isNotEmpty() }
         if (words.isEmpty()) return
         if (words.joinToString("") in NEUTRAL_SEGMENTS) return
+        val hasVersionCue = words.any { it in LANGUAGE_VERSION_CUES }
+        val langMarks = extractLanguageMarkers(words, hasVersionCue)
         val marks = words.filter { it in VERSION_WORDS }
-        if (marks.isNotEmpty()) {
-            versions += marks
+        if (langMarks.isNotEmpty() || marks.isNotEmpty()) {
+            versions += langMarks
+            versions += if (langMarks.isNotEmpty()) {
+                // Drop generic "ver"/"version" words when a concrete language tag is present
+                // so "Japanese ver.", "Japanese Version", and "JPN Ver." canonicalize identically.
+                marks.filterNot { it in GENERIC_VERSION_WORDS }
+            } else {
+                marks
+            }
             return
         }
         // A single CJK syllable is a whole title: the length gate exists
         // for Latin glue words and must not drop it.
         context += words.filter { (it.length > 2 || containsCJKChar(it)) && it !in NOISE_WORDS }
     }
+
+    private fun extractLanguageMarkers(words: List<String>, hasVersionCue: Boolean): Set<String> {
+        val out = linkedSetOf<String>()
+        val isStandaloneAside = words.size == 1
+        val allWordsAreShortOrCue = words.all { it in SHORT_AMBIGUOUS_LANGUAGE_ALIASES || it in LANGUAGE_VERSION_CUES }
+        for (word in words) {
+            SELF_CUED_LANGUAGE_ALIASES[word]?.let { out += it; continue }
+            if (isStandaloneAside || hasVersionCue) {
+                LANGUAGE_ALIASES[word]?.let { out += it; continue }
+            }
+            if ((isStandaloneAside || (hasVersionCue && allWordsAreShortOrCue))) {
+                SHORT_AMBIGUOUS_LANGUAGE_ALIASES[word]?.let { out += it }
+            }
+        }
+        return out
+    }
+
+    /** Returns canonical language version markers present in [title] (or [album] if provided). */
+    fun languageMarkersOf(title: String, album: String? = null): Set<String> =
+        (parseTitle(title).versions + albumVersionMarkers(album)) intersect LANGUAGE_MARKERS
 
     /**
      * Whether a bracketed aside is the same title in another script rather
@@ -1021,6 +1070,7 @@ object TrackMatcher {
     )
 
     private val BRACKETED = Regex("""[(\[]([^()\[\]]*)[)\]]""")
+    private val DASH_WRAPPED_ASIDE = Regex("""\s+[-–—]([^-–—]+)[-–—]\s*$""")
     private val DASH = Regex("""\s+[-–—|]+\s+""")
     private val FEATURING = Regex("""\b(feat|ft|featuring|with)\b.*""")
     /**
@@ -1126,16 +1176,96 @@ object TrackMatcher {
         "instrumental", "karaoke", "acapella", "acappella", "backing", "stems", "stem",
     )
 
+    /** Compound CJK forms that carry both the language and version marker in one token. */
+    private val SELF_CUED_LANGUAGE_ALIASES = mapOf(
+        "日本語版" to "japanese",
+        "日本語ver" to "japanese",
+        "日本語バージョン" to "japanese",
+        "한국어버전" to "korean",
+        "일본어버전" to "japanese",
+        "중국어버전" to "chinese",
+        "中文版" to "chinese",
+        "中文版本" to "chinese",
+        "国语版" to "mandarin",
+        "國語版" to "mandarin",
+        "粤语版" to "cantonese",
+        "粵語版" to "cantonese",
+    )
+
+    /**
+     * Two-letter codes that collide with common prepositions/words (`en` = Spanish "in",
+     * `es` = Spanish "is"). Only accepted when standalone `(EN)` or paired exclusively with
+     * version cues `(EN Ver.)`, never in phrases like `(En Español Version)` or `(En Vivo Version)`.
+     */
+    private val SHORT_AMBIGUOUS_LANGUAGE_ALIASES = mapOf(
+        "en" to "english",
+        "es" to "spanish",
+    )
+
+    /**
+     * Language words and abbreviations recognized as version markers only when
+     * they are the sole word in an aside (`(Japanese)`, `(JP)`) or paired with
+     * a version cue (`(Japanese ver.)`, `(JPN Version)`), so unrelated subtitles
+     * like `(From "The French Dispatch")` or `(feat. JP Saxe)` stay untouched.
+     */
+    private val LANGUAGE_ALIASES = mapOf(
+        "japanese" to "japanese",
+        "jp" to "japanese",
+        "jpn" to "japanese",
+        "日本語" to "japanese",
+        "일본어" to "japanese",
+        "korean" to "korean",
+        "kr" to "korean",
+        "kor" to "korean",
+        "한국어" to "korean",
+        "english" to "english",
+        "eng" to "english",
+        "영어" to "english",
+        "英語" to "english",
+        "chinese" to "chinese",
+        "cn" to "chinese",
+        "chn" to "chinese",
+        "zh" to "chinese",
+        "中文" to "chinese",
+        "중국어" to "chinese",
+        "mandarin" to "mandarin",
+        "国语" to "mandarin",
+        "國語" to "mandarin",
+        "cantonese" to "cantonese",
+        "粤语" to "cantonese",
+        "粵語" to "cantonese",
+        "spanish" to "spanish",
+        "esp" to "spanish",
+        "español" to "spanish",
+        "espanol" to "spanish",
+        "french" to "french",
+        "français" to "french",
+        "francais" to "french",
+        "thai" to "thai",
+        "indonesian" to "indonesian",
+    )
+
+    private val LANGUAGE_MARKERS: Set<String> =
+        (SELF_CUED_LANGUAGE_ALIASES.values + LANGUAGE_ALIASES.values + SHORT_AMBIGUOUS_LANGUAGE_ALIASES.values).toSet()
+
+    private val GENERIC_VERSION_WORDS = setOf("version", "ver", "バージョン", "버전", "版")
+
+    private val LANGUAGE_VERSION_CUES = GENERIC_VERSION_WORDS + setOf("edit", "mix", "dub")
+
+    private val ALBUM_PROPAGATED_TAKES: Set<String> = NOVOCAL_TAKES + LANGUAGE_MARKERS
+
     /**
      * Asides that read like a version and describe the ordinary release. The
      * exception list to [VERSION_WORDS] — without it, "Song (Album Version)"
      * and "Song" would be two different recordings.
      */
     private val NEUTRAL_SEGMENTS = setOf(
-        "albumversion", "originalversion", "originalmix", "singleversion",
-        "radioversion", "radioedit", "stereoversion", "monoversion",
-        "studioversion", "fullversion", "standardversion", "explicitversion",
-        "deluxeversion", "originaltrack",
+        "albumversion", "albumver", "originalversion", "originalver", "originalmix",
+        "singleversion", "singlever", "radioversion", "radiover", "radioedit",
+        "stereoversion", "stereover", "monoversion", "monover",
+        "studioversion", "studiover", "fullversion", "fullver",
+        "standardversion", "standardver", "explicitversion", "explicitver",
+        "deluxeversion", "deluxever", "originaltrack",
     )
 
     /** Where YouTube Music prints a type instead of an artist: "… — Música". */

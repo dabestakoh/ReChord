@@ -337,6 +337,7 @@ internal fun AppRoutePage(
                 spotifyPull = pullStates.spotify,
                 spotifyRefreshing = pullStates.spotifyRefreshing,
                 onTriggerSpotifyPull = pullStates.onTriggerSpotifyPull,
+                onNotice = shell::showQueueNotice,
                 contentPadding = listPadding,
             )
         }
@@ -450,6 +451,7 @@ internal fun SettingsAndIntegrationRoute(
     spotifyPull: PullToRefreshState,
     spotifyRefreshing: Boolean,
     onTriggerSpotifyPull: () -> Unit,
+    onNotice: (String) -> Unit,
     contentPadding: PaddingValues,
 ) {
     val context = LocalContext.current
@@ -458,26 +460,49 @@ internal fun SettingsAndIntegrationRoute(
         when (pageRoute) {
             AppRoute.Spotify -> SpotifyLibraryScreen(
                 onOpenPlaylist = { playlist ->
+                    val accountKey = SpotifySnapshotCache.accountKey(AppSettings.spotifySpdcToken.value)
+                    val customCover = com.music.bitchord.data.spotify.SpotifyCustomCoverStore
+                        .coverUrlFor(context, accountKey, playlist.id)
                     viewModel.openDetail(
                         browseId = SPOTIFY_PAGE_PREFIX + playlist.id,
                         title = playlist.name,
                         subtitle = playlist.owner ?: context.getString(R.string.spotify),
-                        thumbnailUrl = playlist.imageUrl,
+                        thumbnailUrl = customCover ?: playlist.imageUrl,
                         type = BrowseType.PLAYLIST,
                     )
                 },
+                onOpenSyncedPlaylist = { browseId, title ->
+                    viewModel.openDetail(
+                        browseId = browseId,
+                        title = title,
+                        subtitle = context.getString(R.string.spotify),
+                        thumbnailUrl = com.music.bitchord.data.spotify.SpotifyCustomCoverStore.LIKED_SONGS_FALLBACK_COVER,
+                        type = BrowseType.PLAYLIST,
+                    )
+                },
+                onSyncCompleted = { viewModel.loadLibrary() },
+                onNotice = onNotice,
                 onOpenLogin = { showSpotifyLogin = true },
                 onOpenTokenSetup = { showSpotifyCanvasAuth = true },
                 refreshing = spotifyRefreshing,
-                onRefresh = {
+                onRefresh = { folderUri ->
                     val cookie = AppSettings.spotifySpdcToken.value
                     if (cookie.isNotBlank()) {
                         onTriggerSpotifyPull()
-                        com.music.bitchord.data.spotify.SpotifySnapshotCache.ensureMenuLoaded(
-                            context,
-                            cookie,
-                            force = true,
-                        )
+                        if (folderUri.isNullOrBlank()) {
+                            com.music.bitchord.data.spotify.SpotifySnapshotCache.ensureMenuLoaded(
+                                context,
+                                cookie,
+                                force = true,
+                            )
+                        } else {
+                            com.music.bitchord.data.spotify.SpotifySnapshotCache.ensureFolderLoaded(
+                                context,
+                                cookie,
+                                folderUri,
+                                force = true,
+                            )
+                        }
                     }
                 },
                 pullState = spotifyPull,
