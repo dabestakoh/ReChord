@@ -238,6 +238,14 @@ internal fun AppPageHost(
     LaunchedEffect(nav.visibleEntry?.id, nav.detail?.browseId, nav.detailActiveShelf, shell.selectedTab) {
         GlassMotion.nav.moved()
     }
+    val homeSectionOrder by AppSettings.homeSectionOrder.collectAsStateWithLifecycle()
+    LaunchedEffect(homeSectionOrder) {
+        val previous = shell.lastHomeSectionOrder
+        shell.lastHomeSectionOrder = homeSectionOrder
+        if (shouldResetHomeScroll(previous, homeSectionOrder)) {
+            shell.homeListState.scrollToItem(0, 0)
+        }
+    }
     val stackDepth = navigator.entries.count { it.route !is AppRoute.ArtistShelf } + nav.detailStack.size
     val target = when {
         nav.visibleEntry != null -> AppDestination.Route(nav.visibleEntry, depth = stackDepth)

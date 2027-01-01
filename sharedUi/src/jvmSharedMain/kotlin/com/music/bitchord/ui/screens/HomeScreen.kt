@@ -199,6 +199,8 @@ fun HomeScreen(
     artworkMotion: Boolean = true,
     homeSections: Map<String, Boolean> = emptyMap(),
     homeSectionOrder: List<String> = HomeSections.DEFAULT_ORDER,
+    initiallyRevealed: Boolean = false,
+    onRevealed: () -> Unit = {},
     featuredHeightLimit: Dp = 460.dp,
     /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
     replayYear: ReplayYearBadge? = null,
@@ -219,7 +221,8 @@ fun HomeScreen(
 ) {
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val imageContext = LocalPlatformContext.current
-    var revealed by remember(signedIn) { mutableStateOf(false) }
+    val currentOnRevealed by rememberUpdatedState(onRevealed)
+    var revealed by remember(signedIn) { mutableStateOf(initiallyRevealed) }
     var optionalWaitExpired by remember(signedIn) { mutableStateOf(false) }
     var selectedFlowMood by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(FlowMood.FOR_YOU) }
     LaunchedEffect(signedIn) { delay(2500); optionalWaitExpired = true }
@@ -314,6 +317,10 @@ fun HomeScreen(
             }
         }
         revealed = true
+    }
+    val feedLoaded = state is UiState.Success
+    LaunchedEffect(signedIn, revealed, feedLoaded) {
+        if (revealed && feedLoaded) currentOnRevealed()
     }
     val feedReady = revealed || state is UiState.Error
     val displayState = if (feedReady) state else UiState.Loading

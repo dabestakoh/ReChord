@@ -270,17 +270,22 @@ private fun HomeTabContent(
     val localSongs by LocalLibraryIndex.songs.collectAsStateWithLifecycle()
     val flowLoadingMood by actions.flowLoadingMood.collectAsStateWithLifecycle()
     val topPlayedSongs by produceState(
-        initialValue = emptyList<Song>(),
+        initialValue = shell.cachedTopPlayedSongs,
         key1 = statsChanges,
         key2 = player.song?.videoId,
     ) {
-        value = try {
+        val loaded = try {
             ListeningStats.summary(ReplayPeriod.ALL_TIME).songs.map { it.song }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             emptyList()
         }
+        shell.cachedTopPlayedSongs = loaded
+        value = loaded
+    }
+    LaunchedEffect(homeState is UiState.Loading) {
+        if (homeState is UiState.Loading) shell.homeRevealedSignedIn = null
     }
     val recentHomeSongs = remember(visibleHomeState) {
         (visibleHomeState as? UiState.Success)?.data
@@ -351,6 +356,12 @@ private fun HomeTabContent(
             listenerName = account?.name,
             homeSections = homeSections,
             homeSectionOrder = homeSectionOrder,
+            initiallyRevealed = shouldStartHomeRevealed(
+                revealedSignedIn = shell.homeRevealedSignedIn,
+                currentSignedIn = signedIn,
+                isFeedSuccess = visibleHomeState is UiState.Success,
+            ),
+            onRevealed = { shell.homeRevealedSignedIn = signedIn },
             featuredHeightLimit = minOf(
                 windowHeight * 0.56f,
                 (windowHeight - listPadding.calculateTopPadding() -
