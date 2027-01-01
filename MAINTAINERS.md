@@ -25,6 +25,7 @@ Automatically updated from ReChord's maintainer and merged pull requests.
 - [@Jirankun](https://github.com/Jirankun)
 - [@Zobber](https://github.com/Zobber)
 - [@c-ivan-bandilla](https://github.com/c-ivan-bandilla)
+- [@DevDs1989](https://github.com/DevDs1989)
 <!-- END RECHORD CONTRIBUTORS -->
 
 ## All Repository Contributors
@@ -99,6 +100,7 @@ Includes upstream BitChord contributors and ReChord contributors, automatically 
 - [@Aimar-18](https://github.com/Aimar-18)
 - [@Zobber](https://github.com/Zobber)
 - [@c-ivan-bandilla](https://github.com/c-ivan-bandilla)
+- [@DevDs1989](https://github.com/DevDs1989)
 <!-- END CONTRIBUTORS -->
 
 > Project rules and the full doc index: see [AGENTS.md](AGENTS.md#documentation-map).
