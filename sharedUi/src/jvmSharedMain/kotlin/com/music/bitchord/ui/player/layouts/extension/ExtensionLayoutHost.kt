@@ -49,6 +49,7 @@ import com.music.bitchord.ui.player.layouts.common.LandscapeStatus
 import com.music.bitchord.ui.player.layouts.common.LayoutDockAnchor
 import com.music.bitchord.ui.player.layouts.common.LayoutDockCover
 import com.music.bitchord.ui.player.layouts.common.LayoutFrame
+import com.music.bitchord.ui.player.layouts.common.LayoutInsets
 import com.music.bitchord.ui.player.layouts.common.LayoutPlayerArgs
 import com.music.bitchord.ui.player.layouts.common.LayoutTransport
 import com.music.bitchord.ui.player.layouts.common.PANE_COVER_CORNER
@@ -63,6 +64,7 @@ import com.music.bitchord.ui.player.layouts.common.floatingControlsShown
 import com.music.bitchord.ui.player.layouts.common.floatsWithControls
 import com.music.bitchord.ui.player.layouts.common.rememberControlsReveal
 import com.music.bitchord.ui.player.layouts.common.rememberLayoutDockAnchor
+import com.music.bitchord.ui.player.layouts.common.rememberLayoutInsets
 import com.music.bitchord.ui.player.layouts.common.rememberLayoutTrackSwipe
 import com.music.bitchord.ui.player.layouts.common.rememberLayoutTransport
 import com.music.bitchord.ui.player.layouts.common.rememberNeighborCovers
@@ -121,12 +123,14 @@ private fun Framed(
     val transport = rememberLayoutTransport(args, swipe)
     val player = rememberPlayerLayoutScope(args, entry, swipe, covers, anchor, transport, openSettled)
     val measures = remember { PortraitMeasures() }
+    val insets = rememberLayoutInsets()
     LaunchedEffect(args.onMainPane) { player.reportCover() }
 
     LayoutFrame(
         args = args,
         anchor = anchor,
         cover = covers.model(0),
+        insets = insets,
         backdrop = Modifier.background(BACKDROP_BASE),
         dockCover = {
             LayoutDockCover(anchor, covers.model(0), args.song.videoId) { dock ->
@@ -139,7 +143,7 @@ private fun Framed(
         },
         behind = { layout?.Background(player) },
     ) {
-        if (args.landscape) Landscape(args, layout, player, anchor, picture)
+        if (args.landscape) Landscape(args, layout, player, anchor, insets, picture)
         else Portrait(args, layout, player, anchor, transport, measures, picture)
     }
 }
@@ -219,9 +223,13 @@ private fun BoxWithConstraintsScope.Landscape(
     layout: PlayerLayout?,
     player: PlayerLayoutAdapter,
     anchor: LayoutDockAnchor,
+    insets: LayoutInsets,
     picture: ExtensionPicture?,
 ) {
     player.uprightSizes = null
+    val reach = stageReach(insets, args.preview)
+    val density = LocalDensity.current
+    val padding = remember(reach, density) { reach.padding(density) }
     val sizes = LandscapeSizes(maxWidth, maxHeight)
     LandscapeSplit(
         args, sizes,
@@ -230,8 +238,8 @@ private fun BoxWithConstraintsScope.Landscape(
             if (args.showingVideo) {
                 LandscapeStageVideo(args, player.swipe, STAGE_STRIDE)
             } else {
-                Box(Modifier.fillMaxSize().trackSwipeAndHold(args, player.swipe, STAGE_STRIDE)) {
-                    Stage(layout, player, anchor, NoPadding, front = args.onMainPane, picture)
+                Box(Modifier.fillMaxSize().reachPast(reach).trackSwipeAndHold(args, player.swipe, STAGE_STRIDE)) {
+                    Stage(layout, player, anchor, padding, front = args.onMainPane, picture)
                 }
             }
         },
@@ -295,8 +303,6 @@ private fun DefaultCoverTarget(anchor: LayoutDockAnchor, padding: PaddingValues)
         )
     }
 }
-
-private val NoPadding = PaddingValues(0.dp)
 
 /** Tells the extension's side of the app that something it draws is on screen, from before it is drawn until it is gone. */
 internal class ShowingMark(private val entry: ExtensionLayouts.Entry?) : RememberObserver {

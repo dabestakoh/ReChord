@@ -83,7 +83,7 @@ The slots are in [`UiSlot`](../sharedUi/src/jvmSharedMain/kotlin/com/rechord/ext
 
 A [`PlayerLayout`](../sharedUi/src/jvmSharedMain/kotlin/com/rechord/extension/PlayerLayout.kt) is offered next to ReChord's own layouts on phones and tablets. It draws:
 
-- the **stage**, where the artwork goes. Upright it fills the whole player and goes on behind the controls; keep what matters inside `stagePadding`. On its side it has a half of its own.
+- the **stage**, where the artwork goes. Upright it fills the whole player and goes on behind the controls; keep what matters inside `stagePadding`. On its side it has a half of its own that goes on to the edges of the screen, and `stagePadding` is what the camera cutout and navigation bar take of it.
 - the **background**, if you replace it. Otherwise it is the usual one, coloured from the cover, in the player theme the user picks for your layout. To draw over it, call `StandardBackground()` in yours.
 - the **controls**, if you replace them: the title, seek bar and buttons. `Title`, `SeekBar`, `Buttons` and `LyricsLine` are there to put them together from.
 

@@ -55,7 +55,8 @@ interface PlayerLayout {
 
     /**
      * What is played, drawn large. Upright it fills the whole player and goes on behind the controls; on its
-     * side it has a half of its own. [PlayerLayoutScope.stagePadding] is what to keep clear of.
+     * side it has a half of its own, to the edges of the screen. [PlayerLayoutScope.stagePadding] is what to keep
+     * clear of.
      */
     @Composable
     fun Stage(player: PlayerLayoutScope)
@@ -160,7 +161,10 @@ interface PlayerLayoutScope {
     val reduceAnimation: Boolean
     val graphics: PlayerGraphics
 
-    /** The parts of the stage under the status bar, the drag handle and the controls. */
+    /**
+     * The parts of the stage under the status bar, the drag handle and the controls. On its side, those under the
+     * camera cutout and the navigation bar.
+     */
     val stagePadding: PaddingValues
 
     /** How far through the song it is, or the user has dragged to, from 0 to 1. */
