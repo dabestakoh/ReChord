@@ -369,20 +369,26 @@ fun SpotifyLibraryScreen(
                                 painter = painterResource(Res.drawable.spotify_logo),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(34.dp),
+                                modifier = Modifier.size(28.dp),
                             )
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(8.dp))
                             Text(
                                 text = stringResource(R.string.spotify),
-                                style = MaterialTheme.typography.displayLarge,
+                                style = MaterialTheme.typography.headlineLarge,
                                 color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
                         }
 
                         if (cookie.isNotBlank()) {
                             if (activeFolder == null) {
-                                IconButton(onClick = { showSyncSheet = true }) {
+                                IconButton(
+                                    onClick = { showSyncSheet = true },
+                                    modifier = Modifier.size(40.dp),
+                                ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         if (syncState.isRunning) {
                                             CircularProgressIndicator(
@@ -418,6 +424,7 @@ fun SpotifyLibraryScreen(
                                         searchOpen = true
                                     }
                                 },
+                                modifier = Modifier.size(40.dp),
                             ) {
                                 Icon(
                                     imageVector = if (searchOpen) SfIcons.Close else BitChordIcons.Search,
@@ -430,7 +437,10 @@ fun SpotifyLibraryScreen(
                                 )
                             }
                             Box {
-                                IconButton(onClick = { sortMenuExpanded = true }) {
+                                IconButton(
+                                    onClick = { sortMenuExpanded = true },
+                                    modifier = Modifier.size(40.dp),
+                                ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Sort,
                                         contentDescription = stringResource(R.string.spotify_sort_custom),
@@ -471,6 +481,7 @@ fun SpotifyLibraryScreen(
                                     val next = if (isGrid) LibraryViewType.LIST else LibraryViewType.GRID
                                     AppSettings.setSpotifyViewType(next)
                                 },
+                                modifier = Modifier.size(40.dp),
                             ) {
                                 Icon(
                                     imageVector = if (isGrid) BitChordIcons.ListView else BitChordIcons.GridView,
