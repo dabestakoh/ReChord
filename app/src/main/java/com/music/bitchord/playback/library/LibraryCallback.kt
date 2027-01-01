@@ -25,8 +25,11 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.music.bitchord.R
 import com.music.bitchord.auth.SignedIn
 import com.music.bitchord.data.LikeState
+import com.music.bitchord.data.local.LocalGroups
+import com.music.bitchord.data.local.LocalLibraryIndex
 import com.music.bitchord.data.local.LocalMediaRepository
 import com.music.bitchord.data.playlists.OfflinePlaylists
+import com.music.bitchord.data.spotify.LocalPlaylistStore
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.PlaybackSourceType
@@ -499,7 +502,10 @@ internal class LibraryCallback(
             .build()
         scope.launch(Dispatchers.IO) {
             try {
-                catalog.cachedHomeFeed()
+                LocalLibraryIndex.get(context)
+                if (AppSettings.appMode.value != AppMode.LOCAL_ONLY) {
+                    catalog.cachedHomeFeed()
+                }
             } catch (_: Exception) {}
         }
 
@@ -581,8 +587,25 @@ internal class LibraryCallback(
                 )
             }
             MEDIA_LIKED_ID -> {
-                if (com.music.bitchord.data.innertube.Innertube.cookie == null) {
-                    listOf(catalog.createLoginPromptItem())
+                val localOnly = AppSettings.appMode.value == AppMode.LOCAL_ONLY
+                if (localOnly || com.music.bitchord.data.innertube.Innertube.cookie == null) {
+                    val liked = catalog.localLikedSongs()
+                    liked.forEach { songCache.put(it.videoId, it) }
+                    when {
+                        liked.isNotEmpty() -> catalog.autoBrowseItems(
+                            liked,
+                            QueueSource(context.getString(R.string.auto_liked), PlaybackSourceType.BROWSE, parentId),
+                            cookie = null,
+                        )
+                        localOnly -> listOf(
+                            catalog.createInfoItem(
+                                "msg:empty_liked",
+                                context.getString(R.string.auto_empty_liked_title),
+                                context.getString(R.string.auto_empty_liked_subtitle),
+                            ),
+                        )
+                        else -> listOf(catalog.createLoginPromptItem())
+                    }
                 } else {
                     val snapshot = catalog.snapshotLiked()
                     val songs = if (snapshot.isNotEmpty()) {
@@ -630,21 +653,30 @@ internal class LibraryCallback(
                 )
             }
             MEDIA_PLAYLISTS_ID -> {
-                if (com.music.bitchord.data.innertube.Innertube.cookie == null) {
-                    listOf(catalog.createLoginPromptItem())
+                val localOnly = AppSettings.appMode.value == AppMode.LOCAL_ONLY
+                val localPlaylists = catalog.localPlaylistItems()
+                val onlinePlaylists = if (localOnly || com.music.bitchord.data.innertube.Innertube.cookie == null) {
+                    emptyList()
                 } else {
                     val snapshot = catalog.snapshotPlaylistCards()
                     val playlists = if (snapshot.isNotEmpty()) {
                         if (!catalog.isPlaylistsFresh()) {
                             catalog.refreshFolderInBackground(session, browser, parentId, params) {
-                                catalog.cachedPlaylistCards().size
+                                catalog.cachedPlaylistCards().size + localPlaylists.size
                             }
                         }
                         snapshot
                     } else {
                         catalog.cachedPlaylistCards()
                     }
-                    if (playlists.isNotEmpty()) playlists.map(catalog::shelfToGridPlaylistItem) else listOf(
+                    playlists.map(catalog::shelfToGridPlaylistItem)
+                }
+                val combined = localPlaylists + onlinePlaylists
+                when {
+                    combined.isNotEmpty() -> combined
+                    !localOnly && com.music.bitchord.data.innertube.Innertube.cookie == null ->
+                        listOf(catalog.createLoginPromptItem())
+                    else -> listOf(
                         catalog.createInfoItem(
                             "msg:empty_playlists",
                             context.getString(R.string.auto_empty_playlists_title),
@@ -654,6 +686,32 @@ internal class LibraryCallback(
                 }
             }
             MEDIA_LOCAL_MUSIC_ID -> {
+                val local = LocalMediaRepository.getLocalMusic(context)
+                val localPlaylists = catalog.localPlaylistItems()
+                if (local.isEmpty() && localPlaylists.isEmpty()) {
+                    listOf(
+                        catalog.createInfoItem(
+                            "msg:empty_local",
+                            context.getString(R.string.auto_empty_offline_title),
+                            context.getString(R.string.auto_empty_offline_subtitle),
+                        ),
+                    )
+                } else {
+                    val counts = LocalGroups.staticHubCountsOf(local, localPlaylists.size)
+                    buildList {
+                        if (local.isNotEmpty()) {
+                            add(catalog.createFolderItem(MEDIA_LOCAL_SONGS_ID, context.getString(R.string.songs), counts.songs.toString(), MediaMetadata.FOLDER_TYPE_TITLES))
+                            add(catalog.createFolderItem(MEDIA_LOCAL_ARTISTS_ID, context.getString(R.string.artists), counts.artists.toString(), MediaMetadata.FOLDER_TYPE_ARTISTS))
+                            add(catalog.createFolderItem(MEDIA_LOCAL_ALBUMS_ID, context.getString(R.string.albums), counts.albums.toString(), MediaMetadata.FOLDER_TYPE_ALBUMS, isGrid = true))
+                            add(catalog.createFolderItem(MEDIA_LOCAL_FOLDERS_ID, context.getString(R.string.folders), counts.folders.toString(), MediaMetadata.FOLDER_TYPE_MIXED))
+                        }
+                        if (localPlaylists.isNotEmpty()) {
+                            add(catalog.createFolderItem(MEDIA_LOCAL_PLAYLISTS_ID, context.getString(R.string.playlists), localPlaylists.size.toString(), MediaMetadata.FOLDER_TYPE_PLAYLISTS, isGrid = true))
+                        }
+                    }
+                }
+            }
+            MEDIA_LOCAL_SONGS_ID -> {
                 val local = LocalMediaRepository.getLocalMusic(context)
                 if (local.isNotEmpty()) {
                     catalog.paginate(local, page, pageSize).forEach { songCache.put(it.videoId, it) }
@@ -666,8 +724,43 @@ internal class LibraryCallback(
                     ),
                 )
             }
+            MEDIA_LOCAL_ARTISTS_ID -> {
+                val local = LocalMediaRepository.getLocalMusic(context)
+                LocalGroups.hubSearchGroupsOf(local).artists.map {
+                    catalog.localGroupToItem(it, MediaMetadata.FOLDER_TYPE_ARTISTS)
+                }
+            }
+            MEDIA_LOCAL_ALBUMS_ID -> {
+                val local = LocalMediaRepository.getLocalMusic(context)
+                LocalGroups.hubSearchGroupsOf(local).albums.map {
+                    catalog.localGroupToItem(it, MediaMetadata.FOLDER_TYPE_ALBUMS)
+                }
+            }
+            MEDIA_LOCAL_FOLDERS_ID -> {
+                val local = LocalMediaRepository.getLocalMusic(context)
+                LocalGroups.hubSearchGroupsOf(local).folders.map {
+                    catalog.localGroupToItem(it, MediaMetadata.FOLDER_TYPE_MIXED)
+                }
+            }
+            MEDIA_LOCAL_PLAYLISTS_ID -> catalog.localPlaylistItems()
             else -> {
                 when {
+                    parentId.startsWith(LOCAL_OFFLINE_PREFIX) || parentId.startsWith(LOCAL_PLAYLIST_PREFIX) -> {
+                        val result = catalog.localPlaylistSongs(parentId)
+                        if (result == null || result.second.isEmpty()) emptyList() else {
+                            val (title, songs) = result
+                            songs.forEach { songCache.put(it.videoId, it) }
+                            catalog.autoBrowseItems(songs, QueueSource(title, PlaybackSourceType.BROWSE, parentId), cookie = null)
+                        }
+                    }
+                    parentId.startsWith(LOCAL_GROUP_PREFIX) -> {
+                        val result = catalog.localGroupSongs(parentId)
+                        if (result == null || result.second.isEmpty()) emptyList() else {
+                            val (title, songs) = result
+                            songs.forEach { songCache.put(it.videoId, it) }
+                            catalog.autoBrowseItems(songs, QueueSource(title, PlaybackSourceType.BROWSE, parentId), cookie = null)
+                        }
+                    }
                     parentId.startsWith("playlist:") || parentId.startsWith("browse:") -> {
                         val id = parentId.substringAfter(':')
                         val browseId = if (parentId.startsWith("playlist:")) "VL$id" else id
@@ -734,6 +827,11 @@ internal class LibraryCallback(
             MEDIA_LIKED_ID -> catalog.createFolderItem(MEDIA_LIKED_ID, context.getString(R.string.auto_liked), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS)
             MEDIA_DOWNLOADS_ID -> catalog.createFolderItem(MEDIA_DOWNLOADS_ID, context.getString(R.string.downloads))
             MEDIA_LOCAL_MUSIC_ID -> catalog.createFolderItem(MEDIA_LOCAL_MUSIC_ID, context.getString(R.string.local_music))
+            MEDIA_LOCAL_SONGS_ID -> catalog.createFolderItem(MEDIA_LOCAL_SONGS_ID, context.getString(R.string.songs), folderType = MediaMetadata.FOLDER_TYPE_TITLES)
+            MEDIA_LOCAL_ARTISTS_ID -> catalog.createFolderItem(MEDIA_LOCAL_ARTISTS_ID, context.getString(R.string.artists), folderType = MediaMetadata.FOLDER_TYPE_ARTISTS)
+            MEDIA_LOCAL_ALBUMS_ID -> catalog.createFolderItem(MEDIA_LOCAL_ALBUMS_ID, context.getString(R.string.albums), folderType = MediaMetadata.FOLDER_TYPE_ALBUMS, isGrid = true)
+            MEDIA_LOCAL_FOLDERS_ID -> catalog.createFolderItem(MEDIA_LOCAL_FOLDERS_ID, context.getString(R.string.folders), folderType = MediaMetadata.FOLDER_TYPE_MIXED)
+            MEDIA_LOCAL_PLAYLISTS_ID -> catalog.createFolderItem(MEDIA_LOCAL_PLAYLISTS_ID, context.getString(R.string.playlists), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS, isGrid = true)
             "msg:login_required" -> catalog.createLoginPromptItem()
             else -> {
                 if (mediaId.startsWith("msg:")) {
@@ -742,6 +840,12 @@ internal class LibraryCallback(
                         context.getString(R.string.auto_unavailable_title),
                         context.getString(R.string.auto_unavailable_subtitle),
                     )
+                } else if (mediaId.startsWith(LOCAL_OFFLINE_PREFIX) || mediaId.startsWith(LOCAL_PLAYLIST_PREFIX)) {
+                    val title = catalog.localPlaylistSongs(mediaId)?.first ?: context.getString(R.string.playlists)
+                    catalog.createGridPlaylistItem(mediaId = mediaId, title = title, folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS)
+                } else if (mediaId.startsWith(LOCAL_GROUP_PREFIX)) {
+                    val title = catalog.localGroupSongs(mediaId)?.first ?: context.getString(R.string.local_music)
+                    catalog.createGridPlaylistItem(mediaId = mediaId, title = title, folderType = MediaMetadata.FOLDER_TYPE_MIXED)
                 } else {
                     val cached = catalog.findBrowseSong(mediaId)
                     if (cached != null) {
@@ -1021,8 +1125,10 @@ internal class LibraryCallback(
                     val cached = catalog.searchResults[searchQuery]
                     val songs = if (!cached.isNullOrEmpty()) {
                         cached
+                    } else if (AppSettings.appMode.value == AppMode.LOCAL_ONLY) {
+                        catalog.searchLocalSongs(searchQuery)
                     } else {
-                        try {
+                        val online = try {
                             withTimeoutOrNull(3000L) {
                                 YtMusicRepository.search(searchQuery, SearchFilter.SONGS).getOrNull()
                                     ?.mapNotNull { if (it is SearchResult.Track) it.song else null }
@@ -1030,11 +1136,22 @@ internal class LibraryCallback(
                         } catch (_: Exception) {
                             emptyList()
                         }
+                        if (online.isNotEmpty()) online else catalog.searchLocalSongs(searchQuery)
                     }
                     songs.forEach { songCache.put(it.videoId, it) }
                     if (songs.isNotEmpty()) {
                         resolved.addAll(songs.map { it.toMediaItem() })
                     }
+                }
+                id.startsWith(LOCAL_OFFLINE_PREFIX) || id.startsWith(LOCAL_PLAYLIST_PREFIX) -> {
+                    val songs = catalog.localPlaylistSongs(id)?.second.orEmpty()
+                    songs.forEach { songCache.put(it.videoId, it) }
+                    resolved.addAll(songs.map { it.toMediaItem() })
+                }
+                id.startsWith(LOCAL_GROUP_PREFIX) -> {
+                    val songs = catalog.localGroupSongs(id)?.second.orEmpty()
+                    songs.forEach { songCache.put(it.videoId, it) }
+                    resolved.addAll(songs.map { it.toMediaItem() })
                 }
                 id.startsWith("playlist:") -> {
                     val playlistId = id.removePrefix("playlist:")
@@ -1070,8 +1187,14 @@ internal class LibraryCallback(
                     resolved.addAll(songs.map { it.toMediaItem() })
                 }
                 id == MEDIA_LIKED_ID -> {
-                    val songs = catalog.cachedLikedSongs()
+                    val localOnly = AppSettings.appMode.value == AppMode.LOCAL_ONLY
+                    val songs = if (localOnly || com.music.bitchord.data.innertube.Innertube.cookie == null) {
+                        catalog.localLikedSongs()
+                    } else {
+                        catalog.cachedLikedSongs()
+                    }
                     if (songs.isNotEmpty()) {
+                        songs.forEach { songCache.put(it.videoId, it) }
                         resolved.addAll(songs.map { it.toMediaItem() })
                     }
                 }
@@ -1096,7 +1219,7 @@ internal class LibraryCallback(
                     songs.forEach { songCache.put(it.videoId, it) }
                     resolved.addAll(songs.map { it.toMediaItem() })
                 }
-                id == MEDIA_LOCAL_MUSIC_ID -> {
+                id == MEDIA_LOCAL_MUSIC_ID || id == MEDIA_LOCAL_SONGS_ID -> {
                     val local = LocalMediaRepository.getLocalMusic(context)
                     local.forEach { songCache.put(it.videoId, it) }
                     resolved.addAll(local.map { it.toMediaItem() })

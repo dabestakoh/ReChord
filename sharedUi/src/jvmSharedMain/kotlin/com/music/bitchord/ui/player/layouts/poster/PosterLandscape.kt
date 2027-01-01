@@ -95,7 +95,9 @@ private fun PosterSideStage(
     if (args.onMainPane && poster.rim.leftBleed != leftBleed) {
         SideEffect { poster.rim.leftBleed = leftBleed }
     }
-    Box(Modifier.fillMaxSize().trackSwipeAndHold(args, poster.swipe, POSTER_STRIDE)) {
+    Box(
+        Modifier.fillMaxSize().trackSwipeAndHold(args, poster.swipe, POSTER_STRIDE),
+    ) {
         PosterArtworkSideways(
             shown = args.shown,
             modifier = Modifier.fillMaxSize()

@@ -119,6 +119,7 @@ object AudioFidelity {
     const val LABEL_STANDARD = "Standard Output"
 
     const val DSD_SOFTWARE_VOLUME_LABEL = "DSD converted to PCM because USB software volume is on"
+    const val PHONE_SPEAKER_16BIT_LABEL = "Built-in speaker only uses 16-bit output"
 
     private const val HANDLED_BY_ANDROID_DETAIL = "Handled by Android"
     private const val DIRECT_USB_UNAVAILABLE_DETAIL = "Direct USB unavailable · Handled by Android"
@@ -195,7 +196,14 @@ object AudioFidelity {
                 inputs.outputExactKnown &&
                 (!inputs.outputExact || decoderOrSinkTruncated)
             ) {
-                deductions += Deduction("Output cannot preserve decoded PCM precision", NARROW_ENCODING_POINTS)
+                deductions += Deduction(
+                    if (inputs.routeKind == AudioRouting.Kind.PHONE) {
+                        PHONE_SPEAKER_16BIT_LABEL
+                    } else {
+                        "Output cannot preserve decoded PCM precision"
+                    },
+                    NARROW_ENCODING_POINTS,
+                )
             }
             if (inputs.routeKind == AudioRouting.Kind.BLUETOOTH) {
                 deductions += Deduction("Bluetooth re-encodes PCM", BLUETOOTH_CODEC_POINTS)

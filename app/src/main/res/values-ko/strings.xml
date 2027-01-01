@@ -2382,4 +2382,24 @@
     <string name="spotify_unmatched_more">and %1$d more</string>
     <string name="spotify_pin_item">Pin to top</string>
     <string name="spotify_unpin_item">Unpin</string>
+    <string name="audio_pipeline_phone_speaker_16bit">Built-in speaker only uses 16-bit output</string>
+    <string name="home_layout_presets">Layout presets</string>
+    <string name="home_layout_and_order">Home layout &amp; order</string>
+    <string name="home_preset_default">Default</string>
+    <string name="home_preset_ytm">YouTube Music</string>
+    <string name="home_reset_order">Reset order</string>
+    <string name="home_shortcuts_group">Explore &amp; Radio</string>
+    <string name="home_more_ytm_feeds">More YouTube Music feeds</string>
+    <string name="home_move_up">Move up</string>
+    <string name="home_move_down">Move down</string>
+    <string name="home_current_ytm_shelves">Current YouTube Music shelves</string>
+    <string name="home_current_ytm_shelves_count">Manage %1$d shelves</string>
+    <string name="home_clear_hidden_feeds">Clear hidden feeds</string>
+    <string name="spectrum_appearance">Spectrum appearance</string>
+    <string name="seek_interval">탐색 간격</string>
+    <string name="seek_interval_subtitle">이전/다음 길게 누르기, 아트워크 두 번 탭, TV 및 미디어 컨트롤 이동 시간</string>
+    <string name="seek_interval_seconds_value">%1$ds</string>
+    <string name="double_tap_artwork_to_seek">아트워크 두 번 탭으로 탐색</string>
+    <string name="double_tap_artwork_to_seek_subtitle">아트워크 왼쪽이나 오른쪽을 두 번 탭해 뒤로 또는 앞으로 이동합니다</string>
+
 </resources>

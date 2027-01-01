@@ -315,4 +315,18 @@
     <string name="speed_dial_unpin">取消固定</string>
     <string name="queue_empty_title">接下来没有歌曲</string>
     <string name="queue_empty_subtitle">开启自动播放以获取推荐混音歌曲</string>
+    <string name="layout_spectrum">Spectrum</string>
+    <string name="spectrum_color_mode">Color mode</string>
+    <string name="spectrum_color_monochrome">Monochrome</string>
+    <string name="spectrum_color_album">Album art</string>
+    <string name="spectrum_color_material_you">Material You</string>
+    <string name="spectrum_color_custom">Custom</string>
+    <string name="spectrum_style">Visualizer style</string>
+    <string name="spectrum_style_bars">Bars</string>
+    <string name="spectrum_style_led">LED segments</string>
+    <string name="spectrum_style_mirror">Mirror</string>
+    <string name="spectrum_peak_hold">Peak hold</string>
+    <string name="seek_back_seconds">-%1$ds</string>
+    <string name="seek_forward_seconds">+%1$ds</string>
+
 </resources>

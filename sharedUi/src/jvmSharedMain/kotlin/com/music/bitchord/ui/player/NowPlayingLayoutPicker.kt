@@ -27,6 +27,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.music.bitchord.ui.components.glass.ReChordPrimaryButton
 import com.music.bitchord.ui.components.glass.ReChordTextButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -103,6 +104,7 @@ fun nowPlayingLayoutLabel(layout: NowPlayingLayout): String = stringResource(
         NowPlayingLayout.POSTER -> Res.string.layout_poster
         NowPlayingLayout.TAPE_DECK -> Res.string.layout_tape_deck
         NowPlayingLayout.SPEAKER -> Res.string.layout_speaker
+        NowPlayingLayout.SPECTRUM -> Res.string.layout_spectrum
     },
 )
 
@@ -218,7 +220,8 @@ fun NowPlayingLayoutPicker(
     }
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val viewportHeight = availableHeight ?: if (maxHeight != androidx.compose.ui.unit.Dp.Infinity) maxHeight else null
+        val hostMaxHeight = maxHeight
+        val viewportHeight = availableHeight ?: if (hostMaxHeight != androidx.compose.ui.unit.Dp.Infinity) hostMaxHeight else null
         val minWideWidth = if (options == null) 460.dp else 520.dp
         val useWideLandscape = maxWidth >= minWideWidth && (
             viewportHeight == null ||
@@ -358,8 +361,10 @@ fun NowPlayingLayoutPicker(
                         Modifier.weight(0.46f).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        val optionsScroll = rememberScrollState()
+                        LaunchedEffect(pages.currentPage) { optionsScroll.scrollTo(0) }
                         layoutTabs(Modifier.fillMaxWidth())
-                        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+                        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(optionsScroll)) {
                             options?.let { CurrentLayoutOptions(pages, layouts, it) }
                         }
                         actionButtons(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp))
@@ -368,70 +373,160 @@ fun NowPlayingLayoutPicker(
             }
         } else {
             // A host that bounds the height cannot scroll this for us; one that
-            // leaves it unbounded already scrolls.
-            val ownScroll = if (maxHeight != androidx.compose.ui.unit.Dp.Infinity) {
-                Modifier.verticalScroll(rememberScrollState())
-            } else {
-                Modifier
-            }
-            Column(Modifier.fillMaxWidth().then(ownScroll), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (showTitle) {
-                    Text(
-                        stringResource(Res.string.now_playing_layout),
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(top = 18.dp, bottom = 12.dp),
-                    )
-                }
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val widthBasedHeight = (maxWidth * 0.90f).coerceIn(200.dp, 370.dp)
-                    val cardHeight = if (viewportHeight != null) {
-                        minOf(widthBasedHeight, (viewportHeight * 0.48f).coerceAtLeast(180.dp))
-                    } else {
-                        widthBasedHeight
-                    }
-                    val cardWidth = (cardHeight * PORTRAIT_PREVIEW_RATIO).coerceAtMost((maxWidth - 24.dp).coerceAtLeast(120.dp))
-                    HorizontalPager(
-                        state = pages,
-                        pageSize = PageSize.Fixed(cardWidth),
-                        contentPadding = PaddingValues(horizontal = ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)),
-                        pageSpacing = 12.dp,
-                        beyondViewportPageCount = beyondPageCount,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { page ->
-                        LayoutPreview(
-                            choice = layouts.at(page),
-                            artwork = previewArtwork,
-                            artworkAccent = sharedArtworkAccent,
-                            hideVolume = hideVolumeFor?.invoke(layouts.at(page).layout),
-                            fullBleed = defaultArtworkFullBleed,
-                            nativeAspect = defaultArtworkNativeAspect,
-                            playerTheme = playerThemeFor?.invoke(layouts.at(page).layout) ?: defaultPlayerTheme,
-                            seekbarStyle = defaultSeekbarStyle,
-                            modifier = Modifier.fillMaxWidth().height(cardHeight),
-                            highlighted = { pages.currentPage == page },
-                            pagerState = pages,
-                            pageIndex = page,
-                            previewCache = previewCache,
-                            artworkReady = artworkLoaded,
-                            artworkUnavailable = artworkUnavailable,
+            // leaves it unbounded already scrolls. When options are shown inside
+            // a bounded portrait host with enough vertical room, lock header,
+            // preview pager, pill tabs, and Apply/Cancel so switching skins never
+            // jumps — only the middle options region scrolls and resets on change.
+            val portraitOptions = options
+            val pinnedPortraitWithOptions =
+                hostMaxHeight != androidx.compose.ui.unit.Dp.Infinity && portraitOptions != null && hostMaxHeight >= 520.dp
+            if (pinnedPortraitWithOptions && portraitOptions != null) {
+                val optionsScroll = rememberScrollState()
+                LaunchedEffect(pages.currentPage) { optionsScroll.scrollTo(0) }
+                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (showTitle) {
+                        Text(
+                            stringResource(Res.string.now_playing_layout),
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.padding(top = 14.dp, bottom = 10.dp),
                         )
                     }
-                }
-                layoutTabs(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp))
-                if (options == null) {
-                    Text(
-                        text = stringResource(Res.string.now_playing_layout_settings_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val widthBasedHeight = (maxWidth * 0.90f).coerceIn(190.dp, 340.dp)
+                        val maxCardForSplit = (hostMaxHeight * 0.40f).coerceIn(160.dp, 300.dp)
+                        val cardHeight = if (viewportHeight != null) {
+                            minOf(widthBasedHeight, maxCardForSplit, (viewportHeight * 0.40f).coerceAtLeast(160.dp))
+                        } else {
+                            minOf(widthBasedHeight, maxCardForSplit)
+                        }
+                        val cardWidth = (cardHeight * PORTRAIT_PREVIEW_RATIO).coerceAtMost((maxWidth - 24.dp).coerceAtLeast(120.dp))
+                        HorizontalPager(
+                            state = pages,
+                            pageSize = PageSize.Fixed(cardWidth),
+                            contentPadding = PaddingValues(horizontal = ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)),
+                            pageSpacing = 12.dp,
+                            beyondViewportPageCount = beyondPageCount,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { page ->
+                            LayoutPreview(
+                                choice = layouts.at(page),
+                                artwork = previewArtwork,
+                                artworkAccent = sharedArtworkAccent,
+                                hideVolume = hideVolumeFor?.invoke(layouts.at(page).layout),
+                                fullBleed = defaultArtworkFullBleed,
+                                nativeAspect = defaultArtworkNativeAspect,
+                                playerTheme = playerThemeFor?.invoke(layouts.at(page).layout) ?: defaultPlayerTheme,
+                                seekbarStyle = defaultSeekbarStyle,
+                                modifier = Modifier.fillMaxWidth().height(cardHeight),
+                                highlighted = { pages.currentPage == page },
+                                pagerState = pages,
+                                pageIndex = page,
+                                previewCache = previewCache,
+                                artworkReady = artworkLoaded,
+                                artworkUnavailable = artworkUnavailable,
+                            )
+                        }
+                    }
+                    layoutTabs(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    Column(
+                        Modifier
                             .fillMaxWidth()
-                            .padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
-                    )
-                } else {
-                    CurrentLayoutOptions(pages, layouts, options)
+                            .weight(1f)
+                            .verticalScroll(optionsScroll)
+                            .padding(top = 6.dp, bottom = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        CurrentLayoutOptions(pages, layouts, portraitOptions)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    actionButtons(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp))
                 }
-                actionButtons(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp))
+            } else {
+                val boundedWithOptions = maxHeight != androidx.compose.ui.unit.Dp.Infinity && options != null
+                val bodyContent: @Composable () -> Unit = {
+                    if (showTitle) {
+                        Text(
+                            stringResource(Res.string.now_playing_layout),
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.padding(top = 18.dp, bottom = 12.dp),
+                        )
+                    }
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val widthBasedHeight = (maxWidth * 0.90f).coerceIn(200.dp, 370.dp)
+                        val cardHeight = if (viewportHeight != null) {
+                            minOf(widthBasedHeight, (viewportHeight * 0.48f).coerceAtLeast(180.dp))
+                        } else {
+                            widthBasedHeight
+                        }
+                        val cardWidth = (cardHeight * PORTRAIT_PREVIEW_RATIO).coerceAtMost((maxWidth - 24.dp).coerceAtLeast(120.dp))
+                        HorizontalPager(
+                            state = pages,
+                            pageSize = PageSize.Fixed(cardWidth),
+                            contentPadding = PaddingValues(horizontal = ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)),
+                            pageSpacing = 12.dp,
+                            beyondViewportPageCount = beyondPageCount,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { page ->
+                            LayoutPreview(
+                                choice = layouts.at(page),
+                                artwork = previewArtwork,
+                                artworkAccent = sharedArtworkAccent,
+                                hideVolume = hideVolumeFor?.invoke(layouts.at(page).layout),
+                                fullBleed = defaultArtworkFullBleed,
+                                nativeAspect = defaultArtworkNativeAspect,
+                                playerTheme = playerThemeFor?.invoke(layouts.at(page).layout) ?: defaultPlayerTheme,
+                                seekbarStyle = defaultSeekbarStyle,
+                                modifier = Modifier.fillMaxWidth().height(cardHeight),
+                                highlighted = { pages.currentPage == page },
+                                pagerState = pages,
+                                pageIndex = page,
+                                previewCache = previewCache,
+                                artworkReady = artworkLoaded,
+                                artworkUnavailable = artworkUnavailable,
+                            )
+                        }
+                    }
+                    layoutTabs(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp))
+                    if (options == null) {
+                        Text(
+                            text = stringResource(Res.string.now_playing_layout_settings_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
+                        )
+                    } else {
+                        CurrentLayoutOptions(pages, layouts, options)
+                    }
+                }
+                if (boundedWithOptions) {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            bodyContent()
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        actionButtons(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp))
+                    }
+                } else {
+                    val ownScroll = if (maxHeight != androidx.compose.ui.unit.Dp.Infinity) {
+                        Modifier.verticalScroll(rememberScrollState())
+                    } else {
+                        Modifier
+                    }
+                    Column(Modifier.fillMaxWidth().then(ownScroll), horizontalAlignment = Alignment.CenterHorizontally) {
+                        bodyContent()
+                        actionButtons(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp))
+                    }
+                }
             }
         }
         if (previewCache != null) {
@@ -632,6 +727,7 @@ private fun LayoutPreview(
     val savedTapeDeckWholeReels by PlayerSettings.tapeDeckWholeReels.collectAsStateWithLifecycle()
     val savedTapeDeckReelsLevel by PlayerSettings.tapeDeckReelsLevel.collectAsStateWithLifecycle()
     val savedSpeakerAppearance by PlayerSettings.speakerAppearance.collectAsStateWithLifecycle()
+    val savedSpectrumAppearance by PlayerSettings.spectrumAppearance.collectAsStateWithLifecycle()
     val volumeHidden = hideVolume ?: savedHideVolume
     val effectiveFullBleed = fullBleed ?: savedFullBleed
     val effectiveNativeAspect = nativeAspect ?: savedNativeAspect
@@ -663,6 +759,7 @@ private fun LayoutPreview(
             if (landscape) savedTapeDeckReelsLevel else null,
         ).joinToString("|")
         NowPlayingLayout.SPEAKER -> listOf(effectiveTheme, savedSpeakerAppearance).joinToString("|")
+        NowPlayingLayout.SPECTRUM -> listOf("v3", effectiveTheme, savedSpectrumAppearance).joinToString("|")
     }
     val cache = previewCache
     val key = remember(

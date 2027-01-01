@@ -204,6 +204,10 @@ import com.music.bitchord.data.local.LocalMediaRepository
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.MAX_SEEK_INCREMENT_SECONDS
+import com.music.bitchord.data.settings.MIN_SEEK_INCREMENT_SECONDS
+import com.music.bitchord.data.settings.setDoubleTapArtworkToSeek
+import com.music.bitchord.data.settings.setSeekIncrementSeconds
 import com.music.bitchord.data.settings.OutputPcmMode
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.data.settings.BuiltInDacMode
@@ -276,6 +280,8 @@ private class PlaybackSectionPrefs(
     val continueNextAlbum: Boolean,
     val stopOnTaskRemoved: Boolean,
     val playAlongsideOtherApps: Boolean,
+    val seekIncrementSeconds: Int,
+    val doubleTapArtworkToSeek: Boolean,
     val outputStatusState: androidx.compose.runtime.State<AudioOutputStatus.Snapshot>,
 ) {
     val bitPerfectStatus by bitPerfectStatusState
@@ -306,6 +312,8 @@ private fun rememberPlaybackSectionPrefs(): PlaybackSectionPrefs {
     val continueNextAlbum by AppSettings.continueNextAlbum.collectAsStateWithLifecycle()
     val stopOnTaskRemoved by AppSettings.stopOnTaskRemoved.collectAsStateWithLifecycle()
     val playAlongsideOtherApps by AppSettings.playAlongsideOtherApps.collectAsStateWithLifecycle()
+    val seekIncrementSeconds by AppSettings.seekIncrementSeconds.collectAsStateWithLifecycle()
+    val doubleTapArtworkToSeek by AppSettings.doubleTapArtworkToSeek.collectAsStateWithLifecycle()
     val outputStatusState = AudioOutputStatus.current.collectAsStateWithLifecycle()
     return PlaybackSectionPrefs(
         crossfade = crossfade,
@@ -330,6 +338,8 @@ private fun rememberPlaybackSectionPrefs(): PlaybackSectionPrefs {
         continueNextAlbum = continueNextAlbum,
         stopOnTaskRemoved = stopOnTaskRemoved,
         playAlongsideOtherApps = playAlongsideOtherApps,
+        seekIncrementSeconds = seekIncrementSeconds,
+        doubleTapArtworkToSeek = doubleTapArtworkToSeek,
         outputStatusState = outputStatusState,
     )
 }
@@ -825,6 +835,35 @@ internal fun SettingsPlaybackSection(
                         )
                     },
                     onClick = { AppSettings.setPlayAlongsideOtherApps(!playAlongsideOtherApps) },
+                    titleMaxLines = 2,
+                )
+            }
+            val seekIntervalTitle = stringResource(R.string.seek_interval)
+            row(seekIntervalTitle, "seek", "skip", "rewind", "forward", "seconds", "scrub", "jump", "interval") {
+                SliderRow(
+                    icon = SfIcons.History,
+                    title = seekIntervalTitle,
+                    subtitle = stringResource(R.string.seek_interval_subtitle),
+                    value = stringResource(R.string.seek_interval_seconds_value, seekIncrementSeconds),
+                    sliderValue = seekIncrementSeconds.toFloat(),
+                    onSliderValue = { AppSettings.setSeekIncrementSeconds(it.roundToInt()) },
+                    valueRange = MIN_SEEK_INCREMENT_SECONDS.toFloat()..MAX_SEEK_INCREMENT_SECONDS.toFloat(),
+                    steps = MAX_SEEK_INCREMENT_SECONDS - MIN_SEEK_INCREMENT_SECONDS - 1,
+                )
+            }
+            val doubleTapSeekTitle = stringResource(R.string.double_tap_artwork_to_seek)
+            row(doubleTapSeekTitle, "seek", "double tap", "tap twice", "artwork", "rewind", "forward", "gesture") {
+                SettingsRow(
+                    icon = SfIcons.History,
+                    title = doubleTapSeekTitle,
+                    subtitle = stringResource(R.string.double_tap_artwork_to_seek_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = doubleTapArtworkToSeek,
+                            onCheckedChange = AppSettings::setDoubleTapArtworkToSeek,
+                        )
+                    },
+                    onClick = { AppSettings.setDoubleTapArtworkToSeek(!doubleTapArtworkToSeek) },
                     titleMaxLines = 2,
                 )
             }

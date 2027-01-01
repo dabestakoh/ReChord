@@ -10,23 +10,35 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import com.music.bitchord.ui.icons.SfIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -82,7 +94,6 @@ import com.music.bitchord.data.model.TrackMutationTarget
 import com.music.bitchord.data.model.resolveMutationTarget
 import com.music.bitchord.data.settings.AppMode
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.data.settings.ShownPlayerLayout
 import com.music.bitchord.data.settings.KeepScreenOnMode
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.playback.MusicOnlyPlayback
@@ -115,14 +126,16 @@ import com.music.bitchord.ui.components.chrome.horizontalSafeInsets
 import com.music.bitchord.ui.navigation.AppRoute
 import com.music.bitchord.ui.player.controls.LocalPlayerDock
 import com.music.bitchord.ui.player.MusicVideoEngine
-import com.music.bitchord.ui.player.NowPlayingLayoutPicker
-import com.music.bitchord.ui.player.rememberLayoutPreviewCache
 import com.music.bitchord.ui.player.NowPlayingScreen
 import com.music.bitchord.ui.player.controls.PlayerDock
 import com.music.bitchord.ui.player.panels.QueueBulkAction
 import com.music.bitchord.ui.player.panels.QueueSongPreview
 import com.music.bitchord.ui.replay.ReplayStoryPage
+import com.music.bitchord.ui.screens.settings.NowPlayingAppearanceEditorPage
+import com.music.bitchord.ui.screens.settings.NowPlayingLayoutSettingsContent
 import com.music.bitchord.ui.screens.settings.SettingsCategory
+import com.music.bitchord.ui.screens.settings.SettingsChoiceKind
+import com.music.bitchord.ui.screens.settings.rememberNowPlayingLayoutDraft
 import com.music.bitchord.ui.utils.guardSheetFromContentTouches
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -215,8 +228,14 @@ internal fun AppPortraitNowPlayingSheet(
             windowWidth = windowWidth,
             windowHeight = windowHeight,
             nowPlayingLayout = nowPlayingLayout,
+            localOnly = localOnly,
             artwork = player.song?.thumbnailUrl,
             onDismiss = { shell.showPlayerLayouts = false },
+            onSpotifyCanvasAuth = {
+                shell.showPlayerLayouts = false
+                actions.dismissPlayer()
+                shell.chromeModals.showSpotifyCanvasAuth = true
+            },
         )
     }
     ModalBottomSheet(
@@ -325,13 +344,21 @@ private fun PlayerLayoutPickerDialog(
     windowWidth: Dp,
     windowHeight: Dp,
     nowPlayingLayout: NowPlayingLayout,
+    localOnly: Boolean,
     artwork: String?,
     onDismiss: () -> Unit,
+    onSpotifyCanvasAuth: () -> Unit,
 ) {
-    val dialogMaxWidth = if (windowWidth > windowHeight) 740.dp else 460.dp
+    val dialogMaxWidth = if (windowWidth > windowHeight) 780.dp else 460.dp
     val dialogMaxHeight = (windowHeight - 24.dp).coerceAtLeast(240.dp)
+    var activeSubEditor by rememberSaveable { mutableStateOf<SettingsChoiceKind?>(null) }
+    var resumePage by rememberSaveable { mutableStateOf(nowPlayingLayout) }
+    val draft = rememberNowPlayingLayoutDraft()
+
     ReChordGlassDialogContainer(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (activeSubEditor != null) activeSubEditor = null else onDismiss()
+        },
         shape = MaterialTheme.shapes.extraLarge,
         cardModifier = {
             Modifier
@@ -339,21 +366,67 @@ private fun PlayerLayoutPickerDialog(
                 .heightIn(max = minOf(maxHeight, dialogMaxHeight))
         },
     ) {
-        val previewCache = rememberLayoutPreviewCache()
-        NowPlayingLayoutPicker(
-            selected = nowPlayingLayout,
-            onApply = {
-                val extension = it.extensionKey
-                if (extension != null) AppSettings.setNowPlayingExtensionLayout(extension)
-                else if (ShownPlayerLayout.keptExtension(it.layout) == null) AppSettings.setNowPlayingLayout(it.layout)
-                onDismiss()
-            },
-            onDismiss = onDismiss,
-            artwork = artwork,
-            defaultSeekbarStyle = AppSettings.seekbarStyle.value,
-            availableHeight = minOf(maxHeight, dialogMaxHeight),
-            previewCache = previewCache,
-        )
+        val resolvedMaxWidth = minOf(maxWidth, dialogMaxWidth)
+        val resolvedMaxHeight = minOf(maxHeight, dialogMaxHeight)
+        val sub = activeSubEditor
+        if (sub != null) {
+            Column(Modifier.fillMaxWidth().height(resolvedMaxHeight)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { activeSubEditor = null }) {
+                        Icon(
+                            imageVector = SfIcons.ArrowBack,
+                            contentDescription = stringResource(R.string.back),
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(sub.title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                NowPlayingAppearanceEditorPage(
+                    choice = sub,
+                    artwork = artwork,
+                    windowHeight = (resolvedMaxHeight - 60.dp).coerceAtLeast(220.dp),
+                    bottomClearance = 12.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 4.dp),
+                )
+            }
+        } else {
+            NowPlayingLayoutSettingsContent(
+                initialPage = resumePage,
+                localOnly = localOnly,
+                currentArtwork = artwork,
+                windowWidth = resolvedMaxWidth,
+                windowHeight = resolvedMaxHeight,
+                showTitle = true,
+                onApplied = onDismiss,
+                onDismiss = onDismiss,
+                onOpenAppearance = { kind ->
+                    resumePage = when (kind) {
+                        SettingsChoiceKind.VINYL_APPEARANCE -> NowPlayingLayout.VINYL
+                        SettingsChoiceKind.TAPE_DECK_APPEARANCE -> NowPlayingLayout.TAPE_DECK
+                        SettingsChoiceKind.SPEAKER_APPEARANCE -> NowPlayingLayout.SPEAKER
+                        SettingsChoiceKind.SPECTRUM_APPEARANCE -> NowPlayingLayout.SPECTRUM
+                        else -> resumePage
+                    }
+                    activeSubEditor = kind
+                },
+                onSpotifyCanvasAuth = onSpotifyCanvasAuth,
+                modifier = Modifier.fillMaxWidth().height(resolvedMaxHeight),
+                draft = draft,
+            )
+        }
     }
 }
 

@@ -243,6 +243,9 @@ internal fun AppSettings.readAll() {
     )
     stopOnTaskRemoved.value = prefs.getBoolean(KEY_STOP_ON_TASK_REMOVED, true)
     playAlongsideOtherApps.value = prefs.getBoolean(KEY_PLAY_ALONGSIDE_OTHER_APPS, false)
+    seekIncrementSeconds.value = prefs.getInt(KEY_SEEK_INCREMENT_SECONDS, DEFAULT_SEEK_INCREMENT_SECONDS)
+        .coerceIn(MIN_SEEK_INCREMENT_SECONDS, MAX_SEEK_INCREMENT_SECONDS)
+    doubleTapArtworkToSeek.value = prefs.getBoolean(KEY_DOUBLE_TAP_ARTWORK_TO_SEEK, true)
     hideVolumeBar.value = prefs.getBoolean(KEY_HIDE_VOLUME_BAR, false)
     hideVinylVolumeBar.value = prefs.getBoolean(KEY_HIDE_VINYL_VOLUME_BAR, false)
     hidePosterVolumeBar.value = prefs.getBoolean(KEY_HIDE_POSTER_VOLUME_BAR, false)
@@ -274,23 +277,33 @@ internal fun AppSettings.readAll() {
         "moods" to !hideHomeMoods.value,
     ) + prefs.getStringSet("home_section_overrides", emptySet()).orEmpty()
         .associate { it.drop(1) to it.startsWith("+") }
+    homeSectionOrder.value = com.music.bitchord.data.model.HomeSections.normalizeOrder(
+        prefs.getString(KEY_HOME_SECTION_ORDER, null)
+            ?.split(',')
+            ?.map(String::trim)
+            ?.filter(String::isNotEmpty)
+            .orEmpty(),
+    )
     homeShelfCatalog.value = runCatching {
         val catalogKey = "home_shelf_category_catalog"
         val legacy = !prefs.contains(catalogKey)
         val json = org.json.JSONObject(
             prefs.getString(if (legacy) "home_shelf_catalog" else catalogKey, "{}").orEmpty(),
         )
-        val labels = json.keys().asSequence().associateWith { json.getString(it) }
-        if (legacy) labels.filter { (key, title) ->
-            com.music.bitchord.data.model.HomeSections.retainLegacyLabel(key, title)
-        } else labels
+        json.keys().asSequence().associateWith { json.getString(it) }
     }.getOrDefault(emptyMap())
-    val retiredHomeKeys = homeShelfCatalog.value.filterValues(com.music.bitchord.data.model.HomeSections::removed).keys
-    if (retiredHomeKeys.isNotEmpty()) {
-        homeShelfCatalog.value = homeShelfCatalog.value - retiredHomeKeys
+    val rawCatalog = homeShelfCatalog.value
+    val prunedCatalog = rawCatalog.filter { (key, title) ->
+        com.music.bitchord.data.model.HomeSections.isDynamicFeedKey(key) &&
+            !com.music.bitchord.data.model.HomeSections.removed(title) &&
+            homeSectionOverrides.value[key] == false
+    }
+    val retiredHomeKeys = rawCatalog.filterValues(com.music.bitchord.data.model.HomeSections::removed).keys
+    if (prunedCatalog != rawCatalog || retiredHomeKeys.isNotEmpty()) {
+        homeShelfCatalog.value = prunedCatalog
         homeSectionOverrides.value = homeSectionOverrides.value - retiredHomeKeys
         prefs.edit()
-            .putString("home_shelf_category_catalog", org.json.JSONObject(homeShelfCatalog.value).toString())
+            .putString("home_shelf_category_catalog", org.json.JSONObject(prunedCatalog).toString())
             .putStringSet("home_section_overrides", homeSectionOverrides.value.mapTo(mutableSetOf()) {
                 (if (it.value) "+" else "-") + it.key
             }).apply()
@@ -397,6 +410,16 @@ internal fun AppSettings.readAll() {
         fullSpeaker = prefs.getBoolean(SPEAKER_FULL, defaultSpeaker.fullSpeaker),
         moveWithMusic = prefs.getBoolean(SPEAKER_MOVE_WITH_MUSIC, defaultSpeaker.moveWithMusic),
     )
+    val defaultSpectrum = SpectrumAppearance()
+    val spectrumColor = prefs.getString(SPECTRUM_COLOR_MODE, null)
+    val spectrumStyleName = prefs.getString(SPECTRUM_STYLE, null)
+    spectrumAppearance.value = SpectrumAppearance(
+        colorMode = SpectrumColorMode.entries.firstOrNull { it.name == spectrumColor } ?: defaultSpectrum.colorMode,
+        style = SpectrumStyle.entries.firstOrNull { it.name == spectrumStyleName } ?: defaultSpectrum.style,
+        customColor = prefs.getInt(SPECTRUM_CUSTOM_COLOR, defaultSpectrum.customColor),
+        showPeakHold = prefs.getBoolean(SPECTRUM_SHOW_PEAK_HOLD, defaultSpectrum.showPeakHold),
+    )
+    hideSpectrumVolumeBar.value = prefs.getBoolean(KEY_HIDE_SPECTRUM_VOLUME_BAR, false)
     val savedLyricsStyle = prefs.getString(KEY_LYRICS_STYLE, null)
     lyricsStyle.value = LyricsStyle.entries.firstOrNull { it.name == savedLyricsStyle && it != LyricsStyle.DEFAULT }
         ?: LyricsStyle.MOTION
@@ -416,6 +439,9 @@ internal fun AppSettings.readAll() {
     }.getOrDefault(PlayerTheme.SOLID)
     speakerPlayerTheme.value = runCatching {
         PlayerTheme.valueOf(prefs.getString(KEY_SPEAKER_PLAYER_THEME, null).orEmpty())
+    }.getOrDefault(PlayerTheme.SOLID)
+    spectrumPlayerTheme.value = runCatching {
+        PlayerTheme.valueOf(prefs.getString(KEY_SPECTRUM_PLAYER_THEME, null).orEmpty())
     }.getOrDefault(PlayerTheme.SOLID)
     lastPlayerScreen.value = runCatching {
         LastPlayerScreen.valueOf(

@@ -12,7 +12,7 @@ class LayoutIsolationTest {
     private val root = listOf("", "sharedUi/")
         .map { File(it + "src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/layouts") }
         .first { it.isDirectory }
-    private val layouts = listOf("standard", "vinyl", "poster", "tapedeck", "speaker", "extension")
+    private val layouts = listOf("standard", "vinyl", "poster", "tapedeck", "speaker", "spectrum", "extension")
 
     private val comments = Regex("""/\*.*?\*/|//[^\n]*""", RegexOption.DOT_MATCHES_ALL)
 
@@ -21,7 +21,7 @@ class LayoutIsolationTest {
         val declared = Regex("""^(?:internal )?(?:data )?(?:class|object|fun) ([A-Z]\w+)(?![\w.])""", RegexOption.MULTILINE)
         val own = layouts.flatMap { sources(File(root, it)) }
             .flatMap { file -> declared.findAll(file.readText()).map { it.groupValues[1] } }
-        val appearances = listOf("VinylAppearance", "TapeDeckAppearance", "SpeakerAppearance")
+        val appearances = listOf("VinylAppearance", "TapeDeckAppearance", "SpeakerAppearance", "SpectrumAppearance")
         Regex("""layouts\.(?:${layouts.joinToString("|")})\b|\bNowPlayingLayout\.|\b(?:${(own + appearances).joinToString("|")})\b""")
     }
 

@@ -146,18 +146,68 @@ internal fun AppSettings.setHideHomeVideosImpl(value: Boolean) {
 }
 
 internal fun AppSettings.setHomeSectionVisibleImpl(key: String, visible: Boolean) {
-    val updated = homeSectionOverrides.value + (key to visible)
+    val dropOverride = com.music.bitchord.data.model.HomeSections.isDynamicFeedKey(key) &&
+        visible &&
+        homeSectionOverrides.value[com.music.bitchord.data.model.HomeSections.MORE_FEEDS] != false
+    val updated = if (dropOverride) {
+        homeSectionOverrides.value - key
+    } else {
+        homeSectionOverrides.value + (key to visible)
+    }
     homeSectionOverrides.value = updated
-    prefs.edit().putStringSet("home_section_overrides", updated.mapTo(mutableSetOf()) {
+    val editor = prefs.edit().putStringSet("home_section_overrides", updated.mapTo(mutableSetOf()) {
         (if (it.value) "+" else "-") + it.key
-    }).apply()
+    })
+    if (com.music.bitchord.data.model.HomeSections.isDynamicFeedKey(key)) {
+        val updatedCatalog = if (!visible) {
+            val label = liveHomeShelves.value[key] ?: homeShelfCatalog.value[key] ?: key.removePrefix("feed:")
+            homeShelfCatalog.value + (key to label)
+        } else {
+            homeShelfCatalog.value - key
+        }
+        if (updatedCatalog != homeShelfCatalog.value) {
+            homeShelfCatalog.value = updatedCatalog
+            editor.putString("home_shelf_category_catalog", org.json.JSONObject(updatedCatalog).toString())
+        }
+    }
+    editor.apply()
+}
+
+internal fun AppSettings.setHomeSectionOrderImpl(order: List<String>) {
+    val normalized = com.music.bitchord.data.model.HomeSections.normalizeOrder(order)
+    homeSectionOrder.value = normalized
+    prefs.edit().putString(KEY_HOME_SECTION_ORDER, normalized.joinToString(",")).apply()
 }
 
 internal fun AppSettings.rememberHomeShelvesImpl(shelves: Map<String, String>) {
-    val updated = homeShelfCatalog.value + shelves
-    if (updated == homeShelfCatalog.value) return
-    homeShelfCatalog.value = updated
-    prefs.edit().putString("home_shelf_category_catalog", org.json.JSONObject(updated).toString()).apply()
+    // Keep only current-session extra dynamic feeds in memory so Settings never balloons with stale YTM tokens.
+    val seenTitles = HashSet<String>()
+    val live = LinkedHashMap<String, String>()
+    for ((key, title) in shelves) {
+        if (!com.music.bitchord.data.model.HomeSections.isDynamicFeedKey(key)) continue
+        if (com.music.bitchord.data.model.HomeSections.isPinnedFeedKey(key)) continue
+        val normalizedTitle = title.trim().lowercase(java.util.Locale.ROOT)
+        if (normalizedTitle.isEmpty() || !seenTitles.add(normalizedTitle)) continue
+        live[key] = title.trim()
+        if (live.size >= com.music.bitchord.data.model.HomeSections.MAX_LIVE_DYNAMIC_SHELVES) break
+    }
+    if (live != liveHomeShelves.value) {
+        liveHomeShelves.value = live
+    }
+}
+
+internal fun AppSettings.clearHiddenDynamicHomeShelvesImpl() {
+    val updatedOverrides = homeSectionOverrides.value.filter { (key, visible) ->
+        !(com.music.bitchord.data.model.HomeSections.isDynamicFeedKey(key) && !visible)
+    }
+    homeSectionOverrides.value = updatedOverrides
+    homeShelfCatalog.value = emptyMap()
+    prefs.edit()
+        .putString("home_shelf_category_catalog", "{}")
+        .putStringSet("home_section_overrides", updatedOverrides.mapTo(mutableSetOf()) {
+            (if (it.value) "+" else "-") + it.key
+        })
+        .apply()
 }
 
 internal fun AppSettings.setHideTopPicksImpl(value: Boolean) {
@@ -478,7 +528,7 @@ internal fun AppSettings.setDetailMeshBackgroundImpl(value: Boolean) {
     prefs.edit().putBoolean(KEY_DETAIL_MESH_BACKGROUND, value).apply()
 }
 
-internal fun AppSettings.applyNowPlayingLayoutSettingsImpl(layout: NowPlayingLayout, defaultHideVolume: Boolean, vinylHideVolume: Boolean, posterHideVolume: Boolean, fullBleed: Boolean, theme: PlayerTheme, coverOverCellular: Boolean, canvasAutoHide: Boolean, tapeDeckHideVolume: Boolean, speakerHideVolume: Boolean, nativeAspect: Boolean, seekbarStyle: SeekbarStyle, vinylTheme: PlayerTheme, posterTheme: PlayerTheme, tapeDeckTheme: PlayerTheme, speakerTheme: PlayerTheme, extensionLayout: String?) {
+internal fun AppSettings.applyNowPlayingLayoutSettingsImpl(layout: NowPlayingLayout, defaultHideVolume: Boolean, vinylHideVolume: Boolean, posterHideVolume: Boolean, fullBleed: Boolean, theme: PlayerTheme, coverOverCellular: Boolean, canvasAutoHide: Boolean, tapeDeckHideVolume: Boolean, speakerHideVolume: Boolean, nativeAspect: Boolean, seekbarStyle: SeekbarStyle, vinylTheme: PlayerTheme, posterTheme: PlayerTheme, tapeDeckTheme: PlayerTheme, speakerTheme: PlayerTheme, extensionLayout: String?, spectrumHideVolume: Boolean = hideSpectrumVolumeBar.value, spectrumTheme: PlayerTheme = spectrumPlayerTheme.value) {
     prefs.edit()
         .putString(KEY_NOW_PLAYING_LAYOUT, layout.name)
         // Null removes it.
@@ -488,6 +538,7 @@ internal fun AppSettings.applyNowPlayingLayoutSettingsImpl(layout: NowPlayingLay
         .putBoolean(KEY_HIDE_POSTER_VOLUME_BAR, posterHideVolume)
         .putBoolean(KEY_HIDE_TAPE_DECK_VOLUME_BAR, tapeDeckHideVolume)
         .putBoolean(KEY_HIDE_SPEAKER_VOLUME_BAR, speakerHideVolume)
+        .putBoolean(KEY_HIDE_SPECTRUM_VOLUME_BAR, spectrumHideVolume)
         .putBoolean(KEY_FULL_BLEED_ARTWORK, fullBleed)
         .putBoolean(KEY_NATIVE_ASPECT_ARTWORK, nativeAspect)
         .putString(KEY_PLAYER_THEME, theme.name)
@@ -495,6 +546,7 @@ internal fun AppSettings.applyNowPlayingLayoutSettingsImpl(layout: NowPlayingLay
         .putString(KEY_POSTER_PLAYER_THEME, posterTheme.name)
         .putString(KEY_TAPE_DECK_PLAYER_THEME, tapeDeckTheme.name)
         .putString(KEY_SPEAKER_PLAYER_THEME, speakerTheme.name)
+        .putString(KEY_SPECTRUM_PLAYER_THEME, spectrumTheme.name)
         .putString(KEY_SEEKBAR_STYLE, seekbarStyle.name)
         .putBoolean(KEY_CANVAS_OVER_CELLULAR, coverOverCellular)
         .putBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, canvasAutoHide)
@@ -504,6 +556,7 @@ internal fun AppSettings.applyNowPlayingLayoutSettingsImpl(layout: NowPlayingLay
     hidePosterVolumeBar.value = posterHideVolume
     hideTapeDeckVolumeBar.value = tapeDeckHideVolume
     hideSpeakerVolumeBar.value = speakerHideVolume
+    hideSpectrumVolumeBar.value = spectrumHideVolume
     fullBleedArtwork.value = fullBleed
     nativeAspectArtwork.value = nativeAspect
     playerTheme.value = theme
@@ -511,6 +564,7 @@ internal fun AppSettings.applyNowPlayingLayoutSettingsImpl(layout: NowPlayingLay
     posterPlayerTheme.value = posterTheme
     tapeDeckPlayerTheme.value = tapeDeckTheme
     speakerPlayerTheme.value = speakerTheme
+    spectrumPlayerTheme.value = spectrumTheme
     this.seekbarStyle.value = seekbarStyle
     canvasOverCellular.value = coverOverCellular
     spotifyCanvasAutoHide.value = canvasAutoHide
@@ -606,6 +660,18 @@ internal fun AppSettings.setSpeakerAppearanceImpl(value: SpeakerAppearance) {
     onVisualAppearanceChanged?.invoke()
 }
 
+internal fun AppSettings.setSpectrumAppearanceImpl(value: SpectrumAppearance) {
+    if (spectrumAppearance.value == value) return
+    spectrumAppearance.value = value
+    prefs.edit()
+        .putString(SPECTRUM_COLOR_MODE, value.colorMode.name)
+        .putString(SPECTRUM_STYLE, value.style.name)
+        .putInt(SPECTRUM_CUSTOM_COLOR, value.customColor)
+        .putBoolean(SPECTRUM_SHOW_PEAK_HOLD, value.showPeakHold)
+        .apply()
+    onVisualAppearanceChanged?.invoke()
+}
+
 internal fun AppSettings.setVinylLandscapeFullDiscImpl(enabled: Boolean) {
     if (vinylLandscapeFullDisc.value == enabled) return
     vinylLandscapeFullDisc.value = enabled
@@ -684,6 +750,7 @@ internal fun AppSettings.setPlayerThemeForImpl(layout: NowPlayingLayout, value: 
         NowPlayingLayout.POSTER -> posterPlayerTheme to KEY_POSTER_PLAYER_THEME
         NowPlayingLayout.TAPE_DECK -> tapeDeckPlayerTheme to KEY_TAPE_DECK_PLAYER_THEME
         NowPlayingLayout.SPEAKER -> speakerPlayerTheme to KEY_SPEAKER_PLAYER_THEME
+        NowPlayingLayout.SPECTRUM -> spectrumPlayerTheme to KEY_SPECTRUM_PLAYER_THEME
         NowPlayingLayout.EXTENSION -> return
     }
     if (flow.value == value) return

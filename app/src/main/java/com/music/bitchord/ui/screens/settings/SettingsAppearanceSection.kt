@@ -855,6 +855,7 @@ private fun SettingsGroupScope.HideVolumeBarSearchRows(
         NowPlayingLayout.POSTER to SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
         NowPlayingLayout.TAPE_DECK to SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS,
         NowPlayingLayout.SPEAKER to SettingsChoiceKind.SPEAKER_LAYOUT_SETTINGS,
+        NowPlayingLayout.SPECTRUM to SettingsChoiceKind.SPECTRUM_LAYOUT_SETTINGS,
     )) {
         key(layout) {
             val skin = nowPlayingLayoutLabel(layout)

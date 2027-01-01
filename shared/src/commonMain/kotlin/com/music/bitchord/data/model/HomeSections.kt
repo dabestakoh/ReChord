@@ -12,20 +12,60 @@ object HomeSections {
     const val EXPLORE = "explore"
     const val RADIO = "radio"
     const val QUICK_PICKS = "quick-picks"
+    const val SHORTCUTS = "shortcuts"
     const val MOODS = "moods"
+    const val MORE_FEEDS = "more-feeds"
     const val TOP_SONGS = "top-songs"
     const val TRENDING = "trending"
 
-    val cards = listOf(CONTINUE, RELEASE, SONG, ARTIST)
-    val shelves = listOf(FLOW, SPEED_DIAL, RECENTS, EXPLORE, RADIO, QUICK_PICKS, MOODS, TOP_SONGS, TRENDING)
+    const val MIXED_FOR_YOU = "feed:mixed for you"
+    const val DAILY_DISCOVER = "feed:your daily discover"
+    const val FRESH_FINDS = "feed:fresh finds, old favorites"
+    const val LISTEN_AGAIN = "feed:listen again"
+    const val FROM_YOUR_LIBRARY = "feed:from your library"
+    const val FROM_THE_COMMUNITY = "feed:from the community"
 
-    fun visible(key: String, overrides: Map<String, Boolean>): Boolean =
-        overrides[key] ?: (key != TOP_SONGS && key != TRENDING)
+    const val MAX_LIVE_DYNAMIC_SHELVES = 12
+
+    val cards = listOf(CONTINUE, RELEASE, SONG, ARTIST)
+    val shelves = listOf(FLOW, SPEED_DIAL, RECENTS, EXPLORE, RADIO, QUICK_PICKS, MOODS, MORE_FEEDS, TOP_SONGS, TRENDING)
+
+    val DEFAULT_ORDER = listOf(
+        CAROUSEL, FLOW, SPEED_DIAL, RECENTS, QUICK_PICKS, SHORTCUTS, MOODS, MORE_FEEDS, TOP_SONGS, TRENDING,
+    )
+
+    val YTM_CLASSIC_ORDER = listOf(
+        SPEED_DIAL, QUICK_PICKS, RECENTS, MORE_FEEDS, MOODS, FLOW, CAROUSEL, SHORTCUTS, TOP_SONGS, TRENDING,
+    )
+
+    val pinnedFeedKeys = setOf(RECENTS, QUICK_PICKS, TOP_SONGS, TRENDING)
+
+    fun isDynamicFeedKey(key: String): Boolean = key.startsWith("feed:")
+
+    fun isPinnedFeedKey(key: String): Boolean = key in pinnedFeedKeys
+
+    fun normalizeOrder(saved: List<String>): List<String> {
+        val valid = DEFAULT_ORDER.toSet()
+        val seen = LinkedHashSet<String>()
+        for (key in saved) {
+            if (key in valid) seen.add(key)
+        }
+        for (key in DEFAULT_ORDER) {
+            seen.add(key)
+        }
+        return seen.toList()
+    }
+
+    fun visible(key: String, overrides: Map<String, Boolean>): Boolean {
+        overrides[key]?.let { return it }
+        if (isDynamicFeedKey(key)) return overrides[MORE_FEEDS] ?: true
+        return key != TOP_SONGS && key != TRENDING
+    }
 
     private val editorialOrder = listOf(
-        RECENTS, QUICK_PICKS, "feed:mixed for you", "feed:your daily discover",
-        "feed:fresh finds, old favorites", "feed:listen again", "feed:from your library",
-        "feed:from the community",
+        RECENTS, QUICK_PICKS, MIXED_FOR_YOU, DAILY_DISCOVER,
+        FRESH_FINDS, LISTEN_AGAIN, FROM_YOUR_LIBRARY,
+        FROM_THE_COMMUNITY,
     )
 
     private val removedTitles = setOf(
@@ -83,9 +123,14 @@ object HomeSections {
             "quick picks", "lựa chọn nhanh", "chọn nhanh đài phát", "クイック ミックス" -> QUICK_PICKS
             "top songs", "bài hát hàng đầu", "人気の曲", "トップ ソング" -> TOP_SONGS
             "trending", "thịnh hành", "đang thịnh hành", "急上昇" -> TRENDING
-            "mixed for you", "dành riêng cho bạn", "ミックス" -> "feed:mixed for you"
-            "listen again", "nghe lại", "もう一度聴く" -> "feed:listen again"
-            "from your library", "từ thư viện của bạn", "ライブラリから" -> "feed:from your library"
+            "mixed for you", "dành riêng cho bạn", "ミックス" -> MIXED_FOR_YOU
+            "your daily discover", "daily discover" -> DAILY_DISCOVER
+            "fresh finds, old favorites" -> FRESH_FINDS
+            "listen again", "nghe lại", "もう一度聴く" -> LISTEN_AGAIN
+            "from your library", "từ thư viện của bạn", "ライブラリから" -> FROM_YOUR_LIBRARY
+            "from the community" -> FROM_THE_COMMUNITY
+            "forgotten favorites" -> "feed:forgotten favorites"
+            "featured playlist", "featured playlists" -> "feed:featured playlists"
             else -> "feed:" + (shelf.moreBrowseId?.let { "$it:${shelf.moreParams.orEmpty()}" } ?: title)
         }
     }

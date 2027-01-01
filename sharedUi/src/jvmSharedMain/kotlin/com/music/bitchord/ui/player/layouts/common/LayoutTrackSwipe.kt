@@ -29,6 +29,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.player.controls.doubleTapArtworkSeek
 import com.music.bitchord.ui.player.uptimeMillis
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
@@ -366,19 +367,33 @@ internal fun Modifier.layoutTrackGesture(
     }
 }
 
-/** The swipe between songs and the hold that opens the layout picker, for the artwork that takes both. */
+/** The swipe between songs, the double-tap seek, and the hold that opens the layout picker. */
 @Composable
 internal fun Modifier.trackSwipeAndHold(
     args: LayoutPlayerArgs,
     swipe: LayoutTrackSwipe,
     stride: Float,
     maxStartY: () -> Float = { Float.POSITIVE_INFINITY },
+    maxDoubleTapY: () -> Float = maxStartY,
+    includeDoubleTap: Boolean = true,
 ): Modifier {
     val swiped = if (args.preview) this else layoutTrackGesture(
         swipe, args.previousSong, args.nextSong, stride, args.reduceAnimation, args.onSwipePrevious, args.onNext,
         args.controlsLocked, args.onBlockedControl, maxStartY,
     )
-    return swiped.openLayoutOnHold(args.onOpenPicker, maxStartY)
+    val seekAction = args.onSeek
+    val seeked = if (!includeDoubleTap || args.preview || seekAction == null) swiped else swiped.doubleTapArtworkSeek(
+        enabled = args.canSeek && args.durationMs > 0L,
+        trackId = args.song.videoId,
+        durationMs = args.durationMs,
+        currentPositionMs = { (args.shown() * args.durationMs).toLong() },
+        controlsLocked = args.controlsLocked,
+        onBlockedControl = args.onBlockedControl,
+        onSeek = seekAction,
+        reduceAnimation = args.reduceAnimation,
+        maxStartY = maxDoubleTapY,
+    )
+    return seeked.openLayoutOnHold(args.onOpenPicker, maxStartY)
 }
 
 /** Whether a swipe has neighbouring artwork in view. Derived, so a drag does not recompose the player each frame. */

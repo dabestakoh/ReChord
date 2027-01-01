@@ -252,6 +252,7 @@ private fun HomeTabContent(
     val topPicks by viewModel.topPicks.collectAsStateWithLifecycle()
     val hideHomeVideos by AppSettings.hideHomeVideos.collectAsStateWithLifecycle()
     val homeSections by AppSettings.homeSectionOverrides.collectAsStateWithLifecycle()
+    val homeSectionOrder by AppSettings.homeSectionOrder.collectAsStateWithLifecycle()
     val visibleHomeState = remember(homeState, hideHomeVideos, homeSections) {
         val loaded = homeState as? UiState.Success
         if (loaded == null) {
@@ -349,6 +350,7 @@ private fun HomeTabContent(
             topPicksLoading = topPicksLoading,
             listenerName = account?.name,
             homeSections = homeSections,
+            homeSectionOrder = homeSectionOrder,
             featuredHeightLimit = minOf(
                 windowHeight * 0.56f,
                 (windowHeight - listPadding.calculateTopPadding() -

@@ -1578,6 +1578,8 @@ private fun FidelitySummary(
                         text = when (deduction.label) {
                             "Output cannot preserve decoded PCM precision" ->
                                 "PCM precision reduced during playback"
+                            AudioFidelity.PHONE_SPEAKER_16BIT_LABEL ->
+                                stringResource(R.string.audio_pipeline_phone_speaker_16bit)
                             else -> deduction.label
                         },
                         modifier = Modifier.weight(1f),

@@ -27,6 +27,10 @@ import com.music.bitchord.ui.player.layouts.NowPlayingLayoutHost
 import com.music.bitchord.ui.player.layouts.common.LayoutAutoMixHost
 import com.music.bitchord.ui.player.layouts.common.LayoutPlayerArgs
 import com.music.bitchord.ui.player.layouts.common.openLayoutOnHold
+import com.music.bitchord.ui.player.controls.LocalPlayerSeekSession
+import com.music.bitchord.ui.player.controls.BottomSeekToast
+import com.music.bitchord.ui.player.controls.doubleTapArtworkSeek
+import com.music.bitchord.ui.player.controls.rememberPlayerSeekSession
 import com.music.bitchord.ui.player.layouts.common.swipeIdentity
 import com.music.bitchord.ui.player.layouts.layoutAccent
 import com.music.bitchord.ui.player.layouts.layoutAccentMs
@@ -256,6 +260,8 @@ internal fun NowPlayingPortraitBranch(
                 with(panel) {
                     with(hero) {
                         val density = LocalDensity.current
+                        val seekSession = if (layoutPreview) null else rememberPlayerSeekSession(song.videoId)
+                        CompositionLocalProvider(LocalPlayerSeekSession provides seekSession) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1131,7 +1137,16 @@ internal fun NowPlayingPortraitBranch(
                                             closeLyrics()
                                         }
                                     } else {
-                                        layoutHold
+                                        layoutHold.doubleTapArtworkSeek(
+                                            enabled = !layoutPreview && !videoMode && durationMs > 0L,
+                                            trackId = song.videoId,
+                                            durationMs = durationMs,
+                                            currentPositionMs = { (shown() * durationMs).toLong() },
+                                            controlsLocked = controlsLocked,
+                                            onBlockedControl = onBlockedControl,
+                                            onSeek = onSeek,
+                                            reduceAnimation = reduceAnimation,
+                                        )
                                     },
                                 ),
                             contentAlignment = Alignment.Center,
@@ -1188,7 +1203,20 @@ internal fun NowPlayingPortraitBranch(
                                             alpha = (1f - p() * 2f).coerceIn(0f, 1f)
                                             translationX = (swipeSettle.value * (1f - p())).finiteScale(0f)
                                         }
-                                        .then(if (!lyricsOpen && !queueOpen) layoutHold else Modifier),
+                                        .then(
+                                            if (!lyricsOpen && !queueOpen) {
+                                                layoutHold.doubleTapArtworkSeek(
+                                                    enabled = !layoutPreview && durationMs > 0L,
+                                                    trackId = song.videoId,
+                                                    durationMs = durationMs,
+                                                    currentPositionMs = { (shown() * durationMs).toLong() },
+                                                    controlsLocked = controlsLocked,
+                                                    onBlockedControl = onBlockedControl,
+                                                    onSeek = onSeek,
+                                                    reduceAnimation = reduceAnimation,
+                                                )
+                                            } else Modifier,
+                                        ),
                                 ) {
                                     InlineVideoSurfaceContent(
                                         pictureId = pictureId,
@@ -1243,11 +1271,22 @@ internal fun NowPlayingPortraitBranch(
                         )
                     }
                     }
+                    }
+                    if (seekSession != null) {
+                        BottomSeekToast(
+                            feedback = seekSession.feedback,
+                            reduceAnimation = reduceAnimation,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = 16.dp),
+                        )
+                    }
+                    }
                 }
             }
         }
     }
-}
 }
 }
 }

@@ -239,6 +239,7 @@ internal fun PortraitControls(
     stageBehind: Boolean,
     captionModifier: Modifier = Modifier,
     blendCredits: Boolean = false,
+    showBestPartInFooter: Boolean = true,
     titleRow: @Composable () -> Unit,
 ) {
     SlidingPlayerDeck(
@@ -272,7 +273,12 @@ internal fun PortraitControls(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (!args.preview) {
-                    SleeveNerdStats(args.song, Modifier.fillMaxWidth(), reserveSpace = true, bestPart = args.bestPart)
+                    SleeveNerdStats(
+                        args.song,
+                        Modifier.fillMaxWidth(),
+                        reserveSpace = true,
+                        bestPart = if (showBestPartInFooter) args.bestPart else ({}),
+                    )
                 }
                 args.volume?.invoke()
                 args.quality()

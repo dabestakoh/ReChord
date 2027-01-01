@@ -21,8 +21,12 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import com.music.bitchord.ui.effects.LocalGraphicsEffects
+import com.music.bitchord.ui.player.controls.BottomSeekToast
+import com.music.bitchord.ui.player.controls.LocalPlayerSeekSession
 import com.music.bitchord.ui.player.controls.NowPlayingVisualizer
+import com.music.bitchord.ui.player.controls.doubleTapArtworkSeek
 import com.music.bitchord.ui.player.controls.isNowPlayingVisualizerAllowed
+import com.music.bitchord.ui.player.controls.rememberPlayerSeekSession
 import com.music.bitchord.ui.player.layouts.NowPlayingLayoutHost
 import com.music.bitchord.ui.player.layouts.common.LayoutAutoMixHost
 import com.music.bitchord.ui.player.layouts.common.LayoutPlayerArgs
@@ -246,6 +250,8 @@ internal fun NowPlayingFullscreenVideoContent(
                 with(hero) {
             val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
             val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
+            val seekSession = rememberPlayerSeekSession(song.videoId)
+            CompositionLocalProvider(LocalPlayerSeekSession provides seekSession) {
             Box(modifier = Modifier.fillMaxSize().then(dockHost)) {
                 FullscreenVideoPlayer(
                     song = song,
@@ -261,6 +267,12 @@ internal fun NowPlayingFullscreenVideoContent(
                         if (fullVideoMode) onExitVideoMode()
                     },
                     onOpenQuality = { showVideoQuality = true },
+                    durationMs = durationMs,
+                    currentPositionMs = { (shown() * durationMs).toLong() },
+                    controlsLocked = controlsLocked,
+                    onBlockedControl = onBlockedControl,
+                    onSeek = onSeek,
+                    reduceAnimation = reduceAnimation,
                     scrubber = {
                         PlayerScrubber(
                             shown = shown,
@@ -293,9 +305,24 @@ internal fun NowPlayingFullscreenVideoContent(
                             onPlayPause = onPlayPause,
                             onNext = onNext,
                             compact = true,
+                            trackId = song.videoId,
+                            durationMs = durationMs,
+                            currentPositionMs = { (shown() * durationMs).toLong() },
+                            controlsLocked = controlsLocked,
+                            onBlockedControl = onBlockedControl,
+                            onSeek = onSeek,
                         )
                     },
                 )
+                BottomSeekToast(
+                    feedback = seekSession.feedback,
+                    reduceAnimation = reduceAnimation,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
+                )
+            }
             }
                 }
             }
@@ -320,6 +347,8 @@ internal fun NowPlayingAlternateLayoutContent(
             with(media) {
                 with(panel) {
                     with(hero) {
+            val seekSession = if (layoutPreview) null else rememberPlayerSeekSession(song.videoId)
+            CompositionLocalProvider(LocalPlayerSeekSession provides seekSession) {
             Box(Modifier.fillMaxSize().then(dockHost)) {
                 LayoutAutoMixHost(
                     enabled = layoutBlendsSongs(layout),
@@ -353,6 +382,7 @@ internal fun NowPlayingAlternateLayoutContent(
                             previousEnabled = !controlsLocked && (hasPrevious || pastRestartPoint),
                             nextEnabled = !controlsLocked && hasNext,
                             canSeek = durationMs > 0L && !controlsLocked,
+                            onSeek = onSeek,
                             shown = shown,
                             onScrub = onScrub,
                             onScrubFinished = onScrubFinished,
@@ -460,6 +490,7 @@ internal fun NowPlayingAlternateLayoutContent(
                     )
                 }
             }
+            }
                     }
                 }
             }
@@ -486,6 +517,8 @@ internal fun NowPlayingLandscapeBranch(
                 with(panel) {
                     with(hero) {
                         val density = LocalDensity.current
+                        val seekSession = if (layoutPreview) null else rememberPlayerSeekSession(song.videoId)
+                        CompositionLocalProvider(LocalPlayerSeekSession provides seekSession) {
             val landscapeFullBleed = fullBleedArt && !videoPresentation
             // Paused always wins outright over a scrub in progress — see
             // [ARTWORK_PAUSE_SHRINK_SCALE]. Keep video and full-bleed modes unscaled.
@@ -683,15 +716,25 @@ internal fun NowPlayingLandscapeBranch(
                                 // the player, as the portrait thumbnail is.
                                 .then(
                                     if (panelOpen) {
-                                        Modifier.clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                        ) {
-                                            queueOpen = false
-                                            closeLyrics()
-                                        }
+                                        Modifier
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                            ) {
+                                                queueOpen = false
+                                                closeLyrics()
+                                            }
                                     } else {
-                                        layoutHold
+                                        layoutHold.doubleTapArtworkSeek(
+                                            enabled = !layoutPreview && durationMs > 0L,
+                                            trackId = song.videoId,
+                                            durationMs = durationMs,
+                                            currentPositionMs = { (shown() * durationMs).toLong() },
+                                            controlsLocked = controlsLocked,
+                                            onBlockedControl = onBlockedControl,
+                                            onSeek = onSeek,
+                                            reduceAnimation = reduceAnimation,
+                                        )
                                     },
                                 ),
                         ) {
@@ -822,6 +865,12 @@ internal fun NowPlayingLandscapeBranch(
                                     onNext = onNext,
                                     compact = compact,
                                     animationsActive = !panelOpen,
+                                    trackId = song.videoId,
+                                    durationMs = durationMs,
+                                    currentPositionMs = { (shown() * durationMs).toLong() },
+                                    controlsLocked = controlsLocked,
+                                    onBlockedControl = onBlockedControl,
+                                    onSeek = onSeek,
                                 )
                             },
                             volume = if (hideVolumeBar) {
@@ -851,7 +900,18 @@ internal fun NowPlayingLandscapeBranch(
                     lyricsPane = { embeddedLyrics(true) {} },
                     queuePane = { embeddedQueue(true) {} },
                 )
+                if (seekSession != null) {
+                    BottomSeekToast(
+                        feedback = seekSession.feedback,
+                        reduceAnimation = reduceAnimation,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 16.dp),
+                    )
+                }
             }
+                        }
                     }
                 }
             }

@@ -198,6 +198,7 @@ fun HomeScreen(
     /** Whether the Top Picks and mood artwork may animate — see [LocalArtworkMotion]. */
     artworkMotion: Boolean = true,
     homeSections: Map<String, Boolean> = emptyMap(),
+    homeSectionOrder: List<String> = HomeSections.DEFAULT_ORDER,
     featuredHeightLimit: Dp = 460.dp,
     /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
     replayYear: ReplayYearBadge? = null,
@@ -376,115 +377,220 @@ fun HomeScreen(
             val showHeroReady = carouselVisible && onTopPickClick != null &&
                 feedReady && heroPick != null && (!carouselLoading || topPicks != null)
             val showHeroSkeleton = carouselVisible && onTopPickClick != null && (!feedReady || carouselLoading)
-
-            // 1 & 2. Hero Spotlight + FLOW: side by side in 2-pane landscape/Fold inner, stacked on phones/Flip.
-            if (homeWindowClass.isTwoPane && showHeroReady && heroPick != null && showFlow && onFlowPlay != null) {
-                item(key = "home-hero-flow-row") {
-                    val matchesCurrentContinue = currentSong != null &&
-                        heroPick.kind == TopPickKind.CONTINUE_LISTENING &&
-                        heroPick.title == currentSong.title &&
-                        heroPick.subtitle == currentSong.artist
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = PAGE_GUTTER)
-                            .padding(bottom = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        HomeHeroSpotlightCard(
-                            pick = heroPick,
-                            isPlaying = isPlaying && matchesCurrentContinue,
-                            listenerName = listenerName,
-                            onClick = onTopPickClick,
-                            onLongPress = onTopPickLongPress,
-                            onContinuePlayPause = if (matchesCurrentContinue) onContinuePlayPause else null,
-                            embeddedInRow = true,
-                            modifier = Modifier.weight(0.55f),
-                        )
-                        HomeFlowCard(
-                            onPlayMood = onFlowPlay,
-                            loadingMood = flowLoadingMood,
-                            selectedMood = selectedFlowMood,
-                            onSelectMood = { selectedFlowMood = it },
-                            embeddedInRow = true,
-                            modifier = Modifier.weight(0.45f),
-                        )
-                    }
-                }
-            } else {
-                // 1. Hero Spotlight (promotes featured.firstOrNull(); hidden when offline/empty).
-                if (showHeroReady && heroPick != null) {
-                    item(key = "home-hero-spotlight") {
+            val showExplore = onExploreClick != null && exploreTitle.isNotBlank() &&
+                HomeSections.visible(HomeSections.EXPLORE, homeSections)
+            val showRadio = onRadioClick != null && radioTitle.isNotBlank() &&
+                HomeSections.visible(HomeSections.RADIO, homeSections)
+            val showShortcuts = showExplore || showRadio
+            val orderedSections = HomeSections.normalizeOrder(homeSectionOrder)
+            val pinnedShelves = if (displayState is UiState.Success) {
+                visibleFeed.filter { HomeSections.isPinnedFeedKey(HomeSections.key(it)) }
+                    .groupBy { HomeSections.key(it) }
+            } else emptyMap()
+            val moreShelves = if (displayState is UiState.Success) {
+                visibleFeed.filterNot { HomeSections.isPinnedFeedKey(HomeSections.key(it)) }
+            } else emptyList()
+            var signInEmitted = false
+            var index = 0
+            while (index < orderedSections.size) {
+                val sectionKey = orderedSections[index]
+                val nextKey = orderedSections.getOrNull(index + 1)
+                val pairHeroAndFlow = homeWindowClass.isTwoPane && showHeroReady && heroPick != null &&
+                    showFlow && onFlowPlay != null &&
+                    ((sectionKey == HomeSections.CAROUSEL && nextKey == HomeSections.FLOW) ||
+                        (sectionKey == HomeSections.FLOW && nextKey == HomeSections.CAROUSEL))
+                if (pairHeroAndFlow) {
+                    item(key = "home-hero-flow-row") {
                         val matchesCurrentContinue = currentSong != null &&
                             heroPick.kind == TopPickKind.CONTINUE_LISTENING &&
                             heroPick.title == currentSong.title &&
                             heroPick.subtitle == currentSong.artist
-                        HomeHeroSpotlightCard(
-                            pick = heroPick,
-                            isPlaying = isPlaying && matchesCurrentContinue,
-                            listenerName = listenerName,
-                            onClick = onTopPickClick,
-                            onLongPress = onTopPickLongPress,
-                            onContinuePlayPause = if (matchesCurrentContinue) onContinuePlayPause else null,
-                            compact = homeWindowClass == ReChordWindowClass.COMPACT_SHORT,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = PAGE_GUTTER)
+                                .padding(bottom = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            HomeHeroSpotlightCard(
+                                pick = heroPick,
+                                isPlaying = isPlaying && matchesCurrentContinue,
+                                listenerName = listenerName,
+                                onClick = onTopPickClick,
+                                onLongPress = onTopPickLongPress,
+                                onContinuePlayPause = if (matchesCurrentContinue) onContinuePlayPause else null,
+                                embeddedInRow = true,
+                                modifier = Modifier.weight(0.55f),
+                            )
+                            HomeFlowCard(
+                                onPlayMood = onFlowPlay,
+                                loadingMood = flowLoadingMood,
+                                selectedMood = selectedFlowMood,
+                                onSelectMood = { selectedFlowMood = it },
+                                embeddedInRow = true,
+                                modifier = Modifier.weight(0.45f),
+                            )
+                        }
                     }
-                } else if (showHeroSkeleton) {
-                    heroSpotlightSkeleton()
+                    if (remainingFeatured.isNotEmpty()) {
+                        item(key = "top-picks") {
+                            TopPicksShelf(
+                                picks = remainingFeatured,
+                                heightLimit = featuredHeightLimit,
+                                isPlaying = isPlaying,
+                                listenerName = listenerName,
+                                onClick = onTopPickClick,
+                                onLongPress = onTopPickLongPress,
+                                viewportWidth = viewportWidth,
+                            )
+                        }
+                    }
+                    index += 2
+                    continue
                 }
-
-                // 2. FLOW one-tap mood mix card.
-                if (showFlow && onFlowPlay != null) {
-                    item(key = "home-flow") {
-                        HomeFlowCard(
-                            onPlayMood = onFlowPlay,
-                            loadingMood = flowLoadingMood,
-                            selectedMood = selectedFlowMood,
-                            onSelectMood = { selectedFlowMood = it },
-                        )
+                when (sectionKey) {
+                    HomeSections.CAROUSEL -> {
+                        if (showHeroReady && heroPick != null) {
+                            item(key = "home-hero-spotlight") {
+                                val matchesCurrentContinue = currentSong != null &&
+                                    heroPick.kind == TopPickKind.CONTINUE_LISTENING &&
+                                    heroPick.title == currentSong.title &&
+                                    heroPick.subtitle == currentSong.artist
+                                HomeHeroSpotlightCard(
+                                    pick = heroPick,
+                                    isPlaying = isPlaying && matchesCurrentContinue,
+                                    listenerName = listenerName,
+                                    onClick = onTopPickClick,
+                                    onLongPress = onTopPickLongPress,
+                                    onContinuePlayPause = if (matchesCurrentContinue) onContinuePlayPause else null,
+                                    compact = homeWindowClass == ReChordWindowClass.COMPACT_SHORT,
+                                )
+                            }
+                        } else if (showHeroSkeleton) {
+                            heroSpotlightSkeleton()
+                        }
+                        if (showHeroReady && remainingFeatured.isNotEmpty()) {
+                            item(key = "top-picks") {
+                                TopPicksShelf(
+                                    picks = remainingFeatured,
+                                    heightLimit = featuredHeightLimit,
+                                    isPlaying = isPlaying,
+                                    listenerName = listenerName,
+                                    onClick = onTopPickClick,
+                                    onLongPress = onTopPickLongPress,
+                                    viewportWidth = viewportWidth,
+                                )
+                            }
+                        }
+                    }
+                    HomeSections.FLOW -> {
+                        if (showFlow && onFlowPlay != null) {
+                            item(key = "home-flow") {
+                                HomeFlowCard(
+                                    onPlayMood = onFlowPlay,
+                                    loadingMood = flowLoadingMood,
+                                    selectedMood = selectedFlowMood,
+                                    onSelectMood = { selectedFlowMood = it },
+                                )
+                            }
+                        }
+                    }
+                    HomeSections.SPEED_DIAL -> {
+                        if (onSpeedDialClick != null &&
+                            HomeSections.visible(HomeSections.SPEED_DIAL, homeSections) &&
+                            speedDialSongs.isNotEmpty()
+                        ) {
+                            item(key = "home-speed-dial") {
+                                HomeSpeedDialGrid(
+                                    songs = speedDialSongs,
+                                    pinnedIds = pinnedSpeedDialIds,
+                                    currentSong = currentSong,
+                                    isPlaying = isPlaying,
+                                    isLandscape = isLandscape || homeWindowClass.useLandscapeDensity,
+                                    onSongClick = onSpeedDialClick,
+                                    onTogglePin = { song -> onSpeedDialPinToggle?.invoke(song) },
+                                    onPlayNext = { song -> onSpeedDialPlayNext?.invoke(song) },
+                                    onMoreOptions = onSpeedDialMore,
+                                )
+                            }
+                        }
+                    }
+                    HomeSections.SHORTCUTS -> {
+                        if (displayState is UiState.Success && showShortcuts) {
+                            item(key = "home-shortcuts") {
+                                HomeShortcutsBlock(
+                                    exploreTitle = exploreTitle.takeIf { showExplore },
+                                    onExploreClick = onExploreClick.takeIf { showExplore },
+                                    radioTitle = radioTitle.takeIf { showRadio },
+                                    onRadioClick = onRadioClick.takeIf { showRadio },
+                                )
+                            }
+                        }
+                    }
+                    HomeSections.MOODS -> {
+                        if (displayState is UiState.Success && onMoodClick != null && HomeSections.visible(HomeSections.MOODS, homeSections)) {
+                            item(key = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
+                        }
+                    }
+                    HomeSections.RECENTS, HomeSections.QUICK_PICKS, HomeSections.TOP_SONGS, HomeSections.TRENDING -> {
+                        if (!signInEmitted && !signedIn && onSignIn != null) {
+                            signInEmitted = true
+                            item(key = "home-sign-in-banner") {
+                                SignInBanner(
+                                    onSignIn = onSignIn,
+                                    modifier = Modifier.padding(bottom = 8.dp),
+                                    motion = LocalArtworkMotion.current && !listState.isScrollInProgress,
+                                )
+                            }
+                        }
+                        if (sectionKey == HomeSections.RECENTS && recentlyPlayedLoading) {
+                            recentlyPlayedSkeleton()
+                        }
+                        if (displayState is UiState.Success) {
+                            itemsOnlyShelves(
+                                shelves = pinnedShelves[sectionKey].orEmpty(),
+                                onItemClick = onItemClick,
+                                onItemLongPress = onItemLongPress,
+                                currentSong = currentSong,
+                                isPlaying = isPlaying,
+                                viewportWidth = viewportWidth,
+                            )
+                        }
+                    }
+                    HomeSections.MORE_FEEDS -> {
+                        if (!signInEmitted && !signedIn && onSignIn != null) {
+                            signInEmitted = true
+                            item(key = "home-sign-in-banner") {
+                                SignInBanner(
+                                    onSignIn = onSignIn,
+                                    modifier = Modifier.padding(bottom = 8.dp),
+                                    motion = LocalArtworkMotion.current && !listState.isScrollInProgress,
+                                )
+                            }
+                        }
+                        when (val state = displayState) {
+                            is UiState.Loading -> feedSkeleton()
+                            is UiState.Error -> item(key = "home-feed-error") {
+                                MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
+                            }
+                            is UiState.Success -> {
+                                itemsOnlyShelves(
+                                    shelves = moreShelves,
+                                    onItemClick = onItemClick,
+                                    onItemLongPress = onItemLongPress,
+                                    currentSong = currentSong,
+                                    isPlaying = isPlaying,
+                                    viewportWidth = viewportWidth,
+                                )
+                            }
+                        }
                     }
                 }
+                index++
             }
-
-            // 3. Speed Dial (3x3 Portrait grid / Landscape & Flip horizontal strip; hidden when empty).
-            if (onSpeedDialClick != null &&
-                HomeSections.visible(HomeSections.SPEED_DIAL, homeSections) &&
-                speedDialSongs.isNotEmpty()
-            ) {
-                item(key = "home-speed-dial") {
-                    HomeSpeedDialGrid(
-                        songs = speedDialSongs,
-                        pinnedIds = pinnedSpeedDialIds,
-                        currentSong = currentSong,
-                        isPlaying = isPlaying,
-                        isLandscape = isLandscape || homeWindowClass.useLandscapeDensity,
-                        onSongClick = onSpeedDialClick,
-                        onTogglePin = { song -> onSpeedDialPinToggle?.invoke(song) },
-                        onPlayNext = { song -> onSpeedDialPlayNext?.invoke(song) },
-                        onMoreOptions = onSpeedDialMore,
-                    )
-                }
-            }
-
-            // 4. Remaining Featured carousel & existing shelves.
-            if (showHeroReady && remainingFeatured.isNotEmpty()) {
-                item(key = "top-picks") {
-                    TopPicksShelf(
-                        picks = remainingFeatured,
-                        heightLimit = featuredHeightLimit,
-                        isPlaying = isPlaying,
-                        listenerName = listenerName,
-                        onClick = onTopPickClick,
-                        onLongPress = onTopPickLongPress,
-                        viewportWidth = viewportWidth,
-                    )
-                }
-            }
-            if (!signedIn && onSignIn != null) {
-                item {
-                    // Read in this item, so a scroll starting or ending
-                    // recomposes the banner alone.
+            if (!signInEmitted && !signedIn && onSignIn != null) {
+                item(key = "home-sign-in-banner") {
                     SignInBanner(
                         onSignIn = onSignIn,
                         modifier = Modifier.padding(bottom = 8.dp),
@@ -492,36 +598,8 @@ fun HomeScreen(
                     )
                 }
             }
-            when (val state = displayState) {
-                is UiState.Loading -> {
-                    if (recentlyPlayedLoading) {
-                        recentlyPlayedSkeleton()
-                    }
-                    feedSkeleton()
-                }
-                is UiState.Error -> item {
-                    MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
-                }
-                is UiState.Success -> {
-                    if (recentlyPlayedLoading) {
-                        recentlyPlayedSkeleton()
-                    }
-                    itemsIndexedShelves(
-                        shelves = visibleFeed,
-                        onMoodClick = onMoodClick,
-                        onMoodsShowAll = onMoodsShowAll,
-                        exploreTitle = exploreTitle,
-                        onExploreClick = onExploreClick?.takeIf { HomeSections.visible(HomeSections.EXPLORE, homeSections) },
-                        radioTitle = radioTitle,
-                        onRadioClick = onRadioClick?.takeIf { HomeSections.visible(HomeSections.RADIO, homeSections) },
-                        onItemClick = onItemClick,
-                        onItemLongPress = onItemLongPress,
-                        currentSong = currentSong,
-                        isPlaying = isPlaying,
-                        viewportWidth = viewportWidth,
-                    )
-                    if (loadingMore) feedMoreSkeleton()
-                }
+            if (displayState is UiState.Success && loadingMore) {
+                feedMoreSkeleton()
             }
         }
         }
@@ -552,43 +630,15 @@ fun HomeScreen(
 }
 
 /** Recents mirrors the artist page's top-tracks pager; other shelves use square cards. */
-private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
+private fun androidx.compose.foundation.lazy.LazyListScope.itemsOnlyShelves(
     shelves: List<HomeShelf>,
     onItemClick: (ShelfItem, String) -> Unit,
     onItemLongPress: ((ShelfItem) -> Unit)?,
     currentSong: Song?,
     isPlaying: Boolean,
     viewportWidth: Dp = Dp.Unspecified,
-    onMoodClick: ((TopPickMood, String) -> Unit)? = null,
-    onMoodsShowAll: () -> Unit = {},
-    exploreTitle: String = "",
-    onExploreClick: (() -> Unit)? = null,
-    radioTitle: String = "",
-    onRadioClick: (() -> Unit)? = null,
 ) {
-    val explorePosition = shelves.indexOfFirst {
-        HomeSections.key(it) != HomeSections.RECENTS && !it.title.equals(RECENTS_TITLE, ignoreCase = true)
-    }.takeIf { it >= 0 } ?: shelves.size
-    val moodPosition = shelves.indexOfFirst {
-        HomeSections.key(it) !in listOf(HomeSections.RECENTS, HomeSections.QUICK_PICKS)
-    }.takeIf { it >= 0 } ?: shelves.size
-    val showExplore = onExploreClick != null && exploreTitle.isNotBlank()
-    val showRadio = onRadioClick != null && radioTitle.isNotBlank()
-    val showShortcuts = showExplore || showRadio
     shelves.forEachIndexed { index, shelf ->
-        if (index == explorePosition && showShortcuts) {
-            item(key = "home-shortcuts") {
-                HomeShortcutsBlock(
-                    exploreTitle = exploreTitle.takeIf { showExplore },
-                    onExploreClick = onExploreClick.takeIf { showExplore },
-                    radioTitle = radioTitle.takeIf { showRadio },
-                    onRadioClick = onRadioClick.takeIf { showRadio },
-                )
-            }
-        }
-        if (index == moodPosition && onMoodClick != null) {
-            item(key = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
-        }
         item(key = "shelf:${HomeSections.key(shelf)}:${shelf.title}", contentType = shelf.layout) {
             val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
             // Listen again and Quick picks are lists on the web player, as
@@ -614,19 +664,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                 )
             }
         }
-    }
-    if (explorePosition == shelves.size && showShortcuts) {
-        item(key = "home-shortcuts") {
-            HomeShortcutsBlock(
-                exploreTitle = exploreTitle.takeIf { showExplore },
-                onExploreClick = onExploreClick.takeIf { showExplore },
-                radioTitle = radioTitle.takeIf { showRadio },
-                onRadioClick = onRadioClick.takeIf { showRadio },
-            )
-        }
-    }
-    if (moodPosition == shelves.size && onMoodClick != null) {
-        item(key = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
     }
 }
 

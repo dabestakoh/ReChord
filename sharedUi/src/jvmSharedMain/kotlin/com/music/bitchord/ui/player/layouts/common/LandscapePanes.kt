@@ -145,18 +145,28 @@ internal fun LandscapeTitle(
 
 /** The buttons, stats, volume and quality of the landscape main pane. */
 @Composable
-internal fun LandscapeControls(args: LayoutPlayerArgs, sizes: LandscapeSizes, transport: LayoutTransport) {
+internal fun LandscapeControls(
+    args: LayoutPlayerArgs,
+    sizes: LandscapeSizes,
+    transport: LayoutTransport,
+    showBestPart: Boolean = true,
+) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(sizes.spacing)) {
         transport.FittedRow(Modifier.fillMaxWidth().padding(vertical = if (sizes.short) 0.dp else 2.dp))
-        LandscapeStatus(args)
+        LandscapeStatus(args, showBestPart = showBestPart)
     }
 }
 
 /** What is under those buttons in any layout: the stats, volume and quality, for a column to space out. */
 @Composable
-internal fun LandscapeStatus(args: LayoutPlayerArgs) {
+internal fun LandscapeStatus(args: LayoutPlayerArgs, showBestPart: Boolean = true) {
     if (!args.preview) {
-        SleeveNerdStats(args.song, Modifier.fillMaxWidth(), reserveSpace = false, bestPart = args.bestPart)
+        SleeveNerdStats(
+            args.song,
+            Modifier.fillMaxWidth(),
+            reserveSpace = false,
+            bestPart = if (showBestPart) args.bestPart else ({}),
+        )
     }
     args.volume?.invoke()
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { args.quality() }
