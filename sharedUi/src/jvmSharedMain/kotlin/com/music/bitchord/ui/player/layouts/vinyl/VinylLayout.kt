@@ -17,19 +17,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.VinylAppearance
 import com.music.bitchord.ui.effects.LocalGraphicsEffects
 import com.music.bitchord.ui.player.PlayerSettings
-import com.music.bitchord.ui.player.layouts.common.BACKDROP_BASE
 import com.music.bitchord.ui.player.layouts.common.DockCoverRotation
 import com.music.bitchord.ui.player.layouts.common.LayoutDockAnchor
 import com.music.bitchord.ui.player.layouts.common.LayoutDockCover
@@ -41,9 +36,7 @@ import com.music.bitchord.ui.player.layouts.common.NeighborCovers
 import com.music.bitchord.ui.player.layouts.common.PANE_COVER_CORNER
 import com.music.bitchord.ui.player.layouts.common.PortraitMeasures
 import com.music.bitchord.ui.player.layouts.common.StageFloorMemory
-import com.music.bitchord.ui.player.layouts.common.backdropTint
-import com.music.bitchord.ui.player.layouts.common.drawSlidingBackdrop
-import com.music.bitchord.ui.player.layouts.common.rememberBackdropTone
+import com.music.bitchord.ui.player.layouts.common.coverToneBackdrop
 import com.music.bitchord.ui.player.layouts.common.rememberLanded
 import com.music.bitchord.ui.player.layouts.common.rememberLayoutDockAnchor
 import com.music.bitchord.ui.player.layouts.common.rememberLayoutTrackSwipe
@@ -83,7 +76,7 @@ internal fun VinylLayout(args: LayoutPlayerArgs) {
         args = args,
         anchor = anchor,
         cover = covers.model(0),
-        backdrop = vinylBackdrop(args, swipe, covers),
+        backdrop = coverToneBackdrop(args, swipe, covers),
         dockCover = { VinylDockCover(args, turntable) },
         behind = { LayoutThemeBackdrop(args, swipe, covers, showsNeighbors = turntable.showsNeighbors) },
     ) {
@@ -173,21 +166,6 @@ private fun PrebakeNeighbors(
             }
             if (next != null) prebakeVinylWax(appearance, next.videoId, covers.nextColor, covers.nextUrl != null, detailed)
         }
-    }
-}
-
-/** The cover's colour, darkening downward; a swipe blends in the next record's. */
-@Composable
-private fun vinylBackdrop(args: LayoutPlayerArgs, swipe: LayoutTrackSwipe, covers: NeighborCovers): Modifier {
-    val tone = rememberBackdropTone(covers.tone, args, swipe)
-    return Modifier.drawWithCache {
-        fun shade(color: Color) =
-            Brush.verticalGradient(listOf(lerp(BACKDROP_BASE, backdropTint(color), 0.30f), BACKDROP_BASE))
-        val shown = if (swipe.isSwipeCommittedPending(args.song.swipeIdentity)) covers.tone else tone.value
-        val current = shade(shown)
-        val previous = shade(covers.previousTone(shown))
-        val next = shade(covers.nextTone(shown))
-        onDrawBehind { drawSlidingBackdrop(current, previous, next, swipe.artworkOffset(args.song)) }
     }
 }
 

@@ -680,11 +680,6 @@ object AppSettings {
      */
     val nowPlayingLayout = MutableStateFlow(NowPlayingLayout.DEFAULT)
 
-    /**
-     * The extension's layout chosen over [nowPlayingLayout], or null. It stays chosen while the extension is off
-     * or missing, so see [ShownPlayerLayout] for what the player looks like.
-     */
-    val nowPlayingExtensionLayout = MutableStateFlow<String?>(null)
     val lyricsStyle = MutableStateFlow(LyricsStyle.MOTION)
     val vinylAppearance = MutableStateFlow(VinylAppearance())
     val tapeDeckAppearance = MutableStateFlow(TapeDeckAppearance())
@@ -1337,7 +1332,7 @@ object AppSettings {
     fun setNativeAspectArtwork(value: Boolean)= setNativeAspectArtworkImpl(value)
     fun setFullBleedDetailArtwork(value: Boolean)= setFullBleedDetailArtworkImpl(value)
     fun setDetailMeshBackground(value: Boolean)= setDetailMeshBackgroundImpl(value)
-    fun applyNowPlayingLayoutSettings(layout: NowPlayingLayout, defaultHideVolume: Boolean, vinylHideVolume: Boolean, posterHideVolume: Boolean, fullBleed: Boolean, theme: PlayerTheme, coverOverCellular: Boolean, canvasAutoHide: Boolean, tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value, speakerHideVolume: Boolean = hideSpeakerVolumeBar.value, nativeAspect: Boolean = nativeAspectArtwork.value, seekbarStyle: SeekbarStyle = this.seekbarStyle.value, vinylTheme: PlayerTheme = vinylPlayerTheme.value, posterTheme: PlayerTheme = posterPlayerTheme.value, tapeDeckTheme: PlayerTheme = tapeDeckPlayerTheme.value, speakerTheme: PlayerTheme = speakerPlayerTheme.value, extensionLayout: String? = null, spectrumHideVolume: Boolean = hideSpectrumVolumeBar.value, spectrumTheme: PlayerTheme = spectrumPlayerTheme.value)= applyNowPlayingLayoutSettingsImpl(layout, defaultHideVolume, vinylHideVolume, posterHideVolume, fullBleed, theme, coverOverCellular, canvasAutoHide, tapeDeckHideVolume, speakerHideVolume, nativeAspect, seekbarStyle, vinylTheme, posterTheme, tapeDeckTheme, speakerTheme, extensionLayout, spectrumHideVolume, spectrumTheme)
+    fun applyNowPlayingLayoutSettings(layout: NowPlayingLayout, defaultHideVolume: Boolean, vinylHideVolume: Boolean, posterHideVolume: Boolean, fullBleed: Boolean, theme: PlayerTheme, coverOverCellular: Boolean, canvasAutoHide: Boolean, tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value, speakerHideVolume: Boolean = hideSpeakerVolumeBar.value, nativeAspect: Boolean = nativeAspectArtwork.value, seekbarStyle: SeekbarStyle = this.seekbarStyle.value, vinylTheme: PlayerTheme = vinylPlayerTheme.value, posterTheme: PlayerTheme = posterPlayerTheme.value, tapeDeckTheme: PlayerTheme = tapeDeckPlayerTheme.value, speakerTheme: PlayerTheme = speakerPlayerTheme.value, extensionLayout: String? = null, extensionHideVolume: Map<String, Boolean> = extensionLayoutHideVolume.value, spectrumHideVolume: Boolean = hideSpectrumVolumeBar.value, spectrumTheme: PlayerTheme = spectrumPlayerTheme.value)= applyNowPlayingLayoutSettingsImpl(layout, defaultHideVolume, vinylHideVolume, posterHideVolume, fullBleed, theme, coverOverCellular, canvasAutoHide, tapeDeckHideVolume, speakerHideVolume, nativeAspect, seekbarStyle, vinylTheme, posterTheme, tapeDeckTheme, speakerTheme, extensionLayout, extensionHideVolume, spectrumHideVolume, spectrumTheme)
     fun setSeekbarStyle(value: SeekbarStyle)= setSeekbarStyleImpl(value)
     fun setNowPlayingLayout(value: NowPlayingLayout)= setNowPlayingLayoutImpl(value)
     fun setNowPlayingExtensionLayout(key: String)= setNowPlayingExtensionLayoutImpl(key)

@@ -528,11 +528,12 @@ internal fun AppSettings.setDetailMeshBackgroundImpl(value: Boolean) {
     prefs.edit().putBoolean(KEY_DETAIL_MESH_BACKGROUND, value).apply()
 }
 
-internal fun AppSettings.applyNowPlayingLayoutSettingsImpl(layout: NowPlayingLayout, defaultHideVolume: Boolean, vinylHideVolume: Boolean, posterHideVolume: Boolean, fullBleed: Boolean, theme: PlayerTheme, coverOverCellular: Boolean, canvasAutoHide: Boolean, tapeDeckHideVolume: Boolean, speakerHideVolume: Boolean, nativeAspect: Boolean, seekbarStyle: SeekbarStyle, vinylTheme: PlayerTheme, posterTheme: PlayerTheme, tapeDeckTheme: PlayerTheme, speakerTheme: PlayerTheme, extensionLayout: String?, spectrumHideVolume: Boolean = hideSpectrumVolumeBar.value, spectrumTheme: PlayerTheme = spectrumPlayerTheme.value) {
+internal fun AppSettings.applyNowPlayingLayoutSettingsImpl(layout: NowPlayingLayout, defaultHideVolume: Boolean, vinylHideVolume: Boolean, posterHideVolume: Boolean, fullBleed: Boolean, theme: PlayerTheme, coverOverCellular: Boolean, canvasAutoHide: Boolean, tapeDeckHideVolume: Boolean, speakerHideVolume: Boolean, nativeAspect: Boolean, seekbarStyle: SeekbarStyle, vinylTheme: PlayerTheme, posterTheme: PlayerTheme, tapeDeckTheme: PlayerTheme, speakerTheme: PlayerTheme, extensionLayout: String?, extensionHideVolume: Map<String, Boolean>, spectrumHideVolume: Boolean = hideSpectrumVolumeBar.value, spectrumTheme: PlayerTheme = spectrumPlayerTheme.value) {
     prefs.edit()
         .putString(KEY_NOW_PLAYING_LAYOUT, layout.name)
         // Null removes it.
         .putString(KEY_NOW_PLAYING_EXTENSION_LAYOUT, extensionLayout)
+        .putString(KEY_EXTENSION_LAYOUT_HIDE_VOLUME, writeExtensionLayoutValues(extensionHideVolume))
         .putBoolean(KEY_HIDE_VOLUME_BAR, defaultHideVolume)
         .putBoolean(KEY_HIDE_VINYL_VOLUME_BAR, vinylHideVolume)
         .putBoolean(KEY_HIDE_POSTER_VOLUME_BAR, posterHideVolume)
@@ -556,6 +557,7 @@ internal fun AppSettings.applyNowPlayingLayoutSettingsImpl(layout: NowPlayingLay
     hidePosterVolumeBar.value = posterHideVolume
     hideTapeDeckVolumeBar.value = tapeDeckHideVolume
     hideSpeakerVolumeBar.value = speakerHideVolume
+    extensionLayoutHideVolume.value = extensionHideVolume
     hideSpectrumVolumeBar.value = spectrumHideVolume
     fullBleedArtwork.value = fullBleed
     nativeAspectArtwork.value = nativeAspect

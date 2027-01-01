@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.R
 import com.music.bitchord.data.NerdStats
+import com.music.bitchord.ui.extension.ExtensionLayouts
 import com.music.bitchord.ui.icons.SfIcons
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -33,6 +34,8 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.StopAfterTrack
 import com.music.bitchord.data.settings.AppMode
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.extensionLayoutHideVolume
+import com.music.bitchord.data.settings.extensionLayoutThemes
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.NowPlayingLayout
@@ -176,17 +179,17 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val hideLyricsPreview get() = AppSettings.hideLyricsPreview
         override val showQueueHistory get() = AppSettings.showQueueHistory
         override val hideVolumeBar get() = AppSettings.hideVolumeBar
-        /** As for the built-in layout an extension's is in place of, or else as for Default. */
-        @OptIn(ExperimentalCoroutinesApi::class)
         private val extensionHidesVolumeBar: StateFlow<Boolean> by lazy {
-            ShownPlayerLayout.entry.flatMapLatest { hideVolumeBarFor(it?.replaces ?: NowPlayingLayout.DEFAULT) }
-                .stateIn(
-                    CoroutineScope(SupervisorJob() + Dispatchers.Default),
-                    SharingStarted.Eagerly,
-                    hideVolumeBarFor(ShownPlayerLayout.entry.value?.replaces ?: NowPlayingLayout.DEFAULT).value,
-                )
+            ofShownExtension(::hideVolumeBarFor, AppSettings.extensionLayoutHideVolume) { entry, own, usual ->
+                entry?.hidesVolumeBar(own, usual) ?: usual
+            }
         }
-        override fun hideVolumeBarFor(layout: NowPlayingLayout) = when (layout) {
+        private val extensionTheme: StateFlow<PlayerTheme> by lazy {
+            ofShownExtension(::playerThemeFor, AppSettings.extensionLayoutThemes) { entry, own, replaced ->
+                entry?.playerTheme(own, replaced) ?: PlayerTheme.DEFAULT
+            }
+        }
+        override fun hideVolumeBarFor(layout: NowPlayingLayout): StateFlow<Boolean> = when (layout) {
             NowPlayingLayout.DEFAULT -> AppSettings.hideVolumeBar
             NowPlayingLayout.VINYL -> AppSettings.hideVinylVolumeBar
             NowPlayingLayout.POSTER -> AppSettings.hidePosterVolumeBar
@@ -210,15 +213,17 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val tapeDeckWholeReels get() = AppSettings.tapeDeckWholeReels
         override val tapeDeckReelsLevel get() = AppSettings.tapeDeckReelsLevel
         override val shownExtensionLayout get() = ShownPlayerLayout.entry
+        override val extensionLayoutThemes get() = AppSettings.extensionLayoutThemes
+        override val extensionLayoutHideVolume get() = AppSettings.extensionLayoutHideVolume
         override val playerTheme get() = AppSettings.playerTheme
-        override fun playerThemeFor(layout: NowPlayingLayout) = when (layout) {
+        override fun playerThemeFor(layout: NowPlayingLayout): StateFlow<PlayerTheme> = when (layout) {
             NowPlayingLayout.DEFAULT -> AppSettings.playerTheme
             NowPlayingLayout.VINYL -> AppSettings.vinylPlayerTheme
             NowPlayingLayout.POSTER -> AppSettings.posterPlayerTheme
             NowPlayingLayout.TAPE_DECK -> AppSettings.tapeDeckPlayerTheme
             NowPlayingLayout.SPEAKER -> AppSettings.speakerPlayerTheme
             NowPlayingLayout.SPECTRUM -> AppSettings.spectrumPlayerTheme
-            NowPlayingLayout.EXTENSION -> ExtensionLayoutTheme
+            NowPlayingLayout.EXTENSION -> extensionTheme
         }
         override val lyricsBlur get() = AppSettings.lyricsBlur
         override val lyricsOffsetMs get() = AppSettings.lyricsOffsetMs
@@ -768,5 +773,22 @@ private class BackdropPlayerFrost(private val backdrop: SnapshotBackdrop) : Play
     override fun Modifier.frostPanel(shape: Shape, fill: Color): Modifier = menuBackdropFrost(backdrop, shape, fill)
 }
 
-/** An extension brings its own background, so there is no choosing one for it. */
-private val ExtensionLayoutTheme = MutableStateFlow(PlayerTheme.DEFAULT)
+/**
+ * A setting of the extension's layout the player has now, from what [own] has for it and what [builtIn] is for the
+ * layout it is in place of, or else for Default.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+private fun <T> ofShownExtension(
+    builtIn: (NowPlayingLayout) -> StateFlow<T>,
+    own: StateFlow<Map<String, T>>,
+    resolve: (ExtensionLayouts.Entry?, Map<String, T>, T) -> T,
+): StateFlow<T> {
+    fun under(entry: ExtensionLayouts.Entry?) = builtIn(entry?.replaces ?: NowPlayingLayout.DEFAULT)
+    val shown = ShownPlayerLayout.entry
+    return shown.flatMapLatest { entry -> combine(own, under(entry)) { set, usual -> resolve(entry, set, usual) } }
+        .stateIn(
+            CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            SharingStarted.Eagerly,
+            shown.value.let { resolve(it, own.value, under(it).value) },
+        )
+}

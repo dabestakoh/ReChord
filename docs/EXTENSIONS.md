@@ -83,8 +83,8 @@ The slots are in [`UiSlot`](../sharedUi/src/jvmSharedMain/kotlin/com/rechord/ext
 
 A [`PlayerLayout`](../sharedUi/src/jvmSharedMain/kotlin/com/rechord/extension/PlayerLayout.kt) is offered next to ReChord's own layouts on phones and tablets. It draws:
 
-- the **stage**, where the artwork goes. Upright it fills the whole player and goes on behind the controls; keep what matters inside `stagePadding`. On its side it has a half of its own.
-- the **background**, if you replace it. Otherwise it is the usual one, coloured from the cover.
+- the **stage**, where the artwork goes. Upright it fills the whole player and goes on behind the controls; keep what matters inside `stagePadding`. On its side it has a half of its own that goes on to the edges of the screen, and `stagePadding` is what the camera cutout and navigation bar take of it.
+- the **background**, if you replace it. Otherwise it is the usual one, coloured from the cover, in the player theme the user picks for your layout. To draw over it, call `StandardBackground()` in yours.
 - the **controls**, if you replace them: the title, seek bar and buttons. `Title`, `SeekBar`, `Buttons` and `LyricsLine` are there to put them together from.
 
 ReChord keeps everything else working: opening and closing, the lyrics and queue, swiping to another song, video, volume and the buttons at the bottom.
@@ -92,14 +92,17 @@ ReChord keeps everything else working: opening and closing, the lyrics and queue
 - **Seeking.** The standard controls have a seek bar. Set `seeksOnStage` if the stage can be used to seek, and they leave it out. If you replace the controls, one of the two has to be there. Consume the touches you seek with, or ReChord swipes to another song with them.
 - **The buttons.** The standard controls have them in a row under the title. Set `buttonsInColumn` for a column at the right instead, as in Vinyl and Tape deck. `stagePadding` then ends at the title, so the stage reaches down beside the buttons; keep its right side clear of them. On its side the player always has the row.
 - **What moves.** `progress()`, `swipeOffset()`, `openFraction()` and `coverAlpha()` change on every frame. Read them while drawing or in `graphicsLayer { }`, never straight in a composable.
-- **The cover.** Put `Modifier.coverTarget(corner)` on it, and it flies there from the mini player as the player opens. Draw it with `coverAlpha()`, or it is seen twice on the way. Without a target it flies to the middle of the stage.
+- **The cover.** Put `Modifier.coverTarget(corner)` on it, and it flies there from the mini player as the player opens. Draw it with `coverAlpha()`, or it is seen twice on the way. Without a target it flies to the middle of the stage. If it is turned, or not a rounded square, give `coverTarget(corner) { open -> }` too: that runs on every frame of the flight, after ReChord has set the rounded shape, clip and opacity, so `rotationZ`, `scaleX`, `shape` or `alpha` set there win. Have it do nothing at 0, where the cover is the mini player's, and match the stage at 1. It isn't used for the small cover beside the lyrics or queue. If it throws, the cover flies as usual and the extension is turned off.
 - **Resting.** Stop animations while `active` is false, keep still what doesn't have to move with `reduceAnimation`, and follow `graphics`, which is what the user's graphics quality allows.
 - **Views.** One that draws by itself has to be a `TextureView`. A `SurfaceView` doesn't move or fade along with the player.
-- **The preview.** `preview` is a drawable of yours, best a screenshot of the layout. None of your code runs in the picker.
+- **The preview.** `preview` is a drawable of yours, best a screenshot of the layout. None of your code runs in the picker for it.
+- **A live preview.** To show the song that is playing, and how the user has set the layout up, give a `pictureKey` and draw the stage in `picture()`. ReChord puts it between its own background and controls. It keeps the finished cards, so `pictureKey` has to change with everything of yours that changes the picture, and what `LayoutPicture` says is the rest of it. It is called once the card is in front, on the main thread: do the work on another, and stop when it is cancelled. With null or an exception the card shows `preview`, so have one too.
+- **Appearance.** With `hasAppearance`, the layout's options in Settings have a row that opens your `Appearance` page. ReChord draws the title; the rest is yours, scrolling included. Keep inside `contentPadding`, and save what the user picks in `host.dataDir`.
+- **Theme and volume.** Settings has a player theme and **Hide volume bar** for each layout. ReChord applies both, and your layout in place of a built-in one has that one's. The theme changes only the standard background.
 - **In place of a built-in one.** `replacePlayerLayout` shows a layout wherever the user has picked `target`. That one keeps its name in the picker, with your preview on its card, and is back as soon as the extension is off. Of several extensions replacing the same one, the one added last is shown. Widgets and Android TV keep the built-in one.
 - **The id.** The user's choice is saved as your package name and the layout's `id`, so don't change either.
 
-If a layout crashes ReChord its extension is turned off, even when the crash was in native code or the app stopped responding. ReChord still closes that one time: an extension shares its process. Nothing says whose native code it was, so a native crash of ReChord's own while a layout is showing turns that layout's extension off too. It can be turned back on from the Extensions page.
+If a layout, its picture or its appearance page crashes ReChord, its extension is turned off, even when the crash was in native code or the app stopped responding. ReChord still closes that one time: an extension shares its process. Nothing says whose native code it was, so a native crash of ReChord's own while a layout is showing turns that layout's extension off too. It can be turned back on from the Extensions page.
 
 ### Native libraries
 

@@ -379,6 +379,9 @@ internal fun AppSettings.readAll() {
         ?: NowPlayingLayout.DEFAULT
     nowPlayingExtensionLayout.value = prefs.getString(KEY_NOW_PLAYING_EXTENSION_LAYOUT, null)
         ?.takeIf(ExtensionLayouts::isKey)
+    extensionLayoutThemes.value = readExtensionLayoutThemes(prefs.getString(KEY_EXTENSION_LAYOUT_THEMES, null))
+    extensionLayoutHideVolume.value =
+        readExtensionLayoutHideVolume(prefs.getString(KEY_EXTENSION_LAYOUT_HIDE_VOLUME, null))
     val defaultVinyl = VinylAppearance()
     val vinylColor = prefs.getString(VINYL_COLOR_MODE, null)
     val vinylFinish = prefs.getString(VINYL_FINISH, null)

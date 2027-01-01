@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.extensionLayoutHideVolume
+import com.music.bitchord.data.settings.extensionLayoutThemes
+import com.music.bitchord.data.settings.setExtensionLayoutTheme
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.SeekbarStyle
@@ -42,6 +45,7 @@ import com.music.bitchord.ui.icons.rounded.Tune
 import com.music.bitchord.ui.icons.rounded.VisibilityOff
 import com.music.bitchord.ui.icons.rounded.VolumeOff
 import com.music.bitchord.ui.player.NowPlayingLayoutPicker
+import com.music.bitchord.ui.player.PlayerLayoutChoice
 import com.music.bitchord.ui.player.SpeakerAppearanceEditor
 import com.music.bitchord.ui.player.SpectrumAppearanceEditor
 import com.music.bitchord.ui.player.TapeDeckAppearanceEditor
@@ -61,6 +65,7 @@ internal class NowPlayingLayoutDraft(
     tapeDeckHide: MutableState<Boolean>,
     speakerHide: MutableState<Boolean>,
     spectrumHide: MutableState<Boolean>,
+    extensionHide: MutableState<Map<String, Boolean>>,
     fullBleed: MutableState<Boolean>,
     nativeAspect: MutableState<Boolean>,
     defaultTheme: MutableState<PlayerTheme>,
@@ -79,6 +84,8 @@ internal class NowPlayingLayoutDraft(
     var tapeDeckHide by tapeDeckHide
     var speakerHide by speakerHide
     var spectrumHide by spectrumHide
+    /** For the extensions' own layouts, by key. */
+    var extensionHide by extensionHide
     var fullBleed by fullBleed
     var nativeAspect by nativeAspect
     var defaultTheme by defaultTheme
@@ -91,8 +98,9 @@ internal class NowPlayingLayoutDraft(
     var cellular by cellular
     var autoHide by autoHide
 
-    fun hideVolumeFor(skin: NowPlayingLayout): Boolean = when (skin) {
-        NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultHide
+    fun hideVolumeFor(card: PlayerLayoutChoice): Boolean = when (card.layout) {
+        NowPlayingLayout.DEFAULT -> defaultHide
+        NowPlayingLayout.EXTENSION -> extensionHide[card.extensionKey] ?: defaultHide
         NowPlayingLayout.VINYL -> vinylHide
         NowPlayingLayout.POSTER -> posterHide
         NowPlayingLayout.TAPE_DECK -> tapeDeckHide
@@ -100,9 +108,10 @@ internal class NowPlayingLayoutDraft(
         NowPlayingLayout.SPECTRUM -> spectrumHide
     }
 
-    fun setHideVolumeFor(skin: NowPlayingLayout, hidden: Boolean) {
-        when (skin) {
-            NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultHide = hidden
+    fun setHideVolumeFor(card: PlayerLayoutChoice, hidden: Boolean) {
+        when (card.layout) {
+            NowPlayingLayout.DEFAULT -> defaultHide = hidden
+            NowPlayingLayout.EXTENSION -> card.extensionKey?.let { extensionHide = extensionHide + (it to hidden) }
             NowPlayingLayout.VINYL -> vinylHide = hidden
             NowPlayingLayout.POSTER -> posterHide = hidden
             NowPlayingLayout.TAPE_DECK -> tapeDeckHide = hidden
@@ -111,6 +120,7 @@ internal class NowPlayingLayoutDraft(
         }
     }
 
+    /** The theme of one of ReChord's own layouts. An extension's is saved as it is picked. */
     fun themeFor(skin: NowPlayingLayout): PlayerTheme = when (skin) {
         NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultTheme
         NowPlayingLayout.VINYL -> vinylTheme
@@ -122,7 +132,8 @@ internal class NowPlayingLayoutDraft(
 
     fun setThemeFor(skin: NowPlayingLayout, selectedTheme: PlayerTheme) {
         when (skin) {
-            NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultTheme = selectedTheme
+            NowPlayingLayout.DEFAULT -> defaultTheme = selectedTheme
+            NowPlayingLayout.EXTENSION -> Unit
             NowPlayingLayout.VINYL -> vinylTheme = selectedTheme
             NowPlayingLayout.POSTER -> posterTheme = selectedTheme
             NowPlayingLayout.TAPE_DECK -> tapeDeckTheme = selectedTheme
@@ -151,6 +162,7 @@ internal class NowPlayingLayoutDraft(
             tapeDeckTheme,
             speakerTheme,
             extensionLayout = extensionKey ?: ShownPlayerLayout.keptExtension(layout),
+            extensionHideVolume = extensionHide,
             spectrumHideVolume = spectrumHide,
             spectrumTheme = spectrumTheme,
         )
@@ -165,6 +177,7 @@ internal fun rememberNowPlayingLayoutDraft(): NowPlayingLayoutDraft {
     val tapeDeckHide = rememberSaveable { mutableStateOf(AppSettings.hideTapeDeckVolumeBar.value) }
     val speakerHide = rememberSaveable { mutableStateOf(AppSettings.hideSpeakerVolumeBar.value) }
     val spectrumHide = rememberSaveable { mutableStateOf(AppSettings.hideSpectrumVolumeBar.value) }
+    val extensionHide = rememberSaveable { mutableStateOf(AppSettings.extensionLayoutHideVolume.value) }
     val fullBleed = rememberSaveable { mutableStateOf(AppSettings.fullBleedArtwork.value) }
     val nativeAspect = rememberSaveable { mutableStateOf(AppSettings.nativeAspectArtwork.value) }
     val defaultTheme = rememberSaveable { mutableStateOf(AppSettings.playerTheme.value) }
@@ -177,7 +190,7 @@ internal fun rememberNowPlayingLayoutDraft(): NowPlayingLayoutDraft {
     val cellular = rememberSaveable { mutableStateOf(AppSettings.canvasOverCellular.value) }
     val autoHide = rememberSaveable { mutableStateOf(AppSettings.spotifyCanvasAutoHide.value) }
     return remember(
-        defaultHide, vinylHide, posterHide, tapeDeckHide, speakerHide, spectrumHide,
+        defaultHide, vinylHide, posterHide, tapeDeckHide, speakerHide, spectrumHide, extensionHide,
         fullBleed, nativeAspect, defaultTheme, vinylTheme, posterTheme, tapeDeckTheme,
         speakerTheme, spectrumTheme, seekbarStyle, cellular, autoHide,
     ) {
@@ -188,6 +201,7 @@ internal fun rememberNowPlayingLayoutDraft(): NowPlayingLayoutDraft {
             tapeDeckHide = tapeDeckHide,
             speakerHide = speakerHide,
             spectrumHide = spectrumHide,
+            extensionHide = extensionHide,
             fullBleed = fullBleed,
             nativeAspect = nativeAspect,
             defaultTheme = defaultTheme,
@@ -214,11 +228,20 @@ internal fun NowPlayingLayoutSettingsContent(
     onApplied: () -> Unit,
     onDismiss: () -> Unit,
     onOpenAppearance: (SettingsChoiceKind) -> Unit,
+    /** Opens the appearance page an extension's layout has of its own. */
+    onOpenLayoutAppearance: (PlayerLayoutChoice) -> Unit,
     onSpotifyCanvasAuth: () -> Unit,
     modifier: Modifier = Modifier,
     draft: NowPlayingLayoutDraft = rememberNowPlayingLayoutDraft(),
+    /** The extension's layout to open on, over [initialPage]. */
+    initialExtension: String? = null,
 ) {
     val layout by ShownPlayerLayout.layout.collectAsStateWithLifecycle()
+    val extensionThemes by AppSettings.extensionLayoutThemes.collectAsStateWithLifecycle()
+    val themeOf: (PlayerLayoutChoice) -> PlayerTheme = { card ->
+        if (card.layout != NowPlayingLayout.EXTENSION) draft.themeFor(card.layout)
+        else extensionThemes[card.extensionKey] ?: PlayerTheme.DEFAULT
+    }
     val coversEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
     val audioVisualizer by AppSettings.audioVisualizer.collectAsStateWithLifecycle()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
@@ -232,6 +255,7 @@ internal fun NowPlayingLayoutSettingsContent(
     NowPlayingLayoutPicker(
         selected = layout,
         initialPage = initialPage,
+        initialExtension = initialExtension,
         onApply = { choice ->
             draft.commit(choice.layout, choice.extensionKey)
             onApplied()
@@ -241,7 +265,7 @@ internal fun NowPlayingLayoutSettingsContent(
         showTitle = showTitle,
         artwork = currentArtwork,
         hideVolumeFor = draft::hideVolumeFor,
-        playerThemeFor = draft::themeFor,
+        playerThemeFor = themeOf,
         defaultArtworkFullBleed = draft.fullBleed,
         defaultArtworkNativeAspect = draft.nativeAspect,
         defaultPlayerTheme = draft.defaultTheme,
@@ -251,11 +275,9 @@ internal fun NowPlayingLayoutSettingsContent(
         options = { choice ->
             val skin = choice.layout
             Column(Modifier.fillMaxWidth()) {
-                if (choice.isReplaced) {
-                    HideVolumeBarRow(draft.hideVolumeFor(skin)) { draft.setHideVolumeFor(skin, it) }
-                    return@Column
-                }
-                if (skin == NowPlayingLayout.VINYL) {
+                if (choice.appearanceKey != null) LayoutAppearanceRow { onOpenLayoutAppearance(choice) }
+                // What only the built-in layout has to set does nothing for an extension's in its place.
+                if (skin == NowPlayingLayout.VINYL && !choice.isReplaced) {
                     SettingsRow(
                         icon = SfIcons.Appearance,
                         title = stringResource(R.string.vinyl_appearance),
@@ -263,10 +285,10 @@ internal fun NowPlayingLayoutSettingsContent(
                         onClick = { onOpenAppearance(SettingsChoiceKind.VINYL_APPEARANCE) },
                     )
                 }
-                if (skin == NowPlayingLayout.TAPE_DECK) {
+                if (skin == NowPlayingLayout.TAPE_DECK && !choice.isReplaced) {
                     TapeDeckAppearanceRow { onOpenAppearance(SettingsChoiceKind.TAPE_DECK_APPEARANCE) }
                 }
-                if (skin == NowPlayingLayout.SPEAKER) {
+                if (skin == NowPlayingLayout.SPEAKER && !choice.isReplaced) {
                     SettingsRow(
                         icon = SfIcons.Appearance,
                         title = stringResource(R.string.speaker_appearance),
@@ -274,7 +296,7 @@ internal fun NowPlayingLayoutSettingsContent(
                         onClick = { onOpenAppearance(SettingsChoiceKind.SPEAKER_APPEARANCE) },
                     )
                 }
-                if (skin == NowPlayingLayout.SPECTRUM) {
+                if (skin == NowPlayingLayout.SPECTRUM && !choice.isReplaced) {
                     SettingsRow(
                         icon = SfIcons.Appearance,
                         title = stringResource(R.string.spectrum_appearance),
@@ -282,13 +304,13 @@ internal fun NowPlayingLayoutSettingsContent(
                         onClick = { onOpenAppearance(SettingsChoiceKind.SPECTRUM_APPEARANCE) },
                     )
                 }
-                HideVolumeBarRow(draft.hideVolumeFor(skin)) { draft.setHideVolumeFor(skin, it) }
+                HideVolumeBarRow(draft.hideVolumeFor(choice)) { draft.setHideVolumeFor(choice, it) }
                 val themeOptions = if (skin == NowPlayingLayout.DEFAULT) {
                     listOf(PlayerTheme.DEFAULT, PlayerTheme.LEGACY, PlayerTheme.SIMPLE, PlayerTheme.APP_THEME)
                 } else {
                     listOf(PlayerTheme.SOLID, PlayerTheme.DEFAULT, PlayerTheme.LEGACY, PlayerTheme.SIMPLE, PlayerTheme.APP_THEME)
                 }
-                val skinTheme = draft.themeFor(skin).let { current ->
+                val skinTheme = themeOf(choice).let { current ->
                     if (current in themeOptions) current else themeOptions.first()
                 }
                 SettingsRow(
@@ -301,11 +323,17 @@ internal fun NowPlayingLayoutSettingsContent(
                     selectedIndex = themeOptions.indexOf(skinTheme).coerceAtLeast(0),
                     onSelect = {
                         val picked = themeOptions[it]
-                        draft.setThemeFor(skin, picked)
-                        AppSettings.setPlayerThemeFor(skin, picked)
+                        val extension = choice.extensionKey
+                        if (extension != null) {
+                            AppSettings.setExtensionLayoutTheme(extension, picked)
+                        } else {
+                            draft.setThemeFor(skin, picked)
+                            AppSettings.setPlayerThemeFor(skin, picked)
+                        }
                     },
                     modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 8.dp),
                 )
+                if (choice.isReplaced) return@Column
                 if (skin == NowPlayingLayout.VINYL) {
                     SettingsRow(
                         icon = SfIcons.Album,
@@ -577,6 +605,17 @@ internal fun NowPlayingAppearanceEditorPage(
         }
         else -> Unit
     }
+}
+
+/** An extension's layout options: opens its own appearance page. */
+@Composable
+private fun LayoutAppearanceRow(onOpen: () -> Unit) {
+    SettingsRow(
+        icon = SfIcons.Appearance,
+        title = stringResource(R.string.appearance),
+        trailing = { Chevron() },
+        onClick = onOpen,
+    )
 }
 
 /** Tape Deck layout options: opens the Tape Deck appearance page. */

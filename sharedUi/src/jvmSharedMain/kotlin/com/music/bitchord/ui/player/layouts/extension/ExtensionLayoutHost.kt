@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.RememberObserver
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.ui.extension.ExtensionLayouts
@@ -47,9 +49,9 @@ import com.music.bitchord.ui.player.layouts.common.LandscapeStatus
 import com.music.bitchord.ui.player.layouts.common.LayoutDockAnchor
 import com.music.bitchord.ui.player.layouts.common.LayoutDockCover
 import com.music.bitchord.ui.player.layouts.common.LayoutFrame
+import com.music.bitchord.ui.player.layouts.common.LayoutInsets
 import com.music.bitchord.ui.player.layouts.common.LayoutPlayerArgs
 import com.music.bitchord.ui.player.layouts.common.LayoutTransport
-import com.music.bitchord.ui.player.layouts.common.PANE_COVER_CORNER
 import com.music.bitchord.ui.player.layouts.common.PortraitControls
 import com.music.bitchord.ui.player.layouts.common.PortraitMeasures
 import com.music.bitchord.ui.player.layouts.common.PortraitPanes
@@ -61,14 +63,15 @@ import com.music.bitchord.ui.player.layouts.common.floatingControlsShown
 import com.music.bitchord.ui.player.layouts.common.floatsWithControls
 import com.music.bitchord.ui.player.layouts.common.rememberControlsReveal
 import com.music.bitchord.ui.player.layouts.common.rememberLayoutDockAnchor
+import com.music.bitchord.ui.player.layouts.common.rememberLayoutInsets
 import com.music.bitchord.ui.player.layouts.common.rememberLayoutTrackSwipe
 import com.music.bitchord.ui.player.layouts.common.rememberLayoutTransport
 import com.music.bitchord.ui.player.layouts.common.rememberNeighborCovers
 import com.music.bitchord.ui.player.layouts.common.rememberStageFloor
 import com.music.bitchord.ui.player.layouts.common.rememberStagePresence
-import com.music.bitchord.ui.player.layouts.common.roundDockCover
 import com.music.bitchord.ui.player.layouts.common.trackSwipeAndHold
 import com.music.bitchord.ui.theme.stableStatusBarInsets
+import com.rechord.extension.PlayerLayout
 
 /** How many of its own widths the stage moves when the song changes. */
 internal const val STAGE_STRIDE = 1f
@@ -87,13 +90,26 @@ private val floors = StageFloorMemory()
 internal fun ExtensionLayout(args: LayoutPlayerArgs) {
     // Without one there is only the frame, for the moment before the built-in layout takes over.
     val entry by PlayerSettings.shownExtensionLayout.collectAsStateWithLifecycle()
-    key(entry) { Framed(args, entry) }
+    key(entry) {
+        // First, so that it is noted before any of the extension's code is run.
+        remember { ShowingMark(entry) }
+        Framed(args, entry, entry?.layout)
+    }
+}
+
+/** [entry]'s layout in the picker, as [picture] of its stage in ReChord's own surroundings. */
+@Composable
+internal fun ExtensionLayoutCard(args: LayoutPlayerArgs, entry: ExtensionLayouts.Entry, picture: ExtensionPicture) {
+    key(entry) { Framed(args, entry, remember(picture) { PicturedLayout(picture) }, picture) }
 }
 
 @Composable
-private fun Framed(args: LayoutPlayerArgs, entry: ExtensionLayouts.Entry?) {
-    // First, so that it is noted before any of the extension's code is run.
-    remember { ShowingMark(entry) }
+private fun Framed(
+    args: LayoutPlayerArgs,
+    entry: ExtensionLayouts.Entry?,
+    layout: PlayerLayout?,
+    picture: ExtensionPicture? = null,
+) {
     val swipe = rememberLayoutTrackSwipe(
         args.song, args.previousSong, args.nextSong,
         animate = (args.onMainPane || args.landscape) && !args.reduceAnimation,
@@ -105,26 +121,24 @@ private fun Framed(args: LayoutPlayerArgs, entry: ExtensionLayouts.Entry?) {
     val transport = rememberLayoutTransport(args, swipe)
     val player = rememberPlayerLayoutScope(args, entry, swipe, covers, anchor, transport, openSettled)
     val measures = remember { PortraitMeasures() }
+    val insets = rememberLayoutInsets()
     LaunchedEffect(args.onMainPane) { player.reportCover() }
 
     LayoutFrame(
         args = args,
         anchor = anchor,
         cover = covers.model(0),
+        insets = insets,
         backdrop = Modifier.background(BACKDROP_BASE),
         dockCover = {
             LayoutDockCover(anchor, covers.model(0), args.song.videoId) { dock ->
-                roundDockCover(
-                    dock,
-                    corner = if (args.onMainPane) player.coverCorner else PANE_COVER_CORNER,
-                    opacity = 1f - anchor.coverAlpha(),
-                )
+                with(player.flyingCover) { apply(dock, opacity = 1f - anchor.coverAlpha(), args.onMainPane) }
             }
         },
-        behind = { entry?.layout?.Background(player) },
+        behind = { layout?.Background(player) },
     ) {
-        if (args.landscape) Landscape(args, entry, player, anchor)
-        else Portrait(args, entry, player, anchor, transport, measures)
+        if (args.landscape) Landscape(args, layout, player, anchor, insets, picture)
+        else Portrait(args, layout, player, anchor, transport, measures, picture)
     }
 }
 
@@ -132,19 +146,22 @@ private fun Framed(args: LayoutPlayerArgs, entry: ExtensionLayouts.Entry?) {
 @Composable
 private fun BoxWithConstraintsScope.Portrait(
     args: LayoutPlayerArgs,
-    entry: ExtensionLayouts.Entry?,
+    layout: PlayerLayout?,
     player: PlayerLayoutAdapter,
     anchor: LayoutDockAnchor,
     transport: LayoutTransport,
     measures: PortraitMeasures,
+    picture: ExtensionPicture?,
 ) {
     val sizes = remember(maxHeight) { PortraitSizes(maxHeight, if (player.seeksOnStage) 0.dp else SEEK_BAR_HEIGHT) }
     val reveal = rememberControlsReveal(args)
-    val floor = rememberStageFloor(floors, maxWidth, maxHeight)
+    // A card has no status bar, so its floors aren't the player's.
+    val floor = rememberStageFloor(if (args.preview) remember { StageFloorMemory() } else floors, maxWidth, maxHeight)
     val front = args.onMainPane && !args.showingVideo
     val presence = rememberStagePresence(front, args.reduceAnimation)
     val density = LocalDensity.current
-    val top = with(density) { stableStatusBarInsets().getTop(this).toDp() } + LAYOUT_HANDLE_HEIGHT
+    val statusBar = if (args.preview) 0.dp else with(density) { stableStatusBarInsets().getTop(this).toDp() }
+    val top = statusBar + LAYOUT_HANDLE_HEIGHT
     val bottom = floor.bottom?.let { maxHeight - with(density) { it.toDp() } } ?: (maxHeight / 2)
     val clearance = with(density) { 8.dp.toPx() }
     player.uprightSizes = sizes
@@ -163,7 +180,7 @@ private fun BoxWithConstraintsScope.Portrait(
                     )
                     .then(presence.modifier(args.queuePreview)),
             ) {
-                Stage(entry, player, anchor, padding, front)
+                Stage(layout, player, anchor, padding, front, picture, settled = floor.bottom != null)
                 StatusScrim(args.statusScrimAlpha)
             }
         }
@@ -181,7 +198,7 @@ private fun BoxWithConstraintsScope.Portrait(
                     Modifier.fillMaxWidth()
                         .onGloballyPositioned { if (!player.showsColumn) floor.reportTitle(it, clearance) },
                 ) {
-                    entry?.layout?.Controls(player)
+                    layout?.Controls(player)
                 }
             }
         }
@@ -199,11 +216,16 @@ private fun BoxWithConstraintsScope.Portrait(
 @Composable
 private fun BoxWithConstraintsScope.Landscape(
     args: LayoutPlayerArgs,
-    entry: ExtensionLayouts.Entry?,
+    layout: PlayerLayout?,
     player: PlayerLayoutAdapter,
     anchor: LayoutDockAnchor,
+    insets: LayoutInsets,
+    picture: ExtensionPicture?,
 ) {
     player.uprightSizes = null
+    val reach = stageReach(insets, args.preview)
+    val density = LocalDensity.current
+    val padding = remember(reach, density) { reach.padding(density) }
     val sizes = LandscapeSizes(maxWidth, maxHeight)
     LandscapeSplit(
         args, sizes,
@@ -212,8 +234,8 @@ private fun BoxWithConstraintsScope.Landscape(
             if (args.showingVideo) {
                 LandscapeStageVideo(args, player.swipe, STAGE_STRIDE)
             } else {
-                Box(Modifier.fillMaxSize().trackSwipeAndHold(args, player.swipe, STAGE_STRIDE)) {
-                    Stage(entry, player, anchor, NoPadding, front = args.onMainPane)
+                Box(Modifier.fillMaxSize().reachPast(reach).trackSwipeAndHold(args, player.swipe, STAGE_STRIDE)) {
+                    Stage(layout, player, anchor, padding, front = args.onMainPane, picture)
                 }
             }
         },
@@ -223,7 +245,7 @@ private fun BoxWithConstraintsScope.Landscape(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(sizes.spacing),
             ) {
-                entry?.layout?.Controls(player)
+                layout?.Controls(player)
                 LandscapeStatus(args)
             }
         }
@@ -232,17 +254,26 @@ private fun BoxWithConstraintsScope.Landscape(
 
 @Composable
 private fun Stage(
-    entry: ExtensionLayouts.Entry?,
+    layout: PlayerLayout?,
     player: PlayerLayoutAdapter,
     anchor: LayoutDockAnchor,
     padding: PaddingValues,
     /** The stage is the main thing on screen, so the cover flies to it. */
     front: Boolean,
+    picture: ExtensionPicture?,
+    /** [padding] is what it will stay. */
+    settled: Boolean = true,
 ) {
     player.stagePadding = padding
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    if (picture != null) {
+        // Read here and not in the effect, which isn't run again for a size alone.
+        val room = if (settled && size != IntSize.Zero) ExtensionPicture.Room(size, padding) else null
+        SideEffect { picture.room = room }
+    }
     DisposableEffect(player) { onDispose(player::forgetCover) }
-    Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { player.stageWidth = it.width }) {
-        entry?.layout?.Stage(player)
+    Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { player.stageWidth = it.width; size = it }) {
+        layout?.Stage(player)
         if (!front || player.namesCover || anchor.dock == null) return@Box
         // The player waits for a place for its cover before it opens, so a layout that names none is given one.
         var unnamed by remember { mutableStateOf(false) }
@@ -269,10 +300,8 @@ private fun DefaultCoverTarget(anchor: LayoutDockAnchor, padding: PaddingValues)
     }
 }
 
-private val NoPadding = PaddingValues(0.dp)
-
-/** Tells the extension's side of the app that its layout is on screen, from before it is drawn until it is gone. */
-private class ShowingMark(private val entry: ExtensionLayouts.Entry?) : RememberObserver {
+/** Tells the extension's side of the app that something it draws is on screen, from before it is drawn until it is gone. */
+internal class ShowingMark(private val entry: ExtensionLayouts.Entry?) : RememberObserver {
     init {
         entry?.onShowing?.invoke(true)
     }
