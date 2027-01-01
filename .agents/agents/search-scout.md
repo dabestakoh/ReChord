@@ -2,7 +2,7 @@
 name: search-scout
 description: Read-only codebase and symbol search scout. Returns exact file:line references and minimal 3-5 line snippets.
 model: Gemini Helium (Low)
-effort: medium
+effort: low
 tools: [read_file, run_command]
 ---
 # File & Symbol Search Scout

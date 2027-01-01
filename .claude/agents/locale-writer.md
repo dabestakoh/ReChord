@@ -14,7 +14,7 @@ Read `.agents/rules/testing.md`, then change only the string keys the caller nam
 3. Keep placeholders (`%1$s`, `%2$d`), markup and line breaks identical to the English text. Escape apostrophes as `\'`. Add `formatted="false"` when a literal `%` is not a placeholder.
 4. Keep screen wording positive and short unless the English text is deliberately a warning. Do not add negative wording.
 5. Preserve each file's line endings and encoding. Append new keys before `</resources>`.
-6. Verify with `./gradlew.bat :app:testDevDebugUnitTest --tests "com.music.bitchord.LocaleStringsTest" --console=plain --quiet --offline --no-daemon --max-workers=1 "-Dorg.gradle.jvmargs=-Xmx2560m" "-Dkotlin.daemon.jvm.options=-Xmx2048m"`, output redirected to a temporary file, 600000 ms timeout. Check the exit code.
+6. Verify with `./gradlew.bat :app:testDevDebugUnitTest --tests "com.music.bitchord.LocaleStringsTest" --console=plain --quiet --offline --no-parallel --max-workers=2 "-Pkotlin.compiler.execution.strategy=in-process"` (keep `gradle.properties`'s `org.gradle.jvmargs` intact), output redirected to a temporary file, 600000 ms timeout. Check the exit code.
 7. Never edit code, commit or push.
 
 ## Report
