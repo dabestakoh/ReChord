@@ -218,6 +218,7 @@ internal fun AppRoutePage(
                 }
             }
             val libraryShelfSorts by AppSettings.libraryShelfSorts.collectAsStateWithLifecycle()
+            val libraryShelfViewTypes by AppSettings.libraryShelfViewTypes.collectAsStateWithLifecycle()
             val shelfQuery = androidx.compose.runtime.saveable.rememberSaveable(shelf.title) {
                 androidx.compose.runtime.mutableStateOf("")
             }
@@ -247,6 +248,7 @@ internal fun AppRoutePage(
                     null
                 },
                 sortOverride = libraryShelfSorts[shelf.title.trim()],
+                viewTypeOverride = libraryShelfViewTypes[shelf.title.trim()],
                 searching = shell.detailSearching,
                 query = shelfQuery.value,
                 onQueryChange = { shelfQuery.value = it },

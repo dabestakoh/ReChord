@@ -19,6 +19,7 @@ object AndroidAppUiHost : AppUiHost {
     override val swipeToPlayNext = AppSettings.swipeToPlayNext
     override val pinnedPlaylists = AppSettings.pinnedPlaylists
     override val librarySort = AppSettings.librarySort
+    override val libraryViewType = AppSettings.libraryViewType
 
     // One process-lifetime observer, rather than a lifecycle collector for each visible row.
     private val savedIds: State<Set<String>> by lazy(LazyThreadSafetyMode.NONE) {

@@ -442,6 +442,9 @@ internal fun AppSettings.readAll() {
     downloadedMusicSort.value = readLocalMusicSort(KEY_DOWNLOADED_MUSIC_SORT)
     localMusicViewType.value = readLibraryViewType(KEY_LOCAL_MUSIC_VIEW_TYPE)
     downloadedMusicViewType.value = readLibraryViewType(KEY_DOWNLOADED_MUSIC_VIEW_TYPE)
+    libraryViewType.value = readLibraryViewType(KEY_LIBRARY_VIEW_TYPE, default = LibraryViewType.LIST)
+    libraryShelfViewTypes.value = parseLibraryShelfViewTypes(prefs.getString(KEY_LIBRARY_SHELF_VIEW_TYPES, null))
+    artistShelfViewType.value = readLibraryViewType(KEY_ARTIST_SHELF_VIEW_TYPE, default = LibraryViewType.GRID)
     librarySort.value = prefs.getString(KEY_LIBRARY_SORT, null)
         ?.let { saved -> LibrarySort.entries.firstOrNull { it.name == saved } }
         ?: LibrarySort.DEFAULT

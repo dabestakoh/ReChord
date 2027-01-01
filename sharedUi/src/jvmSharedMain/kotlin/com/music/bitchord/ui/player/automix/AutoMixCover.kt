@@ -83,6 +83,7 @@ fun trimSharedUiPlayerCaches() {
     CanvasStills.fresh = false
     AutoMixPreparedCover.clear()
     trimLayoutCaches()
+    com.music.bitchord.ui.player.trimExtensionPreviewCache()
 }
 
 internal fun coverOccurrence(song: Song, queue: List<Song>, index: Int): QueueEntryIdentity? {

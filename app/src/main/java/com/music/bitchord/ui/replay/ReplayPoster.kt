@@ -704,10 +704,16 @@ internal fun drawLogo(canvas: Canvas, context: Context, right: Float, baseline: 
     val logo = runCatching {
         ResourcesCompat.getDrawable(context.resources, R.drawable.ic_logo, null)
     }.getOrNull() ?: return
-    val left = right - LOGO_W
-    val top = baseline - LOGO_H
+    val ratio = if (logo.intrinsicWidth > 0 && logo.intrinsicHeight > 0) {
+        logo.intrinsicWidth.toFloat() / logo.intrinsicHeight.toFloat()
+    } else {
+        1f
+    }
+    val logoW = LOGO_H * ratio
+    val left = right - logoW
+    val top = baseline - LOGO_H + 5f
     logo.setTint(0xE6FFFFFF.toInt())
-    logo.setBounds(left.toInt(), top.toInt(), (left + LOGO_W).toInt(), (top + LOGO_H).toInt())
+    logo.setBounds(left.toInt(), top.toInt(), (left + logoW).toInt(), (top + LOGO_H).toInt())
     logo.draw(canvas)
 }
 
@@ -769,8 +775,7 @@ private const val POSTER_H = 1920
 
 private const val MARGIN = 72f
 
-/** The mark's drawn size. 730×484 in the vector, so this keeps its proportions. */
-private const val LOGO_W = 66f
+/** The mark's drawn height. Width follows the drawable's intrinsic aspect ratio (1:1 for ic_logo). */
 private const val LOGO_H = 44f
 private const val LOGO_GAP = 20f
 

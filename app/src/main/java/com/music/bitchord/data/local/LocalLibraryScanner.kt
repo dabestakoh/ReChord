@@ -45,7 +45,7 @@ internal object LocalLibraryScanner {
     private const val LOW_HEAP_MB_THRESHOLD = 256L
 
     internal fun recommendedWorkerCount(processors: Int, maxHeapMb: Long): Int =
-        if (maxHeapMb in 1L..LOW_HEAP_MB_THRESHOLD) 2 else processors.coerceIn(2, 6)
+        if (maxHeapMb in 1L..LOW_HEAP_MB_THRESHOLD) 2 else processors.coerceIn(2, 8)
 
     internal fun shouldGuardSilentEmptyScan(
         isSilentCheck: Boolean,
@@ -56,7 +56,7 @@ internal object LocalLibraryScanner {
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val indexWorkers = Dispatchers.IO.limitedParallelism(
-        Runtime.getRuntime().availableProcessors().coerceIn(2, 6),
+        Runtime.getRuntime().availableProcessors().coerceIn(2, 8),
     )
 
     private val LocalMediaRepository.DiscoveredAudioFile.revision: LocalIndexFileRevision
@@ -333,6 +333,10 @@ internal object LocalLibraryScanner {
         val scanScope = CoroutineScope(currentCoroutineContext())
         val checkpointWriting = AtomicBoolean(false)
         var checkpointJob: Job? = null
+        var hasIncrementalBase = sameSource && previous != null &&
+            LocalLibraryStore.hasSqlTracksForSource(context, key)
+        val pendingDeltaEntries = ArrayList<LocalIndexCachedEntry>()
+        val pendingDeltaRejected = LinkedHashMap<String, LocalIndexFileRevision>()
         var lastEmitTime = android.os.SystemClock.elapsedRealtime()
         var lastEmitCount = 0
         var lastBrowseUpdateTime = lastEmitTime
@@ -402,20 +406,55 @@ internal object LocalLibraryScanner {
             if (!checkpointWriting.compareAndSet(false, true)) return
             lastCheckpointNew = newlyParsed
             lastCheckpointTime = now
-            val partialEntries = snapshotEntriesLocked()
-            if (partialEntries.isEmpty()) {
-                checkpointWriting.set(false)
-                return
-            }
-            checkpointJob = scanScope.launch {
-                try {
-                    LocalLibraryIndex.writeDiskSnapshot(
-                        context = context,
-                        saved = LocalIndexSavedV2(key, null, partialEntries, rejected.toMap()),
-                        canCommit = { !isCancelledNow() },
-                    )
-                } finally {
+            if (hasIncrementalBase) {
+                val deltaEntries = ArrayList(pendingDeltaEntries)
+                val deltaRejected = LinkedHashMap(pendingDeltaRejected)
+                pendingDeltaEntries.clear()
+                pendingDeltaRejected.clear()
+                if (deltaEntries.isEmpty() && deltaRejected.isEmpty()) {
                     checkpointWriting.set(false)
+                    return
+                }
+                checkpointJob = scanScope.launch {
+                    try {
+                        val ok = LocalLibraryIndex.writeDeltaCheckpoint(
+                            context = context,
+                            sourceKey = key,
+                            deltaEntries = deltaEntries,
+                            deltaRejected = deltaRejected,
+                            canCommit = { !isCancelledNow() && LocalLibraryIndex.sourceKey() == key },
+                        )
+                        if (!ok) {
+                            synchronized(resultsLock) {
+                                pendingDeltaEntries.addAll(deltaEntries)
+                                pendingDeltaRejected.putAll(deltaRejected)
+                            }
+                        }
+                    } finally {
+                        checkpointWriting.set(false)
+                    }
+                }
+            } else {
+                val partialEntries = snapshotEntriesLocked()
+                if (partialEntries.isEmpty()) {
+                    checkpointWriting.set(false)
+                    return
+                }
+                pendingDeltaEntries.clear()
+                pendingDeltaRejected.clear()
+                checkpointJob = scanScope.launch {
+                    try {
+                        val committed = LocalLibraryIndex.writeDiskSnapshot(
+                            context = context,
+                            saved = LocalIndexSavedV2(key, null, partialEntries, rejected.toMap()),
+                            canCommit = { !isCancelledNow() && LocalLibraryIndex.sourceKey() == key },
+                        )
+                        if (committed) {
+                            synchronized(resultsLock) { hasIncrementalBase = true }
+                        }
+                    } finally {
+                        checkpointWriting.set(false)
+                    }
                 }
             }
         }
@@ -525,9 +564,11 @@ internal object LocalLibraryScanner {
                             synchronized(resultsLock) {
                                 if (entry != null) {
                                     orderedResults[idx] = entry
+                                    if (entry !== prior) pendingDeltaEntries.add(entry)
                                     if (item.uri in newUris) showIndexProgress = true
                                 } else if (confidentlyRejected) {
                                     rejected[item.uri] = item.revision
+                                    pendingDeltaRejected[item.uri] = item.revision
                                 } else if (prior != null) {
                                     orderedResults[idx] = prior
                                 }
@@ -612,23 +653,18 @@ internal object LocalLibraryScanner {
             val newKeysSet = finalSongs.mapTo(HashSet(finalSongs.size)) { LocalLibraryIndex.songStableKey(it) }
             val added = newKeysSet.count { it !in previousKeys }
             val removed = previousKeys.count { it !in newKeysSet }
-            val duplicateGroups = if (AppSettings.localCheckDuplicatesOnScan.value && finalSongs.size >= 2) {
-                withContext(Dispatchers.Default) {
-                    LocalDuplicateDetector.findDuplicates(
-                        songs = finalSongs,
-                        dismissedSignatures = AppSettings.localDismissedDuplicateSignatures.value,
-                    )
-                }
-            } else {
-                emptyList()
-            }
             LocalLibraryIndex.emitScanCompletion(
                 LocalLibraryIndex.ScanCompletion(
                     total = finalSongs.size,
                     added = added,
                     removed = removed,
-                    duplicateGroups = duplicateGroups,
                 ),
+            )
+            LocalLibraryIndex.scheduleDuplicateCheckAsync(
+                sourceKey = key,
+                songs = finalSongs,
+                isSilentCheck = false,
+                newUris = newUris,
             )
         } else if (
             AppSettings.localCheckDuplicatesOnScan.value &&
@@ -636,17 +672,12 @@ internal object LocalLibraryScanner {
             LocalLibraryIndex.RefreshReason.AUDIO_CHANGED in reasons &&
             finalSongs.size >= 2
         ) {
-            val newlyIntroducedDuplicates = withContext(Dispatchers.Default) {
-                LocalDuplicateDetector.findDuplicates(
-                    songs = finalSongs,
-                    dismissedSignatures = AppSettings.localDismissedDuplicateSignatures.value,
-                ).filter { group ->
-                    group.allCopies.any { song -> song.localUri != null && song.localUri in newUris }
-                }
-            }
-            if (newlyIntroducedDuplicates.isNotEmpty()) {
-                LocalLibraryIndex.emitDuplicateAlert(newlyIntroducedDuplicates)
-            }
+            LocalLibraryIndex.scheduleDuplicateCheckAsync(
+                sourceKey = key,
+                songs = finalSongs,
+                isSilentCheck = true,
+                newUris = newUris,
+            )
         }
         LocalLibraryIndex.warmArtwork(context, finalSongs, gen)
         if (discovery.playlistFiles.isNotEmpty() && rawSongs.isNotEmpty()) {

@@ -759,6 +759,11 @@ object AppSettings {
     val downloadedMusicSort = MutableStateFlow(LocalMusicSort.TITLE_ASC)
     val localMusicViewType = MutableStateFlow(LibraryViewType.LIST)
     val downloadedMusicViewType = MutableStateFlow(LibraryViewType.LIST)
+    val libraryViewType = MutableStateFlow(LibraryViewType.LIST)
+    /** Per-shelf display mode on Library "Show All" pages (falls back to [libraryViewType]). */
+    val libraryShelfViewTypes = MutableStateFlow<Map<String, LibraryViewType>>(emptyMap())
+    /** Display mode on online/local artist "Show All" pages; defaults to grid until toggled. */
+    val artistShelfViewType = MutableStateFlow(LibraryViewType.GRID)
     /** Layout used by the Recents shelf on Play; compact tracks are the default. */
     val librarySort = MutableStateFlow(LibrarySort.DEFAULT)
 
@@ -1406,6 +1411,9 @@ object AppSettings {
     fun setDetailSongSort(browseId: String, value: SongSort)= setDetailSongSortImpl(browseId, value)
     fun setLocalMusicViewType(value: LibraryViewType)= setLocalMusicViewTypeImpl(value)
     fun setDownloadedMusicViewType(value: LibraryViewType)= setDownloadedMusicViewTypeImpl(value)
+    fun setLibraryViewType(value: LibraryViewType)= setLibraryViewTypeImpl(value)
+    fun setLibraryViewTypeForShelf(shelfTitle: String?, value: LibraryViewType)= setLibraryViewTypeForShelfImpl(shelfTitle, value)
+    fun setArtistShelfViewType(value: LibraryViewType)= setArtistShelfViewTypeImpl(value)
     fun setLocalMusicFolderUri(value: String)= setLocalMusicFolderUriImpl(value)
     fun setLocalMusicScanMode(value: LocalMusicScanMode)= setLocalMusicScanModeImpl(value)
     fun setLibraryScrollStyle(value: LibraryScrollStyle)= setLibraryScrollStyleImpl(value)
@@ -1452,6 +1460,8 @@ object AppSettings {
     ): Boolean = togglePinnedSpeedDialImpl(song, localOnly)
     internal fun serializeLibraryShelfSorts(map: Map<String, LibrarySort>): String = serializeLibraryShelfSortsImpl(map)
     internal fun parseLibraryShelfSorts(raw: String?): Map<String, LibrarySort> = parseLibraryShelfSortsImpl(raw)
+    internal fun serializeLibraryShelfViewTypes(map: Map<String, LibraryViewType>): String = serializeLibraryShelfViewTypesImpl(map)
+    internal fun parseLibraryShelfViewTypes(raw: String?): Map<String, LibraryViewType> = parseLibraryShelfViewTypesImpl(raw)
     internal fun serializeDetailSongSorts(map: Map<String, SongSort>): String = serializeDetailSongSortsImpl(map)
     internal fun parseDetailSongSorts(raw: String?): Map<String, SongSort> = parseDetailSongSortsImpl(raw)
     fun toggleFavoriteLocalArtist(artist: FavoriteLocalArtist): Boolean = toggleFavoriteLocalArtistImpl(artist)

@@ -410,6 +410,35 @@ internal fun AppSettings.setDownloadedMusicViewTypeImpl(value: LibraryViewType) 
     prefs.edit().putString(KEY_DOWNLOADED_MUSIC_VIEW_TYPE, value.name).apply()
 }
 
+internal fun AppSettings.setLibraryViewTypeImpl(value: LibraryViewType) {
+    libraryViewType.value = value
+    if (isPrefsInitialized()) {
+        prefs.edit().putString(KEY_LIBRARY_VIEW_TYPE, value.name).apply()
+    }
+}
+
+internal fun AppSettings.setLibraryViewTypeForShelfImpl(shelfTitle: String?, value: LibraryViewType) {
+    val key = shelfTitle?.trim()?.takeIf { it.isNotEmpty() }
+    if (key == null) {
+        setLibraryViewType(value)
+        return
+    }
+    libraryShelfViewTypes.value = libraryShelfViewTypes.value + (key to value)
+    if (isPrefsInitialized()) {
+        prefs.edit().putString(
+            KEY_LIBRARY_SHELF_VIEW_TYPES,
+            serializeLibraryShelfViewTypes(libraryShelfViewTypes.value),
+        ).apply()
+    }
+}
+
+internal fun AppSettings.setArtistShelfViewTypeImpl(value: LibraryViewType) {
+    artistShelfViewType.value = value
+    if (isPrefsInitialized()) {
+        prefs.edit().putString(KEY_ARTIST_SHELF_VIEW_TYPE, value.name).apply()
+    }
+}
+
 internal fun AppSettings.setLocalMusicFolderUriImpl(value: String) {
     localMusicFolderUri.value = value
     prefs.edit().putString(KEY_LOCAL_MUSIC_FOLDER_URI, value).apply()
@@ -816,10 +845,13 @@ internal fun AppSettings.readLocalMusicSort(key: String): LocalMusicSort {
     return LocalMusicSort.entries.firstOrNull { it.name == saved } ?: LocalMusicSort.TITLE_ASC
 }
 
-internal fun AppSettings.readLibraryViewType(key: String): LibraryViewType =
+internal fun AppSettings.readLibraryViewType(
+    key: String,
+    default: LibraryViewType = LibraryViewType.LIST,
+): LibraryViewType =
     prefs.getString(key, null)
         ?.let { saved -> LibraryViewType.entries.firstOrNull { it.name == saved } }
-        ?: LibraryViewType.LIST
+        ?: default
 
 /**
  * Pins or unpins [browseId], returning whether it is pinned afterwards.
@@ -888,6 +920,26 @@ internal fun AppSettings.parseLibraryShelfSortsImpl(raw: String?): Map<String, L
     return decoded.mapNotNull { (title, name) ->
         val sort = LibrarySort.entries.firstOrNull { it.name == name }
         if (title.isBlank() || sort == null) null else title to sort
+    }.toMap()
+}
+
+internal fun AppSettings.serializeLibraryShelfViewTypesImpl(map: Map<String, LibraryViewType>): String =
+    Json.encodeToString(
+        MapSerializer(String.serializer(), String.serializer()),
+        map.mapValues { (_, viewType) -> viewType.name },
+    )
+
+internal fun AppSettings.parseLibraryShelfViewTypesImpl(raw: String?): Map<String, LibraryViewType> {
+    if (raw.isNullOrBlank()) return emptyMap()
+    val decoded = runCatching {
+        Json.decodeFromString(
+            MapSerializer(String.serializer(), String.serializer()),
+            raw.trim(),
+        )
+    }.getOrNull() ?: return emptyMap()
+    return decoded.mapNotNull { (title, name) ->
+        val viewType = LibraryViewType.entries.firstOrNull { it.name == name }
+        if (title.isBlank() || viewType == null) null else title to viewType
     }.toMap()
 }
 

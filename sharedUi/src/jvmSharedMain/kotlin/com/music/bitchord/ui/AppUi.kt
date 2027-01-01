@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.settings.LibrarySort
+import com.music.bitchord.data.settings.LibraryViewType
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -22,6 +24,10 @@ interface AppUiHost {
 
     /** How a Library "Show all" grid is ordered. */
     val librarySort: StateFlow<LibrarySort>
+
+    /** Display mode for Library shelves (and default for Library "Show all" pages). */
+    val libraryViewType: StateFlow<LibraryViewType>
+        get() = DEFAULT_LIBRARY_VIEW_TYPE
 
     /** Video ids of the tracks already downloaded, for the mark on their rows. */
     @Composable
@@ -60,6 +66,8 @@ object AppUi {
     val host: AppUiHost
         get() = checkNotNull(installed) { "AppUi.install was not called" }
 }
+
+private val DEFAULT_LIBRARY_VIEW_TYPE: StateFlow<LibraryViewType> = MutableStateFlow(LibraryViewType.LIST)
 
 /**
  * Whether the feeds answer a pull at the top with a refresh.

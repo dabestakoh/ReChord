@@ -361,6 +361,9 @@ private fun AppUpdateAndSortDialogs(
     val modals = shell.chromeModals
     val librarySort by AppSettings.librarySort.collectAsStateWithLifecycle()
     val libraryShelfSorts by AppSettings.libraryShelfSorts.collectAsStateWithLifecycle()
+    val libraryViewType by AppSettings.libraryViewType.collectAsStateWithLifecycle()
+    val libraryShelfViewTypes by AppSettings.libraryShelfViewTypes.collectAsStateWithLifecycle()
+    val artistShelfViewType by AppSettings.artistShelfViewType.collectAsStateWithLifecycle()
 
     if (shell.showUpdateDialog && onboardingComplete) {
         updateNotice?.let { update ->
@@ -403,11 +406,18 @@ private fun AppUpdateAndSortDialogs(
         val activeShelf = (viewModel.navigator.entries.lastOrNull()?.route as? AppRoute.LibraryShowAll)?.shelf
         val activeShelfTitle = activeShelf?.title?.trim()
         val effectiveLibrarySort = activeShelfTitle?.takeIf { it.isNotEmpty() }?.let { libraryShelfSorts[it] } ?: librarySort
+        val effectiveLibraryView = activeShelfTitle?.takeIf { it.isNotEmpty() }?.let { libraryShelfViewTypes[it] } ?: libraryViewType
         BackHandler { modals.librarySortMenuOpen = false }
         FrostedLibrarySortMenu(
             hazeState = shell.hazeState,
             shelf = activeShelf,
             selected = effectiveLibrarySort,
+            viewType = effectiveLibraryView,
+            onToggleViewType = {
+                val next = if (effectiveLibraryView == LibraryViewType.GRID) LibraryViewType.LIST else LibraryViewType.GRID
+                AppSettings.setLibraryViewTypeForShelf(activeShelfTitle, next)
+                modals.librarySortMenuOpen = false
+            },
             onSelect = { option, dismiss ->
                 AppSettings.setLibrarySortForShelf(activeShelfTitle, option)
                 shell.libraryShowAllGridState.requestScrollToItem(0)
@@ -446,6 +456,12 @@ private fun AppUpdateAndSortDialogs(
             isDownloadRelease = isDownloadRelease,
             offerTrackNumber = !isCacheRelease && activeArtistShelf == null &&
                 detailSongs.any { it.trackNumber != null || it.localDiscNumber != null },
+            viewType = if (activeArtistShelf != null && !isAllArtistSongsShelf) artistShelfViewType else null,
+            onToggleViewType = if (activeArtistShelf != null && !isAllArtistSongsShelf) ({
+                val next = if (artistShelfViewType == LibraryViewType.GRID) LibraryViewType.LIST else LibraryViewType.GRID
+                AppSettings.setArtistShelfViewType(next)
+                shell.songSortMenuOpen = false
+            }) else null,
             onSelect = { option, dismiss ->
                 sortKey?.let { AppSettings.setDetailSongSort(it, option) }
                 detailListState.requestScrollToItem(0)

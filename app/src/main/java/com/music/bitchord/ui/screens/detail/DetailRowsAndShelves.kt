@@ -62,6 +62,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -932,6 +933,110 @@ internal fun filterArtistShelfItems(items: List<ShelfItem>, query: String): List
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ArtistShelfListRow(
+    item: ShelfItem,
+    palette: ArtworkPalette,
+    onClick: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
+    fallbackSongs: List<Song> = emptyList(),
+    showDivider: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val isArtist = item.browseId?.let {
+        it.startsWith("UC") || it.startsWith("MPLA") ||
+            LocalGroups.isArtist(it) || LocalGroups.isAlbumArtist(it)
+    } == true
+    val remoteCover = rememberRemoteGroupArtworkUrl(
+        if (item.thumbnailUrl.isNullOrBlank()) fallbackSongs else emptyList(),
+    )
+    val coverUrl = item.thumbnailUrl?.takeIf(String::isNotBlank) ?: remoteCover
+    val interactionSource = remember { MutableInteractionSource() }
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val artShape = if (isArtist) CircleShape else RoundedCornerShape(8.dp)
+    val artModifier = if (item.isVideo) {
+        Modifier.width(76.dp).height(43.dp)
+    } else {
+        Modifier.size(52.dp)
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .tactileCardPress(interactionSource, reduceAnimation)
+                .longPressMenuClickable(
+                    onClick = onClick,
+                    onLongClick = onLongPress,
+                    interactionSource = interactionSource,
+                )
+                .padding(horizontal = PAGE_GUTTER, vertical = 6.dp),
+        ) {
+            Box(
+                modifier = artModifier
+                    .clip(artShape)
+                    .thumbnailBorder(artShape)
+                    .background(palette.elevated),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isArtist && coverUrl.isNullOrBlank()) {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = palette.onBackgroundVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.size(24.dp),
+                    )
+                } else {
+                    AsyncImage(
+                        model = rememberCompactArtworkRequest(coverUrl.artworkAt(CARD_ART_PX), CARD_ART_PX),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (item.subtitle.isNotBlank()) {
+                    Text(
+                        text = item.subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.onBackgroundVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = palette.onBackgroundVariant.copy(alpha = 0.55f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(
+                    start = PAGE_GUTTER + (if (item.isVideo) 76.dp else 52.dp) + 14.dp,
+                    end = PAGE_GUTTER,
+                ),
+                thickness = 0.5.dp,
+                color = palette.onBackground.copy(alpha = 0.12f),
+            )
+        }
+    }
+}
+
 @Composable
 internal fun ArtistShelfGridPage(
     shelf: HomeShelf,
@@ -952,7 +1057,10 @@ internal fun ArtistShelfGridPage(
     alphabet: LocalAlphabet = LocalAlphabet(Locale.getDefault(), ignoreThe = false),
     fallbackSongsFor: (ShelfItem) -> List<Song> = { emptyList() },
     providedGridState: LazyGridState? = null,
+    viewTypeOverride: com.music.bitchord.data.settings.LibraryViewType? = null,
 ) {
+    val savedViewType by AppSettings.artistShelfViewType.collectAsStateWithLifecycle()
+    val isList = (viewTypeOverride ?: savedViewType) == com.music.bitchord.data.settings.LibraryViewType.LIST
     val localGridState = rememberLazyGridState()
     val gridState = providedGridState ?: localGridState
     val filteredItems = remember(shelf.items, sort, applyShelfSort, alphabet, query) {
@@ -990,19 +1098,19 @@ internal fun ArtistShelfGridPage(
         val topInset = topBarContentPadding()
         val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
         LazyVerticalGrid(
-            columns = GridCells.Fixed(grid.columns),
+            columns = GridCells.Fixed(if (isList) 1 else grid.columns),
             state = gridState,
             contentPadding = PaddingValues(
                 top = topInset + if (searching) SEARCH_BAR_HEIGHT else 0.dp,
                 bottom = contentPadding.calculateBottomPadding() + 16.dp,
             ),
-            horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isList) 0.dp else LIBRARY_GRID_SPACING),
+            verticalArrangement = Arrangement.spacedBy(if (isList) 0.dp else 20.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(horizontalSafeInsets)
                 .padding(start = startRailClearance)
-                .padding(horizontal = PAGE_GUTTER),
+                .then(if (isList) Modifier else Modifier.padding(horizontal = PAGE_GUTTER)),
         ) {
             if (!searching && shelf.title.isNotBlank()) {
                 item(key = "shelf-title", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
@@ -1010,7 +1118,12 @@ internal fun ArtistShelfGridPage(
                         text = shelf.title,
                         style = MaterialTheme.typography.headlineMedium,
                         color = palette.onBackground,
-                        modifier = Modifier.padding(top = 4.dp),
+                        modifier = Modifier.padding(
+                            top = 4.dp,
+                            bottom = if (isList) 8.dp else 0.dp,
+                            start = if (isList) PAGE_GUTTER else 0.dp,
+                            end = if (isList) PAGE_GUTTER else 0.dp,
+                        ),
                     )
                 }
             }
@@ -1019,18 +1132,30 @@ internal fun ArtistShelfGridPage(
                     MessageState(stringResource(R.string.nothing_matches, query))
                 }
             } else {
-                items(filteredItems.size, key = { cardKeys[it] }, contentType = { "card" }) { index ->
+                items(filteredItems.size, key = { cardKeys[it] }, contentType = { if (isList) "row" else "card" }) { index ->
                     val item = filteredItems[index]
-                    SectionCard(
-                        item = item,
-                        palette = palette,
-                        onClick = { onItemClick(item) },
-                        onLongPress = onItemLongPress?.let { { it(item) } },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(rechordAnimateItem(reduceAnimation)),
-                        fallbackSongs = fallbackSongsFor(item),
-                    )
+                    if (isList) {
+                        ArtistShelfListRow(
+                            item = item,
+                            palette = palette,
+                            onClick = { onItemClick(item) },
+                            onLongPress = onItemLongPress?.let { { it(item) } },
+                            fallbackSongs = fallbackSongsFor(item),
+                            showDivider = index < filteredItems.lastIndex,
+                            modifier = rechordAnimateItem(reduceAnimation),
+                        )
+                    } else {
+                        SectionCard(
+                            item = item,
+                            palette = palette,
+                            onClick = { onItemClick(item) },
+                            onLongPress = onItemLongPress?.let { { it(item) } },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(rechordAnimateItem(reduceAnimation)),
+                            fallbackSongs = fallbackSongsFor(item),
+                        )
+                    }
                 }
             }
         }

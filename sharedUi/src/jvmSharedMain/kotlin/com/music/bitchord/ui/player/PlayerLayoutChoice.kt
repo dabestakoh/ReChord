@@ -26,7 +26,12 @@ import coil3.compose.AsyncImage
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.ui.extension.ExtensionLayouts
 import com.music.bitchord.ui.extension.inPlaceOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 /** Something to pick in the layout picker: a built-in [layout], maybe with a [replacement], or one of an [extension]. */
@@ -82,6 +87,107 @@ fun shownLayoutLabel(shown: NowPlayingLayout): String {
 
 private class PreviewPicture(val image: ImageBitmap?)
 
+private const val MAX_EXTENSION_PREVIEW_ENTRIES = 8
+
+private object ExtensionPreviewCache {
+    private val entries = object : LinkedHashMap<String, PreviewPicture>(MAX_EXTENSION_PREVIEW_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PreviewPicture>?): Boolean =
+            size > MAX_EXTENSION_PREVIEW_ENTRIES
+    }
+    private val inFlight = HashMap<String, CompletableDeferred<PreviewPicture>>()
+
+    private fun key(extension: ExtensionLayouts.Entry, landscape: Boolean): String =
+        "${extension.key}:${if (landscape) "L" else "P"}"
+
+    @Synchronized
+    fun get(extension: ExtensionLayouts.Entry, landscape: Boolean): PreviewPicture? =
+        entries[key(extension, landscape)]
+
+    @Synchronized
+    fun put(extension: ExtensionLayouts.Entry, landscape: Boolean, picture: PreviewPicture) {
+        entries[key(extension, landscape)] = picture
+    }
+
+    /** Coalesces concurrent decodes for the same extension preview key so nothing decodes twice. */
+    suspend fun getOrDecode(
+        extension: ExtensionLayouts.Entry,
+        landscape: Boolean,
+        decode: suspend () -> ImageBitmap?,
+    ): PreviewPicture {
+        val k = key(extension, landscape)
+        val existing: PreviewPicture?
+        val owner: CompletableDeferred<PreviewPicture>?
+        val waitFor: CompletableDeferred<PreviewPicture>
+        synchronized(this) {
+            existing = entries[k]
+            if (existing != null) return existing
+            val pending = inFlight[k]
+            if (pending != null) {
+                owner = null
+                waitFor = pending
+            } else {
+                val created = CompletableDeferred<PreviewPicture>()
+                inFlight[k] = created
+                owner = created
+                waitFor = created
+            }
+        }
+        if (owner == null) return waitFor.await()
+        return try {
+            val result = PreviewPicture(decode())
+            synchronized(this) {
+                if (result.image != null) entries[k] = result
+                inFlight.remove(k, owner)
+            }
+            owner.complete(result)
+            result
+        } catch (t: Throwable) {
+            synchronized(this) { inFlight.remove(k, owner) }
+            owner.completeExceptionally(t)
+            throw t
+        }
+    }
+
+    @Synchronized
+    fun clear() {
+        entries.clear()
+        inFlight.clear()
+    }
+}
+
+/** Releases cached extension layout preview bitmaps under memory pressure. */
+internal fun trimExtensionPreviewCache() {
+    ExtensionPreviewCache.clear()
+}
+
+/** Eagerly warms preview bitmaps for all installed extension layouts on IO. */
+internal suspend fun preloadExtensionPreviews(
+    choices: List<PlayerLayoutChoice>,
+    landscape: Boolean,
+) {
+    val uncached = choices.mapNotNull { it.extension ?: it.replacement }
+        .distinctBy { it.key }
+        .filter { ExtensionPreviewCache.get(it, landscape) == null }
+    if (uncached.isEmpty()) return
+    withContext(Dispatchers.IO) {
+        coroutineScope {
+            uncached.map { ext ->
+                async {
+                    try {
+                        ExtensionPreviewCache.getOrDecode(ext, landscape) {
+                            ext.preview(landscape, PREVIEW_PX)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+            }.awaitAll()
+        }
+    }
+}
+
 /** The picture an extension has of its layout, or the song's cover and the layout's name. None of its code is drawn. */
 @Composable
 internal fun ExtensionLayoutPreview(
@@ -90,11 +196,30 @@ internal fun ExtensionLayoutPreview(
     landscape: Boolean,
     modifier: Modifier,
 ) {
-    val read by produceState<PreviewPicture?>(null, extension, landscape) {
-        value = PreviewPicture(
-            // An extension's file can hold anything, down to a picture too large for the memory there is.
-            withContext(Dispatchers.IO) { runCatching { extension.preview(landscape, PREVIEW_PX) }.getOrNull() },
-        )
+    val cached = remember(extension.key, landscape) { ExtensionPreviewCache.get(extension, landscape) }
+    val read by produceState<PreviewPicture?>(cached, extension, landscape) {
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
+        value = try {
+            ExtensionPreviewCache.getOrDecode(extension, landscape) {
+                // An extension's file can hold anything, down to a picture too large for the memory there is.
+                withContext(Dispatchers.IO) {
+                    try {
+                        extension.preview(landscape, PREVIEW_PX)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            PreviewPicture(null)
+        }
     }
     val picture = read ?: return Box(modifier)
     Box(modifier) {
@@ -117,5 +242,5 @@ internal fun ExtensionLayoutPreview(
     }
 }
 
-/** The longer side a preview is read at, about that of its card on a sharp screen. */
-private const val PREVIEW_PX = 1_200
+/** The longer side a preview is read at, sized cleanly for picker cards without wasting RAM. */
+private const val PREVIEW_PX = 720

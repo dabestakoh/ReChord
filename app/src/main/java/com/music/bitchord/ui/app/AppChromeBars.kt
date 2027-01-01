@@ -270,7 +270,7 @@ internal fun BoxScope.AppTopChromeBar(
                         painter = painterResource(R.drawable.ic_logo),
                         contentDescription = "ReChord",
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(26.dp),
                     )
                 }
             } else null,
@@ -413,6 +413,7 @@ internal data class DetailTopBarFlags(
     val showMore: Boolean = false,
     val showShare: Boolean = false,
     val showHistory: Boolean = false,
+    val showLibraryViewToggle: Boolean = false,
     val showUpdate: Boolean = false,
 ) {
     val nonProfileActionCount: Int
@@ -421,6 +422,7 @@ internal data class DetailTopBarFlags(
             (if (showMore) 1 else 0) +
             (if (showShare) 1 else 0) +
             (if (showHistory) 1 else 0) +
+            (if (showLibraryViewToggle) 1 else 0) +
             (if (showUpdate) 1 else 0)
 
     val showProfile: Boolean
@@ -441,6 +443,7 @@ internal fun resolveDetailTopBarFlags(
     showLibraryHistory: Boolean,
     showHomeUpdate: Boolean,
     isPlaylistDetail: Boolean = false,
+    showLibraryViewToggle: Boolean = false,
 ): DetailTopBarFlags {
     if (isLibraryShowAll) {
         return DetailTopBarFlags(
@@ -462,6 +465,7 @@ internal fun resolveDetailTopBarFlags(
         showMore = (threeSlotReleaseBar && (releaseHasSongs || isPlaylistDetail)) || isOnlineArtistChannel,
         showShare = false,
         showHistory = showLibraryHistory,
+        showLibraryViewToggle = showLibraryViewToggle,
         showUpdate = showHomeUpdate,
     )
 }
@@ -519,6 +523,7 @@ private fun AppTopBarActions(
         isOnlineArtistChannel = detail != null && !isLocalDetail && detail.type == BrowseType.ARTIST &&
             detailActiveShelf == null && detail.browseId.startsWith("UC"),
         showLibraryHistory = !localOnly && route == null && detail == null && shell.selectedTab == TAB_LIBRARY,
+        showLibraryViewToggle = route == null && detail == null && shell.selectedTab == TAB_LIBRARY,
         showHomeUpdate = route == null && detail == null && shell.selectedTab == TAB_HOME && updateNotice != null,
         isPlaylistDetail = detail != null && detail.type == BrowseType.PLAYLIST && detail.songs !is UiState.Loading,
     )
@@ -534,6 +539,25 @@ private fun AppTopBarActions(
         }
     }
     if (!inSettings) {
+        if (flags.showLibraryViewToggle) {
+            val libraryViewType by AppSettings.libraryViewType.collectAsStateWithLifecycle()
+            val isGrid = libraryViewType == com.music.bitchord.data.settings.LibraryViewType.GRID
+            IconButton(
+                onClick = {
+                    val next = if (isGrid) com.music.bitchord.data.settings.LibraryViewType.LIST
+                    else com.music.bitchord.data.settings.LibraryViewType.GRID
+                    AppSettings.setLibraryViewType(next)
+                },
+            ) {
+                Icon(
+                    if (isGrid) BitChordIcons.ListView else BitChordIcons.GridView,
+                    contentDescription = stringResource(
+                        if (isGrid) R.string.switch_to_list_view else R.string.switch_to_grid_view,
+                    ),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
         if (flags.showHistory) {
             IconButton(
                 onClick = {

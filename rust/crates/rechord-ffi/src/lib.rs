@@ -801,6 +801,57 @@ impl StoreHandle {
             .replace_local_library(&meta, &tracks, &rejected)?)
     }
 
+    pub fn upsert_local_tracks_batch(
+        &self,
+        meta: FfiLocalIndexMeta,
+        tracks: Vec<FfiLocalTrackRecord>,
+        rejected: Vec<FfiLocalRejectedRecord>,
+    ) -> Result<(), ReChordFfiError> {
+        let meta = LocalIndexMeta {
+            source_key: meta.source_key,
+            media_store_signature: meta.media_store_signature,
+            cue_signature: meta.cue_signature,
+            cue_expansion_json: meta.cue_expansion_json,
+            updated_at_ms: meta.updated_at_ms,
+        };
+        let tracks: Vec<LocalTrackRecord> = tracks
+            .into_iter()
+            .map(|t| LocalTrackRecord {
+                stable_key: t.stable_key,
+                source_key: t.source_key,
+                title: t.title,
+                artist: t.artist,
+                album: t.album,
+                album_artist: t.album_artist,
+                genre: t.genre,
+                year: t.year,
+                release_date_key: t.release_date_key,
+                duration_ms: t.duration_ms,
+                sample_rate_hz: t.sample_rate_hz,
+                bits_per_sample: t.bits_per_sample,
+                date_added_sec: t.date_added_sec,
+                last_modified_ms: t.last_modified_ms,
+                size_bytes: t.size_bytes,
+                folder_path: t.folder_path,
+                cover_signature: t.cover_signature,
+                artwork_revision: t.artwork_revision,
+                tag_schema_version: t.tag_schema_version,
+                song_json: t.song_json,
+            })
+            .collect();
+        let rejected: Vec<LocalRejectedRecord> = rejected
+            .into_iter()
+            .map(|r| LocalRejectedRecord {
+                file_key: r.file_key,
+                modified_ms: r.modified_ms,
+                size_bytes: r.size_bytes,
+            })
+            .collect();
+        Ok(self
+            .inner
+            .upsert_local_tracks_batch(&meta, &tracks, &rejected)?)
+    }
+
     pub fn count_local_tracks(&self, source_key: String) -> Result<i64, ReChordFfiError> {
         Ok(self.inner.count_local_tracks(&source_key)?)
     }
@@ -880,6 +931,17 @@ impl StoreHandle {
         Ok(self
             .inner
             .search_local_tracks_fts(&source_key, &query, limit)?)
+    }
+
+    pub fn search_local_tracks_fts_keys(
+        &self,
+        source_key: String,
+        query: String,
+        limit: i64,
+    ) -> Result<Vec<String>, ReChordFfiError> {
+        Ok(self
+            .inner
+            .search_local_tracks_fts_keys(&source_key, &query, limit)?)
     }
 
     pub fn get_remote_tag(

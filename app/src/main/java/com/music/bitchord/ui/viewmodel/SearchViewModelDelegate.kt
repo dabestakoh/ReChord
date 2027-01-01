@@ -107,17 +107,26 @@ internal class SearchViewModelDelegate(
     /** Every track in the Local Music folder, read when the Library source is picked. */
     private val _librarySongs = MutableStateFlow<UiState<List<Song>>>(UiState.Loading)
 
-    val libraryResults: StateFlow<UiState<List<Song>>?> = combine(_librarySongs, _query) { state, query ->
+    @OptIn(FlowPreview::class)
+    val libraryResults: StateFlow<UiState<List<Song>>?> = combine(
+        _librarySongs,
+        _query.debounce { raw -> if (raw.isBlank()) 0L else 120L },
+    ) { state, query ->
         val term = query.trim()
         when {
             term.isEmpty() -> null
             state is UiState.Success -> {
-                val searchTerm = com.music.bitchord.data.local.SearchTerm(term)
-                UiState.Success(state.data.filter { it.matchesSearch(searchTerm) })
+                UiState.Success(
+                    com.music.bitchord.data.local.LocalLibraryIndex.searchIndexedSongs(
+                        context = app,
+                        allSongs = state.data,
+                        query = term,
+                    ),
+                )
             }
             else -> state
         }
-    }.flowOn(Dispatchers.Default)
+    }.flowOn(Dispatchers.IO)
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
     val searchHistory: StateFlow<List<SearchHistoryEntity>> = SearchHistory.recent

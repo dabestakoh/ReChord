@@ -688,6 +688,133 @@ impl ReChordStore {
         })
     }
 
+    /// Incrementally upserts a delta batch of local tracks and rejected files for
+    /// `meta.source_key` inside one atomic SQLite transaction (used by scan checkpoints
+    /// to avoid O(N^2) full-table delete + re-insert as a large import progresses).
+    pub fn upsert_local_tracks_batch(
+        &self,
+        meta: &LocalIndexMeta,
+        tracks: &[LocalTrackRecord],
+        rejected: &[LocalRejectedRecord],
+    ) -> Result<(), StoreError> {
+        self.with_conn(|conn| {
+            let tx = conn.transaction()?;
+            tx.execute(
+                r#"
+                INSERT INTO local_index_meta (source_key, media_store_signature, cue_signature, cue_expansion_json, updated_at_ms)
+                VALUES (?1, ?2, ?3, ?4, ?5)
+                ON CONFLICT(source_key) DO UPDATE SET
+                    media_store_signature = excluded.media_store_signature,
+                    cue_signature = excluded.cue_signature,
+                    cue_expansion_json = excluded.cue_expansion_json,
+                    updated_at_ms = excluded.updated_at_ms
+                "#,
+                params![
+                    meta.source_key,
+                    meta.media_store_signature,
+                    meta.cue_signature,
+                    meta.cue_expansion_json,
+                    meta.updated_at_ms
+                ],
+            )?;
+
+            if !tracks.is_empty() {
+                // Batch-delete existing FTS and rejected entries in chunks (single FTS scan
+                // per 500 keys instead of N full scans per checkpoint).
+                for chunk in tracks.chunks(500) {
+                    let placeholders = (0..chunk.len())
+                        .map(|i| format!("?{}", i + 2))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    let del_fts_sql = format!(
+                        "DELETE FROM local_tracks_fts WHERE source_key = ?1 AND stable_key IN ({placeholders})"
+                    );
+                    let mut del_params: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(chunk.len() + 1);
+                    del_params.push(&meta.source_key);
+                    for t in chunk {
+                        del_params.push(&t.stable_key);
+                    }
+                    tx.execute(&del_fts_sql, del_params.as_slice())?;
+
+                    let del_rej_sql = format!(
+                        "DELETE FROM local_rejected_files WHERE source_key = ?1 AND file_key IN ({placeholders})"
+                    );
+                    tx.execute(&del_rej_sql, del_params.as_slice())?;
+                }
+
+                let mut stmt = tx.prepare(
+                    r#"
+                    INSERT OR REPLACE INTO local_tracks (
+                        source_key, stable_key, title, artist, album, album_artist, genre,
+                        year, release_date_key, duration_ms, sample_rate_hz, bits_per_sample,
+                        date_added_sec, last_modified_ms, size_bytes, folder_path,
+                        cover_signature, artwork_revision, tag_schema_version, song_json
+                    ) VALUES (
+                        ?1, ?2, ?3, ?4, ?5, ?6, ?7,
+                        ?8, ?9, ?10, ?11, ?12,
+                        ?13, ?14, ?15, ?16,
+                        ?17, ?18, ?19, ?20
+                    )
+                    "#,
+                )?;
+                let mut fts_ins_stmt = tx.prepare(
+                    "INSERT INTO local_tracks_fts (source_key, stable_key, title, artist, album, album_artist, genre, folder_path) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                )?;
+                for t in tracks {
+                    stmt.execute(params![
+                        meta.source_key,
+                        t.stable_key,
+                        t.title,
+                        t.artist,
+                        t.album,
+                        t.album_artist,
+                        t.genre,
+                        t.year,
+                        t.release_date_key,
+                        t.duration_ms,
+                        t.sample_rate_hz,
+                        t.bits_per_sample,
+                        t.date_added_sec,
+                        t.last_modified_ms,
+                        t.size_bytes,
+                        t.folder_path,
+                        t.cover_signature,
+                        t.artwork_revision,
+                        t.tag_schema_version,
+                        t.song_json,
+                    ])?;
+                    fts_ins_stmt.execute(params![
+                        meta.source_key,
+                        t.stable_key,
+                        t.title,
+                        t.artist,
+                        t.album,
+                        t.album_artist,
+                        t.genre,
+                        t.folder_path,
+                    ])?;
+                }
+            }
+
+            if !rejected.is_empty() {
+                let mut rej_stmt = tx.prepare(
+                    "INSERT OR REPLACE INTO local_rejected_files (source_key, file_key, modified_ms, size_bytes) VALUES (?1, ?2, ?3, ?4)",
+                )?;
+                for r in rejected {
+                    rej_stmt.execute(params![
+                        meta.source_key,
+                        r.file_key,
+                        r.modified_ms,
+                        r.size_bytes
+                    ])?;
+                }
+            }
+
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
     pub fn count_local_tracks(&self, source_key: &str) -> Result<i64, StoreError> {
         self.with_conn(|conn| {
             let c: i64 = conn.query_row(
@@ -837,25 +964,88 @@ impl ReChordStore {
         raw_query: &str,
         limit: i64,
     ) -> Result<Vec<String>, StoreError> {
+        self.search_local_tracks_column(source_key, raw_query, limit, false)
+    }
+
+    /// Returns only matching `stable_key` values (avoiding `song_json` deserialization when
+    /// callers already hold live in-memory `Song` instances with overrides/CUE clips).
+    pub fn search_local_tracks_fts_keys(
+        &self,
+        source_key: &str,
+        raw_query: &str,
+        limit: i64,
+    ) -> Result<Vec<String>, StoreError> {
+        self.search_local_tracks_column(source_key, raw_query, limit, true)
+    }
+
+    fn search_local_tracks_column(
+        &self,
+        source_key: &str,
+        raw_query: &str,
+        limit: i64,
+        keys_only: bool,
+    ) -> Result<Vec<String>, StoreError> {
         let trimmed = raw_query.trim();
         if trimmed.is_empty() {
             return Ok(Vec::new());
         }
         let clamped_limit = limit.clamp(1, 500);
         let fts_query = build_fts_prefix_query(trimmed);
+        let fts_sql = if keys_only {
+            r#"
+            SELECT t.stable_key
+            FROM local_tracks_fts f
+            JOIN local_tracks t
+              ON t.source_key = f.source_key AND t.stable_key = f.stable_key
+            WHERE f.source_key = ?1 AND local_tracks_fts MATCH ?2
+            ORDER BY bm25(local_tracks_fts), t.stable_key ASC
+            LIMIT ?3
+            "#
+        } else {
+            r#"
+            SELECT t.song_json
+            FROM local_tracks_fts f
+            JOIN local_tracks t
+              ON t.source_key = f.source_key AND t.stable_key = f.stable_key
+            WHERE f.source_key = ?1 AND local_tracks_fts MATCH ?2
+            ORDER BY bm25(local_tracks_fts), t.stable_key ASC
+            LIMIT ?3
+            "#
+        };
+        let like_sql = if keys_only {
+            r#"
+            SELECT stable_key
+            FROM local_tracks
+            WHERE source_key = ?1 AND (
+                title LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
+                artist LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
+                album LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
+                album_artist LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
+                genre LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
+                folder_path LIKE ?2 ESCAPE '\' COLLATE NOCASE
+            )
+            ORDER BY title COLLATE NOCASE ASC, stable_key ASC
+            LIMIT ?3
+            "#
+        } else {
+            r#"
+            SELECT song_json
+            FROM local_tracks
+            WHERE source_key = ?1 AND (
+                title LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
+                artist LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
+                album LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
+                album_artist LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
+                genre LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
+                folder_path LIKE ?2 ESCAPE '\' COLLATE NOCASE
+            )
+            ORDER BY title COLLATE NOCASE ASC, stable_key ASC
+            LIMIT ?3
+            "#
+        };
         self.with_conn(|conn| {
             let mut rows = if !fts_query.is_empty() {
-                let mut stmt = conn.prepare(
-                    r#"
-                    SELECT t.song_json
-                    FROM local_tracks_fts f
-                    JOIN local_tracks t
-                      ON t.source_key = f.source_key AND t.stable_key = f.stable_key
-                    WHERE f.source_key = ?1 AND local_tracks_fts MATCH ?2
-                    ORDER BY bm25(local_tracks_fts), t.stable_key ASC
-                    LIMIT ?3
-                    "#,
-                )?;
+                let mut stmt = conn.prepare(fts_sql)?;
                 let res = stmt
                     .query_map(params![source_key, fts_query, clamped_limit], |r| {
                         r.get::<_, String>(0)
@@ -873,22 +1063,7 @@ impl ReChordStore {
                     .replace('%', "\\%")
                     .replace('_', "\\_");
                 let pattern = format!("%{escaped}%");
-                let mut stmt = conn.prepare(
-                    r#"
-                    SELECT song_json
-                    FROM local_tracks
-                    WHERE source_key = ?1 AND (
-                        title LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
-                        artist LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
-                        album LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
-                        album_artist LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
-                        genre LIKE ?2 ESCAPE '\' COLLATE NOCASE OR
-                        folder_path LIKE ?2 ESCAPE '\' COLLATE NOCASE
-                    )
-                    ORDER BY title COLLATE NOCASE ASC, stable_key ASC
-                    LIMIT ?3
-                    "#,
-                )?;
+                let mut stmt = conn.prepare(like_sql)?;
                 rows = stmt
                     .query_map(params![source_key, pattern, clamped_limit], |r| {
                         r.get::<_, String>(0)
@@ -2120,5 +2295,75 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cleaned_again, 0);
+    }
+
+    #[test]
+    fn upsert_local_tracks_batch_matches_replace_and_updates_fts_keys() {
+        let dir = tempdir().unwrap();
+        let store = ReChordStore::open(dir.path().join("rechord.db")).unwrap();
+        let meta = LocalIndexMeta {
+            source_key: "ALL_FOLDERS".to_string(),
+            media_store_signature: None,
+            cue_signature: String::new(),
+            cue_expansion_json: None,
+            updated_at_ms: 1,
+        };
+        let t1 = LocalTrackRecord {
+            stable_key: "k1".to_string(),
+            source_key: "ALL_FOLDERS".to_string(),
+            title: "First Track".to_string(),
+            artist: "Alpha".to_string(),
+            album: "One".to_string(),
+            album_artist: String::new(),
+            genre: "Rock".to_string(),
+            year: Some(2024),
+            release_date_key: Some(20240101),
+            duration_ms: 180_000,
+            sample_rate_hz: Some(44100),
+            bits_per_sample: Some(16),
+            date_added_sec: Some(1),
+            last_modified_ms: 100,
+            size_bytes: 1000,
+            folder_path: "/music/a".to_string(),
+            cover_signature: String::new(),
+            artwork_revision: 1,
+            tag_schema_version: 1,
+            song_json: r#"{"id":"k1","title":"First Track"}"#.to_string(),
+        };
+        let t2 = LocalTrackRecord {
+            stable_key: "k2".to_string(),
+            title: "Second Song".to_string(),
+            artist: "Beta".to_string(),
+            song_json: r#"{"id":"k2","title":"Second Song"}"#.to_string(),
+            ..t1.clone()
+        };
+        store.replace_local_library(&meta, std::slice::from_ref(&t1), &[]).unwrap();
+        let t1_updated = LocalTrackRecord {
+            title: "Updated Track".to_string(),
+            song_json: r#"{"id":"k1","title":"Updated Track"}"#.to_string(),
+            ..t1
+        };
+        store
+            .upsert_local_tracks_batch(&meta, &[t1_updated, t2], &[])
+            .unwrap();
+
+        assert_eq!(store.count_local_tracks("ALL_FOLDERS").unwrap(), 2);
+        // Old title removed from FTS5, new title & inserted track both searchable.
+        assert!(store
+            .search_local_tracks_fts_keys("ALL_FOLDERS", "First", 20)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            store
+                .search_local_tracks_fts_keys("ALL_FOLDERS", "Updated", 20)
+                .unwrap(),
+            vec!["k1".to_string()]
+        );
+        assert_eq!(
+            store
+                .search_local_tracks_fts_keys("ALL_FOLDERS", "Beta", 20)
+                .unwrap(),
+            vec!["k2".to_string()]
+        );
     }
 }

@@ -456,8 +456,7 @@ private fun BoxScope.TopPickCardContent(pick: TopPick, isPlaying: Boolean, compa
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 12.dp, end = 12.dp)
-                    .height(15.dp)
-                    .aspectRatio(730f / 484f),
+                    .size(18.dp),
             )
         }
         val action = when (pick.kind) {
@@ -1742,8 +1741,7 @@ private fun MoodTile(mood: TopPickMood, onClick: (TopPickMood, String) -> Unit, 
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 8.dp, end = 8.dp)
-                    .height(11.dp)
-                    .aspectRatio(730f / 484f),
+                    .size(14.dp),
             )
         }
         Spacer(Modifier.height(10.dp))
