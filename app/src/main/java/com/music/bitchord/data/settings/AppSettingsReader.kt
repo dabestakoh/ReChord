@@ -42,6 +42,29 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 
+internal fun AppSettings.seedFreshInstallPrefs(context: Context) {
+    val isCarMode = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
+        android.content.res.Configuration.UI_MODE_TYPE_CAR
+    val isLowRam = context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
+    val editor = prefs.edit()
+        .putBoolean(KEY_NERD_STATS, true)
+        .putBoolean(KEY_AUTO_ROMANIZE_LYRICS, true)
+        .putString(KEY_LOCAL_MUSIC_SCAN_MODE, LocalMusicScanMode.NOT_CONFIGURED.name)
+        .putInt(KEY_LOCAL_MUSIC_MIN_DURATION_SEC, DEFAULT_LOCAL_MIN_DURATION_SEC)
+        .putBoolean(KEY_LOCAL_MUSIC_RESPECT_NOMEDIA, true)
+    if (shouldDefaultToLightBlur(
+            isCarMode = isCarMode,
+            isLowRam = isLowRam,
+            isConstrainedDevice = com.music.bitchord.BitChordApplication.isConstrainedDevice,
+            isDedicatedDap = com.music.bitchord.playback.audio.bitperfect.route.DeviceProfiles.isDedicatedDap(),
+        )
+    ) {
+        editor.putBoolean(KEY_REDUCE_BLUR, true)
+        editor.putBoolean(KEY_GLASS_PERFORMANCE, true)
+    }
+    editor.apply()
+}
+
 internal fun AppSettings.readAll() {
     migrateSingleQuality()
     audioQualityWifi.value = readQuality(KEY_QUALITY_WIFI)
