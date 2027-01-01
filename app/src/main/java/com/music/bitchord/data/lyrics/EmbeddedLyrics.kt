@@ -75,7 +75,7 @@ object EmbeddedLyrics {
                 runCatching { ReChordNative.extractEmbeddedLyricsFromPath(it.path) }
                     .getOrNull()?.takeIf { text -> text.isNotBlank() }
             }
-            return embedded ?: sidecar(filePath)
+            return pickPreferred(embedded, sidecar(filePath))
         }
         openContentSeekableReader(context, uri)?.let { reader ->
             return try {
@@ -87,6 +87,20 @@ object EmbeddedLyrics {
         return runCatching {
             open(context, uri)?.use { fromBytes(it.readAtMost(MAX_TAG_BYTES)) }
         }.getOrNull()
+    }
+
+    /**
+     * Picks between [embedded] tags and a sibling `.lrc` [sidecar]: synced embedded
+     * lyrics always win (preserving word-synced A2 tags over plain `.lrc` files), while
+     * a synced `.lrc` sidecar still beats unsynced embedded text.
+     */
+    internal fun pickPreferred(embedded: String?, sidecar: String?): String? {
+        if (embedded == null) return sidecar
+        if (sidecar == null) return embedded
+        val embeddedSynced = linesOf(embedded)?.let(::isSynced) == true
+        if (embeddedSynced) return embedded
+        val sidecarSynced = linesOf(sidecar)?.let(::isSynced) == true
+        return if (sidecarSynced) sidecar else embedded
     }
 
     /** The `lyrics.lrc` or `<basename>.lrc` sidecar next to [path], skipping `#cue:` virtual tracks. */

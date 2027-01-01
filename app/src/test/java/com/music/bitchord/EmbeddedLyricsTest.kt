@@ -256,6 +256,21 @@ class EmbeddedLyricsTest {
         assertNull(EmbeddedLyrics.sidecar(null))
     }
 
+    @Test
+    fun `embedded lyrics win when synced, but a synced sidecar still beats plain embedded`() {
+        val syncedEmbedded = "[00:01.00]<00:01.00>hello <00:01.50>world"
+        val syncedSidecar = "[00:01.00]hello world"
+        val plainEmbedded = "hello world\nsecond line"
+        val plainSidecar = "sidecar plain text"
+
+        assertEquals(syncedEmbedded, EmbeddedLyrics.pickPreferred(syncedEmbedded, syncedSidecar))
+        assertEquals(syncedSidecar, EmbeddedLyrics.pickPreferred(plainEmbedded, syncedSidecar))
+        assertEquals(plainEmbedded, EmbeddedLyrics.pickPreferred(plainEmbedded, plainSidecar))
+        assertEquals(syncedSidecar, EmbeddedLyrics.pickPreferred(null, syncedSidecar))
+        assertEquals(plainEmbedded, EmbeddedLyrics.pickPreferred(plainEmbedded, null))
+        assertNull(EmbeddedLyrics.pickPreferred(null, null))
+    }
+
     /** A package directory holding a playlist plus whatever [files] the case needs. */
     private fun packageDir(vararg files: Pair<String, String>): File {
         val root = createTempDirectory("offline").toFile().also(File::deleteOnExit)

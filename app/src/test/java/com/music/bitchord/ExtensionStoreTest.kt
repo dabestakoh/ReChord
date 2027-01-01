@@ -6,6 +6,7 @@ import com.music.bitchord.extension.ExtensionStore
 import com.music.bitchord.extension.InstallException
 import com.music.bitchord.extension.InstallProblem
 import com.music.bitchord.extension.InstalledExtension
+import com.music.bitchord.extension.sampleSize
 import com.music.bitchord.extension.sha256
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -152,5 +153,13 @@ class ExtensionStoreTest {
         assertEquals(InstallProblem.WRONG_VERSION, refusal { checked(minApp = 93) })
         assertEquals(InstallProblem.WRONG_VERSION, refusal { checked(maxApp = 91) })
         assertTrue(checked(minApp = 92, maxApp = 92).runsOn(92))
+    }
+
+    @Test fun `extension preview sampleSize handles non-positive bounds safely`() {
+        assertEquals(1, sampleSize(1024, 0))
+        assertEquals(1, sampleSize(1024, -10))
+        assertEquals(1, sampleSize(256, 512))
+        assertEquals(2, sampleSize(1024, 512))
+        assertEquals(4, sampleSize(2048, 512))
     }
 }
