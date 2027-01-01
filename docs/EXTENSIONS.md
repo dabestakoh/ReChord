@@ -84,7 +84,7 @@ The slots are in [`UiSlot`](../sharedUi/src/jvmSharedMain/kotlin/com/rechord/ext
 A [`PlayerLayout`](../sharedUi/src/jvmSharedMain/kotlin/com/rechord/extension/PlayerLayout.kt) is offered next to ReChord's own layouts on phones and tablets. It draws:
 
 - the **stage**, where the artwork goes. Upright it fills the whole player and goes on behind the controls; keep what matters inside `stagePadding`. On its side it has a half of its own.
-- the **background**, if you replace it. Otherwise it is the usual one, coloured from the cover.
+- the **background**, if you replace it. Otherwise it is the usual one, coloured from the cover, in the player theme the user picks for your layout. To draw over it, call `StandardBackground()` in yours.
 - the **controls**, if you replace them: the title, seek bar and buttons. `Title`, `SeekBar`, `Buttons` and `LyricsLine` are there to put them together from.
 
 ReChord keeps everything else working: opening and closing, the lyrics and queue, swiping to another song, video, volume and the buttons at the bottom.
@@ -98,6 +98,7 @@ ReChord keeps everything else working: opening and closing, the lyrics and queue
 - **The preview.** `preview` is a drawable of yours, best a screenshot of the layout. None of your code runs in the picker for it.
 - **A live preview.** To show the song that is playing, and how the user has set the layout up, give a `pictureKey` and draw the stage in `picture()`. ReChord puts it between its own background and controls. It keeps the finished cards, so `pictureKey` has to change with everything of yours that changes the picture, and what `LayoutPicture` says is the rest of it. It is called once the card is in front, on the main thread: do the work on another, and stop when it is cancelled. With null or an exception the card shows `preview`, so have one too.
 - **Appearance.** With `hasAppearance`, the layout's options in Settings have a row that opens your `Appearance` page. ReChord draws the title; the rest is yours, scrolling included. Keep inside `contentPadding`, and save what the user picks in `host.dataDir`.
+- **Theme and volume.** Settings has a player theme and **Hide volume bar** for each layout. ReChord applies both, and your layout in place of a built-in one has that one's. The theme changes only the standard background.
 - **In place of a built-in one.** `replacePlayerLayout` shows a layout wherever the user has picked `target`. That one keeps its name in the picker, with your preview on its card, and is back as soon as the extension is off. Of several extensions replacing the same one, the one added last is shown. Widgets and Android TV keep the built-in one.
 - **The id.** The user's choice is saved as your package name and the layout's `id`, so don't change either.
 

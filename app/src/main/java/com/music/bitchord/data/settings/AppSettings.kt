@@ -673,6 +673,10 @@ object AppSettings {
      * or missing, so see [ShownPlayerLayout] for what the player looks like.
      */
     val nowPlayingExtensionLayout = MutableStateFlow<String?>(null)
+
+    /** The player theme and hidden volume bar of extensions' layouts, by key. Only those the user has set. */
+    val extensionLayoutThemes = MutableStateFlow<Map<String, PlayerTheme>>(emptyMap())
+    val extensionLayoutHideVolume = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     val lyricsStyle = MutableStateFlow(LyricsStyle.MOTION)
     val vinylAppearance = MutableStateFlow(VinylAppearance())
     val tapeDeckAppearance = MutableStateFlow(TapeDeckAppearance())
@@ -1328,7 +1332,7 @@ object AppSettings {
     fun setNativeAspectArtwork(value: Boolean)= setNativeAspectArtworkImpl(value)
     fun setFullBleedDetailArtwork(value: Boolean)= setFullBleedDetailArtworkImpl(value)
     fun setDetailMeshBackground(value: Boolean)= setDetailMeshBackgroundImpl(value)
-    fun applyNowPlayingLayoutSettings(layout: NowPlayingLayout, defaultHideVolume: Boolean, vinylHideVolume: Boolean, posterHideVolume: Boolean, fullBleed: Boolean, theme: PlayerTheme, coverOverCellular: Boolean, canvasAutoHide: Boolean, tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value, speakerHideVolume: Boolean = hideSpeakerVolumeBar.value, nativeAspect: Boolean = nativeAspectArtwork.value, seekbarStyle: SeekbarStyle = this.seekbarStyle.value, vinylTheme: PlayerTheme = vinylPlayerTheme.value, posterTheme: PlayerTheme = posterPlayerTheme.value, tapeDeckTheme: PlayerTheme = tapeDeckPlayerTheme.value, speakerTheme: PlayerTheme = speakerPlayerTheme.value, extensionLayout: String? = null)= applyNowPlayingLayoutSettingsImpl(layout, defaultHideVolume, vinylHideVolume, posterHideVolume, fullBleed, theme, coverOverCellular, canvasAutoHide, tapeDeckHideVolume, speakerHideVolume, nativeAspect, seekbarStyle, vinylTheme, posterTheme, tapeDeckTheme, speakerTheme, extensionLayout)
+    fun applyNowPlayingLayoutSettings(layout: NowPlayingLayout, defaultHideVolume: Boolean, vinylHideVolume: Boolean, posterHideVolume: Boolean, fullBleed: Boolean, theme: PlayerTheme, coverOverCellular: Boolean, canvasAutoHide: Boolean, tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value, speakerHideVolume: Boolean = hideSpeakerVolumeBar.value, nativeAspect: Boolean = nativeAspectArtwork.value, seekbarStyle: SeekbarStyle = this.seekbarStyle.value, vinylTheme: PlayerTheme = vinylPlayerTheme.value, posterTheme: PlayerTheme = posterPlayerTheme.value, tapeDeckTheme: PlayerTheme = tapeDeckPlayerTheme.value, speakerTheme: PlayerTheme = speakerPlayerTheme.value, extensionLayout: String? = null, extensionHideVolume: Map<String, Boolean> = extensionLayoutHideVolume.value)= applyNowPlayingLayoutSettingsImpl(layout, defaultHideVolume, vinylHideVolume, posterHideVolume, fullBleed, theme, coverOverCellular, canvasAutoHide, tapeDeckHideVolume, speakerHideVolume, nativeAspect, seekbarStyle, vinylTheme, posterTheme, tapeDeckTheme, speakerTheme, extensionLayout, extensionHideVolume)
     fun setSeekbarStyle(value: SeekbarStyle)= setSeekbarStyleImpl(value)
     fun setNowPlayingLayout(value: NowPlayingLayout)= setNowPlayingLayoutImpl(value)
     fun setNowPlayingExtensionLayout(key: String)= setNowPlayingExtensionLayoutImpl(key)
@@ -1347,6 +1351,7 @@ object AppSettings {
     fun setShowTotalDuration(value: Boolean)= setShowTotalDurationImpl(value)
     fun setPlayerTheme(value: PlayerTheme)= setPlayerThemeImpl(value)
     fun setPlayerThemeFor(layout: NowPlayingLayout, value: PlayerTheme)= setPlayerThemeForImpl(layout, value)
+    fun setExtensionLayoutTheme(key: String, value: PlayerTheme) = setExtensionLayoutThemeImpl(key, value)
     fun setLastPlayerScreen(value: LastPlayerScreen)= setLastPlayerScreenImpl(value)
     fun setAudioCacheLimitBytes(value: Long)= setAudioCacheLimitBytesImpl(value)
     fun setShowCacheFolder(value: Boolean)= setShowCacheFolderImpl(value)

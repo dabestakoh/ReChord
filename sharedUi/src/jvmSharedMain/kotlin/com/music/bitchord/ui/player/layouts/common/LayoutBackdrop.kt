@@ -12,9 +12,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
@@ -52,6 +54,21 @@ internal fun DrawScope.drawSlidingBackdrop(current: Brush, previous: Brush, next
     drawRect(current)
     val strength = abs(offset)
     if (strength > 0.001f) drawRect(if (offset > 0f) previous else next, alpha = strength.coerceAtMost(1f))
+}
+
+/** The cover's colour, darkening downward; a swipe blends in the next song's. */
+@Composable
+internal fun coverToneBackdrop(args: LayoutPlayerArgs, swipe: LayoutTrackSwipe, covers: NeighborCovers): Modifier {
+    val tone = rememberBackdropTone(covers.tone, args, swipe)
+    return Modifier.drawWithCache {
+        fun shade(color: Color) =
+            Brush.verticalGradient(listOf(lerp(BACKDROP_BASE, backdropTint(color), 0.30f), BACKDROP_BASE))
+        val shown = if (swipe.isSwipeCommittedPending(args.song.swipeIdentity)) covers.tone else tone.value
+        val current = shade(shown)
+        val previous = shade(covers.previousTone(shown))
+        val next = shade(covers.nextTone(shown))
+        onDrawBehind { drawSlidingBackdrop(current, previous, next, swipe.artworkOffset(args.song)) }
+    }
 }
 
 /** Darkens the top of the artwork so the status bar's icons stay readable. */

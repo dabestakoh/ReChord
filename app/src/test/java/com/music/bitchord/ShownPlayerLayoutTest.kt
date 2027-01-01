@@ -3,8 +3,12 @@ package com.music.bitchord
 import androidx.compose.runtime.Composable
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.NowPlayingLayout
+import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.keptExtensionLayout
+import com.music.bitchord.data.settings.readExtensionLayoutHideVolume
+import com.music.bitchord.data.settings.readExtensionLayoutThemes
 import com.music.bitchord.data.settings.resolveShownEntry
+import com.music.bitchord.data.settings.writeExtensionLayoutValues
 import com.music.bitchord.extension.layoutName
 import com.music.bitchord.extension.sampleSize
 import com.music.bitchord.ui.extension.ExtensionLayouts
@@ -15,6 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -23,18 +28,21 @@ class ShownPlayerLayoutTest {
     private val previousPrefs = runCatching { field.get(AppSettings) }.getOrNull()
     private val previousLayout = AppSettings.nowPlayingLayout.value
     private val previousExtension = AppSettings.nowPlayingExtensionLayout.value
+    private val previousThemes = AppSettings.extensionLayoutThemes.value
     private val prefs = MemoryPrefs()
 
     @Before fun setUp() {
         field.set(AppSettings, prefs)
         AppSettings.nowPlayingLayout.value = NowPlayingLayout.VINYL
         AppSettings.nowPlayingExtensionLayout.value = null
+        AppSettings.extensionLayoutThemes.value = emptyMap()
     }
 
     @After fun tearDown() {
         if (previousPrefs != null) field.set(AppSettings, previousPrefs)
         AppSettings.nowPlayingLayout.value = previousLayout
         AppSettings.nowPlayingExtensionLayout.value = previousExtension
+        AppSettings.extensionLayoutThemes.value = previousThemes
     }
 
     private object Empty : PlayerLayout {
@@ -97,6 +105,40 @@ class ShownPlayerLayoutTest {
         assertNull(AppSettings.nowPlayingExtensionLayout.value)
         assertNull(prefs.getString(KEY, null))
         assertEquals("VINYL", prefs.getString("now_playing_layout", null))
+    }
+
+    @Test fun `each extension's layout keeps its own theme and volume choice`() {
+        AppSettings.setExtensionLayoutTheme("a.b/one", PlayerTheme.SOLID)
+        AppSettings.setExtensionLayoutTheme("a.b/two", PlayerTheme.LEGACY)
+        val themes = readExtensionLayoutThemes(prefs.getString("extension_layout_themes", null))
+        assertEquals(mapOf("a.b/one" to PlayerTheme.SOLID, "a.b/two" to PlayerTheme.LEGACY), themes)
+        assertEquals(themes, AppSettings.extensionLayoutThemes.value)
+        assertEquals(PlayerTheme.SOLID, entry("a.b/one").playerTheme(themes, PlayerTheme.SIMPLE))
+        assertEquals(PlayerTheme.LEGACY, entry("a.b/two").playerTheme(themes, PlayerTheme.SIMPLE))
+        assertEquals(PlayerTheme.DEFAULT, entry("a.b/new").playerTheme(themes, PlayerTheme.SIMPLE))
+
+        val hidden = mapOf("a.b/one" to true, "a.b/two" to false)
+        assertEquals(hidden, readExtensionLayoutHideVolume(writeExtensionLayoutValues(hidden)))
+        assertTrue(entry("a.b/one").hidesVolumeBar(hidden, usual = false))
+        assertFalse(entry("a.b/two").hidesVolumeBar(hidden, usual = true))
+        // Until it is set, as for Default.
+        assertTrue(entry("a.b/new").hidesVolumeBar(hidden, usual = true))
+    }
+
+    @Test fun `a layout in place of a built-in one has that one's theme and volume choice`() {
+        val instead = entry("a.b/one", replaces = NowPlayingLayout.VINYL)
+        assertEquals(PlayerTheme.SIMPLE, instead.playerTheme(mapOf("a.b/one" to PlayerTheme.SOLID), PlayerTheme.SIMPLE))
+        assertFalse(instead.hidesVolumeBar(mapOf("a.b/one" to true), usual = false))
+    }
+
+    @Test fun `what can't be read of the extensions' settings is left out`() {
+        assertEquals(
+            mapOf("a.b/one" to PlayerTheme.SOLID),
+            readExtensionLayoutThemes("""{"a.b/one":"SOLID","a.b/two":"NEON","no key":"SOLID"}"""),
+        )
+        assertEquals(mapOf("a.b/two" to false), readExtensionLayoutHideVolume("""{"a.b/one":"maybe","a.b/two":"false"}"""))
+        for (raw in listOf(null, "", "{", "[]")) assertEquals(emptyMap<String, PlayerTheme>(), readExtensionLayoutThemes(raw))
+        assertNull(writeExtensionLayoutValues(emptyMap()))
     }
 
     @Test fun `a preview is read at about the size it is shown`() {

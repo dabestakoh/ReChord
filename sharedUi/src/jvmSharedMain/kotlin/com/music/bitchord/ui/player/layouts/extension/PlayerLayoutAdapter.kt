@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -55,6 +56,7 @@ import com.music.bitchord.ui.player.layouts.common.LayoutTransport
 import com.music.bitchord.ui.player.layouts.common.NeighborCovers
 import com.music.bitchord.ui.player.layouts.common.PlaybackOrigin
 import com.music.bitchord.ui.player.layouts.common.PortraitSizes
+import com.music.bitchord.ui.player.layouts.common.coverToneBackdrop
 import com.music.bitchord.ui.player.layouts.common.rememberSliding
 import com.music.bitchord.ui.player.layouts.common.swipeIdentity
 import com.music.bitchord.ui.player.layouts.common.titleOpacity
@@ -269,7 +271,9 @@ internal class PlayerLayoutAdapter(
     override fun StandardBackground() {
         val covers = neighbors ?: return
         val sliding by swipe.rememberSliding(song)
-        LayoutThemeBackdrop(args, swipe, covers, showsNeighbors = sliding)
+        LayoutThemeBackdrop(args, swipe, covers, showsNeighbors = sliding) {
+            Box(Modifier.fillMaxSize().then(coverToneBackdrop(args, swipe, covers)))
+        }
     }
 
     data class Graphics(private val effects: GraphicsEffects) : PlayerGraphics {

@@ -2,6 +2,7 @@ package com.music.bitchord.ui.extension
 
 import androidx.compose.ui.graphics.ImageBitmap
 import com.music.bitchord.data.settings.NowPlayingLayout
+import com.music.bitchord.data.settings.PlayerTheme
 import com.rechord.extension.LayoutPicture
 import com.rechord.extension.PlayerLayout
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +30,15 @@ object ExtensionLayouts {
         /** Has the layout draw its stage, or gives null if it can't. Main thread. */
         val picture: suspend (LayoutPicture) -> ImageBitmap? = { null },
         val hasAppearance: Boolean = false,
-    )
+    ) {
+        /** Its player theme: that of the layout it is in place of, which is [replaced], or else its [own]. */
+        fun playerTheme(own: Map<String, PlayerTheme>, replaced: PlayerTheme): PlayerTheme =
+            if (replaces != null) replaced else own[key] ?: PlayerTheme.DEFAULT
+
+        /** Whether it hides the volume bar: [usual] is for the layout it is in place of, or until it has its [own]. */
+        fun hidesVolumeBar(own: Map<String, Boolean>, usual: Boolean): Boolean =
+            if (replaces != null) usual else own[key] ?: usual
+    }
 
     private val all = MutableStateFlow(emptyMap<String, Entry>())
     val entries: StateFlow<Map<String, Entry>> = all.asStateFlow()

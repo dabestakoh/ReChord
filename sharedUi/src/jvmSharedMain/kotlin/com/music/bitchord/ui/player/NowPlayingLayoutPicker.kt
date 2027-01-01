@@ -132,8 +132,8 @@ fun NowPlayingLayoutPicker(
     artwork: Any? = null,
     showTitle: Boolean = true,
     initialPage: NowPlayingLayout = selected,
-    hideVolumeFor: ((NowPlayingLayout) -> Boolean)? = null,
-    playerThemeFor: ((NowPlayingLayout) -> PlayerTheme)? = null,
+    hideVolumeFor: ((PlayerLayoutChoice) -> Boolean)? = null,
+    playerThemeFor: ((PlayerLayoutChoice) -> PlayerTheme)? = null,
     options: (@Composable (PlayerLayoutChoice) -> Unit)? = null,
     defaultArtworkFullBleed: Boolean? = null,
     defaultArtworkNativeAspect: Boolean? = null,
@@ -278,10 +278,10 @@ fun NowPlayingLayoutPicker(
                                 choice = layouts.at(page),
                                 artwork = previewArtwork,
                                 artworkAccent = sharedArtworkAccent,
-                                hideVolume = hideVolumeFor?.invoke(layouts.at(page).layout),
+                                hideVolume = hideVolumeFor?.invoke(layouts.at(page)),
                                 fullBleed = defaultArtworkFullBleed,
                                 nativeAspect = defaultArtworkNativeAspect,
-                                playerTheme = playerThemeFor?.invoke(layouts.at(page).layout) ?: defaultPlayerTheme,
+                                playerTheme = playerThemeFor?.invoke(layouts.at(page)) ?: defaultPlayerTheme,
                                 seekbarStyle = defaultSeekbarStyle,
                                 modifier = Modifier.fillMaxSize(),
                                 landscape = true,
@@ -352,10 +352,10 @@ fun NowPlayingLayoutPicker(
                                     choice = layouts.at(page),
                                     artwork = previewArtwork,
                                     artworkAccent = sharedArtworkAccent,
-                                    hideVolume = hideVolumeFor?.invoke(layouts.at(page).layout),
+                                    hideVolume = hideVolumeFor?.invoke(layouts.at(page)),
                                     fullBleed = defaultArtworkFullBleed,
                                     nativeAspect = defaultArtworkNativeAspect,
-                                    playerTheme = playerThemeFor?.invoke(layouts.at(page).layout) ?: defaultPlayerTheme,
+                                    playerTheme = playerThemeFor?.invoke(layouts.at(page)) ?: defaultPlayerTheme,
                                     seekbarStyle = defaultSeekbarStyle,
                                     modifier = Modifier.fillMaxSize(),
                                     landscape = true,
@@ -418,10 +418,10 @@ fun NowPlayingLayoutPicker(
                             choice = layouts.at(page),
                             artwork = previewArtwork,
                             artworkAccent = sharedArtworkAccent,
-                            hideVolume = hideVolumeFor?.invoke(layouts.at(page).layout),
+                            hideVolume = hideVolumeFor?.invoke(layouts.at(page)),
                             fullBleed = defaultArtworkFullBleed,
                             nativeAspect = defaultArtworkNativeAspect,
-                            playerTheme = playerThemeFor?.invoke(layouts.at(page).layout) ?: defaultPlayerTheme,
+                            playerTheme = playerThemeFor?.invoke(layouts.at(page)) ?: defaultPlayerTheme,
                             seekbarStyle = defaultSeekbarStyle,
                             modifier = Modifier.fillMaxWidth().height(cardHeight),
                             highlighted = { pages.currentPage == page },
@@ -520,10 +520,10 @@ private fun HiddenLayoutPrewarm(
     pages: PagerState,
     artwork: Any?,
     artworkAccent: Color?,
-    hideVolumeFor: ((NowPlayingLayout) -> Boolean)?,
+    hideVolumeFor: ((PlayerLayoutChoice) -> Boolean)?,
     fullBleed: Boolean?,
     nativeAspect: Boolean?,
-    playerThemeFor: ((NowPlayingLayout) -> PlayerTheme?)?,
+    playerThemeFor: ((PlayerLayoutChoice) -> PlayerTheme)?,
     playerTheme: PlayerTheme?,
     seekbarStyle: SeekbarStyle?,
     landscape: Boolean,
@@ -537,6 +537,7 @@ private fun HiddenLayoutPrewarm(
     val queue = remember(layouts, current) { layouts.filter { it != current } }
     var activeIndex by remember(queue, artwork, landscape) { mutableIntStateOf(0) }
     val activeLayout = queue.getOrNull(activeIndex)
+    val activeChoice = allChoices.firstOrNull { it.layout == activeLayout }
     LaunchedEffect(activeLayout, artworkReady) {
         if (activeLayout == null || !artworkReady) return@LaunchedEffect
         delay(PREWARM_STEP_TIMEOUT_MS)
@@ -555,10 +556,10 @@ private fun HiddenLayoutPrewarm(
                         layout = activeLayout,
                         artwork = artwork,
                         artworkAccent = artworkAccent,
-                        hideVolume = hideVolumeFor?.invoke(activeLayout),
+                        hideVolume = activeChoice?.let { hideVolumeFor?.invoke(it) },
                         fullBleed = fullBleed,
                         nativeAspect = nativeAspect,
-                        playerTheme = playerThemeFor?.invoke(activeLayout) ?: playerTheme,
+                        playerTheme = activeChoice?.let { playerThemeFor?.invoke(it) } ?: playerTheme,
                         seekbarStyle = seekbarStyle,
                         modifier = Modifier.fillMaxSize(),
                         landscape = landscape,
@@ -598,12 +599,16 @@ private fun LayoutPreview(
             ExtensionLayoutPreview(extension, artwork, landscape, modifier.previewCard(highlighted))
             return
         }
-        val savedHideVolume by PlayerSettings.hideVolumeBarFor(extension.replaces ?: NowPlayingLayout.DEFAULT)
-            .collectAsStateWithLifecycle()
+        val under = extension.replaces ?: NowPlayingLayout.DEFAULT
+        val usualHideVolume by PlayerSettings.hideVolumeBarFor(under).collectAsStateWithLifecycle()
+        val replacedTheme by PlayerSettings.playerThemeFor(under).collectAsStateWithLifecycle()
+        val ownHideVolume by PlayerSettings.extensionLayoutHideVolume.collectAsStateWithLifecycle()
+        val ownThemes by PlayerSettings.extensionLayoutThemes.collectAsStateWithLifecycle()
         LayoutPreview(
-            // The theme is left out: an extension's layout has one of its own in the player too.
             layout = NowPlayingLayout.EXTENSION, artwork = artwork, artworkAccent = artworkAccent,
-            hideVolume = hideVolume ?: savedHideVolume, fullBleed = null, nativeAspect = null, playerTheme = null,
+            hideVolume = hideVolume ?: extension.hidesVolumeBar(ownHideVolume, usualHideVolume),
+            fullBleed = null, nativeAspect = null,
+            playerTheme = playerTheme ?: extension.playerTheme(ownThemes, replacedTheme),
             modifier = modifier, landscape = landscape, highlighted = highlighted, pagerState = pagerState,
             pageIndex = pageIndex, previewCache = previewCache, artworkReady = artworkReady,
             artworkUnavailable = artworkUnavailable,

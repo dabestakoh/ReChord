@@ -350,6 +350,9 @@ interface PlayerSettingsSource {
     val tapeDeckReelsLevel: StateFlow<Boolean> get() = DefaultFalse
     /** The extension's layout the player has now, picked or in place of a built-in one, or null. */
     val shownExtensionLayout: StateFlow<ExtensionLayouts.Entry?> get() = NoExtensionLayout
+    /** What is set for extensions' layouts of their own, by key. */
+    val extensionLayoutThemes: StateFlow<Map<String, PlayerTheme>> get() = NoExtensionThemes
+    val extensionLayoutHideVolume: StateFlow<Map<String, Boolean>> get() = NoExtensionHideVolume
     val playerTheme: StateFlow<PlayerTheme>
     fun playerThemeFor(layout: NowPlayingLayout): StateFlow<PlayerTheme> = playerTheme
     val lyricsBlur: StateFlow<Boolean>
@@ -421,6 +424,8 @@ sealed interface LyricsAutoSyncState {
 
 private val DefaultFalse = MutableStateFlow(false)
 private val NoExtensionLayout = MutableStateFlow<ExtensionLayouts.Entry?>(null)
+private val NoExtensionThemes = MutableStateFlow(emptyMap<String, PlayerTheme>())
+private val NoExtensionHideVolume = MutableStateFlow(emptyMap<String, Boolean>())
 private val DefaultTrue = MutableStateFlow(true)
 private val DefaultSeekbarStyle = MutableStateFlow(SeekbarStyle.CAPSULE)
 private val DefaultLyricsStyle = MutableStateFlow(LyricsStyle.DEFAULT)

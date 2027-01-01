@@ -214,6 +214,7 @@ import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.cache.AudioCache
 import com.music.bitchord.ui.player.lyrics.LyricsStyleSample
 import com.music.bitchord.ui.player.NowPlayingLayoutPicker
+import com.music.bitchord.ui.player.PlayerLayoutChoice
 import com.music.bitchord.ui.player.rememberLayoutPreviewCache
 import com.music.bitchord.ui.player.lyricsStyleLabel
 import com.music.bitchord.ui.player.nowPlayingLayoutLabel
@@ -901,6 +902,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
     var posterHide by rememberSaveable { mutableStateOf(AppSettings.hidePosterVolumeBar.value) }
     var tapeDeckHide by rememberSaveable { mutableStateOf(AppSettings.hideTapeDeckVolumeBar.value) }
     var speakerHide by rememberSaveable { mutableStateOf(AppSettings.hideSpeakerVolumeBar.value) }
+    var extensionHide by rememberSaveable { mutableStateOf(AppSettings.extensionLayoutHideVolume.value) }
+    val extensionThemes by AppSettings.extensionLayoutThemes.collectAsStateWithLifecycle()
     var fullBleed by rememberSaveable { mutableStateOf(AppSettings.fullBleedArtwork.value) }
     var nativeAspect by rememberSaveable { mutableStateOf(AppSettings.nativeAspectArtwork.value) }
     var defaultTheme by rememberSaveable { mutableStateOf(AppSettings.playerTheme.value) }
@@ -918,18 +921,20 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
     val posterWordZoom by AppSettings.posterWordZoom.collectAsStateWithLifecycle()
     val posterAnimatedArtwork by AppSettings.posterAnimatedArtwork.collectAsStateWithLifecycle()
     val vinylLandscapeFullDisc by AppSettings.vinylLandscapeFullDisc.collectAsStateWithLifecycle()
-    val hideVolume: (NowPlayingLayout) -> Boolean = { skin ->
-        when (skin) {
-            NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultHide
+    val hideVolume: (PlayerLayoutChoice) -> Boolean = { card ->
+        when (card.layout) {
+            NowPlayingLayout.DEFAULT -> defaultHide
+            NowPlayingLayout.EXTENSION -> extensionHide[card.extensionKey] ?: defaultHide
             NowPlayingLayout.VINYL -> vinylHide
             NowPlayingLayout.POSTER -> posterHide
             NowPlayingLayout.TAPE_DECK -> tapeDeckHide
             NowPlayingLayout.SPEAKER -> speakerHide
         }
     }
-    val setHideVolume: (NowPlayingLayout, Boolean) -> Unit = { skin, hidden ->
-        when (skin) {
-            NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultHide = hidden
+    val setHideVolume: (PlayerLayoutChoice, Boolean) -> Unit = { card, hidden ->
+        when (card.layout) {
+            NowPlayingLayout.DEFAULT -> defaultHide = hidden
+            NowPlayingLayout.EXTENSION -> card.extensionKey?.let { extensionHide = extensionHide + (it to hidden) }
             NowPlayingLayout.VINYL -> vinylHide = hidden
             NowPlayingLayout.POSTER -> posterHide = hidden
             NowPlayingLayout.TAPE_DECK -> tapeDeckHide = hidden
@@ -937,9 +942,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
         }
     }
     val previewCache = rememberLayoutPreviewCache()
-    val themeFor: (NowPlayingLayout) -> PlayerTheme = { skin ->
-        when (skin) {
-            NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultTheme
+    val themeFor: (PlayerLayoutChoice) -> PlayerTheme = { card ->
+        when (card.layout) {
+            NowPlayingLayout.DEFAULT -> defaultTheme
+            NowPlayingLayout.EXTENSION -> extensionThemes[card.extensionKey] ?: PlayerTheme.DEFAULT
             NowPlayingLayout.VINYL -> vinylTheme
             NowPlayingLayout.POSTER -> posterTheme
             NowPlayingLayout.TAPE_DECK -> tapeDeckTheme
@@ -963,6 +969,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                 defaultHide, vinylHide, posterHide, fullBleed, defaultTheme, cellular, autoHide, tapeDeckHide,
                 speakerHide, nativeAspect, seekbarStyle, vinylTheme, posterTheme, tapeDeckTheme, speakerTheme,
                 extensionLayout = it.extensionKey ?: ShownPlayerLayout.keptExtension(it.layout),
+                extensionHideVolume = extensionHide,
             )
             onChosen()
         },
@@ -982,13 +989,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
             val skin = choice.layout
             Column(Modifier.fillMaxWidth()) {
                 choice.appearanceKey?.let { key -> LayoutAppearanceRow { onOpenLayoutAppearance(key) } }
-                // The rest of an extension's options are on that page.
-                if (choice.extensionKey != null) return@Column
-                if (choice.isReplaced) {
-                    HideVolumeBarRow(hideVolume(skin)) { setHideVolume(skin, it) }
-                    return@Column
-                }
-                if (skin == NowPlayingLayout.VINYL) {
+                // What only the built-in layout has to set does nothing for an extension's in its place.
+                if (skin == NowPlayingLayout.VINYL && !choice.isReplaced) {
                     SettingsRow(
                         icon = SfIcons.Appearance,
                         title = stringResource(R.string.vinyl_appearance),
@@ -996,10 +998,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                         onClick = { onOpenChoice(SettingsChoiceKind.VINYL_APPEARANCE) },
                     )
                 }
-                if (skin == NowPlayingLayout.TAPE_DECK) {
+                if (skin == NowPlayingLayout.TAPE_DECK && !choice.isReplaced) {
                     TapeDeckAppearanceRow { onOpenChoice(SettingsChoiceKind.TAPE_DECK_APPEARANCE) }
                 }
-                if (skin == NowPlayingLayout.SPEAKER) {
+                if (skin == NowPlayingLayout.SPEAKER && !choice.isReplaced) {
                     SettingsRow(
                         icon = SfIcons.Appearance,
                         title = stringResource(R.string.speaker_appearance),
@@ -1007,18 +1009,20 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                         onClick = { onOpenChoice(SettingsChoiceKind.SPEAKER_APPEARANCE) },
                     )
                 }
-                HideVolumeBarRow(hideVolume(skin)) { setHideVolume(skin, it) }
+                HideVolumeBarRow(hideVolume(choice)) { setHideVolume(choice, it) }
                 val themeOptions = if (skin == NowPlayingLayout.DEFAULT) {
                     listOf(PlayerTheme.DEFAULT, PlayerTheme.LEGACY, PlayerTheme.SIMPLE)
                 } else {
                     listOf(PlayerTheme.SOLID, PlayerTheme.DEFAULT, PlayerTheme.LEGACY, PlayerTheme.SIMPLE)
                 }
-                val skinTheme = themeFor(skin).let { current ->
+                val skinTheme = themeFor(choice).let { current ->
                     if (current in themeOptions) current else themeOptions.first()
                 }
                 val setSkinTheme: (PlayerTheme) -> Unit = { selectedTheme ->
                     when (skin) {
-                        NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultTheme = selectedTheme
+                        NowPlayingLayout.DEFAULT -> defaultTheme = selectedTheme
+                        NowPlayingLayout.EXTENSION ->
+                            choice.extensionKey?.let { AppSettings.setExtensionLayoutTheme(it, selectedTheme) }
                         NowPlayingLayout.VINYL -> vinylTheme = selectedTheme
                         NowPlayingLayout.POSTER -> posterTheme = selectedTheme
                         NowPlayingLayout.TAPE_DECK -> tapeDeckTheme = selectedTheme
@@ -1037,6 +1041,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                     onSelect = { setSkinTheme(themeOptions[it]) },
                     modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 8.dp),
                 )
+                if (choice.isReplaced) return@Column
                 if (skin == NowPlayingLayout.VINYL) {
                     SettingsRow(
                         icon = SfIcons.Album,
