@@ -40,7 +40,7 @@ internal data class WidgetVisualSnapshot(
 
     /** Active [PlayerTheme] configured for [skin]. */
     fun themeFor(skin: NowPlayingLayout): PlayerTheme = when (skin) {
-        NowPlayingLayout.DEFAULT -> defaultTheme
+        NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> defaultTheme
         NowPlayingLayout.VINYL -> vinylTheme
         NowPlayingLayout.POSTER -> posterTheme
         NowPlayingLayout.TAPE_DECK -> tapeDeckTheme

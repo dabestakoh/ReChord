@@ -80,4 +80,36 @@ class ExtensionCrashGuardTest {
         start().run { review(); opening() }
         assertEquals(Verdict.Fine, start().review())
     }
+
+    @Test fun `crashing with a layout on screen blames its extension, once`() {
+        start().run { review(); opening(); settled(); drawing("a.b") }
+        assertEquals(Verdict.Blame("a.b"), start().review())
+        assertEquals(Verdict.Fine, start().review())
+        assertEquals(emptyList<String>(), folder.root.list()!!.toList())
+    }
+
+    @Test fun `a layout that left the screen is not to blame`() {
+        start().run { review(); drawing("a.b"); notDrawing() }
+        assertEquals(Verdict.Fine, start().review())
+    }
+
+    @Test fun `ending without a crash with a layout on screen blames nobody`() {
+        crashed = false
+        start().run { review(); drawing("a.b") }
+        assertEquals(Verdict.Fine, start().review())
+        crashed = true
+        assertEquals(Verdict.Fine, start().review())
+    }
+
+    @Test fun `one that was loading is blamed before the one on screen`() {
+        start().drawing("a.b")
+        folder.newFile("loading").writeText("c.d")
+        assertEquals(Verdict.Blame("c.d"), start().review())
+        assertEquals(Verdict.Fine, start().review())
+    }
+
+    @Test fun `the layout on screen is forgiven when another is to blame`() {
+        start().run { review(); drawing("a.b"); forgive() }
+        assertEquals(Verdict.Fine, start().review())
+    }
 }

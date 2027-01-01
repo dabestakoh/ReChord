@@ -36,6 +36,8 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.NowPlayingLayout
+import com.music.bitchord.data.settings.PlayerTheme
+import com.music.bitchord.data.settings.ShownPlayerLayout
 import com.music.bitchord.data.settings.VinylAppearance
 import com.music.bitchord.data.settings.LastPlayerScreen
 import com.music.bitchord.playback.MusicOnlyPlayback
@@ -54,12 +56,14 @@ import com.music.bitchord.ui.components.chrome.menuBackdropFrost
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -170,12 +174,23 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val hideLyricsPreview get() = AppSettings.hideLyricsPreview
         override val showQueueHistory get() = AppSettings.showQueueHistory
         override val hideVolumeBar get() = AppSettings.hideVolumeBar
+        /** As for the built-in layout an extension's is in place of, or else as for Default. */
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private val extensionHidesVolumeBar: StateFlow<Boolean> by lazy {
+            ShownPlayerLayout.entry.flatMapLatest { hideVolumeBarFor(it?.replaces ?: NowPlayingLayout.DEFAULT) }
+                .stateIn(
+                    CoroutineScope(SupervisorJob() + Dispatchers.Default),
+                    SharingStarted.Eagerly,
+                    hideVolumeBarFor(ShownPlayerLayout.entry.value?.replaces ?: NowPlayingLayout.DEFAULT).value,
+                )
+        }
         override fun hideVolumeBarFor(layout: NowPlayingLayout) = when (layout) {
             NowPlayingLayout.DEFAULT -> AppSettings.hideVolumeBar
             NowPlayingLayout.VINYL -> AppSettings.hideVinylVolumeBar
             NowPlayingLayout.POSTER -> AppSettings.hidePosterVolumeBar
             NowPlayingLayout.TAPE_DECK -> AppSettings.hideTapeDeckVolumeBar
             NowPlayingLayout.SPEAKER -> AppSettings.hideSpeakerVolumeBar
+            NowPlayingLayout.EXTENSION -> extensionHidesVolumeBar
         }
         override val hideStatusBar get() = AppSettings.hideStatusBarInPlayer
         override val lastPlayerScreen get() = AppSettings.lastPlayerScreen
@@ -190,6 +205,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val speakerAppearance get() = AppSettings.speakerAppearance
         override val tapeDeckWholeReels get() = AppSettings.tapeDeckWholeReels
         override val tapeDeckReelsLevel get() = AppSettings.tapeDeckReelsLevel
+        override val shownExtensionLayout get() = ShownPlayerLayout.entry
         override val playerTheme get() = AppSettings.playerTheme
         override fun playerThemeFor(layout: NowPlayingLayout) = when (layout) {
             NowPlayingLayout.DEFAULT -> AppSettings.playerTheme
@@ -197,6 +213,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
             NowPlayingLayout.POSTER -> AppSettings.posterPlayerTheme
             NowPlayingLayout.TAPE_DECK -> AppSettings.tapeDeckPlayerTheme
             NowPlayingLayout.SPEAKER -> AppSettings.speakerPlayerTheme
+            NowPlayingLayout.EXTENSION -> ExtensionLayoutTheme
         }
         override val lyricsBlur get() = AppSettings.lyricsBlur
         override val lyricsOffsetMs get() = AppSettings.lyricsOffsetMs
@@ -745,3 +762,6 @@ private class BackdropPlayerFrost(private val backdrop: SnapshotBackdrop) : Play
 
     override fun Modifier.frostPanel(shape: Shape, fill: Color): Modifier = menuBackdropFrost(backdrop, shape, fill)
 }
+
+/** An extension brings its own background, so there is no choosing one for it. */
+private val ExtensionLayoutTheme = MutableStateFlow(PlayerTheme.DEFAULT)

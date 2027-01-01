@@ -82,6 +82,7 @@ import com.music.bitchord.data.model.TrackMutationTarget
 import com.music.bitchord.data.model.resolveMutationTarget
 import com.music.bitchord.data.settings.AppMode
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.ShownPlayerLayout
 import com.music.bitchord.data.settings.KeepScreenOnMode
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.playback.MusicOnlyPlayback
@@ -342,7 +343,9 @@ private fun PlayerLayoutPickerDialog(
         NowPlayingLayoutPicker(
             selected = nowPlayingLayout,
             onApply = {
-                AppSettings.setNowPlayingLayout(it)
+                val extension = it.extensionKey
+                if (extension != null) AppSettings.setNowPlayingExtensionLayout(extension)
+                else if (ShownPlayerLayout.keptExtension(it.layout) == null) AppSettings.setNowPlayingLayout(it.layout)
                 onDismiss()
             },
             onDismiss = onDismiss,

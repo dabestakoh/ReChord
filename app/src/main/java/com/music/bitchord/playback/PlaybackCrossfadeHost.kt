@@ -81,6 +81,7 @@ import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.remote.RemoteArtworkStore
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.ShownPlayerLayout
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.data.settings.permits
 import com.music.bitchord.data.sources.SourceKind
@@ -171,7 +172,7 @@ import com.music.bitchord.playback.resolve.DirectSourceGate
 import com.music.bitchord.playback.session.asSessionPlayer
 
 internal fun PlaybackService.allowsAutoMixArtwork(generation: Long, mini: Boolean = false): Boolean =
-    allowsAutoMixArtworkForLayout(AppSettings.nowPlayingLayout.value) &&
+    allowsAutoMixArtworkForLayout(ShownPlayerLayout.layout.value) &&
         AppSettings.autoMixArtwork.value.allows(AppSettings.smartFadeEnabled.value, generation, mini)
 
 internal fun PlaybackService.allowsAnyAutoMixArtwork(generation: Long): Boolean =

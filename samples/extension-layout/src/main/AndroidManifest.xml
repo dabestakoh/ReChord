@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:hasCode="true"
+        android:label="@string/name">
+        <meta-data
+            android:name="rechord.extension.entry"
+            android:value=".LayoutExtension" />
+        <!-- Player layouts came with version 2. -->
+        <meta-data
+            android:name="rechord.extension.api"
+            android:value="2" />
+    </application>
+</manifest>

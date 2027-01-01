@@ -81,6 +81,7 @@ import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.remote.RemoteArtworkStore
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.ShownPlayerLayout
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.data.settings.permits
 import com.music.bitchord.data.sources.SourceKind
@@ -420,7 +421,7 @@ internal fun PlaybackService.observeSettings() {
             }
     }
     scope.launch {
-        combine(AppSettings.autoMixArtwork, AppSettings.nowPlayingLayout) { art, layout ->
+        combine(AppSettings.autoMixArtwork, ShownPlayerLayout.layout) { art, layout ->
             art to layout
         }.collect {
             if (autoMixArtworkGeneration?.let { !allowsAnyAutoMixArtwork(it) } == true) {

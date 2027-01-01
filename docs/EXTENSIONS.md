@@ -14,19 +14,21 @@ Extensions are off until someone turns them on in **Settings → Extensions**. W
 
 - A file is checked again every time ReChord starts, and doesn't run if it has changed.
 - An update has to be signed by whoever signed the version you have.
+- A player layout from an extension is picked with the others, in the player or in **Settings → Appearance**. While its extension is off or missing, the layout you had before is shown, and yours comes back along with the extension.
 - An extension that crashes ReChord is turned off. If ReChord closes twice in a row as it opens and it isn't clear why, all of them are.
 - Extensions, and what they save, are not part of a backup.
 - Turning one off takes effect at once. Its code leaves memory the next time ReChord starts.
 
 ## Writing one
 
-[`samples/extension-hello`](../samples/extension-hello) is a complete extension: a card on Home, a page, a song menu action, a count that is kept, and one changed method. Copy it and start from there.
+[`samples/extension-hello`](../samples/extension-hello) is a complete extension: a card on Home, a page, a song menu action, a count that is kept, and one changed method. [`samples/extension-layout`](../samples/extension-layout) is a player layout. Copy the one closer to what you want and start from there.
 
 ### Build the sample
 
 ```bash
 ./gradlew :app:extensionSdkJar          # ReChord's classes, to compile against
 ./gradlew -p samples/extension-hello assembleRelease
+./gradlew -p samples/extension-layout assembleRelease
 ```
 
 The release APK has to be signed; the debug one already is, with your debug key. Keep the key: an update signed with another one is refused.
@@ -43,7 +45,7 @@ The release APK has to be signed; the debug one already is, with your debug key.
 | Name | Meaning |
 |---|---|
 | `rechord.extension.entry` | The class to start. Required. It is public, has an empty constructor and implements `RechordExtension`. |
-| `rechord.extension.api` | The API version it was written for. Required. The current one is 1. |
+| `rechord.extension.api` | The API version it was written for. Required. The current one is 2, which added player layouts. Use the lowest that has what you need: a ReChord older than it refuses the extension. |
 | `rechord.extension.minApp` | The oldest ReChord version code it works with. |
 | `rechord.extension.maxApp` | The newest ReChord version code it works with. |
 
@@ -64,6 +66,8 @@ ReChord's release build removes library code that nothing uses. Everything in Re
 | `host.ui.wrap(slot) { … }` | Draws your content in a slot. `Original()` puts back what was there; leave it out to replace it. |
 | `host.ui.songAction(title, icon) { song -> … }` | A row in every song's menu. |
 | `host.ui.page(id, title) { padding -> … }` | A page, listed in Settings → Extensions. Open it with `host.ui.openPage(id)`. The title is for that list; draw a heading of your own. |
+| `host.ui.playerLayout(layout)` | A whole Now Playing layout. See below. |
+| `host.ui.replacePlayerLayout(target, layout)` | The same, in place of one of ReChord's own. |
 | `host.playback.listen(…)` | Song changed, playing or paused, song listened to, queue ended. |
 | `host.playback.player` | The Media3 `Player`, on the main thread. |
 | `host.hooks.intercept(method) { call -> … }` | Changes any method. See below. |
@@ -75,9 +79,37 @@ The slots are in [`UiSlot`](../sharedUi/src/jvmSharedMain/kotlin/com/rechord/ext
 
 `onLoad` runs on the main thread before the first screen, so do slow work in `host.scope` on another dispatcher. If it throws, the extension is turned off and the error is shown on the Extensions page.
 
+### Player layouts
+
+A [`PlayerLayout`](../sharedUi/src/jvmSharedMain/kotlin/com/rechord/extension/PlayerLayout.kt) is offered next to ReChord's own layouts on phones and tablets. It draws:
+
+- the **stage**, where the artwork goes. Upright it fills the whole player and goes on behind the controls; keep what matters inside `stagePadding`. On its side it has a half of its own.
+- the **background**, if you replace it. Otherwise it is the usual one, coloured from the cover.
+- the **controls**, if you replace them: the title, seek bar and buttons. `Title`, `SeekBar`, `Buttons` and `LyricsLine` are there to put them together from.
+
+ReChord keeps everything else working: opening and closing, the lyrics and queue, swiping to another song, video, volume and the buttons at the bottom.
+
+- **Seeking.** The standard controls have a seek bar. Set `seeksOnStage` if the stage can be used to seek, and they leave it out. If you replace the controls, one of the two has to be there. Consume the touches you seek with, or ReChord swipes to another song with them.
+- **The buttons.** The standard controls have them in a row under the title. Set `buttonsInColumn` for a column at the right instead, as in Vinyl and Tape deck. `stagePadding` then ends at the title, so the stage reaches down beside the buttons; keep its right side clear of them. On its side the player always has the row.
+- **What moves.** `progress()`, `swipeOffset()`, `openFraction()` and `coverAlpha()` change on every frame. Read them while drawing or in `graphicsLayer { }`, never straight in a composable.
+- **The cover.** Put `Modifier.coverTarget(corner)` on it, and it flies there from the mini player as the player opens. Draw it with `coverAlpha()`, or it is seen twice on the way. Without a target it flies to the middle of the stage.
+- **Resting.** Stop animations while `active` is false, keep still what doesn't have to move with `reduceAnimation`, and follow `graphics`, which is what the user's graphics quality allows.
+- **Views.** One that draws by itself has to be a `TextureView`. A `SurfaceView` doesn't move or fade along with the player.
+- **The preview.** `preview` is a drawable of yours, best a screenshot of the layout. None of your code runs in the picker.
+- **In place of a built-in one.** `replacePlayerLayout` shows a layout wherever the user has picked `target`. That one keeps its name in the picker, with your preview on its card, and is back as soon as the extension is off. Of several extensions replacing the same one, the one added last is shown. Widgets and Android TV keep the built-in one.
+- **The id.** The user's choice is saved as your package name and the layout's `id`, so don't change either.
+
+If a layout crashes ReChord its extension is turned off, even when the crash was in native code or the app stopped responding. ReChord still closes that one time: an extension shares its process. Nothing says whose native code it was, so a native crash of ReChord's own while a layout is showing turns that layout's extension off too. It can be turned back on from the Extensions page.
+
+### Native libraries
+
+Package them in the APK, uncompressed, which is the default from `minSdk` 23. `System.loadLibrary` finds them. ReChord is built for `arm64-v8a`, `armeabi-v7a` and `x86_64`, and yours has to have the one that is running.
+
+Android lets a library be loaded only once in a process, so your classes stay as they were when the extension is turned off and on again, along with whatever is in their static fields and in `object`s. Let go of everything in `onUnload`, and expect `onLoad` to be called again.
+
 ### Calling the rest of ReChord
 
-Every class in ReChord can be used directly. Only `com.rechord.extension` is kept the same between versions. If you use anything else, expect to rebuild after an update, and set `maxApp` to the newest version you have tried.
+Every class in ReChord can be used directly. Only `com.rechord.extension` is kept the same between versions: things are added to it, never changed or taken away. If you use anything else, expect to rebuild after an update, and set `maxApp` to the newest version you have tried.
 
 ### Changing methods
 

@@ -218,7 +218,7 @@ private fun ImageBitmap.downsampleForBlur(maxSide: Int): ImageBitmap {
 }
 
 // Read the same artwork URL as the sleeve, so small pixel reads can share its disk entry.
-private fun artworkPixelsRequest(
+internal fun artworkPixelsRequest(
     context: PlatformContext,
     imageUrl: String,
     artPx: Int,

@@ -51,6 +51,7 @@ import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppMode
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.ShownPlayerLayout
 import com.music.bitchord.data.settings.AppTelemetry
 import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.data.spotify.LocalPlaylistStore
@@ -269,7 +270,7 @@ private fun BitChordApp(
     val appModeState = AppSettings.appMode.collectAsStateWithLifecycle()
     val localOnlyState = remember { derivedStateOf { appModeState.value == AppMode.LOCAL_ONLY } }
     val localOnly = localOnlyState.value
-    val nowPlayingLayout by AppSettings.nowPlayingLayout.collectAsStateWithLifecycle()
+    val nowPlayingLayout by ShownPlayerLayout.layout.collectAsStateWithLifecycle()
     val reducePlayerMotionState = AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val reducePlayerMotion = reducePlayerMotionState.value
     val activeDock = shell.playerDock.takeIf { !reducePlayerMotion }

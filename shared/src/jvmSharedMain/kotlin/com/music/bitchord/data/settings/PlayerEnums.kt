@@ -27,7 +27,18 @@ enum class AudioQuality(
     ;
 }
 
-enum class NowPlayingLayout { DEFAULT, VINYL, POSTER, TAPE_DECK, SPEAKER }
+enum class NowPlayingLayout {
+    DEFAULT, VINYL, POSTER, TAPE_DECK, SPEAKER,
+
+    /** Drawn by an extension. Never saved: what is saved is the extension's layout, and the built-in one under it. */
+    EXTENSION,
+    ;
+
+    companion object {
+        /** The layouts ReChord has itself. */
+        val builtIn: List<NowPlayingLayout> = entries - EXTENSION
+    }
+}
 
 /** The drawn style of the player's progress bar. */
 enum class SeekbarStyle { CAPSULE, BOLD, CLASSIC }

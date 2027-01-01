@@ -97,7 +97,8 @@ import com.music.bitchord.ui.player.layouts.common.PlayerPane
 @Composable
 fun nowPlayingLayoutLabel(layout: NowPlayingLayout): String = stringResource(
     when (layout) {
-        NowPlayingLayout.DEFAULT -> Res.string.layout_default
+        // The name of an extension's layout is its own; see [PlayerLayoutChoice].
+        NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> Res.string.layout_default
         NowPlayingLayout.VINYL -> Res.string.layout_vinyl
         NowPlayingLayout.POSTER -> Res.string.layout_poster
         NowPlayingLayout.TAPE_DECK -> Res.string.layout_tape_deck
@@ -119,7 +120,7 @@ fun lyricsStyleLabel(style: LyricsStyle): String = stringResource(
 @Composable
 fun NowPlayingLayoutPicker(
     selected: NowPlayingLayout,
-    onApply: (NowPlayingLayout) -> Unit,
+    onApply: (PlayerLayoutChoice) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     artwork: Any? = null,
@@ -127,7 +128,7 @@ fun NowPlayingLayoutPicker(
     initialPage: NowPlayingLayout = selected,
     hideVolumeFor: ((NowPlayingLayout) -> Boolean)? = null,
     playerThemeFor: ((NowPlayingLayout) -> PlayerTheme)? = null,
-    options: (@Composable (NowPlayingLayout) -> Unit)? = null,
+    options: (@Composable (PlayerLayoutChoice) -> Unit)? = null,
     defaultArtworkFullBleed: Boolean? = null,
     defaultArtworkNativeAspect: Boolean? = null,
     defaultPlayerTheme: PlayerTheme? = null,
@@ -135,8 +136,10 @@ fun NowPlayingLayoutPicker(
     availableHeight: androidx.compose.ui.unit.Dp? = null,
     previewCache: LayoutPreviewCache? = null,
 ) {
-    val layouts = NowPlayingLayout.entries
-    val pages = rememberPagerState(initialPage = initialPage.ordinal) { layouts.size }
+    val layouts = rememberLayoutChoices()
+    val pages = rememberPagerState(
+        initialPage = remember { layouts.pageOf(initialPage, PlayerSettings.shownExtensionLayout.value) },
+    ) { layouts.size }
     val scope = rememberCoroutineScope()
     // One artwork read shared by every layout card; cards no longer each run their
     // own palette analysis when they enter composition during a swipe.
@@ -191,7 +194,7 @@ fun NowPlayingLayoutPicker(
         }
     }
 
-    val layoutLabels = layouts.map { nowPlayingLayoutLabel(it) }
+    val layoutLabels = layouts.map { it.label() }
     val layoutTabs: @Composable (Modifier) -> Unit = { tabModifier ->
         LayoutTabs(pages, layoutLabels, tabModifier)
     }
@@ -208,7 +211,7 @@ fun NowPlayingLayoutPicker(
             )
             ReChordPrimaryButton(
                 text = stringResource(Res.string.apply_layout),
-                onClick = { onApply(layouts[pages.targetPage]) },
+                onClick = { onApply(layouts.at(pages.targetPage)) },
             )
         }
     }
@@ -249,13 +252,13 @@ fun NowPlayingLayoutPicker(
                                 .clickable { scope.launch { pages.animateScrollToPage(page) } },
                         ) {
                             LayoutPreview(
-                                layout = layouts[page],
+                                choice = layouts.at(page),
                                 artwork = previewArtwork,
                                 artworkAccent = sharedArtworkAccent,
-                                hideVolume = hideVolumeFor?.invoke(layouts[page]),
+                                hideVolume = hideVolumeFor?.invoke(layouts.at(page).layout),
                                 fullBleed = defaultArtworkFullBleed,
                                 nativeAspect = defaultArtworkNativeAspect,
-                                playerTheme = playerThemeFor?.invoke(layouts[page]) ?: defaultPlayerTheme,
+                                playerTheme = playerThemeFor?.invoke(layouts.at(page).layout) ?: defaultPlayerTheme,
                                 seekbarStyle = defaultSeekbarStyle,
                                 modifier = Modifier.fillMaxSize(),
                                 landscape = true,
@@ -322,13 +325,13 @@ fun NowPlayingLayoutPicker(
                                     .clickable { scope.launch { pages.animateScrollToPage(page) } },
                             ) {
                                 LayoutPreview(
-                                    layout = layouts[page],
+                                    choice = layouts.at(page),
                                     artwork = previewArtwork,
                                     artworkAccent = sharedArtworkAccent,
-                                    hideVolume = hideVolumeFor?.invoke(layouts[page]),
+                                    hideVolume = hideVolumeFor?.invoke(layouts.at(page).layout),
                                     fullBleed = defaultArtworkFullBleed,
                                     nativeAspect = defaultArtworkNativeAspect,
-                                    playerTheme = playerThemeFor?.invoke(layouts[page]) ?: defaultPlayerTheme,
+                                    playerTheme = playerThemeFor?.invoke(layouts.at(page).layout) ?: defaultPlayerTheme,
                                     seekbarStyle = defaultSeekbarStyle,
                                     modifier = Modifier.fillMaxSize(),
                                     landscape = true,
@@ -387,13 +390,13 @@ fun NowPlayingLayoutPicker(
                         modifier = Modifier.fillMaxWidth(),
                     ) { page ->
                         LayoutPreview(
-                            layout = layouts[page],
+                            choice = layouts.at(page),
                             artwork = previewArtwork,
                             artworkAccent = sharedArtworkAccent,
-                            hideVolume = hideVolumeFor?.invoke(layouts[page]),
+                            hideVolume = hideVolumeFor?.invoke(layouts.at(page).layout),
                             fullBleed = defaultArtworkFullBleed,
                             nativeAspect = defaultArtworkNativeAspect,
-                            playerTheme = playerThemeFor?.invoke(layouts[page]) ?: defaultPlayerTheme,
+                            playerTheme = playerThemeFor?.invoke(layouts.at(page).layout) ?: defaultPlayerTheme,
                             seekbarStyle = defaultSeekbarStyle,
                             modifier = Modifier.fillMaxWidth().height(cardHeight),
                             highlighted = { pages.currentPage == page },
@@ -424,7 +427,8 @@ fun NowPlayingLayoutPicker(
         }
         if (previewCache != null) {
             HiddenLayoutPrewarm(
-                layouts = layouts,
+                // An extension's picture is read, not drawn.
+                layouts = layouts.filter { it.extension == null && !it.isReplaced }.map { it.layout },
                 pages = pages,
                 artwork = previewArtwork,
                 artworkAccent = sharedArtworkAccent,
@@ -463,10 +467,11 @@ private fun LayoutTabs(pages: PagerState, labels: List<String>, modifier: Modifi
 @Composable
 private fun CurrentLayoutOptions(
     pages: PagerState,
-    layouts: List<NowPlayingLayout>,
-    options: @Composable (NowPlayingLayout) -> Unit,
+    layouts: List<PlayerLayoutChoice>,
+    options: @Composable (PlayerLayoutChoice) -> Unit,
 ) {
-    options(layouts[pages.currentPage])
+    val choice = layouts.at(pages.currentPage)
+    if (choice.extension == null) options(choice)
 }
 
 /** The phone-sized screen a preview draws before scaling it into its card. */
@@ -497,7 +502,7 @@ private fun HiddenLayoutPrewarm(
     previewCache: LayoutPreviewCache,
     modifier: Modifier,
 ) {
-    val current = pages.currentPage
+    val current = pages.currentPage.let { NowPlayingLayout.builtIn.getOrNull(it) }
     BoxWithConstraints(modifier) {
         val ratio = if (landscape) LANDSCAPE_PREVIEW_RATIO else PORTRAIT_PREVIEW_RATIO
         val maxW = maxWidth.takeIf { it != androidx.compose.ui.unit.Dp.Infinity } ?: 240.dp
@@ -505,8 +510,8 @@ private fun HiddenLayoutPrewarm(
         val cardHeight = minOf(maxH, maxW / ratio).coerceAtLeast(1.dp)
         val cardWidth = cardHeight * ratio
         Box(Modifier.size(cardWidth, cardHeight)) {
-            layouts.forEachIndexed { index, layout ->
-                if (index != current) {
+            layouts.forEach { layout ->
+                if (layout != current) {
                     key(layout) {
                         LayoutPreview(
                             layout = layout,
@@ -530,6 +535,51 @@ private fun HiddenLayoutPrewarm(
             }
         }
     }
+}
+
+/** One layout's card: a built-in one drawn, or the picture an extension has of its own. */
+@Composable
+private fun LayoutPreview(
+    choice: PlayerLayoutChoice, artwork: Any?, artworkAccent: Color?, hideVolume: Boolean?,
+    fullBleed: Boolean?, nativeAspect: Boolean?, playerTheme: PlayerTheme?, modifier: Modifier,
+    seekbarStyle: SeekbarStyle?, highlighted: () -> Boolean, pagerState: PagerState, pageIndex: Int,
+    previewCache: LayoutPreviewCache?, artworkReady: Boolean, artworkUnavailable: Boolean,
+    landscape: Boolean = false,
+) {
+    val extension = choice.extension ?: choice.replacement
+    if (extension != null) {
+        ExtensionLayoutPreview(extension, artwork, landscape, modifier.previewCard(highlighted))
+        return
+    }
+    LayoutPreview(
+        layout = choice.layout, artwork = artwork, artworkAccent = artworkAccent, hideVolume = hideVolume,
+        fullBleed = fullBleed, nativeAspect = nativeAspect, playerTheme = playerTheme, modifier = modifier,
+        seekbarStyle = seekbarStyle, landscape = landscape, highlighted = highlighted, pagerState = pagerState,
+        pageIndex = pageIndex, previewCache = previewCache, artworkReady = artworkReady,
+        artworkUnavailable = artworkUnavailable,
+    )
+}
+
+/** The shape and border of a card, marked while [highlighted]. */
+@Composable
+private fun Modifier.previewCard(highlighted: () -> Boolean): Modifier {
+    val tint = MaterialTheme.colorScheme.primary
+    val ink = MaterialTheme.colorScheme.onSurface
+    return clip(PreviewCardShape).background(MaterialTheme.colorScheme.surface)
+        // Read in the draw pass: swiping across a page changes the border
+        // without recomposing the preview inside it.
+        .drawWithContent {
+            drawContent()
+            val active = highlighted()
+            val stroke = (if (active) 2.dp else 1.dp).toPx()
+            drawRoundRect(
+                color = if (active) tint else ink.copy(alpha = 0.16f),
+                topLeft = Offset(stroke / 2f, stroke / 2f),
+                size = Size(size.width - stroke, size.height - stroke),
+                cornerRadius = CornerRadius(22.dp.toPx(), 22.dp.toPx()),
+                style = Stroke(width = stroke),
+            )
+        }.clearAndSetSemantics {}
 }
 
 @Composable
@@ -561,9 +611,7 @@ private fun LayoutPreview(
     val effectiveNativeAspect = nativeAspect ?: savedNativeAspect
     val effectiveTheme = playerTheme ?: savedPlayerTheme
     val effectiveSeekbar = seekbarStyle ?: savedSeekbarStyle
-    val shape = PreviewCardShape
     val tint = MaterialTheme.colorScheme.primary
-    val ink = MaterialTheme.colorScheme.onSurface
     val track = Song("layout-preview", nowPlayingLayoutLabel(layout), "", artwork as? String)
     val palette = artworkAccent ?: tint
     val line = stringResource(Res.string.lyrics_style_sample)
@@ -573,7 +621,7 @@ private fun LayoutPreview(
         "${MaterialTheme.colorScheme.onSurface.value}-" +
         "${MaterialTheme.colorScheme.onSurfaceVariant.value}"
     val materialSignature = when (layout) {
-        NowPlayingLayout.DEFAULT -> listOf(
+        NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> listOf(
             effectiveFullBleed, effectiveNativeAspect, effectiveTheme, effectiveSeekbar,
         ).joinToString("|")
         NowPlayingLayout.VINYL -> listOf(
@@ -651,21 +699,7 @@ private fun LayoutPreview(
     val liveGate = if (prewarm) artworkReady else (artworkReady || artworkUnavailable) && settled
     val showLive = cache == null || (exact == null && lookupDone && liveGate)
     Box(
-        modifier = modifier.clip(shape).background(MaterialTheme.colorScheme.surface)
-            // Read in the draw pass: swiping across a page changes the border
-            // without recomposing the preview inside it.
-            .drawWithContent {
-                drawContent()
-                val active = highlighted()
-                val stroke = (if (active) 2.dp else 1.dp).toPx()
-                drawRoundRect(
-                    color = if (active) tint else ink.copy(alpha = 0.16f),
-                    topLeft = Offset(stroke / 2f, stroke / 2f),
-                    size = Size(size.width - stroke, size.height - stroke),
-                    cornerRadius = CornerRadius(22.dp.toPx(), 22.dp.toPx()),
-                    style = Stroke(width = stroke),
-                )
-            }.clearAndSetSemantics {},
+        modifier = modifier.previewCard(highlighted),
     ) {
         if (showLive) {
             val captureLayer = if (cache != null) rememberGraphicsLayer() else null

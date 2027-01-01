@@ -205,6 +205,7 @@ import com.music.bitchord.ui.effects.LocalGraphicsEffects
 import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.NowPlayingLayout
+import com.music.bitchord.data.settings.ShownPlayerLayout
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.cache.AudioCache
@@ -212,6 +213,7 @@ import com.music.bitchord.ui.player.lyrics.LyricsStyleSample
 import com.music.bitchord.ui.player.NowPlayingLayoutPicker
 import com.music.bitchord.ui.player.lyricsStyleLabel
 import com.music.bitchord.ui.player.nowPlayingLayoutLabel
+import com.music.bitchord.ui.player.shownLayoutLabel
 import com.music.bitchord.ui.player.VinylAppearanceEditor
 import com.music.bitchord.ui.player.fullBleedArtworkAvailable
 import com.music.bitchord.data.AppDiagnostics
@@ -262,7 +264,7 @@ private fun rememberAppearanceSectionPrefs(): AppearanceSectionPrefs {
     val signatureApiUrl by AppSettings.signatureApiUrl.collectAsStateWithLifecycle()
     val fullBleedDetailArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val detailMeshBackground by AppSettings.detailMeshBackground.collectAsStateWithLifecycle()
-    val nowPlayingLayout by AppSettings.nowPlayingLayout.collectAsStateWithLifecycle()
+    val nowPlayingLayout by ShownPlayerLayout.layout.collectAsStateWithLifecycle()
     val lyricsStyle by AppSettings.lyricsStyle.collectAsStateWithLifecycle()
     val showTotalDuration by AppSettings.showTotalDuration.collectAsStateWithLifecycle()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
@@ -468,7 +470,7 @@ internal fun SettingsAppearanceSection(
                     SettingsRow(
                         icon = SfIcons.Appearance,
                         title = layoutTitle,
-                        subtitle = nowPlayingLayoutLabel(nowPlayingLayout),
+                        subtitle = shownLayoutLabel(nowPlayingLayout),
                         onClick = { onOpenChoice(SettingsChoiceKind.NOW_PLAYING_LAYOUT) },
                     )
                 }
@@ -483,7 +485,7 @@ internal fun SettingsAppearanceSection(
                         SettingsRow(
                             icon = SfIcons.Gradient,
                             title = playerThemeLabel,
-                            subtitle = nowPlayingLayoutLabel(nowPlayingLayout),
+                            subtitle = shownLayoutLabel(nowPlayingLayout),
                             onClick = { onOpenChoice(SettingsChoiceKind.NOW_PLAYING_LAYOUT) },
                         )
                     }

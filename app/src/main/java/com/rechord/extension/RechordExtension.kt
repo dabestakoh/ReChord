@@ -54,7 +54,7 @@ interface ExtensionHost {
     val hooks: MethodHooks
 
     companion object {
-        const val API_VERSION = 1
+        const val API_VERSION = 2
     }
 }
 
@@ -70,6 +70,18 @@ interface ExtensionUi {
     fun page(id: String, title: String, content: @Composable (PaddingValues) -> Unit): AutoCloseable
 
     fun openPage(id: String)
+
+    /**
+     * A Now Playing layout, offered with ReChord's own. While the extension is off the one picked before it is
+     * shown, and this one comes back along with the extension. Since API 2.
+     */
+    fun playerLayout(layout: PlayerLayout): AutoCloseable
+
+    /**
+     * Shows [layout] in place of ReChord's own [target], which keeps its name and place in the layout picker and is
+     * back as soon as the extension is off. Of several for the same one, the one added last is shown. Since API 2.
+     */
+    fun replacePlayerLayout(target: BuiltInLayout, layout: PlayerLayout): AutoCloseable
 }
 
 interface ExtensionPlayback {

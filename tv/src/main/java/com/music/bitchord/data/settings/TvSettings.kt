@@ -121,7 +121,8 @@ fun tvPlayerLayoutSummary(
     tapeDeckReelsLevel: Boolean = false,
     speakerFull: Boolean = true,
 ): String = when (layout) {
-    NowPlayingLayout.DEFAULT -> "Default"
+    // Extensions run on phones and tablets only.
+    NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> "Default"
     NowPlayingLayout.VINYL -> if (fullDisc) "Vinyl · Full Disc" else "Vinyl · Cropped"
     NowPlayingLayout.POSTER -> "Poster"
     NowPlayingLayout.TAPE_DECK -> when {
@@ -217,9 +218,9 @@ object TvSettings {
         tvPlayerStyle.value = runCatching {
             TvPlayerStyle.valueOf(prefs.getString(KEY_TV_PLAYER_STYLE, null) ?: TvPlayerStyle.DEFAULT.name)
         }.getOrDefault(TvPlayerStyle.DEFAULT)
-        tvPlayerLayout.value = runCatching {
-            NowPlayingLayout.valueOf(prefs.getString(KEY_TV_PLAYER_LAYOUT, null) ?: NowPlayingLayout.DEFAULT.name)
-        }.getOrDefault(NowPlayingLayout.DEFAULT)
+        val savedPlayerLayout = prefs.getString(KEY_TV_PLAYER_LAYOUT, null)
+        tvPlayerLayout.value = NowPlayingLayout.builtIn.firstOrNull { it.name == savedPlayerLayout }
+            ?: NowPlayingLayout.DEFAULT
         tvLyricsMode.value = prefs.getString(KEY_TV_LYRICS_MODE, null)?.let { raw ->
             runCatching { TvLyricsMode.valueOf(raw) }.getOrNull()
         }

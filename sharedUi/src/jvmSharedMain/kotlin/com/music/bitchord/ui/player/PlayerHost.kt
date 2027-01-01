@@ -26,6 +26,7 @@ import com.music.bitchord.data.settings.AutomixLiveStatus
 import com.music.bitchord.data.settings.MixTransitionView
 import com.music.bitchord.data.settings.TransitionWindow
 import com.music.bitchord.playback.AutoMixVisualState
+import com.music.bitchord.ui.extension.ExtensionLayouts
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -347,6 +348,8 @@ interface PlayerSettingsSource {
     val tapeDeckWholeReels: StateFlow<Boolean> get() = DefaultTrue
     /** Tape Deck layout in landscape, with whole reels: level with each other instead of staggered. */
     val tapeDeckReelsLevel: StateFlow<Boolean> get() = DefaultFalse
+    /** The extension's layout the player has now, picked or in place of a built-in one, or null. */
+    val shownExtensionLayout: StateFlow<ExtensionLayouts.Entry?> get() = NoExtensionLayout
     val playerTheme: StateFlow<PlayerTheme>
     fun playerThemeFor(layout: NowPlayingLayout): StateFlow<PlayerTheme> = playerTheme
     val lyricsBlur: StateFlow<Boolean>
@@ -417,6 +420,7 @@ sealed interface LyricsAutoSyncState {
 }
 
 private val DefaultFalse = MutableStateFlow(false)
+private val NoExtensionLayout = MutableStateFlow<ExtensionLayouts.Entry?>(null)
 private val DefaultTrue = MutableStateFlow(true)
 private val DefaultSeekbarStyle = MutableStateFlow(SeekbarStyle.CAPSULE)
 private val DefaultLyricsStyle = MutableStateFlow(LyricsStyle.DEFAULT)

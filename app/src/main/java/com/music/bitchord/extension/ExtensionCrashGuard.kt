@@ -26,6 +26,7 @@ internal class ExtensionCrashGuard(
     private val loading = File(folder, "loading")
     private val opening = File(folder, "opening")
     private val crashes = File(folder, "crashes")
+    private val drawing = File(folder, "drawing")
 
     /** What the last run says about this one. Asked once, before anything is loaded. */
     fun review(): Verdict {
@@ -33,6 +34,12 @@ internal class ExtensionCrashGuard(
         if (culprit != null) {
             forgive()
             return Verdict.Blame(culprit)
+        }
+        val drawn = drawing.takeIf(File::exists)?.readText()
+        drawing.delete()
+        if (drawn != null && lastRunCrashed()) {
+            forgive()
+            return Verdict.Blame(drawn)
         }
         if (!opening.exists()) return Verdict.Fine
         opening.delete()
@@ -59,6 +66,17 @@ internal class ExtensionCrashGuard(
         }
     }
 
+    /** What [id] draws is about to be on screen. It is to blame if the app crashes with nothing else to go by. */
+    fun drawing(id: String) {
+        folder.mkdirs()
+        drawing.writeText(id)
+    }
+
+    /** It is off the screen again, or the app is. */
+    fun notDrawing() {
+        drawing.delete()
+    }
+
     /** The first screen is coming up, or extensions were started with one already there. */
     fun opening() {
         folder.mkdirs()
@@ -74,6 +92,7 @@ internal class ExtensionCrashGuard(
     /** The one to blame is known and turned off, so the next start owes nothing. */
     fun forgive() {
         loading.delete()
+        drawing.delete()
         settled()
     }
 
