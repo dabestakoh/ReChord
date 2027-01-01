@@ -33,6 +33,7 @@ sealed interface AppRoute {
     data object History : AppRoute
     data object Discord : AppRoute
     data object Spotify : AppRoute
+    data object Qobuz : AppRoute
     data object Downloads : AppRoute
     data object Explore : AppRoute
     data object Radio : AppRoute

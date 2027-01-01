@@ -181,6 +181,31 @@ internal object LocalMusicDialogRequests {
             centerCropSquare = true,
         )
     }
+
+    fun openQobuzArtwork(
+        accountKey: String,
+        itemKey: String,
+        title: String,
+        subtitle: String,
+        currentCoverUrl: String?,
+        detailBrowseId: String? = null,
+    ) {
+        if (accountKey.isBlank() || itemKey.isBlank()) return
+        artworkTarget.value = ArtworkEditRequest(
+            songs = emptyList(),
+            title = title,
+            subtitle = subtitle,
+            initialQuery = title,
+            currentCoverUrl = currentCoverUrl,
+            albumMode = false,
+            qobuzCoverTarget = com.music.bitchord.ui.components.dialogs.QobuzCoverTarget(
+                accountKey = accountKey,
+                itemKey = itemKey,
+                detailBrowseId = detailBrowseId,
+            ),
+            centerCropSquare = true,
+        )
+    }
 }
 
 @Composable
@@ -458,6 +483,29 @@ internal fun LocalMusicEffectsAndDialogs(
                         return@launch
                     }
                     val savedUrl = com.music.bitchord.data.spotify.SpotifyCustomCoverStore.setCover(
+                        context,
+                        target.accountKey,
+                        target.itemKey,
+                        jpeg,
+                    )
+                    if (savedUrl != null) {
+                        target.detailBrowseId?.let { browseId ->
+                            viewModel.updateOfflinePlaylistCoverInOpenPages(browseId, savedUrl)
+                        }
+                        onNotice(context.getString(R.string.artwork_updated))
+                    } else {
+                        onNotice(context.getString(R.string.artwork_update_failed))
+                    }
+                }
+            },
+            onSaveQobuzCover = { target, jpeg ->
+                scope.launch {
+                    val currentAccount = com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.currentAccountKey()
+                    if (currentAccount.isBlank() || currentAccount != target.accountKey) {
+                        onNotice(context.getString(R.string.artwork_update_failed))
+                        return@launch
+                    }
+                    val savedUrl = com.music.bitchord.data.sources.qobuz.QobuzCustomCoverStore.setCover(
                         context,
                         target.accountKey,
                         target.itemKey,

@@ -1,7 +1,9 @@
 package com.music.bitchord.ui.screens.integrations
 
 import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.auth.QobuzAuth
 import com.music.bitchord.auth.clearSpotifyWebSession
+import com.music.bitchord.sharedui.resources.qobuz_logo
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.HorizontalDivider
 import com.music.bitchord.sharedui.resources.Res
@@ -54,6 +56,7 @@ fun AccountAndScrobblingScreen(
     onOpenListenBrainzLogin: () -> Unit,
     onOpenDiscord: () -> Unit,
     onOpenSpotify: () -> Unit,
+    onOpenQobuz: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -65,6 +68,7 @@ fun AccountAndScrobblingScreen(
     val discordUsername by AppSettings.discordUsername.collectAsStateWithLifecycle()
     val discordRpcEnabled by AppSettings.discordRpcEnabled.collectAsStateWithLifecycle()
     val spotifyConnected by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
+    val qobuzAccount by QobuzAuth.state.collectAsStateWithLifecycle()
     val appMode by AppSettings.appMode.collectAsStateWithLifecycle()
     val localOnly = appMode == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY
 
@@ -121,6 +125,30 @@ fun AccountAndScrobblingScreen(
                             clearSpotifyWebSession()
                             AppSettings.setSpotifySpdcToken("")
                         },
+                    )
+                }
+            }
+
+            SettingsGroup(
+                header = stringResource(R.string.qobuz),
+                footer = stringResource(R.string.qobuz_connect_subtitle),
+            ) {
+                SettingsRow(
+                    iconPainter = painterResource(Res.drawable.qobuz_logo),
+                    title = stringResource(R.string.qobuz),
+                    subtitle = if (qobuzAccount.isSignedIn) {
+                        qobuzAccount.displayName?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.connected)
+                    } else {
+                        stringResource(R.string.tap_to_connect)
+                    },
+                    onClick = onOpenQobuz,
+                )
+                if (qobuzAccount.isSignedIn) {
+                    FullWidthDivider()
+                    DestructiveRow(
+                        label = stringResource(R.string.qobuz_disconnect),
+                        onClick = { QobuzAuth.signOut() },
                     )
                 }
             }

@@ -174,6 +174,7 @@ data class QobuzTrack(
 @Serializable
 data class QobuzArtist(
     val name: String = "",
+    val id: Long = 0L,
 )
 
 @Serializable
@@ -182,6 +183,8 @@ data class QobuzAlbum(
     val artist: QobuzArtist? = null,
     val image: QobuzImage? = null,
     @SerialName("release_date_original") val releaseDateOriginal: String? = null,
+    val id: String = "",
+    @SerialName("tracks_count") val tracksCount: Int? = null,
 )
 
 @Serializable
@@ -189,7 +192,84 @@ data class QobuzImage(
     val small: String? = null,
     val thumbnail: String? = null,
     val large: String? = null,
+) {
+    val bestUrl: String?
+        get() = large?.takeIf { it.isNotBlank() }
+            ?: small?.takeIf { it.isNotBlank() }
+            ?: thumbnail?.takeIf { it.isNotBlank() }
+}
+
+@Serializable
+data class QobuzPlaylistOwner(
+    val id: Long = 0L,
+    val name: String = "",
 )
+
+@Serializable
+data class QobuzPlaylistSummary(
+    val id: Long = 0L,
+    val name: String = "",
+    val owner: QobuzPlaylistOwner? = null,
+    @SerialName("tracks_count") val tracksCount: Int? = null,
+    val images300: List<String> = emptyList(),
+    @SerialName("image_rectangle") val imageRectangle: List<String> = emptyList(),
+    @SerialName("updated_at") val updatedAt: Long = 0L,
+    @SerialName("is_collaborative") val isCollaborative: Boolean = false,
+) {
+    val bestImageUrl: String?
+        get() = images300.firstOrNull { it.isNotBlank() }
+            ?: imageRectangle.firstOrNull { it.isNotBlank() }
+}
+
+@Serializable
+data class QobuzPlaylistPage(
+    val items: List<QobuzPlaylistSummary> = emptyList(),
+    val total: Int = 0,
+)
+
+@Serializable
+data class QobuzUserPlaylistsResponse(
+    val playlists: QobuzPlaylistPage? = null,
+)
+
+@Serializable
+data class QobuzAlbumPage(
+    val items: List<QobuzAlbum> = emptyList(),
+    val total: Int = 0,
+)
+
+@Serializable
+data class QobuzFavoritesResponse(
+    val tracks: QobuzTrackPage? = null,
+    val albums: QobuzAlbumPage? = null,
+)
+
+@Serializable
+enum class QobuzLibraryItemKind {
+    FAVORITE_TRACKS,
+    PLAYLIST,
+    ALBUM,
+}
+
+@Serializable
+data class QobuzLibraryItem(
+    val id: String,
+    val name: String,
+    val subtitle: String? = null,
+    val imageUrl: String? = null,
+    val trackCount: Int? = null,
+    val kind: QobuzLibraryItemKind = QobuzLibraryItemKind.PLAYLIST,
+    val isOwnedByUser: Boolean = false,
+    val updatedAtSec: Long = 0L,
+) {
+    val isFavoriteTracks: Boolean get() = kind == QobuzLibraryItemKind.FAVORITE_TRACKS
+    val isAlbum: Boolean get() = kind == QobuzLibraryItemKind.ALBUM
+    val isPlaylist: Boolean get() = kind == QobuzLibraryItemKind.PLAYLIST
+
+    companion object {
+        const val FAVORITE_TRACKS_ID = "favorite_tracks"
+    }
+}
 
 @Serializable
 data class QobuzFileUrlResponse(

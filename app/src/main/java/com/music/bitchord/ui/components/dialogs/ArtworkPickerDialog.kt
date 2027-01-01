@@ -106,7 +106,14 @@ data class SpotifyCoverTarget(
     val detailBrowseId: String? = null,
 )
 
-/** Target payload for [ArtworkPickerDialog] — a local song, local album, owned online playlist, or Spotify item. */
+/** Target payload for saving an on-device custom cover for a Qobuz playlist, album, or Favorites item. */
+data class QobuzCoverTarget(
+    val accountKey: String,
+    val itemKey: String,
+    val detailBrowseId: String? = null,
+)
+
+/** Target payload for [ArtworkPickerDialog] — a local song, local album, owned online playlist, Spotify, or Qobuz item. */
 data class ArtworkEditRequest(
     val songs: List<Song>,
     val title: String,
@@ -116,6 +123,7 @@ data class ArtworkEditRequest(
     val albumMode: Boolean,
     val onlinePlaylist: UserPlaylist? = null,
     val spotifyCoverTarget: SpotifyCoverTarget? = null,
+    val qobuzCoverTarget: QobuzCoverTarget? = null,
     val centerCropSquare: Boolean = false,
 )
 
@@ -134,6 +142,7 @@ internal fun ArtworkPickerDialog(
     onApplied: (List<Song>) -> Unit,
     onSaveOnlinePlaylist: (UserPlaylist, NormalizedJpeg) -> Unit = { _, _ -> },
     onSaveSpotifyCover: (SpotifyCoverTarget, NormalizedJpeg) -> Unit = { _, _ -> },
+    onSaveQobuzCover: (QobuzCoverTarget, NormalizedJpeg) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -159,7 +168,8 @@ internal fun ArtworkPickerDialog(
 
     val onlinePlaylist = request.onlinePlaylist
     val spotifyCoverTarget = request.spotifyCoverTarget
-    val isPlaylistCoverMode = onlinePlaylist != null || spotifyCoverTarget != null
+    val qobuzCoverTarget = request.qobuzCoverTarget
+    val isPlaylistCoverMode = onlinePlaylist != null || spotifyCoverTarget != null || qobuzCoverTarget != null
     val hasCustomOverride = remember(request.songs, isPlaylistCoverMode) {
         !isPlaylistCoverMode && request.songs.any { LocalTagWriter.hasCustomArtworkOverride(it) }
     }
@@ -494,6 +504,7 @@ internal fun ArtworkPickerDialog(
                                         }
                                         val targetPlaylist = onlinePlaylist
                                         val targetSpotify = spotifyCoverTarget
+                                        val targetQobuz = qobuzCoverTarget
                                         if (targetPlaylist != null) {
                                             saving = false
                                             onSaveOnlinePlaylist(targetPlaylist, normalized)
@@ -501,6 +512,10 @@ internal fun ArtworkPickerDialog(
                                         } else if (targetSpotify != null) {
                                             saving = false
                                             onSaveSpotifyCover(targetSpotify, normalized)
+                                            onDismiss()
+                                        } else if (targetQobuz != null) {
+                                            saving = false
+                                            onSaveQobuzCover(targetQobuz, normalized)
                                             onDismiss()
                                         } else {
                                             executeBatchSave(
