@@ -4,7 +4,7 @@ globs: "app/src/main/java/com/music/bitchord/playback/**/*.kt, app/src/main/cpp/
 ---
 # Audio Playback, DSP & USB DAC Rules
 
-- **Thread-Safety & ANR Guard:** Use `anr-audit-and-fix` when triaging main-thread or service stalls. Guard shared transport/volume/sink state with explicit synchronization or single-threaded executors. Prevent EOS ring-buffer priming deadlocks, stale hardware read-backs overwriting optimistic volume steps, and crossfade spare players overwriting audible `AudioOutputStatus`.
+- **Thread-Safety & ANR Guard:** Load the `anr-audit-and-fix` skill before triaging main-thread or service stalls. Guard shared transport/volume/sink state with explicit synchronization or single-threaded executors. Prevent EOS ring-buffer priming deadlocks, stale hardware read-backs overwriting optimistic volume steps, and crossfade spare players overwriting audible `AudioOutputStatus`.
 - **USB & DAP Bit-Perfect Routing:**
   - Keep **Android 14+ USB** (`USB_ANDROID`) default on API 34+ without silently hijacking into exclusive `USB_DIRECT`.
   - Distinguish physical USB unplugs from kernel driver handoffs (no 3 s detach stall) and remember canceled USB permission prompts per attachment.

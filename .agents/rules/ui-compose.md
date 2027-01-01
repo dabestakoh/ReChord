@@ -4,7 +4,7 @@ globs: "**/*Screen*.kt, **/*Component*.kt, app/src/main/java/com/music/bitchord/
 ---
 # UI & Compose Performance Rules
 
-- **Compose Performance & Profiling:** Follow `jetpack-compose-performance` (`android-profiler` for jank/startup traces). Keep params `@Immutable`/`@Stable`, defer reads in lambdas (`Modifier.offset { }`, `graphicsLayer { }`), use `drawWithCache`, and never sort/filter/do I/O in composables.
+- **Compose Performance & Profiling:** Load the `jetpack-compose-performance` skill before optimizing Compose UI or fixing jank (and `android-profiler` for Perfetto/startup/memory traces). Keep params `@Immutable`/`@Stable`, defer reads in lambdas (`Modifier.offset { }`, `graphicsLayer { }`), use `drawWithCache`, and never sort/filter/do I/O in composables.
 - **3-Point Blast-Radius Check (Outside the diff):**
   1. Shared UI default/theme token changed → check `Theme.kt` and unmodified callers across Dark/AMOLED/Light.
   2. Animation duration/layout constant changed → grep the file for the old literal to catch paired handoffs.
