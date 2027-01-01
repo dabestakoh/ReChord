@@ -315,4 +315,18 @@
     <string name="speed_dial_unpin">Remover do Acesso rápido</string>
     <string name="queue_empty_title">Nada a seguir</string>
     <string name="queue_empty_subtitle">Ative a reprodução automática para músicas do mix</string>
+    <string name="layout_spectrum">Spectrum</string>
+    <string name="spectrum_color_mode">Color mode</string>
+    <string name="spectrum_color_monochrome">Monochrome</string>
+    <string name="spectrum_color_album">Album art</string>
+    <string name="spectrum_color_material_you">Material You</string>
+    <string name="spectrum_color_custom">Custom</string>
+    <string name="spectrum_style">Visualizer style</string>
+    <string name="spectrum_style_bars">Bars</string>
+    <string name="spectrum_style_led">LED segments</string>
+    <string name="spectrum_style_mirror">Mirror</string>
+    <string name="spectrum_peak_hold">Peak hold</string>
+    <string name="seek_back_seconds">-%1$ds</string>
+    <string name="seek_forward_seconds">+%1$ds</string>
+
 </resources>

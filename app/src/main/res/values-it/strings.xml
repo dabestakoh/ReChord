@@ -2441,4 +2441,24 @@
     <string name="poster_word_zoom_subtitle">Enfatizza parole brevi e ingrandisci le lettere cantate</string>
     <string name="local_apply_sort_to_all">Applica ordine a tutti</string>
     <string name="local_sort_applied_all">Ordine applicato a tutte le cartelle</string>
+    <string name="audio_pipeline_phone_speaker_16bit">Built-in speaker only uses 16-bit output</string>
+    <string name="home_layout_presets">Layout presets</string>
+    <string name="home_layout_and_order">Home layout &amp; order</string>
+    <string name="home_preset_default">Default</string>
+    <string name="home_preset_ytm">YouTube Music</string>
+    <string name="home_reset_order">Reset order</string>
+    <string name="home_shortcuts_group">Explore &amp; Radio</string>
+    <string name="home_more_ytm_feeds">More YouTube Music feeds</string>
+    <string name="home_move_up">Move up</string>
+    <string name="home_move_down">Move down</string>
+    <string name="home_current_ytm_shelves">Current YouTube Music shelves</string>
+    <string name="home_current_ytm_shelves_count">Manage %1$d shelves</string>
+    <string name="home_clear_hidden_feeds">Clear hidden feeds</string>
+    <string name="spectrum_appearance">Spectrum appearance</string>
+    <string name="seek_interval">Intervallo di salto</string>
+    <string name="seek_interval_subtitle">Quanto saltano tenendo premuto Precedente/Successivo, doppio tocco sulla copertina, TV e controlli multimediali</string>
+    <string name="seek_interval_seconds_value">%1$ds</string>
+    <string name="double_tap_artwork_to_seek">Doppio tocco sulla copertina</string>
+    <string name="double_tap_artwork_to_seek_subtitle">Tocca due volte il lato sinistro o destro della copertina per tornare indietro o andare avanti</string>
+
 </resources>

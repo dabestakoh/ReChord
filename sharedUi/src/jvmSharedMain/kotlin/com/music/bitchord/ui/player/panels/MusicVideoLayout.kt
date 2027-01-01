@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.player.controls.doubleTapArtworkSeek
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -115,6 +120,12 @@ internal fun FullscreenVideoPlayer(
     pictureId: String? = song.videoId,
     status: String? = null,
     showArtworkUntilReady: Boolean = false,
+    durationMs: Long = 0L,
+    currentPositionMs: () -> Long = { 0L },
+    controlsLocked: Boolean = false,
+    onBlockedControl: () -> Unit = {},
+    onSeek: ((Long) -> Unit)? = null,
+    reduceAnimation: Boolean = false,
 ) {
     HideSystemBars(true)
     var controlsShown by remember { mutableStateOf(true) }
@@ -127,14 +138,41 @@ internal fun FullscreenVideoPlayer(
         }
     }
 
+    val doubleTapSeekSetting by PlayerSettings.doubleTapArtworkToSeek.collectAsStateWithLifecycle()
+    val doubleTapSeekActive = doubleTapSeekSetting && onSeek != null && durationMs > 0L
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { controlsShown = !controlsShown },
+            .semantics {
+                onClick {
+                    controlsShown = !controlsShown
+                    true
+                }
+            }
+            .pointerInput(doubleTapSeekActive) {
+                detectTapGestures(
+                    onTap = { controlsShown = !controlsShown },
+                    onDoubleTap = if (doubleTapSeekActive) ({}) else null,
+                )
+            }
+            .then(
+                if (onSeek != null && durationMs > 0L) {
+                    Modifier.doubleTapArtworkSeek(
+                        enabled = true,
+                        trackId = song.videoId,
+                        durationMs = durationMs,
+                        currentPositionMs = currentPositionMs,
+                        controlsLocked = controlsLocked,
+                        onBlockedControl = onBlockedControl,
+                        onSeek = onSeek,
+                        reduceAnimation = reduceAnimation,
+                        consumeDoubleTap = false,
+                        useSharedSession = true,
+                    )
+                } else Modifier,
+            ),
     ) {
         if (!rendered || pictureId == null) {
             if (showArtworkUntilReady) {

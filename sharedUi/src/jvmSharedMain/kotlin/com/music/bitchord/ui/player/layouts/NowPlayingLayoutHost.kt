@@ -9,6 +9,7 @@ import com.music.bitchord.ui.player.layouts.poster.PosterLayout
 import com.music.bitchord.ui.player.layouts.speaker.SpeakerLayout
 import com.music.bitchord.ui.player.layouts.speaker.SpeakerSwap
 import com.music.bitchord.ui.player.layouts.speaker.speakerColorHold
+import com.music.bitchord.ui.player.layouts.spectrum.SpectrumLayout
 import com.music.bitchord.ui.player.layouts.tapedeck.TapeDeckLayout
 import com.music.bitchord.ui.player.layouts.tapedeck.TapeDeckReloadBackdrop
 import com.music.bitchord.ui.player.layouts.tapedeck.trimTapeDeckCaches
@@ -26,6 +27,7 @@ internal fun NowPlayingLayoutHost(layout: NowPlayingLayout, args: LayoutPlayerAr
         NowPlayingLayout.POSTER -> PosterLayout(args)
         NowPlayingLayout.TAPE_DECK -> TapeDeckLayout(args)
         NowPlayingLayout.SPEAKER -> SpeakerLayout(args)
+        NowPlayingLayout.SPECTRUM -> SpectrumLayout(args)
         NowPlayingLayout.EXTENSION -> ExtensionLayout(args)
     }
 }

@@ -60,7 +60,8 @@ internal fun BoxWithConstraintsScope.VinylPortrait(
     val sizes = PortraitSizes(maxHeight)
     val reveal = rememberControlsReveal(args)
     val floor = rememberStageFloor(floors, maxWidth, maxHeight)
-    val topInset = if (args.preview) 0 else stableStatusBarInsets().getTop(LocalDensity.current)
+    val density = LocalDensity.current
+    val topInset = if (args.preview) 0 else stableStatusBarInsets().getTop(density)
     val front = args.onMainPane && !args.showingVideo
     val presence = rememberStagePresence(front, args.reduceAnimation)
 
@@ -69,7 +70,9 @@ internal fun BoxWithConstraintsScope.VinylPortrait(
             Box(
                 Modifier.fillMaxSize()
                     .then(
-                        if (front) Modifier.trackSwipeAndHold(args, swipe, RECORD_STRIDE, floor.touchLimit)
+                        if (front) Modifier.trackSwipeAndHold(
+                            args, swipe, RECORD_STRIDE, floor.touchLimit,
+                        )
                         else Modifier.clearAndSetSemantics {},
                     )
                     .then(presence.modifier(args.queuePreview)),

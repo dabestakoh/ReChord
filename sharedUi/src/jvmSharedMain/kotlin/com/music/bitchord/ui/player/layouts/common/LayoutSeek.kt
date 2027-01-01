@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.player.controls.formatTime
+import com.music.bitchord.ui.player.controls.safeSeekIncrementMs
 
 internal fun Modifier.artworkSeekControls(
     shown: () -> Float,
@@ -45,7 +46,7 @@ internal fun Modifier.artworkSeekControls(
         setProgress(action = ::seek)
     }.onKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-        val step = 5_000f / durationMs
+        val step = safeSeekIncrementMs().toFloat() / durationMs
         when (event.key) {
             Key.DirectionLeft -> seek(shown() - step)
             Key.DirectionRight -> seek(shown() + step)

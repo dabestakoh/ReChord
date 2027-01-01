@@ -2464,4 +2464,24 @@
     <string name="poster_word_zoom_subtitle">Emphasize short words and swell letters as they play</string>
     <string name="local_apply_sort_to_all">Apply sort to all</string>
     <string name="local_sort_applied_all">Sort applied to all folders</string>
+    <string name="audio_pipeline_phone_speaker_16bit">Built-in speaker only uses 16-bit output</string>
+    <string name="home_layout_presets">Layout presets</string>
+    <string name="home_layout_and_order">Home layout &amp; order</string>
+    <string name="home_preset_default">Default</string>
+    <string name="home_preset_ytm">YouTube Music</string>
+    <string name="home_reset_order">Reset order</string>
+    <string name="home_shortcuts_group">Explore &amp; Radio</string>
+    <string name="home_more_ytm_feeds">More YouTube Music feeds</string>
+    <string name="home_move_up">Move up</string>
+    <string name="home_move_down">Move down</string>
+    <string name="home_current_ytm_shelves">Current YouTube Music shelves</string>
+    <string name="home_current_ytm_shelves_count">Manage %1$d shelves</string>
+    <string name="home_clear_hidden_feeds">Clear hidden feeds</string>
+    <string name="spectrum_appearance">Spectrum appearance</string>
+    <string name="seek_interval">快轉/倒轉間隔</string>
+    <string name="seek_interval_subtitle">長按上一首/下一首、連點兩下封面、電視與媒體控制項的跳轉秒數</string>
+    <string name="seek_interval_seconds_value">%1$ds</string>
+    <string name="double_tap_artwork_to_seek">連點兩下封面跳轉</string>
+    <string name="double_tap_artwork_to_seek_subtitle">連點兩下封面左側或右側以倒轉或快轉</string>
+
 </resources>

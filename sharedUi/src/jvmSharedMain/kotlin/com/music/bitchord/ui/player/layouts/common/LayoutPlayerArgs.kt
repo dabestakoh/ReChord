@@ -52,6 +52,8 @@ internal data class LayoutPlayerArgs(
     val onToggleRotate: (() -> Unit)? = null,
 
     val canSeek: Boolean,
+    /** Absolute seek in ms, used for relative seek (hold Prev/Next, double-tap artwork). */
+    val onSeek: ((Long) -> Unit)? = null,
     /** How far through the song to show, from 0 to 1. Read while drawing. */
     val shown: () -> Float,
     val onScrub: (Float) -> Unit,

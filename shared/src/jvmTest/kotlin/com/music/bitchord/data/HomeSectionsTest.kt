@@ -76,4 +76,39 @@ class HomeSectionsTest {
         assertEquals(true, HomeSections.visible(HomeSections.RADIO, emptyMap()))
         assertFalse(HomeSections.visible(HomeSections.RADIO, mapOf(HomeSections.RADIO to false)))
     }
+
+    @Test
+    fun normalizeOrderDeduplicatesDropsUnknownAndAppendsMissingDefaults() {
+        val saved = listOf(HomeSections.SPEED_DIAL, "stale-key", HomeSections.SPEED_DIAL, HomeSections.QUICK_PICKS)
+        val normalized = HomeSections.normalizeOrder(saved)
+        assertEquals(HomeSections.SPEED_DIAL, normalized[0])
+        assertEquals(HomeSections.QUICK_PICKS, normalized[1])
+        assertEquals(HomeSections.DEFAULT_ORDER.size, normalized.size)
+        assertEquals(HomeSections.DEFAULT_ORDER.toSet(), normalized.toSet())
+    }
+
+    @Test
+    fun moreFeedsMasterToggleHidesUnpinnedDynamicShelvesWithoutHidingPinned() {
+        val overrides = mapOf(HomeSections.MORE_FEEDS to false)
+        assertFalse(HomeSections.visible("feed:some random carousel", overrides))
+        assertFalse(HomeSections.visible(HomeSections.LISTEN_AGAIN, overrides))
+        assertEquals(true, HomeSections.visible(HomeSections.RECENTS, overrides))
+        assertEquals(true, HomeSections.visible(HomeSections.QUICK_PICKS, overrides))
+        // Explicit per-shelf override wins over master toggle.
+        assertEquals(true, HomeSections.visible("feed:some random carousel", overrides + ("feed:some random carousel" to true)))
+    }
+
+    @Test
+    fun recurringEditorialTitlesNormalizeWithoutVolatileMoreParams() {
+        val shelf = HomeShelf("Your daily discover", emptyList(), moreBrowseId = "FEmusic_discover", moreParams = "volatile-123")
+        assertEquals(HomeSections.DAILY_DISCOVER, HomeSections.key(shelf))
+        assertEquals(
+            HomeSections.DAILY_DISCOVER,
+            HomeSections.key(shelf.copy(moreParams = "volatile-999")),
+        )
+        assertEquals(
+            HomeSections.SPEED_DIAL,
+            HomeSections.YTM_CLASSIC_ORDER.first(),
+        )
+    }
 }

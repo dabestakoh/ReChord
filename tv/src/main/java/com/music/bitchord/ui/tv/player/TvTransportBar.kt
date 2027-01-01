@@ -157,6 +157,7 @@ internal fun TvTransport(
     lyricsOn: Boolean,
     upNextOpen: Boolean,
     scrubberFocus: FocusRequester,
+    seekStepMs: Long = 10_000L,
     onScrub: (Long) -> Unit,
     onSelectOnScrubber: () -> Unit,
     onOpenUpNext: () -> Unit,
@@ -231,6 +232,7 @@ internal fun TvTransport(
             isLoading = isLoading,
             scrubTarget = scrubTarget,
             focusRequester = scrubberFocus,
+            seekStepMs = seekStepMs,
             onScrub = onScrub,
             onSelect = onSelectOnScrubber,
             onDown = onOpenUpNext,
@@ -306,6 +308,7 @@ private fun TvScrubber(
     isLoading: Boolean,
     scrubTarget: Long?,
     focusRequester: FocusRequester,
+    seekStepMs: Long = 10_000L,
     onScrub: (Long) -> Unit,
     onSelect: () -> Unit,
     onDown: () -> Unit,
@@ -327,8 +330,8 @@ private fun TvScrubber(
                 .onKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                     when (event.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_LEFT -> { onScrub(-10_000L); true }
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> { onScrub(10_000L); true }
+                        KeyEvent.KEYCODE_DPAD_LEFT -> { onScrub(-seekStepMs); true }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> { onScrub(seekStepMs); true }
                         KeyEvent.KEYCODE_DPAD_DOWN -> { onDown(); true }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                             onSelect(); true

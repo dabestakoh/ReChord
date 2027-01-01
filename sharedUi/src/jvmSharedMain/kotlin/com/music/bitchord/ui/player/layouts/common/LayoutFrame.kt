@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.layout.only
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +43,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.ui.player.controls.LocalPlayerSeekSession
+import com.music.bitchord.ui.player.controls.BottomSeekToast
+import com.music.bitchord.ui.player.controls.rememberPlayerSeekSession
 import com.music.bitchord.ui.player.panels.AlternateVideoStage
 import com.music.bitchord.ui.player.playerHandleTop
 import com.music.bitchord.ui.theme.stableStatusBarInsets
@@ -78,26 +83,39 @@ internal fun LayoutFrame(
     behind: @Composable () -> Unit = {},
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
-    Box(args.modifier.fillMaxSize().onGloballyPositioned(anchor::reportRoot)) {
-        Box(
-            Modifier.fillMaxSize().graphicsLayer {
-                val open = args.dock?.openFraction() ?: 1f
-                alpha = ((open - 0.18f) / 0.82f).coerceIn(0f, 1f)
-            }.then(backdrop),
-        ) {
-            behind()
-            Column(
-                Modifier.fillMaxSize().then(
-                    if (args.preview) Modifier else Modifier
-                        .onConsumedWindowInsetsChanged { insets.consumedOutside = it }
-                        .windowInsetsPadding(insets.edges),
-                ),
+    val seekSession = if (args.preview) null else (LocalPlayerSeekSession.current ?: rememberPlayerSeekSession(args.song.videoId))
+    CompositionLocalProvider(LocalPlayerSeekSession provides seekSession) {
+        Box(args.modifier.fillMaxSize().onGloballyPositioned(anchor::reportRoot)) {
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    val open = args.dock?.openFraction() ?: 1f
+                    alpha = ((open - 0.18f) / 0.82f).coerceIn(0f, 1f)
+                }.then(backdrop),
             ) {
-                BoxWithConstraints(Modifier.fillMaxSize().then(args.panelGestures), content = content)
+                behind()
+                Column(
+                    Modifier.fillMaxSize().then(
+                        if (args.preview) Modifier else Modifier
+                            .onConsumedWindowInsetsChanged { insets.consumedOutside = it }
+                            .windowInsetsPadding(insets.edges),
+                    ),
+                ) {
+                    BoxWithConstraints(Modifier.fillMaxSize().then(args.panelGestures), content = content)
+                }
+                PullHandle(args, anchor, cover)
+                if (seekSession != null) {
+                    BottomSeekToast(
+                        feedback = seekSession.feedback,
+                        reduceAnimation = args.reduceAnimation,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 16.dp),
+                    )
+                }
             }
-            PullHandle(args, anchor, cover)
+            dockCover()
         }
-        dockCover()
     }
 }
 

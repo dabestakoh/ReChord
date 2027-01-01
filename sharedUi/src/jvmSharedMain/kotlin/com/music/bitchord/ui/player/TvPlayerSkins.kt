@@ -1,7 +1,15 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -17,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import coil3.compose.LocalPlatformContext
 import coil3.request.crossfade
 import com.music.bitchord.data.canvas.CanvasArtwork
@@ -24,9 +33,13 @@ import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.SpeakerAppearance
+import com.music.bitchord.data.settings.SpectrumAppearance
+import com.music.bitchord.data.settings.SpectrumColorMode
 import com.music.bitchord.data.settings.TapeDeckAppearance
 import com.music.bitchord.data.settings.VinylAppearance
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.effects.coloredArtworkShadow
+import com.music.bitchord.ui.effects.rememberFramePacer
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.player.layouts.common.LayoutArtwork
 import com.music.bitchord.ui.player.layouts.common.swipeIdentity
@@ -34,6 +47,10 @@ import com.music.bitchord.ui.player.layouts.poster.PosterArtworkSideways
 import com.music.bitchord.ui.player.layouts.speaker.SpeakerDriver
 import com.music.bitchord.ui.player.layouts.speaker.SpeakerScrubber
 import com.music.bitchord.ui.player.layouts.speaker.speakerColorHold
+import com.music.bitchord.ui.player.layouts.spectrum.SPECTRUM_MAX_FPS
+import com.music.bitchord.ui.player.layouts.spectrum.SpectrumMeterStage
+import com.music.bitchord.ui.player.layouts.spectrum.SpectrumMeterState
+import com.music.bitchord.ui.player.layouts.spectrum.resolveSpectrumColors
 import com.music.bitchord.ui.player.layouts.tapedeck.TapeDeck
 import com.music.bitchord.ui.player.layouts.tapedeck.clipLandscapeReels
 import com.music.bitchord.ui.player.layouts.vinyl.VinylDisc
@@ -296,6 +313,102 @@ fun TvSpeakerStage(
                 whole = false,
                 appearance = style,
             )
+        }
+    }
+}
+
+/**
+ * Spectrum stage for Android TV landscape Now Playing: framed square cover with a width-matched
+ * 24-band OLED spectrum strip and subtle frequency ticks underneath.
+ */
+@Composable
+fun TvSpectrumStage(
+    song: Song,
+    artworkUrl: String?,
+    style: SpectrumAppearance,
+    palette: Color,
+    isPlaying: Boolean,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
+    materialPrimary: Color? = null,
+    materialTertiary: Color? = null,
+) {
+    val platformContext = LocalPlatformContext.current
+    val coverModel = remember(platformContext, artworkUrl) {
+        val sized = artworkUrl?.artworkAt(720)
+        if (sized != null) {
+            playerCoverRequest(platformContext, sized, 720).crossfade(false).build()
+        } else {
+            null
+        }
+    }
+    val foreground = rememberIsForeground()
+    val activeLive = foreground && isPlaying && !reduceMotion
+    if (activeLive) {
+        DisposableEffect(Unit) {
+            PlayerPlatform.host.setVisualizerActive(true)
+            onDispose { PlayerPlatform.host.setVisualizerActive(false) }
+        }
+    }
+    val meter = remember { SpectrumMeterState() }
+    if (reduceMotion) {
+        LaunchedEffect(reduceMotion) { meter.seedPreview() }
+    } else {
+        val pacer = rememberFramePacer(SPECTRUM_MAX_FPS)
+        LaunchedEffect(activeLive, pacer) {
+            var lastNs = 0L
+            while (true) {
+                val now = pacer.awaitFrame()
+                val dt = if (lastNs == 0L) 0.016f else ((now - lastNs) / 1e9f).coerceIn(0.001f, 0.08f)
+                lastNs = now
+                val alive = meter.step(now, dt, listening = activeLive)
+                if (!activeLive && !alive) break
+            }
+        }
+    }
+    CompositionLocalProvider(LocalPlayerAccent provides Color.White) {
+        val (topColor, bottomColor) = if (
+            style.colorMode == SpectrumColorMode.MATERIAL_YOU &&
+            materialPrimary != null &&
+            materialTertiary != null
+        ) {
+            materialPrimary to materialTertiary
+        } else {
+            resolveSpectrumColors(style, palette, palette)
+        }
+        BoxWithConstraints(
+            modifier = modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+            val meterHeight = (maxHeight * 0.19f).coerceIn(58.dp, 84.dp)
+            val gap = 14.dp
+            val artSize = minOf(maxWidth, (maxHeight - meterHeight - gap).coerceAtLeast(100.dp))
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(gap, androidx.compose.ui.Alignment.CenterVertically),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(artSize)
+                        .coloredArtworkShadow(
+                            tint = palette,
+                            elevation = 24.dp,
+                            shape = RoundedCornerShape(18.dp),
+                            clip = true,
+                        ),
+                ) {
+                    LayoutArtwork(coverModel, Modifier.fillMaxSize(), trackId = song.videoId)
+                }
+                SpectrumMeterStage(
+                    meter = meter,
+                    appearance = style,
+                    topColor = topColor,
+                    bottomColor = bottomColor,
+                    showLabels = artSize >= 210.dp,
+                    modifier = Modifier.width(artSize).height(meterHeight),
+                )
+            }
         }
     }
 }

@@ -60,6 +60,8 @@ import com.music.bitchord.data.settings.ReelCover
 import com.music.bitchord.data.settings.ReelFinish
 import com.music.bitchord.data.settings.SpeakerColorMode
 import com.music.bitchord.data.settings.SpeakerConeFinish
+import com.music.bitchord.data.settings.SpectrumColorMode
+import com.music.bitchord.data.settings.SpectrumStyle
 import com.music.bitchord.data.settings.TapeColor
 import com.music.bitchord.data.settings.TvLyricsMode
 import com.music.bitchord.data.settings.TvPlayerStyle
@@ -73,6 +75,8 @@ import com.music.bitchord.data.settings.reelCoverLabel
 import com.music.bitchord.data.settings.reelFinishLabel
 import com.music.bitchord.data.settings.speakerColorModeLabel
 import com.music.bitchord.data.settings.speakerConeFinishLabel
+import com.music.bitchord.data.settings.spectrumColorModeLabel
+import com.music.bitchord.data.settings.spectrumStyleLabel
 import com.music.bitchord.data.settings.tapeColorLabel
 import com.music.bitchord.data.settings.tvLyricsStyleLabel
 import com.music.bitchord.data.settings.vinylFinishLabel
@@ -87,8 +91,8 @@ import com.music.bitchord.ui.tv.theme.TvType
 
 /**
  * Visual D-pad-first layout picker for Android TV Now Playing.
- * Offers Default, Vinyl (Full Disc / Cropped), Poster, Tape deck, and Speaker skins, plus all-skin Lyrics Style
- * and per-skin customization options.
+ * Offers Default, Spectrum, Vinyl (Full Disc / Cropped), Poster, Tape deck, and Speaker skins, plus all-skin
+ * Lyrics Style and per-skin customization options.
  */
 @Composable
 fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
@@ -104,7 +108,7 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
     TvDialog(
         title = "Player Layout",
         message = "Choose a Now Playing layout and tune its style for this TV.",
-        width = 680.dp,
+        width = 760.dp,
         onDismissRequest = onDismiss,
     ) {
         TvPlayerLayoutPreviewStrip(layout = layout)
@@ -494,6 +498,86 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                         )
                     }
                 }
+
+                NowPlayingLayout.SPECTRUM -> {
+                    item(key = "spectrum_color") {
+                        val colorMode by TvSettings.tvSpectrumColorMode.collectAsState()
+                        val modes = listOf(
+                            SpectrumColorMode.ALBUM_ART,
+                            SpectrumColorMode.MONOCHROME,
+                            SpectrumColorMode.MATERIAL_YOU,
+                        )
+                        val stepColor: (Int) -> Unit = { delta ->
+                            val idx = modes.indexOf(colorMode).coerceAtLeast(0)
+                            TvSettings.setTvSpectrumColorMode(modes[(idx + delta + modes.size) % modes.size])
+                        }
+                        TvListRow(
+                            title = "Color Mode",
+                            subtitle = "Press Left or Right to change how the spectrum bars are colored.",
+                            value = spectrumColorModeLabel(colorMode),
+                            modifier = Modifier.onKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                when (event.nativeKeyEvent.keyCode) {
+                                    KeyEvent.KEYCODE_DPAD_LEFT -> { stepColor(-1); true }
+                                    KeyEvent.KEYCODE_DPAD_RIGHT -> { stepColor(1); true }
+                                    else -> false
+                                }
+                            },
+                            onClick = { stepColor(1) },
+                        )
+                    }
+                    item(key = "spectrum_style") {
+                        val style by TvSettings.tvSpectrumStyle.collectAsState()
+                        val styles = listOf(
+                            SpectrumStyle.LED_SEGMENTS,
+                            SpectrumStyle.BARS,
+                            SpectrumStyle.MIRROR,
+                        )
+                        val stepStyle: (Int) -> Unit = { delta ->
+                            val idx = styles.indexOf(style).coerceAtLeast(0)
+                            TvSettings.setTvSpectrumStyle(styles[(idx + delta + styles.size) % styles.size])
+                        }
+                        TvListRow(
+                            title = "Visualizer Style",
+                            subtitle = "Press Left or Right to switch between LED segments, Bars, and Mirror.",
+                            value = spectrumStyleLabel(style),
+                            modifier = Modifier.onKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                when (event.nativeKeyEvent.keyCode) {
+                                    KeyEvent.KEYCODE_DPAD_LEFT -> { stepStyle(-1); true }
+                                    KeyEvent.KEYCODE_DPAD_RIGHT -> { stepStyle(1); true }
+                                    else -> false
+                                }
+                            },
+                            onClick = { stepStyle(1) },
+                        )
+                    }
+                    item(key = "spectrum_peak_hold") {
+                        val peakHold by TvSettings.tvSpectrumPeakHold.collectAsState()
+                        TvListRow(
+                            title = "Peak Hold",
+                            subtitle = "Hold floating peak caps above each active frequency band.",
+                            value = if (peakHold) "On" else "Off",
+                            modifier = Modifier.onLeftRightKey { TvSettings.setTvSpectrumPeakHold(!peakHold) },
+                            onClick = { TvSettings.setTvSpectrumPeakHold(!peakHold) },
+                        )
+                    }
+                    item(key = "spectrum_bg") {
+                        val playerStyle by TvSettings.tvPlayerStyle.collectAsState()
+                        TvListRow(
+                            title = "Player Background",
+                            value = playerStyle.label,
+                            modifier = Modifier.onLeftRightKey {
+                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                TvSettings.setTvPlayerStyle(next)
+                            },
+                            onClick = {
+                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                TvSettings.setTvPlayerStyle(next)
+                            },
+                        )
+                    }
+                }
             }
         }
 
@@ -511,9 +595,10 @@ private fun TvPlayerLayoutPreviewStrip(layout: NowPlayingLayout) {
     val tapeDeckWholeReels by TvSettings.tvTapeDeckWholeReels.collectAsState()
     val tapeDeckReelsLevel by TvSettings.tvTapeDeckReelsLevel.collectAsState()
     val speakerFull by TvSettings.tvSpeakerFull.collectAsState()
+    val spectrumStyle by TvSettings.tvSpectrumStyle.collectAsState()
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         LayoutPreviewCard(
             option = NowPlayingLayout.DEFAULT,
@@ -523,10 +608,25 @@ private fun TvPlayerLayoutPreviewStrip(layout: NowPlayingLayout) {
             tapeDeckWholeReels = tapeDeckWholeReels,
             tapeDeckReelsLevel = tapeDeckReelsLevel,
             speakerFull = speakerFull,
+            spectrumStyle = spectrumStyle,
             onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.DEFAULT) },
             modifier = Modifier
                 .weight(1f)
                 .then(if (initialLayout == NowPlayingLayout.DEFAULT) Modifier.tvInitialFocus() else Modifier),
+        )
+        LayoutPreviewCard(
+            option = NowPlayingLayout.SPECTRUM,
+            label = "Spectrum",
+            selected = layout == NowPlayingLayout.SPECTRUM,
+            vinylFullDisc = vinylFullDisc,
+            tapeDeckWholeReels = tapeDeckWholeReels,
+            tapeDeckReelsLevel = tapeDeckReelsLevel,
+            speakerFull = speakerFull,
+            spectrumStyle = spectrumStyle,
+            onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.SPECTRUM) },
+            modifier = Modifier
+                .weight(1f)
+                .then(if (initialLayout == NowPlayingLayout.SPECTRUM) Modifier.tvInitialFocus() else Modifier),
         )
         LayoutPreviewCard(
             option = NowPlayingLayout.VINYL,
@@ -536,6 +636,7 @@ private fun TvPlayerLayoutPreviewStrip(layout: NowPlayingLayout) {
             tapeDeckWholeReels = tapeDeckWholeReels,
             tapeDeckReelsLevel = tapeDeckReelsLevel,
             speakerFull = speakerFull,
+            spectrumStyle = spectrumStyle,
             onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.VINYL) },
             modifier = Modifier
                 .weight(1f)
@@ -549,6 +650,7 @@ private fun TvPlayerLayoutPreviewStrip(layout: NowPlayingLayout) {
             tapeDeckWholeReels = tapeDeckWholeReels,
             tapeDeckReelsLevel = tapeDeckReelsLevel,
             speakerFull = speakerFull,
+            spectrumStyle = spectrumStyle,
             onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.POSTER) },
             modifier = Modifier
                 .weight(1f)
@@ -562,6 +664,7 @@ private fun TvPlayerLayoutPreviewStrip(layout: NowPlayingLayout) {
             tapeDeckWholeReels = tapeDeckWholeReels,
             tapeDeckReelsLevel = tapeDeckReelsLevel,
             speakerFull = speakerFull,
+            spectrumStyle = spectrumStyle,
             onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.TAPE_DECK) },
             modifier = Modifier
                 .weight(1f)
@@ -575,6 +678,7 @@ private fun TvPlayerLayoutPreviewStrip(layout: NowPlayingLayout) {
             tapeDeckWholeReels = tapeDeckWholeReels,
             tapeDeckReelsLevel = tapeDeckReelsLevel,
             speakerFull = speakerFull,
+            spectrumStyle = spectrumStyle,
             onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.SPEAKER) },
             modifier = Modifier
                 .weight(1f)
@@ -603,6 +707,7 @@ private fun LayoutPreviewCard(
     tapeDeckWholeReels: Boolean,
     tapeDeckReelsLevel: Boolean,
     speakerFull: Boolean,
+    spectrumStyle: SpectrumStyle,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -812,6 +917,70 @@ private fun LayoutPreviewCard(
                                 color = Color.White.copy(alpha = if (row == 1) 0.88f else 0.34f),
                                 topLeft = Offset(rx, h * (0.29f + row * 0.17f)),
                                 size = Size(w * (0.32f - row * 0.03f), h * 0.09f),
+                                cornerRadius = CornerRadius(4.dp.toPx()),
+                            )
+                        }
+                    }
+
+                    NowPlayingLayout.SPECTRUM -> {
+                        val art = h * 0.50f
+                        val artX = w * 0.12f
+                        val artY = h * 0.14f
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.85f),
+                            topLeft = Offset(artX, artY),
+                            size = Size(art, art),
+                            cornerRadius = CornerRadius(5.dp.toPx()),
+                        )
+                        val meterTop = artY + art + h * 0.08f
+                        val meterH = h * 0.17f
+                        val bars = 6
+                        val slotW = art / bars
+                        val heights = floatArrayOf(0.55f, 0.92f, 0.72f, 0.85f, 0.48f, 0.34f)
+                        for (i in 0 until bars) {
+                            val bx = artX + i * slotW + 0.6.dp.toPx()
+                            val bw = (slotW - 1.2.dp.toPx()).coerceAtLeast(1.dp.toPx())
+                            when (spectrumStyle) {
+                                SpectrumStyle.BARS -> {
+                                    val bh = meterH * heights[i]
+                                    drawRoundRect(
+                                        color = Color.White.copy(alpha = 0.88f),
+                                        topLeft = Offset(bx, meterTop + meterH - bh),
+                                        size = Size(bw, bh),
+                                        cornerRadius = CornerRadius(2.dp.toPx()),
+                                    )
+                                }
+                                SpectrumStyle.MIRROR -> {
+                                    val bh = meterH * heights[i]
+                                    drawRoundRect(
+                                        color = Color.White.copy(alpha = 0.88f),
+                                        topLeft = Offset(bx, meterTop + (meterH - bh) * 0.5f),
+                                        size = Size(bw, bh),
+                                        cornerRadius = CornerRadius(2.dp.toPx()),
+                                    )
+                                }
+                                SpectrumStyle.LED_SEGMENTS -> {
+                                    val segs = 3
+                                    val segGap = 0.9.dp.toPx()
+                                    val segH = ((meterH - segGap * (segs - 1)) / segs).coerceAtLeast(1.dp.toPx())
+                                    val lit = (heights[i] * segs).toInt().coerceIn(1, segs)
+                                    for (s in 0 until segs) {
+                                        drawRoundRect(
+                                            color = Color.White.copy(alpha = if (s < lit) 0.90f else 0.18f),
+                                            topLeft = Offset(bx, meterTop + meterH - (s + 1) * segH - s * segGap),
+                                            size = Size(bw, segH),
+                                            cornerRadius = CornerRadius(1.dp.toPx()),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        val rx = w * 0.52f
+                        for (row in 0..2) {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = if (row == 1) 0.88f else 0.34f),
+                                topLeft = Offset(rx, h * (0.28f + row * 0.18f)),
+                                size = Size(w * (0.36f - row * 0.04f), h * 0.09f),
                                 cornerRadius = CornerRadius(4.dp.toPx()),
                             )
                         }

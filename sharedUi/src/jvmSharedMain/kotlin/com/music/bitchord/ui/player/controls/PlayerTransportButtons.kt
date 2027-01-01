@@ -171,11 +171,37 @@ internal fun TransportRow(
     onNext: () -> Unit,
     compact: Boolean = false,
     animationsActive: Boolean = true,
+    trackId: String = "",
+    durationMs: Long = 0L,
+    currentPositionMs: () -> Long = { 0L },
+    controlsLocked: Boolean = false,
+    onBlockedControl: () -> Unit = {},
+    onSeek: ((Long) -> Unit)? = null,
 ) {
     val playSize = if (compact) 58.dp else 74.dp
     val playTouch = if (compact) 76.dp else 92.dp
     val skipSize = if (compact) 44.dp else PLAYER_SKIP_ICON_SIZE
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val seekSeconds by PlayerSettings.seekIncrementSeconds.collectAsStateWithLifecycle()
+    val sharedSeek = LocalPlayerSeekSession.current
+    val seekTracker = sharedSeek?.tracker ?: remember { SeekChainTracker() }
+    val seekFeedback = sharedSeek?.feedback ?: rememberPlayerSeekFeedback(trackId, seekTracker)
+    val haptics = rememberHaptics()
+    val seekEnabled = onSeek != null && durationMs > 0L && !controlsLocked
+    val performHoldSeek: (Int) -> Boolean = { dir ->
+        if (onSeek == null) false
+        else performHoldSeekStep(
+            tracker = seekTracker,
+            feedback = seekFeedback,
+            trackId = trackId,
+            currentPositionMs = currentPositionMs(),
+            durationMs = durationMs,
+            direction = dir,
+            incrementSeconds = seekSeconds,
+            onSeek = onSeek,
+            onHaptic = { haptics.play(Haptic.Tap) },
+        )
+    }
     val previousMotion = rememberPlayerSkipMotion(active = animationsActive, reduceMotion = reduceAnimation)
     val nextMotion = rememberPlayerSkipMotion(active = animationsActive, reduceMotion = reduceAnimation)
     val playVector = vectorResource(Res.drawable.ic_player_play)
@@ -202,6 +228,12 @@ internal fun TransportRow(
                 haptic = Haptic.SkipPrevious,
                 skipMotion = previousMotion,
                 skipPrevious = true,
+                trackId = trackId,
+                holdSeekDirection = if (onSeek != null) -1 else 0,
+                seekEnabled = seekEnabled,
+                controlsLocked = controlsLocked,
+                onBlockedControl = onBlockedControl,
+                onHoldSeekStep = { performHoldSeek(-1) },
             )
             if (isLoading) {
                 Box(Modifier.size(playTouch), contentAlignment = Alignment.Center) {
@@ -232,6 +264,12 @@ internal fun TransportRow(
                 enabled = nextEnabled,
                 haptic = Haptic.SkipNext,
                 skipMotion = nextMotion,
+                trackId = trackId,
+                holdSeekDirection = if (onSeek != null) 1 else 0,
+                seekEnabled = seekEnabled,
+                controlsLocked = controlsLocked,
+                onBlockedControl = onBlockedControl,
+                onHoldSeekStep = { performHoldSeek(1) },
             )
         }
     }
@@ -429,6 +467,12 @@ private fun TransportGlyph(
     skipMotion: PlayerSkipMotion? = null,
     skipPrevious: Boolean = false,
     playPauseMotion: ExpandedPlayPauseMotion? = null,
+    trackId: String = "",
+    holdSeekDirection: Int = 0,
+    seekEnabled: Boolean = false,
+    controlsLocked: Boolean = false,
+    onBlockedControl: () -> Unit = {},
+    onHoldSeekStep: () -> Boolean = { false },
 ) {
     val haptics = rememberHaptics()
     val interactionSource = remember { MutableInteractionSource() }
@@ -437,6 +481,35 @@ private fun TransportGlyph(
         label = "transportAlpha",
     )
     val glyphTint = LocalPlayerAccent.current.copy(alpha = alpha)
+    val tapGesture = if (holdSeekDirection != 0) {
+        Modifier.transportTapOrHoldSeek(
+            trackId = trackId,
+            tapEnabled = enabled,
+            seekEnabled = seekEnabled,
+            controlsLocked = controlsLocked,
+            onBlockedControl = onBlockedControl,
+            direction = holdSeekDirection,
+            interactionSource = interactionSource,
+            onTap = {
+                haptics.play(haptic)
+                skipMotion?.onTap()
+                playPauseMotion?.onTap()
+                onClick()
+            },
+            onHoldSeekStep = onHoldSeekStep,
+        )
+    } else {
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+        ) {
+            haptics.play(haptic)
+            skipMotion?.onTap()
+            playPauseMotion?.onTap()
+            onClick()
+        }
+    }
     Box(
         modifier = Modifier
             .size(touchSize)
@@ -456,16 +529,7 @@ private fun TransportGlyph(
                     diameter = PLAYER_PRESS_CIRCLE_DIAMETER,
                 ) else Modifier,
             )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-            ) {
-                haptics.play(haptic)
-                skipMotion?.onTap()
-                playPauseMotion?.onTap()
-                onClick()
-            },
+            .then(tapGesture),
         contentAlignment = Alignment.Center,
     ) {
         if (skipMotion != null) {

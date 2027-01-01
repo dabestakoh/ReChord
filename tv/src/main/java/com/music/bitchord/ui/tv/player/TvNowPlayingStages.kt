@@ -95,6 +95,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.SpeakerAppearance
+import com.music.bitchord.data.settings.SpectrumAppearance
 import com.music.bitchord.data.settings.TapeDeckAppearance
 import com.music.bitchord.data.settings.TvSettings
 import com.music.bitchord.data.settings.VinylAppearance
@@ -114,6 +115,7 @@ import com.music.bitchord.ui.player.lyrics.SyncedLyricsPanel
 import com.music.bitchord.ui.player.TvPosterArtworkPanel
 import com.music.bitchord.ui.player.TvPosterInteractiveLyricsPanel
 import com.music.bitchord.ui.player.TvSpeakerStage
+import com.music.bitchord.ui.player.TvSpectrumStage
 import com.music.bitchord.ui.player.TvTapeDeckStage
 import com.music.bitchord.ui.player.TvVinylTurntableStage
 import com.music.bitchord.ui.player.automix.rememberArtworkMesh
@@ -482,6 +484,66 @@ internal fun TvSpeakerNowPlayingStage(
             durationMs = durationMs,
             scrubTargetMs = scrubTargetMs,
             reduceMotion = reduceMotion,
+            modifier = deckModifier,
+        )
+    }
+}
+
+/**
+ * Graphic Spectrum visualizer stage for TV landscape Now Playing: framed Hero Cover with a width-matched
+ * 24-band OLED spectrum strip underneath, plus Normal or Interactive lyrics on the right.
+ */
+@Composable
+internal fun TvSpectrumNowPlayingStage(
+    song: Song,
+    isPlaying: Boolean,
+    position: PlaybackPosition,
+    lyrics: List<LyricLine>,
+    subTracks: List<LyricsSubTrack>,
+    showLyrics: Boolean,
+    lyricsLoading: Boolean,
+    interactiveLyrics: Boolean,
+    spectrumAppearance: SpectrumAppearance,
+    accent: Color,
+    reduceMotion: Boolean,
+    controlsVisible: Boolean,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TvDeckNowPlayingStage(
+        song = song,
+        isPlaying = isPlaying,
+        position = position,
+        lyrics = lyrics,
+        subTracks = subTracks,
+        showLyrics = showLyrics,
+        lyricsLoading = lyricsLoading,
+        interactiveLyrics = interactiveLyrics,
+        whole = true,
+        accent = accent,
+        controlsVisible = controlsVisible,
+        onSeek = onSeek,
+        modifier = modifier,
+    ) { deckModifier ->
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val tvScheme = androidx.tv.material3.MaterialTheme.colorScheme
+        val (matPrimary, matTertiary) = remember(context, tvScheme.primary, tvScheme.secondary) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                val dyn = androidx.compose.material3.dynamicDarkColorScheme(context)
+                dyn.primary to dyn.tertiary
+            } else {
+                tvScheme.primary to tvScheme.secondary
+            }
+        }
+        TvSpectrumStage(
+            song = song,
+            artworkUrl = song.thumbnailUrl,
+            style = spectrumAppearance,
+            palette = accent,
+            isPlaying = isPlaying,
+            reduceMotion = reduceMotion,
+            materialPrimary = matPrimary,
+            materialTertiary = matTertiary,
             modifier = deckModifier,
         )
     }

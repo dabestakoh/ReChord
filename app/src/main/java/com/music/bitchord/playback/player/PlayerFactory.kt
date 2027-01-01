@@ -91,6 +91,8 @@ internal class PlayerFactory(host: PlayerFactoryHost) : PlayerFactoryHost by hos
             // Keep both CPU and Wi-Fi awake while playing so screen-off OEM
             // sleep policies do not throttle network streams or wired audio.
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setSeekBackIncrementMs(AppSettings.seekIncrementSeconds.value * 1_000L)
+            .setSeekForwardIncrementMs(AppSettings.seekIncrementSeconds.value * 1_000L)
             .setMaxSeekToPreviousPositionMs(BACK_RESTARTS_AFTER_MS)
             .build().also {
                 bufferControls[it] = loadControl

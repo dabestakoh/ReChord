@@ -37,16 +37,21 @@ class TvPlayerSkinsSettingsTest {
         assertEquals(SpeakerConeFinish.PAPER, TvSettings.tvSpeakerConeFinish.value)
         assertEquals(SpeakerColorMode.GRAPHITE, TvSettings.tvSpeakerColorMode.value)
         assertTrue(TvSettings.tvSpeakerMoveWithMusic.value)
+        assertEquals(SpectrumColorMode.ALBUM_ART, TvSettings.tvSpectrumColorMode.value)
+        assertEquals(SpectrumStyle.LED_SEGMENTS, TvSettings.tvSpectrumStyle.value)
+        assertTrue(TvSettings.tvSpectrumPeakHold.value)
 
         // Smart defaults when explicit mode is null
         assertEquals(TvLyricsMode.NORMAL, effectiveTvLyricsMode(NowPlayingLayout.DEFAULT, null))
+        assertEquals(TvLyricsMode.NORMAL, effectiveTvLyricsMode(NowPlayingLayout.SPECTRUM, null))
         assertEquals(TvLyricsMode.NORMAL, effectiveTvLyricsMode(NowPlayingLayout.VINYL, null))
         assertEquals(TvLyricsMode.INTERACTIVE, effectiveTvLyricsMode(NowPlayingLayout.POSTER, null))
         assertEquals(TvLyricsMode.NORMAL, effectiveTvLyricsMode(NowPlayingLayout.TAPE_DECK, null))
         assertEquals(TvLyricsMode.NORMAL, effectiveTvLyricsMode(NowPlayingLayout.SPEAKER, null))
 
-        // Explicit selection overrides across all 5 skins
+        // Explicit selection overrides across all 6 skins
         assertEquals(TvLyricsMode.INTERACTIVE, effectiveTvLyricsMode(NowPlayingLayout.DEFAULT, TvLyricsMode.INTERACTIVE))
+        assertEquals(TvLyricsMode.INTERACTIVE, effectiveTvLyricsMode(NowPlayingLayout.SPECTRUM, TvLyricsMode.INTERACTIVE))
         assertEquals(TvLyricsMode.INTERACTIVE, effectiveTvLyricsMode(NowPlayingLayout.VINYL, TvLyricsMode.INTERACTIVE))
         assertEquals(TvLyricsMode.NORMAL, effectiveTvLyricsMode(NowPlayingLayout.POSTER, TvLyricsMode.NORMAL))
         assertEquals(TvLyricsMode.INTERACTIVE, effectiveTvLyricsMode(NowPlayingLayout.TAPE_DECK, TvLyricsMode.INTERACTIVE))
@@ -107,6 +112,51 @@ class TvPlayerSkinsSettingsTest {
         assertEquals(SpeakerConeFinish.ALUMINUM, TvSettings.tvSpeakerConeFinish.value)
         assertEquals(SpeakerColorMode.ALBUM, TvSettings.tvSpeakerColorMode.value)
         assertFalse(TvSettings.tvSpeakerMoveWithMusic.value)
+    }
+
+    @Test
+    fun spectrumChoicesPersistAndFallbackSafely() {
+        TvSettings.setTvPlayerLayout(NowPlayingLayout.SPECTRUM)
+        TvSettings.setTvSpectrumColorMode(SpectrumColorMode.MATERIAL_YOU)
+        TvSettings.setTvSpectrumStyle(SpectrumStyle.MIRROR)
+        TvSettings.setTvSpectrumPeakHold(false)
+
+        TvSettings.init(FakeSharedPreferences())
+        assertEquals(NowPlayingLayout.DEFAULT, TvSettings.tvPlayerLayout.value)
+        assertEquals(SpectrumColorMode.ALBUM_ART, TvSettings.tvSpectrumColorMode.value)
+        assertEquals(SpectrumStyle.LED_SEGMENTS, TvSettings.tvSpectrumStyle.value)
+        assertTrue(TvSettings.tvSpectrumPeakHold.value)
+
+        TvSettings.init(fakePrefs)
+        assertEquals(NowPlayingLayout.SPECTRUM, TvSettings.tvPlayerLayout.value)
+        assertEquals(SpectrumColorMode.MATERIAL_YOU, TvSettings.tvSpectrumColorMode.value)
+        assertEquals(SpectrumStyle.MIRROR, TvSettings.tvSpectrumStyle.value)
+        assertFalse(TvSettings.tvSpectrumPeakHold.value)
+
+        // CUSTOM normalizes to ALBUM_ART on TV
+        TvSettings.setTvSpectrumColorMode(SpectrumColorMode.CUSTOM)
+        assertEquals(SpectrumColorMode.ALBUM_ART, TvSettings.tvSpectrumColorMode.value)
+        assertEquals("Album art", spectrumColorModeLabel(SpectrumColorMode.CUSTOM))
+        assertEquals("Monochrome", spectrumColorModeLabel(SpectrumColorMode.MONOCHROME))
+        assertEquals("Material You", spectrumColorModeLabel(SpectrumColorMode.MATERIAL_YOU))
+        assertEquals("LED segments", spectrumStyleLabel(SpectrumStyle.LED_SEGMENTS))
+        assertEquals("Bars", spectrumStyleLabel(SpectrumStyle.BARS))
+        assertEquals("Mirror", spectrumStyleLabel(SpectrumStyle.MIRROR))
+        assertEquals("Spectrum · Mirror", tvPlayerLayoutSummary(NowPlayingLayout.SPECTRUM, true, spectrumStyle = SpectrumStyle.MIRROR))
+        assertEquals("Spectrum · Bars", tvPlayerLayoutSummary(NowPlayingLayout.SPECTRUM, true, spectrumStyle = SpectrumStyle.BARS))
+
+        val spec = tvSpectrumAppearance(SpectrumColorMode.CUSTOM, SpectrumStyle.BARS, showPeakHold = false)
+        assertEquals(SpectrumColorMode.ALBUM_ART, spec.colorMode)
+        assertEquals(SpectrumStyle.BARS, spec.style)
+        assertFalse(spec.showPeakHold)
+
+        fakePrefs.edit()
+            .putString("tv_spectrum_color_mode", "NEON")
+            .putString("tv_spectrum_style", "WATERFALL")
+            .apply()
+        TvSettings.init(fakePrefs)
+        assertEquals(SpectrumColorMode.ALBUM_ART, TvSettings.tvSpectrumColorMode.value)
+        assertEquals(SpectrumStyle.LED_SEGMENTS, TvSettings.tvSpectrumStyle.value)
     }
 
     @Test

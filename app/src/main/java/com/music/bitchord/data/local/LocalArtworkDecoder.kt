@@ -29,8 +29,22 @@ import okio.source
 internal object LocalArtworkDecoder {
     private const val MAX_BYTES = 16 * 1024 * 1024
     private const val THUMB_PX = 256
+    internal const val FULL_COVER_MAX_PX = 1600
     private const val FULL_MEDIASTORE_PX = 1200
     private const val THUMB_CACHE_BYTES = 256L * 1024 * 1024
+
+    internal fun computeSampleSize(width: Int, height: Int, maxPx: Int): Int {
+        val longest = maxOf(width, height)
+        if (longest <= 0 || maxPx <= 0) return 1
+        return Integer.highestOneBit((longest / maxPx).coerceAtLeast(1))
+    }
+
+    internal fun computeScaledDimensions(width: Int, height: Int, maxPx: Int): Pair<Int, Int> {
+        val longest = maxOf(width, height)
+        if (longest <= maxPx || maxPx <= 0) return width.coerceAtLeast(1) to height.coerceAtLeast(1)
+        val ratio = maxPx.toFloat() / longest.toFloat()
+        return (width * ratio).toInt().coerceAtLeast(1) to (height * ratio).toInt().coerceAtLeast(1)
+    }
 
     @Volatile private var sharedDiskCache: DiskCache? = null
     private val cacheLock = Any()
@@ -137,18 +151,20 @@ internal object LocalArtworkDecoder {
     private fun decodeCover(bytes: ByteArray, thumbnail: Boolean): ByteArray? = try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             null
-        } else if (!thumbnail) {
-            // Bounds verified; let Coil decode the full-resolution image once directly.
+        } else if (!thumbnail && longest <= FULL_COVER_MAX_PX) {
+            // Bounds within safe full-res budget; pass raw bytes through with zero re-encode.
             bytes
         } else {
-            val longest = maxOf(bounds.outWidth, bounds.outHeight)
-            val sample = Integer.highestOneBit((longest / THUMB_PX).coerceAtLeast(1))
+            val maxPx = if (thumbnail) THUMB_PX else FULL_COVER_MAX_PX
+            val quality = if (thumbnail) 80 else 90
+            val sample = computeSampleSize(bounds.outWidth, bounds.outHeight, maxPx)
             val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
                 inSampleSize = sample
-                // Opaque JPEG thumbnails need half the decode memory with RGB_565.
-                if (bounds.outMimeType == "image/jpeg") {
+                // Opaque JPEG thumbnails need half the decode memory with RGB_565; keep full-res ARGB_8888 to avoid banding.
+                if (thumbnail && bounds.outMimeType == "image/jpeg") {
                     inPreferredConfig = Bitmap.Config.RGB_565
                 }
             })
@@ -157,14 +173,15 @@ internal object LocalArtworkDecoder {
             } else {
                 var resized: Bitmap? = null
                 try {
-                    val ratio = (THUMB_PX.toFloat() / maxOf(bitmap.width, bitmap.height)).coerceAtMost(1f)
-                    val target = if (ratio == 1f) bitmap else Bitmap.createScaledBitmap(
-                        bitmap, (bitmap.width * ratio).toInt().coerceAtLeast(1),
-                        (bitmap.height * ratio).toInt().coerceAtLeast(1), true,
-                    ).also { resized = it }
+                    val (targetW, targetH) = computeScaledDimensions(bitmap.width, bitmap.height, maxPx)
+                    val target = if (targetW == bitmap.width && targetH == bitmap.height) {
+                        bitmap
+                    } else {
+                        Bitmap.createScaledBitmap(bitmap, targetW, targetH, true).also { resized = it }
+                    }
                     val output = ByteArrayOutputStream()
                     val format = if (target.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-                    if (target.compress(format, 80, output)) output.toByteArray() else null
+                    if (target.compress(format, quality, output)) output.toByteArray() else null
                 } finally {
                     resized?.takeIf { it !== bitmap }?.recycle()
                     bitmap.recycle()

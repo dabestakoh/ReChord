@@ -47,6 +47,7 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.ReplayGainMode
 import com.music.bitchord.data.settings.TvLyricsMode
 import com.music.bitchord.data.settings.TvSettings
+import com.music.bitchord.data.settings.setSeekIncrementSeconds
 import com.music.bitchord.data.settings.effectiveTvLyricsMode
 import com.music.bitchord.data.settings.nextTvLyricsStyle
 import com.music.bitchord.data.settings.tvLyricsStyleLabel
@@ -180,6 +181,19 @@ fun TvSettingsScreen(
                 )
             }
             item {
+                val seekSeconds by AppSettings.seekIncrementSeconds.collectAsState()
+                TvListRow(
+                    title = "Seek interval",
+                    value = "$seekSeconds s",
+                    onFocused = { blurbState.text = "How far D-pad left and right jump when scrubbing on the player bar." },
+                    onClick = {
+                        val steps = listOf(1, 3, 5, 10, 15, 20)
+                        val next = steps.firstOrNull { it > seekSeconds } ?: steps.first()
+                        AppSettings.setSeekIncrementSeconds(next)
+                    },
+                )
+            }
+            item {
                 val autoplay by AppSettings.autoplay.collectAsState()
                 TvListRow(
                     title = "Autoplay",
@@ -270,6 +284,7 @@ fun TvSettingsScreen(
                 val tapeDeckWholeReels by TvSettings.tvTapeDeckWholeReels.collectAsState()
                 val tapeDeckReelsLevel by TvSettings.tvTapeDeckReelsLevel.collectAsState()
                 val speakerFull by TvSettings.tvSpeakerFull.collectAsState()
+                val spectrumStyle by TvSettings.tvSpectrumStyle.collectAsState()
                 TvListRow(
                     title = "Player Layout",
                     value = tvPlayerLayoutSummary(
@@ -278,8 +293,9 @@ fun TvSettingsScreen(
                         tapeDeckWholeReels,
                         tapeDeckReelsLevel,
                         speakerFull,
+                        spectrumStyle,
                     ),
-                    onFocused = { blurbState.text = "Choose Default, Vinyl turntable, Poster artwork, Tape deck, or Speaker layout for Now Playing." },
+                    onFocused = { blurbState.text = "Choose Default, Spectrum, Vinyl turntable, Poster artwork, Tape deck, or Speaker layout for Now Playing." },
                     onClick = { sheet = SettingsSheet.PlayerLayout },
                 )
             }

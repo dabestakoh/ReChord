@@ -3,6 +3,7 @@ package com.music.bitchord.data.playlists
 import android.content.Context
 import android.content.SharedPreferences
 import com.music.bitchord.data.model.Song
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import uniffi.rechord_core.FfiKvWriteOp
@@ -151,6 +153,13 @@ object OfflinePlaylists {
     /** The [likeKey]s in [LIKED_ID] (`localUri` for whole files, `localUri#start:end` for split `.cue` tracks). */
     val liked: StateFlow<Set<String>> = _liked.asStateFlow()
 
+    private val readyDeferred = CompletableDeferred<Unit>()
+
+    /** Waits until the initial disk load finishes (bounded so tests/cold starts never hang). */
+    suspend fun awaitReady(timeoutMs: Long = 3_000L) {
+        withTimeoutOrNull(timeoutMs) { readyDeferred.await() }
+    }
+
     fun init(context: Context, likedTitle: String) {
         val appContext = context.applicationContext
         val gen: Long
@@ -163,7 +172,8 @@ object OfflinePlaylists {
             publish(_playlists.value)
         }
         io.launch {
-            val sqlStore = ReChordStoreBridge.store(appContext)
+            try {
+                val sqlStore = ReChordStoreBridge.store(appContext)
             val store: BlobBacking = when {
                 sqlStore != null -> {
                     when (migrateLegacyPrefsToSqlite(appContext, sqlStore)) {
@@ -222,6 +232,9 @@ object OfflinePlaylists {
                     collector.cancel()
                     dismissedCollector.cancel()
                 }
+            }
+            } finally {
+                readyDeferred.complete(Unit)
             }
         }
     }

@@ -1443,6 +1443,8 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
             .setBandwidthMeter(meter)
             .setLoadControl(loadControl)
+            .setSeekBackIncrementMs(AppSettings.seekIncrementSeconds.value * 1_000L)
+            .setSeekForwardIncrementMs(AppSettings.seekIncrementSeconds.value * 1_000L)
             .build().also {
                 bufferControls[it] = loadControl
                 qualityCheckPlayer = it

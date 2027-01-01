@@ -169,6 +169,8 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val fullBleedArtwork get() = AppSettings.fullBleedArtwork
         override val nativeAspectArtwork get() = AppSettings.nativeAspectArtwork
         override val seekbarStyle get() = AppSettings.seekbarStyle
+        override val seekIncrementSeconds get() = AppSettings.seekIncrementSeconds
+        override val doubleTapArtworkToSeek get() = AppSettings.doubleTapArtworkToSeek
         override val showTotalDuration get() = AppSettings.showTotalDuration
         override val hideSongStatus get() = AppSettings.hideSongStatus
         override val hideLyricsPreview get() = AppSettings.hideLyricsPreview
@@ -190,6 +192,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
             NowPlayingLayout.POSTER -> AppSettings.hidePosterVolumeBar
             NowPlayingLayout.TAPE_DECK -> AppSettings.hideTapeDeckVolumeBar
             NowPlayingLayout.SPEAKER -> AppSettings.hideSpeakerVolumeBar
+            NowPlayingLayout.SPECTRUM -> AppSettings.hideSpectrumVolumeBar
             NowPlayingLayout.EXTENSION -> extensionHidesVolumeBar
         }
         override val hideStatusBar get() = AppSettings.hideStatusBarInPlayer
@@ -203,6 +206,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val vinylLandscapeFullDisc get() = AppSettings.vinylLandscapeFullDisc
         override val tapeDeckAppearance get() = AppSettings.tapeDeckAppearance
         override val speakerAppearance get() = AppSettings.speakerAppearance
+        override val spectrumAppearance get() = AppSettings.spectrumAppearance
         override val tapeDeckWholeReels get() = AppSettings.tapeDeckWholeReels
         override val tapeDeckReelsLevel get() = AppSettings.tapeDeckReelsLevel
         override val shownExtensionLayout get() = ShownPlayerLayout.entry
@@ -213,6 +217,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
             NowPlayingLayout.POSTER -> AppSettings.posterPlayerTheme
             NowPlayingLayout.TAPE_DECK -> AppSettings.tapeDeckPlayerTheme
             NowPlayingLayout.SPEAKER -> AppSettings.speakerPlayerTheme
+            NowPlayingLayout.SPECTRUM -> AppSettings.spectrumPlayerTheme
             NowPlayingLayout.EXTENSION -> ExtensionLayoutTheme
         }
         override val lyricsBlur get() = AppSettings.lyricsBlur

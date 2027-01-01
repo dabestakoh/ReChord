@@ -446,6 +446,11 @@ internal fun PlaybackService.observeSettings() {
         AppSettings.playAlongsideOtherApps.drop(1).collect(::syncAudioFocusPolicy)
     }
     scope.launch {
+        AppSettings.seekIncrementSeconds.drop(1).collect {
+            mediaSession?.player.asSessionPlayer()?.onSeekIncrementChanged()
+        }
+    }
+    scope.launch {
         AppSettings.preferMusicOnly.drop(1).collect { on -> readAhead.onPreferMusicOnlyToggled(player, on) }
     }
     outputTriggers.observe()
