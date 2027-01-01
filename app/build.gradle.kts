@@ -344,7 +344,10 @@ val newPipeExtractorStripped = tasks.register<org.gradle.api.tasks.bundling.Jar>
  */
 val usbdacVersion = "0.2.6"
 val usbdacSha256 = "2bbce2fd2053e10df6a673b798245039d3b5f4285d6eaa58a99a50fe860b8fd5"
-val usbdacUrl = "https://github.com/johnneerdael/usbdac/releases/download/v$usbdacVersion/usbdac-$usbdacVersion.aar"
+val usbdacUrls = listOf(
+    "https://github.com/johnneerdael/usbdac/releases/download/v$usbdacVersion/usbdac-$usbdacVersion.aar",
+    "https://github.com/dabestakoh/ReChord/releases/download/deps-usbdac-$usbdacVersion/usbdac-$usbdacVersion.aar",
+)
 val usbdacAar: File = run {
     fun sha256Of(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -370,21 +373,33 @@ val usbdacAar: File = run {
         target.parentFile.mkdirs()
         val temp = File.createTempFile("usbdac-", ".part", target.parentFile)
         try {
-            val conn = (URI(usbdacUrl).toURL().openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
+            var downloaded = false
+            var lastError: String? = null
+            for (url in usbdacUrls) {
+                val conn = (URI(url).toURL().openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    instanceFollowRedirects = true
+                }
+                try {
+                    val status = conn.responseCode
+                    if (status == HttpURLConnection.HTTP_OK) {
+                        conn.inputStream.use { input ->
+                            temp.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        downloaded = true
+                        break
+                    } else {
+                        lastError = "HTTP $status from $url"
+                    }
+                } catch (e: Exception) {
+                    lastError = "${e.message} from $url"
+                } finally {
+                    conn.disconnect()
+                }
             }
-            try {
-                val status = conn.responseCode
-                if (status != HttpURLConnection.HTTP_OK) {
-                    throw GradleException("Failed to download usbdac-$usbdacVersion.aar (HTTP $status) from $usbdacUrl")
-                }
-                conn.inputStream.use { input ->
-                    temp.outputStream().use { output -> input.copyTo(output) }
-                }
-            } finally {
-                conn.disconnect()
+            if (!downloaded) {
+                throw GradleException("Failed to download usbdac-$usbdacVersion.aar ($lastError)")
             }
             val actual = sha256Of(temp)
             if (actual != usbdacSha256) {
