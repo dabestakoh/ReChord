@@ -24,6 +24,8 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.DownloadQuality
+import com.music.bitchord.data.sources.MusicSource
+import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.sources.SourceResolver
 import com.music.bitchord.data.sources.SourceStream
@@ -41,6 +43,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,6 +61,7 @@ import uniffi.rechord_core.FfiKvWriteOp
 import uniffi.rechord_core.StoreHandle
 import java.io.OutputStream
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -227,6 +231,15 @@ internal fun Downloads.cancelImpl(videoId: String) {
     DownloadSession.forget(videoId)
 }
 
+internal const val QOBUZ_DOWNLOAD_PACING_MS = 2_500L
+
+/**
+ * Limits batch downloads to 1 track at a time when Qobuz is active for downloads,
+ * keeping account request patterns calm and downloader-like.
+ */
+internal fun batchWorkersFor(activeDownloadSources: List<MusicSource>): Int =
+    if (activeDownloadSources.any { it.kind == SourceKind.QOBUZ }) 1 else Downloads.BATCH_WORKERS
+
 /**
  * Fetch [songs] here and now, for a caller with no window to start
  * [DownloadService] from: Android refuses a background job that, so
@@ -269,7 +282,10 @@ internal suspend fun Downloads.downloadNowImpl(
         _active.update { it + (song.videoId to DownloadState.Queued) }
         DownloadSession.queued(song, from, origin)
     }
-    val slots = Semaphore(BATCH_WORKERS)
+    val workers = batchWorkersFor(SourceRegistry.activeForDownload())
+    val qobuzPaced = workers == 1
+    val slots = Semaphore(workers)
+    val remaining = AtomicInteger(claimed.size)
     try {
         coroutineScope {
             claimed.forEach { song ->
@@ -277,15 +293,22 @@ internal suspend fun Downloads.downloadNowImpl(
                     slots.withPermit {
                         val id = song.videoId
                         if (synchronized(lock) { id !in running }) {
+                            remaining.decrementAndGet()
                             handled += id
                             return@withPermit
                         }
-                        if (!stillAllowed()) return@withPermit
+                        if (!stillAllowed()) {
+                            remaining.decrementAndGet()
+                            return@withPermit
+                        }
                         val job = launch { run(context, song, origin) }
                         onRunning(id, job)
                         job.join()
                         val calledOff = synchronized(lock) { id !in running }
                         if (calledOff || id in _saved.value) handled += id
+                        if (qobuzPaced && remaining.decrementAndGet() > 0 && stillAllowed()) {
+                            delay(QOBUZ_DOWNLOAD_PACING_MS)
+                        }
                     }
                 }
             }

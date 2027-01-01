@@ -145,6 +145,7 @@ class QobuzSource(
         val durationSec = fileUrl.duration.takeIf { it > 0 } ?: trackCache[trackId]?.duration?.takeIf { it > 0 }
         SourceStream(
             url = fileUrl.url,
+            headers = QobuzClient.cdnHeaders(),
             format = format,
             belowRequest = belowRequest,
             durationSec = durationSec,

@@ -11,7 +11,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -30,7 +33,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Direct Qobuz API client (`https://www.qobuz.com/api.json/0.2/`).
@@ -51,10 +57,12 @@ class QobuzClient(
     private val saveAppCredentials: (QobuzAppCredentials) -> Unit = { creds ->
         QobuzAuth.saveAppCredentials(creds.appId, creds.appSecret)
     },
-    private val bundleExtractor: suspend (String?) -> QobuzAppCredentials = { token ->
-        QobuzBundleExtractor.extract(httpClient, token)
-    },
+    private val bundleExtractor: (suspend (String?) -> QobuzAppCredentials)? = null,
     private val nowSec: () -> Long = { System.currentTimeMillis() / 1000L },
+    private val monotonicNowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val sleepMs: suspend (Long) -> Unit = { delay(it) },
+    private val minFileUrlSpacingMs: Long = DEFAULT_FILE_URL_SPACING_MS,
+    private val minApiSpacingMs: Long = DEFAULT_API_SPACING_MS,
 ) {
     private val json = Json {
         isLenient = true
@@ -64,6 +72,101 @@ class QobuzClient(
     }
 
     private val callsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val apiMutex = Mutex()
+    private val cooldownUntilMs = AtomicLong(Long.MIN_VALUE)
+    private var lastApiCallAtMs: Long = Long.MIN_VALUE
+    private var lastFileUrlCallAtMs: Long = Long.MIN_VALUE
+
+    internal fun isInCooldown(): Boolean {
+        val until = cooldownUntilMs.get()
+        return until != Long.MIN_VALUE && monotonicNowMs() < until
+    }
+
+    private fun onExternalRateLimit(code: Int, retryAfterHeader: String?) {
+        val waitMs = if (code == 429) retryAfterMs(retryAfterHeader) else FORBIDDEN_COOLDOWN_MS
+        recordCooldown(waitMs)
+    }
+
+    private fun checkCooldown() {
+        val until = cooldownUntilMs.get()
+        if (until != Long.MIN_VALUE) {
+            if (monotonicNowMs() < until) {
+                throw QobuzRateLimitException("Qobuz temporarily paused — try again later")
+            }
+            cooldownUntilMs.compareAndSet(until, Long.MIN_VALUE)
+        }
+    }
+
+    private fun recordCooldown(waitMs: Long) {
+        if (waitMs <= 0L) return
+        val next = monotonicNowMs() + waitMs
+        cooldownUntilMs.accumulateAndGet(next) { current, candidate ->
+            if (current == Long.MIN_VALUE) candidate else maxOf(current, candidate)
+        }
+    }
+
+    private fun retryAfterMs(header: String?): Long {
+        val raw = header?.trim()?.takeIf { it.isNotEmpty() }
+        val deltaSec = raw?.toDoubleOrNull()
+        if (deltaSec != null && deltaSec.isFinite() && deltaSec >= 0.0) {
+            return (deltaSec * 1000.0).toLong().coerceIn(RATE_LIMIT_MIN_COOLDOWN_MS, RATE_LIMIT_MAX_COOLDOWN_MS)
+        }
+        if (raw != null) {
+            val dateMs = runCatching {
+                ZonedDateTime.parse(raw, DateTimeFormatter.RFC_1123_DATE_TIME)
+                    .toInstant()
+                    .toEpochMilli()
+            }.getOrNull()
+            if (dateMs != null) {
+                val deltaMs = dateMs - (nowSec() * 1000L)
+                if (deltaMs > 0L) {
+                    return deltaMs.coerceIn(RATE_LIMIT_MIN_COOLDOWN_MS, RATE_LIMIT_MAX_COOLDOWN_MS)
+                }
+            }
+        }
+        return DEFAULT_429_COOLDOWN_MS
+    }
+
+    private suspend fun <T> pacedApiCall(
+        isFileUrl: Boolean,
+        shouldSend: () -> Boolean = { true },
+        block: () -> T,
+    ): T {
+        if (!shouldSend()) throw CancellationException("Caller no longer waiting for Qobuz request")
+        checkCooldown()
+        return apiMutex.withLock {
+            if (!shouldSend()) throw CancellationException("Caller no longer waiting for Qobuz request")
+            checkCooldown()
+            val now = monotonicNowMs()
+            var waitMs = 0L
+            if (lastApiCallAtMs != Long.MIN_VALUE) {
+                val sinceApi = (now - lastApiCallAtMs).coerceAtLeast(0L)
+                waitMs = maxOf(waitMs, (minApiSpacingMs - sinceApi).coerceAtLeast(0L))
+            }
+            if (isFileUrl && lastFileUrlCallAtMs != Long.MIN_VALUE) {
+                val sinceFileUrl = (now - lastFileUrlCallAtMs).coerceAtLeast(0L)
+                waitMs = maxOf(waitMs, (minFileUrlSpacingMs - sinceFileUrl).coerceAtLeast(0L))
+            }
+            if (waitMs > 0L) {
+                sleepMs(waitMs)
+                if (!shouldSend()) throw CancellationException("Caller no longer waiting for Qobuz request")
+                checkCooldown()
+            }
+            val startedAt = monotonicNowMs()
+            lastApiCallAtMs = startedAt
+            if (isFileUrl) lastFileUrlCallAtMs = startedAt
+            withContext(Dispatchers.IO) {
+                block()
+            }
+        }
+    }
+
+    private fun Request.Builder.applyWebPlayerHeaders(): Request.Builder =
+        header("User-Agent", USER_AGENT)
+            .header("Origin", PLAY_ORIGIN)
+            .header("Referer", "$PLAY_ORIGIN/")
+            .header("Accept", "application/json")
 
     private val searches = SharedCalls<List<QobuzTrack>>(
         ttlMs = SEARCH_TTL_MS,
@@ -91,7 +194,18 @@ class QobuzClient(
         if (!forceRefresh) {
             appCredentialsProvider()?.let { return it }
         }
-        val extracted = bundleExtractor(userAuthToken ?: tokenProvider())
+        val targetToken = userAuthToken ?: tokenProvider()
+        val extracted = if (bundleExtractor != null) {
+            bundleExtractor.invoke(targetToken)
+        } else {
+            QobuzBundleExtractor.extract(
+                httpClient = httpClient,
+                userAuthToken = targetToken,
+                isBlocked = { isInCooldown() },
+                onRateLimit = { code, retryAfter -> onExternalRateLimit(code, retryAfter) },
+                paceWait = { sleepMs(minApiSpacingMs) },
+            )
+        }
         saveAppCredentials(extracted)
         return extracted
     }
@@ -133,30 +247,38 @@ class QobuzClient(
             .url(urlBuilder.build())
             .header("X-App-Id", resolvedAppId)
             .header("X-User-Auth-Token", cleanToken)
-            .header("User-Agent", USER_AGENT)
+            .applyWebPlayerHeaders()
             .get()
             .build()
 
-        httpClient.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            when (response.code) {
-                200 -> json.decodeFromString(QobuzUser.serializer(), body)
-                else -> {
-                    val apiMessage = parseApiErrorMessage(body)
-                    TrackLog.w(TAG, "Qobuz user/get failed: HTTP ${response.code} ${apiMessage.orEmpty()}".trim())
-                    when {
-                        isGeoBlockedResponse(response.code, body, apiMessage) -> throw QobuzGeoBlockedException(
-                            "Qobuz is unavailable in this region. A VPN may be required.",
-                        )
-                        response.code == 401 -> throw QobuzAuthException(
-                            UserReadableErrors.cleanMessage(apiMessage, "Session expired — sign in again"),
-                        )
-                        response.code == 403 -> throw IOException(
-                            "Temporarily blocked by Qobuz — try again later",
-                        )
-                        else -> throw IOException(
-                            UserReadableErrors.cleanMessage(apiMessage, "Could not reach Qobuz"),
-                        )
+        pacedApiCall(isFileUrl = false) {
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                when (response.code) {
+                    200 -> json.decodeFromString(QobuzUser.serializer(), body)
+                    else -> {
+                        val apiMessage = parseApiErrorMessage(body)
+                        TrackLog.w(TAG, "Qobuz user/get failed: HTTP ${response.code} ${apiMessage.orEmpty()}".trim())
+                        when {
+                            isGeoBlockedResponse(response.code, body, apiMessage) -> throw QobuzGeoBlockedException(
+                                "Qobuz is unavailable in this region. A VPN may be required.",
+                            )
+                            response.code == 429 -> {
+                                val waitMs = retryAfterMs(response.header("Retry-After"))
+                                recordCooldown(waitMs)
+                                throw QobuzRateLimitException("Qobuz rate limited — paused for ${waitMs / 1000L}s")
+                            }
+                            response.code == 401 -> throw QobuzAuthException(
+                                UserReadableErrors.cleanMessage(apiMessage, "Session expired — sign in again"),
+                            )
+                            response.code == 403 -> {
+                                recordCooldown(FORBIDDEN_COOLDOWN_MS)
+                                throw QobuzRateLimitException("Temporarily blocked by Qobuz — try again later")
+                            }
+                            else -> throw IOException(
+                                UserReadableErrors.cleanMessage(apiMessage, "Could not reach Qobuz"),
+                            )
+                        }
                     }
                 }
             }
@@ -170,17 +292,21 @@ class QobuzClient(
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return emptyList()
         val key = "${trimmed.lowercase(Locale.ROOT)}|$limit"
-        return searches.get(
+        return searches.getWithWaiters(
             key = key,
             describe = { "search '$trimmed'" },
-        ) {
+        ) { hasWaiters ->
             runCatching {
-                executeSearch(trimmed, limit)
+                executeSearch(trimmed, limit, hasWaiters)
             }.onFailure { if (it is CancellationException) throw it }
         }.getOrThrow()
     }
 
-    private suspend fun executeSearch(query: String, limit: Int): List<QobuzTrack> = withContext(Dispatchers.IO) {
+    private suspend fun executeSearch(
+        query: String,
+        limit: Int,
+        hasWaiters: () -> Boolean,
+    ): List<QobuzTrack> = withContext(Dispatchers.IO) {
         val token = normalizeAuthToken(tokenProvider()) ?: throw QobuzAuthException("Not signed in to Qobuz")
         val creds = ensureAppCredentials(userAuthToken = token)
         val url = "$API_BASE/track/search".toHttpUrl().newBuilder()
@@ -191,28 +317,39 @@ class QobuzClient(
             .url(url)
             .header("X-App-Id", creds.appId)
             .header("X-User-Auth-Token", token)
-            .header("User-Agent", USER_AGENT)
+            .applyWebPlayerHeaders()
             .get()
             .build()
 
-        httpClient.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            when (response.code) {
-                200 -> {
-                    val parsed = json.decodeFromString(QobuzTrackSearchResponse.serializer(), body)
-                    parsed.tracks?.items.orEmpty()
-                }
-                else -> {
-                    val apiMessage = parseApiErrorMessage(body)
-                    TrackLog.w(TAG, "Qobuz track/search failed: HTTP ${response.code} ${apiMessage.orEmpty()}".trim())
-                    when {
-                        isGeoBlockedResponse(response.code, body, apiMessage) -> throw QobuzGeoBlockedException(
-                            apiMessage ?: "Qobuz unavailable in this region",
-                        )
-                        response.code == 401 -> throw QobuzAuthException(
-                            apiMessage ?: "Qobuz session expired (HTTP 401)",
-                        )
-                        else -> throw IOException(apiMessage ?: "Qobuz search failed (HTTP ${response.code})")
+        pacedApiCall(isFileUrl = false, shouldSend = hasWaiters) {
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                when (response.code) {
+                    200 -> {
+                        val parsed = json.decodeFromString(QobuzTrackSearchResponse.serializer(), body)
+                        parsed.tracks?.items.orEmpty()
+                    }
+                    else -> {
+                        val apiMessage = parseApiErrorMessage(body)
+                        TrackLog.w(TAG, "Qobuz track/search failed: HTTP ${response.code} ${apiMessage.orEmpty()}".trim())
+                        when {
+                            isGeoBlockedResponse(response.code, body, apiMessage) -> throw QobuzGeoBlockedException(
+                                apiMessage ?: "Qobuz unavailable in this region",
+                            )
+                            response.code == 429 -> {
+                                val waitMs = retryAfterMs(response.header("Retry-After"))
+                                recordCooldown(waitMs)
+                                throw QobuzRateLimitException("Qobuz rate limited — paused for ${waitMs / 1000L}s")
+                            }
+                            response.code == 401 -> throw QobuzAuthException(
+                                apiMessage ?: "Qobuz session expired (HTTP 401)",
+                            )
+                            response.code == 403 -> {
+                                recordCooldown(FORBIDDEN_COOLDOWN_MS)
+                                throw QobuzRateLimitException("Temporarily blocked by Qobuz — try again later")
+                            }
+                            else -> throw IOException(apiMessage ?: "Qobuz search failed (HTTP ${response.code})")
+                        }
                     }
                 }
             }
@@ -232,12 +369,12 @@ class QobuzClient(
         requestedTier: QobuzQualityTier,
     ): QobuzFileUrlResponse? {
         val key = "$trackId|${requestedTier.formatId}"
-        return streams.get(
+        return streams.getWithWaiters(
             key = key,
             describe = { "stream $trackId@${requestedTier.formatId}" },
-        ) {
+        ) { hasWaiters ->
             runCatching {
-                resolveWithLadder(trackId, requestedTier)
+                resolveWithLadder(trackId, requestedTier, hasWaiters)
             }.onFailure { if (it is CancellationException) throw it }
         }.getOrThrow()
     }
@@ -245,6 +382,7 @@ class QobuzClient(
     private suspend fun resolveWithLadder(
         trackId: String,
         requestedTier: QobuzQualityTier,
+        hasWaiters: () -> Boolean,
     ): QobuzFileUrlResponse? = withContext(Dispatchers.IO) {
         val token = normalizeAuthToken(tokenProvider()) ?: throw QobuzAuthException("Not signed in to Qobuz")
         var creds = ensureAppCredentials(userAuthToken = token)
@@ -252,12 +390,12 @@ class QobuzClient(
 
         for (tier in QobuzQualityTier.fallbackLadder(requestedTier)) {
             val response = try {
-                requestFileUrl(trackId, tier.formatId, token, creds)
+                requestFileUrl(trackId, tier.formatId, token, creds, hasWaiters)
             } catch (e: QobuzInvalidSignatureException) {
                 if (refreshedBundle) throw e
                 refreshedBundle = true
                 creds = ensureAppCredentials(forceRefresh = true, userAuthToken = token)
-                requestFileUrl(trackId, tier.formatId, token, creds)
+                requestFileUrl(trackId, tier.formatId, token, creds, hasWaiters)
             }
 
             if (response != null && response.url.isNotBlank() && !response.isPreviewOrRestricted) {
@@ -267,11 +405,12 @@ class QobuzClient(
         null
     }
 
-    private fun requestFileUrl(
+    private suspend fun requestFileUrl(
         trackId: String,
         formatId: Int,
         userAuthToken: String,
         creds: QobuzAppCredentials,
+        hasWaiters: () -> Boolean,
     ): QobuzFileUrlResponse? {
         val ts = nowSec().toString()
         val sig = QobuzBundleExtractor.signGetFileUrl(
@@ -291,27 +430,38 @@ class QobuzClient(
             .url(url)
             .header("X-App-Id", creds.appId)
             .header("X-User-Auth-Token", userAuthToken)
-            .header("User-Agent", USER_AGENT)
+            .applyWebPlayerHeaders()
             .get()
             .build()
 
-        httpClient.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            return when (response.code) {
-                200 -> json.decodeFromString(QobuzFileUrlResponse.serializer(), body)
-                400 -> throw QobuzInvalidSignatureException("Qobuz rejected request signature (HTTP 400)")
-                402, 404 -> null
-                else -> {
-                    val apiMessage = parseApiErrorMessage(body)
-                    TrackLog.w(TAG, "Qobuz track/getFileUrl failed: HTTP ${response.code} ${apiMessage.orEmpty()}".trim())
-                    when {
-                        isGeoBlockedResponse(response.code, body, apiMessage) -> throw QobuzGeoBlockedException(
-                            apiMessage ?: "Qobuz stream blocked in this region",
-                        )
-                        response.code == 401 -> throw QobuzAuthException(
-                            apiMessage ?: "Qobuz session expired (HTTP 401)",
-                        )
-                        else -> throw IOException(apiMessage ?: "Qobuz stream failed (HTTP ${response.code})")
+        return pacedApiCall(isFileUrl = true, shouldSend = hasWaiters) {
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                when (response.code) {
+                    200 -> json.decodeFromString(QobuzFileUrlResponse.serializer(), body)
+                    400 -> throw QobuzInvalidSignatureException("Qobuz rejected request signature (HTTP 400)")
+                    402, 404 -> null
+                    else -> {
+                        val apiMessage = parseApiErrorMessage(body)
+                        TrackLog.w(TAG, "Qobuz track/getFileUrl failed: HTTP ${response.code} ${apiMessage.orEmpty()}".trim())
+                        when {
+                            isGeoBlockedResponse(response.code, body, apiMessage) -> throw QobuzGeoBlockedException(
+                                apiMessage ?: "Qobuz stream blocked in this region",
+                            )
+                            response.code == 429 -> {
+                                val waitMs = retryAfterMs(response.header("Retry-After"))
+                                recordCooldown(waitMs)
+                                throw QobuzRateLimitException("Qobuz rate limited — paused for ${waitMs / 1000L}s")
+                            }
+                            response.code == 401 -> throw QobuzAuthException(
+                                apiMessage ?: "Qobuz session expired (HTTP 401)",
+                            )
+                            response.code == 403 -> {
+                                recordCooldown(FORBIDDEN_COOLDOWN_MS)
+                                throw QobuzRateLimitException("Temporarily blocked by Qobuz — try again later")
+                            }
+                            else -> throw IOException(apiMessage ?: "Qobuz stream failed (HTTP ${response.code})")
+                        }
                     }
                 }
             }
@@ -360,36 +510,49 @@ class QobuzClient(
                 val requestBuilder = Request.Builder()
                     .url(urlBuilder.build())
                     .header("X-App-Id", creds.appId)
-                    .header("User-Agent", USER_AGENT)
-                    .header("Accept", "application/json")
+                    .applyWebPlayerHeaders()
                 if (!token.isNullOrBlank()) {
                     requestBuilder.header("X-User-Auth-Token", token)
                 }
                 val request = requestBuilder.build()
 
-                val body = httpClient.newCall(request).execute().use { response ->
-                    val payload = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        val apiMessage = parseApiErrorMessage(payload)
-                        if (isGeoBlockedResponse(response.code, payload, apiMessage)) {
-                            throw QobuzGeoBlockedException(apiMessage ?: "Qobuz is blocked in this region.")
+                val body = pacedApiCall(isFileUrl = false) {
+                    httpClient.newCall(request).execute().use { response ->
+                        val payload = response.body?.string().orEmpty()
+                        if (!response.isSuccessful) {
+                            val apiMessage = parseApiErrorMessage(payload)
+                            if (isGeoBlockedResponse(response.code, payload, apiMessage)) {
+                                throw QobuzGeoBlockedException(apiMessage ?: "Qobuz is blocked in this region.")
+                            }
+                            if (response.code == 429) {
+                                val waitMs = retryAfterMs(response.header("Retry-After"))
+                                recordCooldown(waitMs)
+                                if (offset > 0 && tracks.isNotEmpty()) {
+                                    partial = true
+                                    return@use null
+                                }
+                                throw QobuzRateLimitException("Qobuz rate limited — paused for ${waitMs / 1000L}s")
+                            }
+                            if (response.code == 403 && !token.isNullOrBlank() && !isPlaylistAccessDenied(apiMessage)) {
+                                recordCooldown(FORBIDDEN_COOLDOWN_MS)
+                            }
+                            if (offset > 0 && tracks.isNotEmpty()) {
+                                partial = true
+                                return@use null
+                            }
+                            if (response.code == 401 || response.code == 403 || response.code == 404) {
+                                error(
+                                    if (token.isNullOrBlank()) {
+                                        "This Qobuz playlist is private or unavailable. Sign in to Qobuz in Settings or make the playlist public."
+                                    } else {
+                                        "This Qobuz playlist is unavailable or your Qobuz session expired."
+                                    },
+                                )
+                            }
+                            error(apiMessage ?: "Qobuz playlist unavailable (HTTP ${response.code}).")
                         }
-                        if (offset > 0 && tracks.isNotEmpty()) {
-                            partial = true
-                            return@use null
-                        }
-                        if (response.code == 401 || response.code == 403 || response.code == 404) {
-                            error(
-                                if (token.isNullOrBlank()) {
-                                    "This Qobuz playlist is private or unavailable. Sign in to Qobuz in Settings or make the playlist public."
-                                } else {
-                                    "This Qobuz playlist is unavailable or your Qobuz session expired."
-                                },
-                            )
-                        }
-                        error(apiMessage ?: "Qobuz playlist unavailable (HTTP ${response.code}).")
+                        payload
                     }
-                    payload
                 } ?: break
 
                 val root = json.parseToJsonElement(body) as? JsonObject
@@ -481,17 +644,32 @@ class QobuzClient(
     fun release() {
         searches.clear()
         streams.clear()
+        cooldownUntilMs.set(Long.MIN_VALUE)
         callsScope.cancel()
     }
 
     companion object {
         private const val TAG = "BitChord"
         private const val API_BASE = "https://www.qobuz.com/api.json/0.2"
+        private const val PLAY_ORIGIN = "https://play.qobuz.com"
         private const val SEARCH_TTL_MS = 5L * 60L * 1000L
         /** Kept well below Qobuz Akamai CDN signed-URL expiry (~5–15 min). */
         private const val STREAM_TTL_MS = 2L * 60L * 1000L
+        internal const val DEFAULT_FILE_URL_SPACING_MS = 1_200L
+        internal const val DEFAULT_API_SPACING_MS = 350L
+        internal const val DEFAULT_429_COOLDOWN_MS = 60_000L
+        internal const val FORBIDDEN_COOLDOWN_MS = 10L * 60L * 1000L
+        private const val RATE_LIMIT_MIN_COOLDOWN_MS = 5_000L
+        private const val RATE_LIMIT_MAX_COOLDOWN_MS = 15L * 60L * 1000L
         private const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+        /** Headers matching the web-player API requests for Akamai CDN stream/download fetches. */
+        fun cdnHeaders(): Map<String, String> = mapOf(
+            "User-Agent" to USER_AGENT,
+            "Origin" to PLAY_ORIGIN,
+            "Referer" to "$PLAY_ORIGIN/",
+        )
 
         private val errorJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -524,6 +702,14 @@ class QobuzClient(
                 val msg = (obj?.get("message") as? kotlinx.serialization.json.JsonPrimitive)?.content
                 msg?.trim()?.takeIf { it.isNotEmpty() }
             }.getOrNull()
+        }
+
+        internal fun isPlaylistAccessDenied(apiMessage: String?): Boolean {
+            val lower = apiMessage.orEmpty().lowercase(Locale.ROOT)
+            return lower.contains("private") ||
+                lower.contains("not found") ||
+                lower.contains("permission") ||
+                lower.contains("playlist")
         }
 
         internal fun isGeoBlockedResponse(code: Int, body: String, apiMessage: String?): Boolean {

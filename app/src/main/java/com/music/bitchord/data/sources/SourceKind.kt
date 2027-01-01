@@ -62,6 +62,10 @@ enum class SourceKind(
      * signed-in listeners always fetch directly from Qobuz at maximum quality
      * even when addons are installed, falling back to addons → JioSaavn →
      * YouTube when Qobuz misses or only offers a 30-second preview.
+     *
+     * `worthPrefetching` is deliberately `false` (matching [ADDON]): speculative
+     * queue look-ahead mints unused signed `track/getFileUrl` links ahead of
+     * playback and during rapid skipping, triggering Qobuz anti-abuse limits.
      */
     QOBUZ(
         label = "Qobuz",
@@ -69,7 +73,7 @@ enum class SourceKind(
         labels = listOf("Hi-Res", "FLAC", "24-bit/192kHz"),
         needsServer = false,
         canServeLossless = true,
-        worthPrefetching = true,
+        worthPrefetching = false,
         rank = -1,
     ),
 

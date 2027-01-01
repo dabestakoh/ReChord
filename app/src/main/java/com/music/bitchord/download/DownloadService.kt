@@ -12,6 +12,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.music.bitchord.R
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.sources.SourceRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -123,10 +124,12 @@ class DownloadService : Service() {
      * race.
      */
     private suspend fun drainQueue() = coroutineScope {
-        repeat(WORKERS) { launch { work() } }
+        val workers = batchWorkersFor(SourceRegistry.activeForDownload())
+        val qobuzPaced = workers == 1
+        repeat(workers) { launch { work(qobuzPaced) } }
     }
 
-    private suspend fun work() {
+    private suspend fun work(qobuzPaced: Boolean) {
         var idleFor = 0L
         while (true) {
             val item = Downloads.takeNext()
@@ -150,6 +153,9 @@ class DownloadService : Service() {
             Downloads.onRunning(song.videoId, job)
             job.join()
             Downloads.onIdle(song.videoId)
+            if (qobuzPaced && Downloads.active.value.values.any { it is DownloadState.Queued }) {
+                delay(QOBUZ_DOWNLOAD_PACING_MS)
+            }
         }
     }
 

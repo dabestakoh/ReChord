@@ -796,109 +796,155 @@ object SourceResolver {
         val bitExact = if (wantsLossless) ranked.filter { it.kind.canServeLossless } else emptyList()
         val elsewhere = ranked - bitExact.toSet()
 
-        // Asked now, read at the end — and raced rather than walked, because
-        // these differ in speed by two orders of magnitude and the whole lookup
-        // is on a clock. See [bestAcross], which takes the first answer that
-        // clears the bar rather than the best of all of them: JioSaavn's four
-        // tenths of a second is what that rule is tuned for, and a module that
-        // beats it to the line with something thin is a case the floor below
-        // catches by sending the download to YouTube.
-        // On the High rung (wantsLossless == false), lossless-only answers are
-        // declined so High stays strictly lossy (~8 MB) and falls back to
-        // YouTube's best lossy stream when no lossy addon beats YouTube.
-        val elsewhereBest = async {
-            bestAcross(
-                elsewhere,
-                target,
-                // Their best lossy rendition, whichever rung is being served.
-                // Putting the lossless request to a source that cannot meet it
-                // would only come back marked [SourceStream.belowRequest] to
-                // say so.
-                StreamRequest.Best,
-                waitForAll = true,
-                strictLength = true,
-                requireSharedArtist = requireSharedArtist,
-                refine = { _, stream -> keep(stream) },
-                timeoutMs = budgetMs,
-            ) { source, stream ->
-                val ok = shouldAcceptDownloadCandidate(wantsLossless, stream.format)
-                if (!ok) {
-                    TrackLog.d(
-                        TAG,
-                        "${source.displayName} offered ${stream.format.summary}; " +
-                            "skipping lossless on non-Lossless download quality",
-                    )
-                }
-                ok
-            }
-        }
+        // The best lossy copy seen so far and who offered it — carried together
+        // so the log line at the end can say where the file came from, which is
+        // the only record of it there will be once it is on disk.
+        var best: Pair<MusicSource, SourceStream>? = null
 
-        // Every bit-exact source asked at once, then read in rank order. Walked
-        // one at a time, a slow first addon spent the whole budget and the
-        // second was never asked; raced like [bestAcross], a quicker FLAC from
-        // a lower-ranked addon would beat the one the user put first.
-        val bitExactRuns = bitExact.map { source ->
-            source to async {
+        // When Qobuz is eligible (and Atmos is not wanted), ask Qobuz alone
+        // first before launching any addon or JioSaavn lookup. This avoids
+        // parallel Qobuz+addon traffic and cancels nothing mid-flight on Qobuz.
+        val (qobuzBitExact, otherBitExact) = if (wantsLossless && !atmosWanted()) {
+            bitExact.partition { it.kind == SourceKind.QOBUZ }
+        } else {
+            emptyList<MusicSource>() to bitExact
+        }
+        for (source in qobuzBitExact) {
+            if (until != null && remainingMs(until) == 0L) break
+            val qobuzCap = System.nanoTime() + QOBUZ_DOWNLOAD_LOOKUP_CAP_MS * 1_000_000
+            val qobuzDeadline = if (until == null) qobuzCap else minOf(until, qobuzCap)
+            val run = async {
                 matchAndStream(
                     source,
                     target,
-                    // The request the guard above already narrowed, rather than a
-                    // second statement of it that could drift from the first.
                     request,
                     waitForAll = true,
                     strictLength = true,
                     requireSharedArtist = requireSharedArtist,
                 )?.let { keep(it) }
             }
-        }
-
-        // The best lossy copy seen so far and who offered it — carried together
-        // so the log line at the end can say where the file came from, which is
-        // the only record of it there will be once it is on disk.
-        var best: Pair<MusicSource, SourceStream>? = null
-        try {
-            for ((source, run) in bitExactRuns) {
-                val stream = when {
-                    run.isCompleted || until == null -> run.await()
-                    else -> withTimeoutOrNull(remainingMs(until)) { run.await() }.also {
-                        if (it == null && !run.isCompleted) {
-                            TrackLog.w(TAG, "${source.displayName} ran out of download lookup time")
-                        }
+            val stream = try {
+                withTimeoutOrNull(remainingMs(qobuzDeadline)) { run.await() }.also {
+                    if (it == null && !run.isCompleted) {
+                        TrackLog.w(TAG, "${source.displayName} ran out of download lookup time")
                     }
-                } ?: continue
-                // Dolby Atmos is not bit-exact PCM, but it is the native premium
-                // rendition that playback already prefers.  Keep it on the same
-                // first-class download path instead of throwing it away and
-                // falling back to YouTube solely because it has no bitrate tag.
-                if (stream.format.isLossless == true || stream.format.isDolbyAtmos) {
-                    TrackLog.d(
-                        TAG,
-                        "download: '${target.title}' from ${source.displayName} at ${stream.format.summary}",
-                    )
-                    // Nothing is waiting on it any more, and leaving it running
-                    // would hold this whole call open on a source whose answer has
-                    // just been beaten by the requested premium rendition.
-                    elsewhereBest.cancel()
-                    return@coroutineScope stream
                 }
+            } finally {
+                run.cancel()
+            } ?: continue
+            if (stream.format.isLossless == true || stream.format.isDolbyAtmos) {
                 TrackLog.d(
                     TAG,
-                    "${source.displayName} offered ${stream.format.summary} to download; not lossless or Dolby",
+                    "download: '${target.title}' from ${source.displayName} at ${stream.format.summary}",
                 )
-                if (isBetter(stream.format, best?.second?.format)) best = source to stream
+                return@coroutineScope stream
             }
-        } finally {
-            // [coroutineScope] does not return while a child runs, so one that
-            // ran out of time would otherwise hold the download past its budget.
-            bitExactRuns.forEach { (_, run) -> run.cancel() }
+            TrackLog.d(
+                TAG,
+                "${source.displayName} offered ${stream.format.summary} to download; not lossless or Dolby",
+            )
+            if (isBetter(stream.format, best?.second?.format)) best = source to stream
         }
 
-        // Nothing bit-exact anywhere — or nothing was being looked for.
-        // Whatever is left competes on rendition alone, wherever it came from.
-        // Only a strictly better copy displaces one already held: every source
-        // in the bit-exact walk is ranked above every source in this race.
-        elsewhereBest.await()?.let { (source, stream) ->
-            if (isBetter(stream.format, best?.second?.format)) best = source to stream
+        if ((otherBitExact.isNotEmpty() || elsewhere.isNotEmpty()) && (until == null || remainingMs(until) > 0L)) {
+            val remainingBudgetMs = until?.let { remainingMs(it) }
+            // Asked now, read at the end — and raced rather than walked, because
+            // these differ in speed by two orders of magnitude and the whole lookup
+            // is on a clock. See [bestAcross], which takes the first answer that
+            // clears the bar rather than the best of all of them: JioSaavn's four
+            // tenths of a second is what that rule is tuned for, and a module that
+            // beats it to the line with something thin is a case the floor below
+            // catches by sending the download to YouTube.
+            // On the High rung (wantsLossless == false), lossless-only answers are
+            // declined so High stays strictly lossy (~8 MB) and falls back to
+            // YouTube's best lossy stream when no lossy addon beats YouTube.
+            val elsewhereBest = async {
+                bestAcross(
+                    elsewhere,
+                    target,
+                    // Their best lossy rendition, whichever rung is being served.
+                    // Putting the lossless request to a source that cannot meet it
+                    // would only come back marked [SourceStream.belowRequest] to
+                    // say so.
+                    StreamRequest.Best,
+                    waitForAll = true,
+                    strictLength = true,
+                    requireSharedArtist = requireSharedArtist,
+                    refine = { _, stream -> keep(stream) },
+                    timeoutMs = remainingBudgetMs,
+                ) { source, stream ->
+                    val ok = shouldAcceptDownloadCandidate(wantsLossless, stream.format)
+                    if (!ok) {
+                        TrackLog.d(
+                            TAG,
+                            "${source.displayName} offered ${stream.format.summary}; " +
+                                "skipping lossless on non-Lossless download quality",
+                        )
+                    }
+                    ok
+                }
+            }
+
+            // Every remaining bit-exact source asked at once, then read in rank order.
+            val bitExactRuns = otherBitExact.map { source ->
+                source to async {
+                    matchAndStream(
+                        source,
+                        target,
+                        // The request the guard above already narrowed, rather than a
+                        // second statement of it that could drift from the first.
+                        request,
+                        waitForAll = true,
+                        strictLength = true,
+                        requireSharedArtist = requireSharedArtist,
+                    )?.let { keep(it) }
+                }
+            }
+
+            try {
+                for ((source, run) in bitExactRuns) {
+                    val stream = when {
+                        run.isCompleted || until == null -> run.await()
+                        else -> withTimeoutOrNull(remainingMs(until)) { run.await() }.also {
+                            if (it == null && !run.isCompleted) {
+                                TrackLog.w(TAG, "${source.displayName} ran out of download lookup time")
+                            }
+                        }
+                    } ?: continue
+                    // Dolby Atmos is not bit-exact PCM, but it is the native premium
+                    // rendition that playback already prefers.  Keep it on the same
+                    // first-class download path instead of throwing it away and
+                    // falling back to YouTube solely because it has no bitrate tag.
+                    if (stream.format.isLossless == true || stream.format.isDolbyAtmos) {
+                        TrackLog.d(
+                            TAG,
+                            "download: '${target.title}' from ${source.displayName} at ${stream.format.summary}",
+                        )
+                        // Nothing is waiting on it any more, and leaving it running
+                        // would hold this whole call open on a source whose answer has
+                        // just been beaten by the requested premium rendition.
+                        elsewhereBest.cancel()
+                        return@coroutineScope stream
+                    }
+                    TrackLog.d(
+                        TAG,
+                        "${source.displayName} offered ${stream.format.summary} to download; not lossless or Dolby",
+                    )
+                    if (isBetter(stream.format, best?.second?.format)) best = source to stream
+                }
+            } finally {
+                // [coroutineScope] does not return while a child runs, so one that
+                // ran out of time would otherwise hold the download past its budget.
+                bitExactRuns.forEach { (_, run) -> run.cancel() }
+            }
+
+            // Nothing bit-exact anywhere — or nothing was being looked for.
+            // Whatever is left competes on rendition alone, wherever it came from.
+            // Only a strictly better copy displaces one already held: every source
+            // in the bit-exact walk is ranked above every source in this race.
+            elsewhereBest.await()?.let { (source, stream) ->
+                if (isBetter(stream.format, best?.second?.format)) best = source to stream
+            }
         }
         val lossy = best?.takeIf { beatsYouTubeAac(it.second.format) }
         val (winner, chosen) = lossy ?: run {
@@ -1106,6 +1152,89 @@ object SourceResolver {
         accept: (MusicSource, SourceStream) -> Boolean = { _, _ -> true },
     ): Pair<MusicSource, SourceStream>? = coroutineScope {
         val until = timeoutMs?.let { System.nanoTime() + it * 1_000_000 }
+        // Downloader-style Qobuz routing: when Qobuz is present and Atmos is not
+        // wanted, try Qobuz alone first so addons are never called concurrently
+        // and Qobuz requests are never cancelled mid-flight by a faster addon.
+        val (qobuzSources, otherSources) = if (!atmosWanted() && sources.any { it.kind == SourceKind.QOBUZ }) {
+            sources.partition { it.kind == SourceKind.QOBUZ }
+        } else {
+            emptyList<MusicSource>() to sources
+        }
+        var qobuzFallback: Pair<MusicSource, SourceStream>? = null
+        if (qobuzSources.isNotEmpty()) {
+            val qobuzCapMs = if (waitForAll) QOBUZ_DOWNLOAD_LOOKUP_CAP_MS else QOBUZ_PRIORITY_WAIT_MS
+            val qobuzCap = System.nanoTime() + qobuzCapMs * 1_000_000
+            val qobuzUntil = if (until == null) qobuzCap else minOf(until, qobuzCap)
+            val qobuzResult = raceAcross(
+                qobuzSources,
+                target,
+                request,
+                waitForAll,
+                strictLength,
+                requireSharedArtist,
+                driftSec,
+                lengthLater,
+                checkFileLength,
+                refine,
+                qobuzUntil,
+                losslessGraceMs,
+                accept,
+            )
+            if (qobuzResult != null) {
+                val wantsLossless = request is StreamRequest.Lossless
+                if (!wantsLossless || qobuzResult.second.format.isLossless == true) {
+                    return@coroutineScope qobuzResult
+                }
+                qobuzFallback = qobuzResult
+            }
+            if (otherSources.isEmpty() || (until != null && remainingMs(until) == 0L)) {
+                return@coroutineScope qobuzFallback
+            }
+        }
+        val otherResult = raceAcross(
+            otherSources,
+            target,
+            request,
+            waitForAll,
+            strictLength,
+            requireSharedArtist,
+            driftSec,
+            lengthLater,
+            checkFileLength,
+            refine,
+            until,
+            losslessGraceMs,
+            accept,
+        )
+        if (qobuzFallback == null) return@coroutineScope otherResult
+        if (otherResult == null) return@coroutineScope qobuzFallback
+        val qRank = sources.indexOf(qobuzFallback.first)
+        val oRank = sources.indexOf(otherResult.first)
+        if (isBetter(otherResult.second.format, qobuzFallback.second.format) ||
+            (!isBetter(qobuzFallback.second.format, otherResult.second.format) && oRank < qRank)
+        ) {
+            otherResult
+        } else {
+            qobuzFallback
+        }
+    }
+
+    private suspend fun raceAcross(
+        sources: List<MusicSource>,
+        target: TrackMatcher.Target,
+        request: StreamRequest,
+        waitForAll: Boolean,
+        strictLength: Boolean,
+        requireSharedArtist: Boolean,
+        driftSec: Int,
+        lengthLater: (suspend () -> Int?)?,
+        checkFileLength: Boolean,
+        refine: suspend (MusicSource, SourceStream) -> SourceStream?,
+        until: Long?,
+        losslessGraceMs: Long,
+        accept: (MusicSource, SourceStream) -> Boolean,
+    ): Pair<MusicSource, SourceStream>? = coroutineScope {
+        if (sources.isEmpty()) return@coroutineScope null
         val rank = sources.withIndex().associate { (index, source) -> source to index }
         val running: MutableList<Pair<MusicSource, Deferred<Pair<MusicSource, SourceStream?>>>> = sources
             .map { source ->
@@ -1474,7 +1603,8 @@ object SourceResolver {
         val ordered = preferred(matches, target, wantsLossless, sameLengthSec)
         var settleFor: SourceStream? = null
         var best: SourceStream? = null
-        val candidates = ordered.take(STREAM_ATTEMPTS)
+        val attemptLimit = if (source.kind == SourceKind.QOBUZ) 1 else STREAM_ATTEMPTS
+        val candidates = ordered.take(attemptLimit)
         for (index in candidates.indices) {
             val match = candidates[index]
             if (best != null) {
@@ -1552,6 +1682,9 @@ object SourceResolver {
         stream: SourceStream,
         target: TrackMatcher.Target,
     ): Boolean {
+        // Qobuz's getFileUrl API already reports `sample`, `restrictions`, and `duration`.
+        // Skip the extra Range: bytes=0-0 Akamai CDN probe.
+        if (source.kind == SourceKind.QOBUZ) return false
         val expectedSec = target.durationSec ?: TrackMatcher.secondsOf(match.durationText) ?: return false
         if (StreamContainer.isManifest(stream.url)) return false
         val bytes = StreamLengthProbe.bytesOf(stream) ?: return false
@@ -1715,5 +1848,6 @@ object SourceResolver {
      * when Qobuz is unreachable.
      */
     private const val QOBUZ_PRIORITY_WAIT_MS = 3_500L
+    private const val QOBUZ_DOWNLOAD_LOOKUP_CAP_MS = 5_000L
     internal const val UPGRADE_LOSSLESS_GRACE_MS = 4_000L
 }

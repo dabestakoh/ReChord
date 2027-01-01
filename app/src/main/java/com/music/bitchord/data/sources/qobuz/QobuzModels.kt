@@ -2,6 +2,7 @@ package com.music.bitchord.data.sources.qobuz
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.io.IOException
 
 /**
  * Thrown when Qobuz blocks access based on the caller's country/IP (e.g.
@@ -19,6 +20,12 @@ class QobuzAuthException(message: String) : Exception(message)
  * indicating the cached web bundle secret has rotated.
  */
 class QobuzInvalidSignatureException(message: String) : Exception(message)
+
+/**
+ * Thrown when Qobuz rate-limits (HTTP 429) or temporarily blocks requests (HTTP 403),
+ * or while the client is inside a local safety cooldown window.
+ */
+class QobuzRateLimitException(message: String) : IOException(message)
 
 /**
  * Qobuz `format_id` tiers ordered from highest to lowest quality.
@@ -39,9 +46,14 @@ enum class QobuzQualityTier(
         fun fromOptionValue(value: String?): QobuzQualityTier =
             entries.firstOrNull { it.optionValue == value } ?: HI_RES_192
 
-        /** Fallback ladder starting at [start] down to MP3 320 when a higher tier is sample-only. */
-        fun fallbackLadder(start: QobuzQualityTier): List<QobuzQualityTier> =
-            entries.dropWhile { it != start }
+        /**
+         * Bounded fallback ladder: at most one step down from Hi-Res to CD Lossless
+         * so preview-only or restricted tracks never trigger 4-tier request bursts.
+         */
+        fun fallbackLadder(start: QobuzQualityTier): List<QobuzQualityTier> = when (start) {
+            HI_RES_192, HI_RES_96 -> listOf(start, CD_LOSSLESS)
+            CD_LOSSLESS, MP3_320 -> listOf(start)
+        }
     }
 }
 

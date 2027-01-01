@@ -2,11 +2,13 @@ package com.music.bitchord.data.sources.module
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * One in-flight-or-recent answer per key, shared by everyone who asks for it.
@@ -69,7 +71,11 @@ internal class SharedCalls<T>(
      * lets a caller arriving mid-flight wait on it instead of starting a
      * second copy.
      */
-    private class Pending<T>(val work: Deferred<Result<T>>, val startedAtMs: Long)
+    private class Pending<T>(
+        val work: Deferred<Result<T>>,
+        val startedAtMs: Long,
+        val waiters: AtomicInteger = AtomicInteger(1),
+    )
 
     private val entries = ConcurrentHashMap<String, Pending<T>>()
 
@@ -81,26 +87,45 @@ internal class SharedCalls<T>(
      */
     private val lock = Mutex()
 
-    suspend fun get(key: String, describe: () -> String, produce: suspend () -> Result<T>): Result<T> {
+    suspend fun get(key: String, describe: () -> String, produce: suspend () -> Result<T>): Result<T> =
+        getWithWaiters(key, describe) { produce() }
+
+    /**
+     * Like [get], but exposes a `hasWaiters` predicate to [produce] so a
+     * serialized client (e.g. Qobuz) can drop queued requests whose callers
+     * were all cancelled before the HTTP request ever hits the wire.
+     */
+    suspend fun getWithWaiters(
+        key: String,
+        describe: () -> String,
+        produce: suspend (hasWaiters: () -> Boolean) -> Result<T>,
+    ): Result<T> {
         val entry = lock.withLock {
-            val live = entries[key]?.takeIf { it.work.isActive || now() - it.startedAtMs < ttlMs }
+            val live = entries[key]?.takeIf {
+                it.work.isActive || (!it.work.isCancelled && now() - it.startedAtMs < ttlMs)
+            }
             if (live != null) {
+                live.waiters.incrementAndGet()
                 log(describe() + if (live.work.isActive) " — ALREADY RUNNING" else " — CACHE HIT")
                 live
             } else {
                 if (entries.size >= MAX_ENTRIES) prune()
-                Pending(
-                    scope.async {
-                        try {
-                            produce()
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            Result.failure(error)
-                        }
-                    },
-                    now(),
-                ).also { entries[key] = it }
+                val waiters = AtomicInteger(1)
+                lateinit var created: Pending<T>
+                val work = scope.async(start = CoroutineStart.LAZY) {
+                    try {
+                        produce { waiters.get() > 0 }
+                    } catch (cancelled: CancellationException) {
+                        entries.remove(key, created)
+                        throw cancelled
+                    } catch (error: Exception) {
+                        Result.failure(error)
+                    }
+                }
+                created = Pending(work, now(), waiters)
+                entries[key] = created
+                work.start()
+                created
             }
         }
         return try {
@@ -112,6 +137,8 @@ internal class SharedCalls<T>(
         } catch (error: Throwable) {
             if (entry.work.isCompleted) entries.remove(key, entry)
             throw error
+        } finally {
+            entry.waiters.decrementAndGet()
         }
     }
 

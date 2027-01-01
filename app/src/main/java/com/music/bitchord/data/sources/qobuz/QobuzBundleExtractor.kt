@@ -40,8 +40,14 @@ object QobuzBundleExtractor {
 
     suspend fun extract(
         httpClient: OkHttpClient = Http.client,
-        userAuthToken: String? = null,
+        @Suppress("UNUSED_PARAMETER") userAuthToken: String? = null,
+        isBlocked: (() -> Boolean)? = null,
+        onRateLimit: ((statusCode: Int, retryAfterHeader: String?) -> Unit)? = null,
+        paceWait: (suspend () -> Unit)? = null,
     ): QobuzAppCredentials = mutex.withLock {
+        if (isBlocked?.invoke() == true) {
+            throw QobuzRateLimitException("Qobuz temporarily paused — try again later")
+        }
         withContext(Dispatchers.IO) {
             val loginHtml = fetchText(httpClient, LOGIN_PAGE_URL)
             val bundlePath = findBundleScriptPath(loginHtml)
@@ -53,15 +59,36 @@ object QobuzBundleExtractor {
                 ?: throw IllegalStateException(
                     "Could not parse Qobuz app configuration from play.qobuz.com. Try Sign in with Web or Auth Token.",
                 )
-            val validSecret = parsed.second.firstOrNull { secret ->
-                verifySecret(httpClient, parsed.first, secret, userAuthToken)
-            } ?: parsed.second.firstOrNull()
+            var validSecret: String? = null
+            for ((index, secret) in parsed.second.withIndex()) {
+                if (isBlocked?.invoke() == true) {
+                    throw QobuzRateLimitException("Qobuz temporarily paused — try again later")
+                }
+                if (index > 0) {
+                    paceWait?.invoke()
+                }
+                when (verifySecret(httpClient, parsed.first, secret, onRateLimit)) {
+                    VerifyResult.VALID -> {
+                        validSecret = secret
+                        break
+                    }
+                    VerifyResult.RATE_LIMITED_429 -> {
+                        throw QobuzRateLimitException("Qobuz rate limited during app verification — try again later")
+                    }
+                    VerifyResult.BLOCKED_403 -> {
+                        throw QobuzRateLimitException("Temporarily blocked by Qobuz — try again later")
+                    }
+                    VerifyResult.INVALID -> Unit
+                }
+            }
+            val chosenSecret = validSecret
+                ?: parsed.second.firstOrNull()
                 ?: throw IllegalStateException(
                     "Could not verify Qobuz app credentials. Try Sign in with Web or Auth Token.",
                 )
 
             TrackLog.d(TAG, "Qobuz: extracted web-player app credentials")
-            QobuzAppCredentials(appId = parsed.first, appSecret = validSecret)
+            QobuzAppCredentials(appId = parsed.first, appSecret = chosenSecret)
         }
     }
 
@@ -110,12 +137,14 @@ object QobuzBundleExtractor {
         return if (secrets.isNotEmpty()) appId to secrets else null
     }
 
+    private enum class VerifyResult { VALID, INVALID, RATE_LIMITED_429, BLOCKED_403 }
+
     private fun verifySecret(
         httpClient: OkHttpClient,
         appId: String,
         secret: String,
-        userAuthToken: String?,
-    ): Boolean {
+        onRateLimit: ((statusCode: Int, retryAfterHeader: String?) -> Unit)? = null,
+    ): VerifyResult {
         val ts = (System.currentTimeMillis() / 1000L).toString()
         val sig = signGetFileUrl(
             trackId = VERIFY_TRACK_ID,
@@ -125,19 +154,32 @@ object QobuzBundleExtractor {
         )
         val url = "https://www.qobuz.com/api.json/0.2/track/getFileUrl" +
             "?track_id=$VERIFY_TRACK_ID&format_id=5&intent=stream&request_ts=$ts&request_sig=$sig"
-        val reqBuilder = Request.Builder()
+        // Deliberately omit X-User-Auth-Token so HTTP 400 signature probes are never
+        // associated with the listener's account (HTTP 401 already proves signature validity).
+        val request = Request.Builder()
             .url(url)
             .header("X-App-Id", appId)
             .header("User-Agent", USER_AGENT)
-        if (!userAuthToken.isNullOrBlank()) {
-            reqBuilder.header("X-User-Auth-Token", userAuthToken)
-        }
+            .header("Origin", PLAY_ORIGIN)
+            .header("Referer", "$PLAY_ORIGIN/")
+            .header("Accept", "application/json")
+            .build()
         return runCatching {
-            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                // HTTP 400 indicates Invalid Request Signature; 200/401/402 means the signature itself passed.
-                isAcceptedVerifyStatus(resp.code)
+            httpClient.newCall(request).execute().use { resp ->
+                when {
+                    isAcceptedVerifyStatus(resp.code) -> VerifyResult.VALID
+                    resp.code == 429 -> {
+                        onRateLimit?.invoke(429, resp.header("Retry-After"))
+                        VerifyResult.RATE_LIMITED_429
+                    }
+                    resp.code == 403 -> {
+                        onRateLimit?.invoke(403, null)
+                        VerifyResult.BLOCKED_403
+                    }
+                    else -> VerifyResult.INVALID
+                }
             }
-        }.getOrDefault(false)
+        }.getOrDefault(VerifyResult.INVALID)
     }
 
     internal fun isAcceptedVerifyStatus(code: Int): Boolean =
