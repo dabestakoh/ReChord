@@ -61,6 +61,7 @@ rust/target/
 
 # Local Spec Kit tooling & generated skills
 .specify/
+specs/
 .agents/skills/speckit-*/
 .claude/skills/speckit-*/
 
