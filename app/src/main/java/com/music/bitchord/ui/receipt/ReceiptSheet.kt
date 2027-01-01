@@ -83,6 +83,14 @@ import com.music.bitchord.ui.replay.sendIntent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.random.Random
+
+private data class ReceiptRenderKey(
+    val data: ReceiptData,
+    val theme: ReceiptTheme,
+    val format: ReceiptFormat,
+    val paperSeed: Long,
+)
 
 /**
  * 1-press-ready Receiptify sheet: renders immediately on open with smart defaults
@@ -132,6 +140,8 @@ fun ReceiptSheet(
     var showDac by remember { mutableStateOf(true) }
     var customDac by remember { mutableStateOf("") }
     var editingDac by remember { mutableStateOf(false) }
+    // One physical sheet per open maker session: option toggles keep this paper, reopening gets a new one.
+    val paperSeed = remember(source) { Random.nextLong() }
 
     var selectedPeriod by remember(source) {
         mutableStateOf(
@@ -199,12 +209,12 @@ fun ReceiptSheet(
         }
     }
 
-    val renderKey = remember(receiptData, theme, format) {
-        receiptData?.let { Triple(it, theme, format) }
+    val renderKey = remember(receiptData, theme, format, paperSeed) {
+        receiptData?.let { ReceiptRenderKey(it, theme, format, paperSeed) }
     }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var renderedKey by remember { mutableStateOf<Triple<ReceiptData, ReceiptTheme, ReceiptFormat>?>(null) }
-    var savedKey by remember { mutableStateOf<Triple<ReceiptData, ReceiptTheme, ReceiptFormat>?>(null) }
+    var renderedKey by remember { mutableStateOf<ReceiptRenderKey?>(null) }
+    var savedKey by remember { mutableStateOf<ReceiptRenderKey?>(null) }
     val saved = renderKey != null && savedKey == renderKey
     var sharing by remember { mutableStateOf(false) }
 
@@ -216,7 +226,7 @@ fun ReceiptSheet(
             return@LaunchedEffect
         }
         val rendered = withContext(Dispatchers.Default) {
-            runCatching { renderReceiptBitmap(context, data, theme, format) }.getOrNull()
+            runCatching { renderReceiptBitmap(context, data, theme, format, paperSeed) }.getOrNull()
         }
         bitmap = rendered
         renderedKey = if (rendered != null) renderKey else null
