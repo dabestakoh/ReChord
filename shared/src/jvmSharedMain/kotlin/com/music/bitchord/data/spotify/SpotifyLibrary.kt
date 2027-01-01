@@ -32,6 +32,10 @@ data class SpotifyPlaylist(
     val name: String,
     val owner: String?,
     val imageUrl: String?,
+    val isFolder: Boolean = false,
+    val folderUri: String? = null,
+    val ownerUri: String? = null,
+    val itemCount: Int? = null,
 )
 
 data class SpotifyTrack(
@@ -80,13 +84,13 @@ object SpotifyLibrary {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val mediaType = "application/json; charset=utf-8".toMediaType()
 
-    /** Every playlist in the library, however many pages it takes. */
+    /** Every playlist in the library, flattened, however many pages it takes. */
     suspend fun playlists(): List<SpotifyPlaylist> = withContext(Dispatchers.IO) {
         val headers = authHeaders()
         val collected = mutableListOf<SpotifyPlaylist>()
         var offset = 0
         while (true) {
-            val (items, total, raw) = playlistPage(headers, offset)
+            val (items, total, raw) = playlistPage(headers, offset, flatten = true, folderUri = null)
             collected += items
             offset += raw
             if (raw == 0 || offset >= total) break
@@ -94,6 +98,32 @@ object SpotifyLibrary {
         // Liked Songs is not a playlist to Spotify's library query, so it is
         // always offered first rather than depending on it turning up there.
         listOf(SpotifyPlaylist(id = LIKED_ID, name = "Liked Songs", owner = null, imageUrl = LIKED_COVER)) + collected
+    }
+
+    /**
+     * One folder level of the Spotify library (root when [folderUri] is null),
+     * preserving native Spotify playlist folders instead of flattening them.
+     */
+    suspend fun libraryItems(folderUri: String? = null): List<SpotifyPlaylist> = withContext(Dispatchers.IO) {
+        val headers = authHeaders()
+        val collected = mutableListOf<SpotifyPlaylist>()
+        var offset = 0
+        while (true) {
+            val (items, total, raw) = playlistPage(
+                headers = headers,
+                offset = offset,
+                flatten = false,
+                folderUri = folderUri,
+            )
+            collected += items
+            offset += raw
+            if (raw == 0 || offset >= total) break
+        }
+        if (folderUri == null) {
+            listOf(SpotifyPlaylist(id = LIKED_ID, name = "Liked Songs", owner = null, imageUrl = LIKED_COVER)) + collected
+        } else {
+            collected
+        }
     }
 
     /**
@@ -158,7 +188,12 @@ object SpotifyLibrary {
         )
     }
 
-    private fun playlistPage(headers: Map<String, String>, offset: Int): Triple<List<SpotifyPlaylist>, Int, Int> {
+    private fun playlistPage(
+        headers: Map<String, String>,
+        offset: Int,
+        flatten: Boolean = true,
+        folderUri: String? = null,
+    ): Triple<List<SpotifyPlaylist>, Int, Int> {
         val variables = buildJsonObject {
             putJsonArray("filters") { add("Playlists") }
             put("order", null as String?)
@@ -171,9 +206,9 @@ object SpotifyLibrary {
             }
             put("limit", 50)
             put("offset", offset)
-            put("flatten", true)
+            put("flatten", flatten)
             putJsonArray("expandedFolders") {}
-            put("folderUri", null as String?)
+            put("folderUri", folderUri)
             put("includeFoldersWhenFlattening", false)
         }
         return parsePlaylistPage(gql("libraryV3", LIBRARY, variables, headers))
@@ -268,7 +303,7 @@ object SpotifyLibrary {
     }
 }
 
-/** The playlists kept, the library's total, and how many entries the page held before filtering. */
+/** The playlists and folders kept, the library's total, and how many entries the page held before filtering. */
 internal fun parsePlaylistPage(root: JsonObject): Triple<List<SpotifyPlaylist>, Int, Int> {
     val library = root.obj("data")?.obj("me")?.obj("libraryV3")
         ?: throw IllegalStateException("Spotify library response was empty")
@@ -276,18 +311,47 @@ internal fun parsePlaylistPage(root: JsonObject): Triple<List<SpotifyPlaylist>, 
     val items = rawItems.mapNotNull { element ->
         val wrapper = element.jsonObject.obj("item") ?: return@mapNotNull null
         val typeName = wrapper.str("__typename").orEmpty()
-        if (!typeName.contains("Playlist", ignoreCase = true)) return@mapNotNull null
         val data = wrapper.obj("data") ?: return@mapNotNull null
-        if (data.str("__typename") != "Playlist") return@mapNotNull null
-        val uri = wrapper.str("_uri") ?: return@mapNotNull null
-        val name = data.str("name").orEmpty()
-        if (name.isBlank()) return@mapNotNull null
-        SpotifyPlaylist(
-            id = uri.substringAfterLast(":"),
-            name = name,
-            owner = data.obj("ownerV2")?.obj("data")?.str("name"),
-            imageUrl = coverUrl(data.obj("images")),
-        )
+        val dataType = data.str("__typename").orEmpty()
+        val uri = wrapper.str("_uri") ?: data.str("uri") ?: return@mapNotNull null
+
+        when {
+            typeName.contains("Folder", ignoreCase = true) || dataType.equals("Folder", ignoreCase = true) -> {
+                val name = data.str("name").orEmpty()
+                if (name.isBlank()) return@mapNotNull null
+                val playlistCount = data.int("playlistCount")
+                val folderCount = data.int("folderCount")
+                val combinedCount = if (playlistCount != null || folderCount != null) {
+                    (playlistCount ?: 0) + (folderCount ?: 0)
+                } else {
+                    data.int("totalCount")
+                }
+                SpotifyPlaylist(
+                    id = uri.substringAfterLast(":"),
+                    name = name,
+                    owner = null,
+                    imageUrl = null,
+                    isFolder = true,
+                    folderUri = uri,
+                    itemCount = combinedCount,
+                )
+            }
+            typeName.contains("Playlist", ignoreCase = true) && dataType == "Playlist" -> {
+                val name = data.str("name").orEmpty()
+                if (name.isBlank()) return@mapNotNull null
+                val ownerData = data.obj("ownerV2")?.obj("data")
+                SpotifyPlaylist(
+                    id = uri.substringAfterLast(":"),
+                    name = name,
+                    owner = ownerData?.str("name"),
+                    imageUrl = coverUrl(data.obj("images")),
+                    isFolder = false,
+                    folderUri = null,
+                    ownerUri = ownerData?.str("uri"),
+                )
+            }
+            else -> null
+        }
     }
     return Triple(items, library.int("totalCount") ?: rawItems.size, rawItems.size)
 }

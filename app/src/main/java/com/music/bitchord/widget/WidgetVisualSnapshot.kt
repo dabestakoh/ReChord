@@ -29,6 +29,7 @@ internal data class WidgetVisualSnapshot(
     val posterTheme: PlayerTheme = PlayerTheme.SOLID,
     val tapeDeckTheme: PlayerTheme = PlayerTheme.SOLID,
     val speakerTheme: PlayerTheme = PlayerTheme.SOLID,
+    val spectrumTheme: PlayerTheme = PlayerTheme.SOLID,
     val vinylLandscapeFullDisc: Boolean = false,
     val tapeDeckWholeReels: Boolean = true,
     val tapeDeckReelsLevel: Boolean = false,
@@ -45,6 +46,7 @@ internal data class WidgetVisualSnapshot(
         NowPlayingLayout.POSTER -> posterTheme
         NowPlayingLayout.TAPE_DECK -> tapeDeckTheme
         NowPlayingLayout.SPEAKER -> speakerTheme
+        NowPlayingLayout.SPECTRUM -> spectrumTheme
     }
 
     /** Single-source builder so cache keys and canvas renders always agree on every field. */
@@ -90,6 +92,7 @@ internal data class WidgetVisualSnapshot(
                 posterTheme = AppSettings.posterPlayerTheme.value,
                 tapeDeckTheme = AppSettings.tapeDeckPlayerTheme.value,
                 speakerTheme = AppSettings.speakerPlayerTheme.value,
+                spectrumTheme = AppSettings.spectrumPlayerTheme.value,
                 vinylLandscapeFullDisc = AppSettings.vinylLandscapeFullDisc.value,
                 tapeDeckWholeReels = AppSettings.tapeDeckWholeReels.value,
                 tapeDeckReelsLevel = AppSettings.tapeDeckReelsLevel.value,

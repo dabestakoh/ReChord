@@ -204,6 +204,36 @@ class AccentStyleContrastTest {
         }
     }
 
+    @Test
+    fun brandTokensAndSwatchesExcludeBannedAiSlopColors() {
+        val banned = setOf(
+            0xFF8B5CF6.toInt(),
+            0xFFD946EF.toInt(),
+            0xFF7C3AED.toInt(),
+            0xFFC026D3.toInt(),
+            0xFFA855F7.toInt(),
+            0xFFEC4899.toInt(),
+        )
+        val brandValues = listOf(
+            ReChordBrandColors.SPECTRUM_VIOLET,
+            ReChordBrandColors.SPECTRUM_FUCHSIA,
+            ReChordBrandColors.SPECTRUM_ROSE,
+            ReChordBrandColors.SPECTRUM_VIOLET_LIGHT,
+            ReChordBrandColors.SPECTRUM_FUCHSIA_LIGHT,
+            ReChordBrandColors.SPECTRUM_ROSE_LIGHT,
+            ReChordBrandColors.ACCENT_DARK,
+            ReChordBrandColors.ACCENT_LIGHT,
+            ReChordBrandColors.OBSIDIAN_BG,
+            ReChordBrandColors.OBSIDIAN_SURFACE,
+        )
+        for (c in brandValues) {
+            assertTrue("Banned AI-slop color 0x${c.toUInt().toString(16)} found in ReChordBrandColors", c !in banned)
+        }
+        for (style in AccentStyle.entries) {
+            assertTrue("Banned AI-slop swatch 0x${style.swatchArgb.toUInt().toString(16)} on $style", style.swatchArgb !in banned)
+        }
+    }
+
     private fun redChannel(argb: Int): Int = (argb ushr 16) and 0xFF
     private fun greenChannel(argb: Int): Int = (argb ushr 8) and 0xFF
     private fun blueChannel(argb: Int): Int = argb and 0xFF

@@ -6,9 +6,10 @@ tools: Read, Grep, Glob
 ---
 # UI Layout Reviewer
 
-Read `.agents/rules/ui-compose.md` and the "UI & Layout" section of `docs/RECHORD-STANDARDS.md`, then audit the files or plan you were given. Read only the relevant line ranges.
+Read `.agents/rules/ui-compose.md` and section 3 of `docs/RECHORD-STANDARDS.md`, then audit the files or plan you were given. Read only the relevant line ranges.
 
-Check:
+Check (Whole-Screen Review — audit the entire visible screen top-to-bottom, not just the changed widget):
+- Backdrop continuity (no stray opaque/black rows, gutters, or sticky headers covering `AppAmbientBackdrop`/Gradient/mesh), glass chrome/surface consistency, optical alignment, and contrast.
 - Portrait, Landscape (both rotations), DAPs (`560–720×360dp`), car head units (`640×360dp`, `853×480dp`, `1280×720dp`) and tablets.
 - `navigationBars ∪ displayCutout` insets at the root and inside every sheet, dialog and popup.
 - Clipping, overlapping hit areas, text overflow.

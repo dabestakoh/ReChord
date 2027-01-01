@@ -49,6 +49,7 @@ import com.music.bitchord.data.settings.TvSettings
 import com.music.bitchord.data.settings.effectiveTvLyricsMode
 import com.music.bitchord.data.settings.tvPlayerLayoutSummary
 import com.music.bitchord.data.settings.tvSpeakerAppearance
+import com.music.bitchord.data.settings.tvSpectrumAppearance
 import com.music.bitchord.data.settings.tvTapeDeckAppearance
 import com.music.bitchord.data.settings.tvVinylAppearance
 import com.music.bitchord.playback.PlayerState
@@ -71,9 +72,6 @@ private val DefaultAccent = Color(0xFF8E95A5)
 
 /** How long the transport stays up after the last key press. */
 private const val ControlsTimeoutMs = 5_000L
-
-/** One D-pad press on the scrubber. */
-private const val ScrubStepMs = 10_000L
 
 /** How long the scrubber waits for more presses before it actually seeks. */
 private const val ScrubCommitDelayMs = 650L
@@ -146,6 +144,8 @@ fun TvNowPlayingScreen(
     val explicitLyricsMode by TvSettings.tvLyricsMode.collectAsState()
     val reduceMotion by AppSettings.reduceAnimation.collectAsState()
     val reduceBlur by AppSettings.reduceDynamicBlur.collectAsState()
+    val seekIncrementSeconds by AppSettings.seekIncrementSeconds.collectAsState()
+    val seekStepMs = seekIncrementSeconds * 1_000L
     val interactiveLyrics = effectiveTvLyricsMode(playerLayout, explicitLyricsMode) == TvLyricsMode.INTERACTIVE
     val artworkAnalysis = rememberArtworkPlayerAnalysis(song.thumbnailUrl, 512)
     val accent = if (playerLayout == NowPlayingLayout.SPEAKER) {
@@ -270,8 +270,8 @@ fun TvNowPlayingScreen(
                     KeyEvent.KEYCODE_MEDIA_PAUSE -> { mediaController?.pause(); true }
                     KeyEvent.KEYCODE_MEDIA_NEXT -> { skipNext(); true }
                     KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { skipPrevious(); true }
-                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { revealControls(); scrubBy(ScrubStepMs); true }
-                    KeyEvent.KEYCODE_MEDIA_REWIND -> { revealControls(); scrubBy(-ScrubStepMs); true }
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { revealControls(); scrubBy(seekStepMs); true }
+                    KeyEvent.KEYCODE_MEDIA_REWIND -> { revealControls(); scrubBy(-seekStepMs); true }
                     else -> false
                 }
             },
@@ -318,6 +318,31 @@ fun TvNowPlayingScreen(
                 onSeek = { mediaController?.seekTo(it) },
                 modifier = Modifier.graphicsLayer { alpha = dim },
             )
+            NowPlayingLayout.SPECTRUM -> {
+                val spectrumColorMode by TvSettings.tvSpectrumColorMode.collectAsState()
+                val spectrumStyle by TvSettings.tvSpectrumStyle.collectAsState()
+                val spectrumPeakHold by TvSettings.tvSpectrumPeakHold.collectAsState()
+                TvSpectrumNowPlayingStage(
+                    song = song,
+                    isPlaying = isPlaying,
+                    position = position,
+                    lyrics = lyricsTranslation.primaryLines,
+                    subTracks = lyricsTranslation.subTracks,
+                    showLyrics = showLyrics,
+                    lyricsLoading = !lyricsChecked && lyrics == null && !lyricsHidden,
+                    interactiveLyrics = interactiveLyrics,
+                    spectrumAppearance = tvSpectrumAppearance(
+                        colorMode = spectrumColorMode,
+                        style = spectrumStyle,
+                        showPeakHold = spectrumPeakHold,
+                    ),
+                    accent = accent,
+                    reduceMotion = reduceMotion,
+                    controlsVisible = controlsVisible,
+                    onSeek = { mediaController?.seekTo(it) },
+                    modifier = Modifier.graphicsLayer { alpha = dim },
+                )
+            }
             NowPlayingLayout.VINYL -> {
                 val vinylFullDisc by TvSettings.tvVinylFullDisc.collectAsState()
                 val vinylColorMode by TvSettings.tvVinylColorMode.collectAsState()
@@ -450,6 +475,7 @@ fun TvNowPlayingScreen(
                 lyricsOn = showLyrics,
                 upNextOpen = upNextOpen,
                 scrubberFocus = scrubberFocus,
+                seekStepMs = seekStepMs,
                 onScrub = scrubBy,
                 onSelectOnScrubber = {
                     if (scrubTarget != null) commitScrub() else togglePlay()
@@ -512,6 +538,7 @@ fun TvNowPlayingScreen(
             val tapeDeckWholeReels by TvSettings.tvTapeDeckWholeReels.collectAsState()
             val tapeDeckReelsLevel by TvSettings.tvTapeDeckReelsLevel.collectAsState()
             val speakerFull by TvSettings.tvSpeakerFull.collectAsState()
+            val spectrumStyle by TvSettings.tvSpectrumStyle.collectAsState()
             TvSongActionMenuDialog(
                 song = song,
                 isLiked = isLiked,
@@ -525,6 +552,7 @@ fun TvNowPlayingScreen(
                     tapeDeckWholeReels,
                     tapeDeckReelsLevel,
                     speakerFull,
+                    spectrumStyle,
                 ),
                 onToggleTranslation = if (hasLyrics) ({ lyricsTranslation.toggleTranslation(); sheet = null }) else null,
                 showingTranslation = lyricsTranslation.showingTranslation,

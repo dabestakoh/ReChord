@@ -282,6 +282,7 @@ internal fun PlayerTheme.localizedLabel(): String = stringResource(
         PlayerTheme.LEGACY -> R.string.player_theme_legacy
         PlayerTheme.SIMPLE -> R.string.player_theme_simple
         PlayerTheme.SOLID -> R.string.player_theme_solid
+        PlayerTheme.APP_THEME -> R.string.player_theme_app_theme
     },
 )
 
@@ -292,6 +293,7 @@ internal fun PlayerTheme.description(): String = stringResource(
         PlayerTheme.LEGACY -> R.string.player_theme_legacy_subtitle
         PlayerTheme.SIMPLE -> R.string.player_theme_simple_subtitle
         PlayerTheme.SOLID -> R.string.player_theme_solid_subtitle
+        PlayerTheme.APP_THEME -> R.string.player_theme_app_theme_subtitle
     },
 )
 
@@ -1101,9 +1103,11 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     POSTER_LAYOUT_SETTINGS(R.string.now_playing_layout),
     TAPE_DECK_LAYOUT_SETTINGS(R.string.now_playing_layout),
     SPEAKER_LAYOUT_SETTINGS(R.string.now_playing_layout),
+    SPECTRUM_LAYOUT_SETTINGS(R.string.now_playing_layout),
     VINYL_APPEARANCE(R.string.vinyl_appearance),
     TAPE_DECK_APPEARANCE(R.string.tape_deck_appearance),
     SPEAKER_APPEARANCE(R.string.speaker_appearance),
+    SPECTRUM_APPEARANCE(R.string.spectrum_appearance),
     LYRICS_STYLE(R.string.lyrics_style),
     SECURE_DNS(R.string.secure_dns),
     APP_LANGUAGE(R.string.app_language),

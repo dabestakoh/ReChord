@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -174,6 +175,22 @@ internal fun PosterArtwork(
             val measure = PathMeasure().apply { setPath(arc.path, false) }
             val played = Path()
             val marker = Path()
+            var cachedElapsedSec = -1L
+            var cachedDurationSec = -1L
+            var cachedShowTotal = showTotalDuration
+            var cachedElapsedLayout: TextLayoutResult? = null
+            var cachedEndLayout: TextLayoutResult? = null
+            val drawEndpoint: androidx.compose.ui.graphics.drawscope.DrawScope.(Float, TextLayoutResult) -> Unit =
+                { at, label ->
+                    val point = measure.getPosition(at)
+                    val tangent = measure.getTangent(at)
+                    val angle = (atan2(tangent.y, tangent.x) * 180f / PI).toFloat()
+                    val x = if (at == 0f) point.x - label.size.width - gap else point.x + gap
+                    val topLeft = Offset(x, point.y - label.size.height / 2f)
+                    rotate(angle, pivot = point) {
+                        drawText(label, color = timeColor, topLeft = topLeft)
+                    }
+                }
             onDrawBehind {
                 val amount = expanded.coerceIn(0f, 1f)
                 val progress = shown().coerceIn(0f, 1f)
@@ -196,22 +213,27 @@ internal fun PosterArtwork(
                 }
                 if (endpointLabel != null && measure.length > 0f) {
                     val elapsedMs = (durationMs * progress).toLong()
-                    val elapsed = measurer.measure(formatTime(elapsedMs), timeStyle)
-                    val endLabel = if (showTotalDuration) {
-                        endpointLabel
-                    } else {
-                        measurer.measure("-${formatTime((durationMs - elapsedMs).coerceAtLeast(0L))}", timeStyle)
-                    }
-                    for ((at, label) in listOf(0f to elapsed, measure.length to endLabel)) {
-                        val point = measure.getPosition(at)
-                        val tangent = measure.getTangent(at)
-                        val angle = (atan2(tangent.y, tangent.x) * 180f / PI).toFloat()
-                        val x = if (at == 0f) point.x - label.size.width - gap else point.x + gap
-                        val topLeft = Offset(x, point.y - label.size.height / 2f)
-                        rotate(angle, pivot = point) {
-                            drawText(label, color = timeColor, topLeft = topLeft)
+                    val elapsedSec = elapsedMs / 1000L
+                    val durationSec = durationMs / 1000L
+                    if (elapsedSec != cachedElapsedSec ||
+                        durationSec != cachedDurationSec ||
+                        showTotalDuration != cachedShowTotal ||
+                        cachedElapsedLayout == null ||
+                        cachedEndLayout == null
+                    ) {
+                        cachedElapsedSec = elapsedSec
+                        cachedDurationSec = durationSec
+                        cachedShowTotal = showTotalDuration
+                        cachedElapsedLayout = measurer.measure(formatTime(elapsedSec * 1000L), timeStyle)
+                        cachedEndLayout = if (showTotalDuration) {
+                            endpointLabel
+                        } else {
+                            val remainingSec = ((durationMs - elapsedSec * 1000L).coerceAtLeast(0L)) / 1000L
+                            measurer.measure("-${formatTime(remainingSec * 1000L)}", timeStyle)
                         }
                     }
+                    cachedElapsedLayout?.let { drawEndpoint(0f, it) }
+                    cachedEndLayout?.let { drawEndpoint(measure.length, it) }
                 }
             }
         })

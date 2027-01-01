@@ -29,6 +29,7 @@ find_library(log-lib log)
 add_library(bitchord_loopmix SHARED
     ${BITCHORD_NATIVE_DIR}/loopmix/loop_mix_renderer.cpp
     jni/loopmix_jni.cpp
+    jni/pitch_shift_jni.cpp
 )
 target_include_directories(bitchord_loopmix PRIVATE
     ${BITCHORD_NATIVE_DIR}

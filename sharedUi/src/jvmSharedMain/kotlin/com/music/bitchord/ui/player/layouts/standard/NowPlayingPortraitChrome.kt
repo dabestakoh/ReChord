@@ -901,6 +901,12 @@ internal fun PortraitSlidingDeck(
                                 (!lyricsOpen || lyricsControlsOpen) &&
                                 (!queueOpen || queueControlsOpen) &&
                                 (!spotifyCanvasPresentation || spotifyCanvasControlsOpen || mixing),
+                            trackId = song.videoId,
+                            durationMs = durationMs,
+                            currentPositionMs = { (shown() * durationMs).toLong() },
+                            controlsLocked = controlsLocked,
+                            onBlockedControl = onBlockedControl,
+                            onSeek = onSeek,
                         )
                     }
                     PortraitTransportAndVolumeSection(

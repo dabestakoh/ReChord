@@ -18,6 +18,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -69,8 +71,19 @@ object SpotifySnapshotCache {
     private const val UI_FLUSH_BATCH_SIZE = 12
     private const val DISK_CHECKPOINT_BATCH = 50
     private const val SCHEMA = 1
+    /** Bumped to 2 when native Spotify folders were added so old flat menus refresh once. */
+    private const val MENU_SCHEMA = 2
+    data class AwaitedSyncResult(
+        val snapshot: PlaylistSnapshot?,
+        val error: String?,
+        val authFailed: Boolean = false,
+        val completed: Boolean = false,
+    )
+
+    private val lastSyncErrors = ConcurrentHashMap<PlaylistKey, String>()
+    private val lastSyncCompleted = ConcurrentHashMap<PlaylistKey, Boolean>()
     /** Bumped when matching improves so cached playlists retry only previously missing tracks once. */
-    internal const val CURRENT_MATCH_VERSION = 3
+    internal const val CURRENT_MATCH_VERSION = 4
 
     data class MenuUiState(
         val accountKey: String = "",
@@ -190,7 +203,7 @@ object SpotifySnapshotCache {
 
     @Serializable
     private data class StoredMenu(
-        val schema: Int = SCHEMA,
+        val schema: Int = MENU_SCHEMA,
         val accountKey: String,
         val checkedAt: Long,
         val playlists: List<StoredPlaylist>,
@@ -202,11 +215,33 @@ object SpotifySnapshotCache {
         val name: String,
         val owner: String? = null,
         val imageUrl: String? = null,
+        val isFolder: Boolean = false,
+        val folderUri: String? = null,
+        val ownerUri: String? = null,
+        val itemCount: Int? = null,
     ) {
-        fun toModel() = SpotifyPlaylist(id = id, name = name, owner = owner, imageUrl = imageUrl)
+        fun toModel() = SpotifyPlaylist(
+            id = id,
+            name = name,
+            owner = owner,
+            imageUrl = imageUrl,
+            isFolder = isFolder,
+            folderUri = folderUri,
+            ownerUri = ownerUri,
+            itemCount = itemCount,
+        )
 
         companion object {
-            fun from(p: SpotifyPlaylist) = StoredPlaylist(p.id, p.name, p.owner, p.imageUrl)
+            fun from(p: SpotifyPlaylist) = StoredPlaylist(
+                id = p.id,
+                name = p.name,
+                owner = p.owner,
+                imageUrl = p.imageUrl,
+                isFolder = p.isFolder,
+                folderUri = p.folderUri,
+                ownerUri = p.ownerUri,
+                itemCount = p.itemCount,
+            )
         }
     }
 
@@ -231,6 +266,20 @@ object SpotifySnapshotCache {
     private val _menuState = MutableStateFlow(MenuUiState())
     val menuState: StateFlow<MenuUiState> = _menuState.asStateFlow()
 
+    private val _folderStates = MutableStateFlow<Map<String, MenuUiState>>(emptyMap())
+    val folderStates: StateFlow<Map<String, MenuUiState>> = _folderStates.asStateFlow()
+
+    private val _recentOpenedAt = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val recentOpenedAt: StateFlow<Map<String, Long>> = _recentOpenedAt.asStateFlow()
+
+    private val folderJobs = ConcurrentHashMap<String, Job>()
+    private val folderCheckedAt = ConcurrentHashMap<String, Long>()
+
+    fun recordOpened(itemKey: String) {
+        if (itemKey.isBlank()) return
+        _recentOpenedAt.update { it + (itemKey to System.currentTimeMillis()) }
+    }
+
     private val menuLock = Any()
     private var menuJob: Job? = null
     private var menuCheckedAt: Long = 0L
@@ -244,7 +293,9 @@ object SpotifySnapshotCache {
             size > maxMemoryEntries
     }
     private val locks = ConcurrentHashMap<PlaylistKey, Any>()
-    private val jobs = ConcurrentHashMap<PlaylistKey, Job>()
+    private data class ActiveSyncJob(val job: Job, val forced: Boolean)
+
+    private val jobs = ConcurrentHashMap<PlaylistKey, ActiveSyncJob>()
     private val lastProbe = ConcurrentHashMap<PlaylistKey, Long>()
     private val retriedMatches = ConcurrentHashMap<PlaylistKey, ConcurrentHashMap<String, StoredSong>>()
 
@@ -282,6 +333,8 @@ object SpotifySnapshotCache {
     /** Clears in-memory playlist snapshots under memory pressure; disk cache stays intact. */
     fun trimMemory() {
         synchronized(memoryLock) { memory.clear() }
+        _folderStates.value = emptyMap()
+        folderCheckedAt.clear()
     }
 
     /** Marks snapshots checked before now as eligible for background revalidation after returning to ReChord. */
@@ -293,7 +346,7 @@ object SpotifySnapshotCache {
 
     private fun cancelAllPlaylistJobs() {
         val activeJobs = synchronized(jobs) {
-            val copy = jobs.values.toList()
+            val copy = jobs.values.map { it.job }
             jobs.clear()
             copy
         }
@@ -363,7 +416,7 @@ object SpotifySnapshotCache {
                     )
                 }
                 val result = try {
-                    Result.success(SpotifyLibrary.playlists())
+                    Result.success(SpotifyLibrary.libraryItems(folderUri = null))
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (err: Exception) {
@@ -417,8 +470,103 @@ object SpotifySnapshotCache {
         }
         if (switchedAccount) {
             cancelAllPlaylistJobs()
+            folderJobs.values.forEach { it.cancel() }
+            folderJobs.clear()
             trimMemory()
         }
+    }
+
+    /**
+     * Lazy-loads one Spotify folder's contents on demand (cached in memory + SQLite KV)
+     * and revalidates when stale or when [force] is true.
+     */
+    fun ensureFolderLoaded(
+        context: Context,
+        cookie: String,
+        folderUri: String,
+        force: Boolean = false,
+    ) {
+        val account = accountKey(cookie)
+        if (account.isEmpty() || folderUri.isBlank()) return
+        val cacheId = "$account:$folderUri"
+        if (!force && folderJobs[cacheId]?.isActive == true) return
+        val appContext = context.applicationContext
+        val job = scope.launch {
+            val cached = readFolderMenu(appContext, account, folderUri)
+            ensureActive()
+            if (cached != null) {
+                _folderStates.update { map ->
+                    val existing = map[folderUri]
+                    if (existing == null || existing.accountKey != account || existing.playlists.isEmpty()) {
+                        map + (
+                            folderUri to MenuUiState(
+                                accountKey = account,
+                                playlists = cached.first,
+                                loading = false,
+                                syncing = false,
+                                error = null,
+                            )
+                            )
+                    } else map
+                }
+            }
+            val now = System.currentTimeMillis()
+            val lastCheck = maxOf(folderCheckedAt[cacheId] ?: 0L, cached?.second ?: 0L)
+            if (!force && cached != null && now - lastCheck in 0L until REVALIDATE_AFTER_MS) {
+                return@launch
+            }
+            _folderStates.update { map ->
+                val current = map[folderUri]
+                val hasRows = current?.accountKey == account && current.playlists.isNotEmpty()
+                map + (
+                    folderUri to (current ?: MenuUiState(accountKey = account)).copy(
+                        accountKey = account,
+                        loading = !hasRows,
+                        syncing = hasRows,
+                        error = null,
+                    )
+                    )
+            }
+            val result = try {
+                Result.success(SpotifyLibrary.libraryItems(folderUri = folderUri))
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (err: Exception) {
+                Result.failure(err)
+            }
+            ensureActive()
+            result.onSuccess { fetched ->
+                val refreshedAt = System.currentTimeMillis()
+                folderCheckedAt[cacheId] = refreshedAt
+                _folderStates.update { map ->
+                    map + (
+                        folderUri to MenuUiState(
+                            accountKey = account,
+                            playlists = fetched,
+                            loading = false,
+                            syncing = false,
+                            error = null,
+                        )
+                        )
+                }
+                runCatching {
+                    writeFolderMenu(appContext, account, folderUri, fetched, refreshedAt)
+                }
+            }.onFailure { err ->
+                _folderStates.update { map ->
+                    val existing = map[folderUri]
+                    map + (
+                        folderUri to (existing ?: MenuUiState(accountKey = account)).copy(
+                            loading = false,
+                            syncing = false,
+                            error = if (existing?.playlists.isNullOrEmpty()) err.message else null,
+                        )
+                        )
+                }
+            }
+        }
+        folderJobs[cacheId] = job
+        job.invokeOnCompletion { folderJobs.remove(cacheId, job) }
     }
 
     suspend fun readPlaylist(context: Context, cookie: String, playlistId: String): PlaylistSnapshot? =
@@ -428,6 +576,47 @@ object SpotifySnapshotCache {
             val key = PlaylistKey(account, playlistId)
             synchronized(lock(key)) { readPlaylistLocked(context.applicationContext ?: context, key) }
         }
+
+    internal fun shouldReplaceActiveJob(
+        existingActive: Boolean,
+        existingForced: Boolean,
+        requestForced: Boolean,
+    ): Boolean = existingActive && requestForced && !existingForced
+
+    /**
+     * Triggers a forced refresh for [playlistId], waits for the detached match job
+     * to settle, and returns the resulting snapshot alongside any error captured.
+     */
+    suspend fun syncAndAwaitPlaylist(
+        context: Context,
+        cookie: String,
+        playlistId: String,
+    ): AwaitedSyncResult {
+        val account = accountKey(cookie)
+        if (account.isEmpty()) {
+            return AwaitedSyncResult(snapshot = null, error = null, authFailed = true)
+        }
+        val key = PlaylistKey(account, playlistId)
+        lastSyncErrors.remove(key)
+        lastSyncCompleted[key] = false
+        val job = requestPlaylistSync(context, cookie, playlistId, force = true)
+            ?: return AwaitedSyncResult(snapshot = null, error = null, authFailed = true)
+        job.join()
+        val error = lastSyncErrors[key]
+        val completed = lastSyncCompleted[key] == true
+        val authFailed = error != null && (
+            error.contains("expired", ignoreCase = true) ||
+                error.contains("sign-in", ignoreCase = true) ||
+                error.contains("401", ignoreCase = true)
+            )
+        val snapshot = readPlaylist(context, cookie, playlistId)
+        return AwaitedSyncResult(
+            snapshot = snapshot,
+            error = error,
+            authFailed = authFailed,
+            completed = completed,
+        )
+    }
 
     /**
      * Detached background sync for one Spotify playlist: fetches fresh tracks and cover,
@@ -457,9 +646,18 @@ object SpotifySnapshotCache {
         val key = PlaylistKey(account, playlistId)
         val appContext = context.applicationContext
         synchronized(jobs) {
-            jobs[key]?.takeIf { it.isActive }?.let { return it }
+            val existing = jobs[key]
+            var previousJob: Job? = null
+            if (existing != null && existing.job.isActive) {
+                if (!shouldReplaceActiveJob(existingActive = true, existingForced = existing.forced, requestForced = force)) {
+                    return existing.job
+                }
+                previousJob = existing.job
+                existing.job.cancel()
+            }
             val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
+                    previousJob?.join()
                     syncPlaylist(appContext, key, title, subtitle, thumbnailUrl, force)
                 } catch (cancel: CancellationException) {
                     throw cancel
@@ -467,8 +665,9 @@ object SpotifySnapshotCache {
                     Log.w(TAG, "Spotify playlist sync failed; keeping existing cache", error)
                 }
             }
-            jobs[key] = job
-            job.invokeOnCompletion { jobs.remove(key, job) }
+            val entry = ActiveSyncJob(job, forced = force)
+            jobs[key] = entry
+            job.invokeOnCompletion { jobs.remove(key, entry) }
             job.start()
             return job
         }
@@ -533,6 +732,9 @@ object SpotifySnapshotCache {
                 throw cancel
             } catch (err: Exception) {
                 coverDeferred.cancel()
+                currentCoroutineContext().ensureActive()
+                lastSyncErrors[key] = err.message ?: err.javaClass.simpleName
+                lastSyncCompleted[key] = false
                 if (cached == null && activeAccountKey == key.accountKey) {
                     updatesFlow.emit(
                         PlaylistUpdate(
@@ -585,9 +787,13 @@ object SpotifySnapshotCache {
                 resolvedSubtitle == cached.subtitle
             if (merged.unchanged && metadataUnchanged) {
                 val refreshed = cached!!.copy(checkedAt = checkedAt, matchVersion = CURRENT_MATCH_VERSION)
+                currentCoroutineContext().ensureActive()
                 if (activeAccountKey == key.accountKey) {
                     synchronized(lock(key)) { writePlaylistLocked(appCtx, key, refreshed) }
                 }
+                currentCoroutineContext().ensureActive()
+                lastSyncErrors.remove(key)
+                lastSyncCompleted[key] = true
                 return
             }
 
@@ -616,7 +822,12 @@ object SpotifySnapshotCache {
                 ),
             )
 
-            if (merged.pendingIndices.isEmpty()) return
+            if (merged.pendingIndices.isEmpty()) {
+                currentCoroutineContext().ensureActive()
+                lastSyncErrors.remove(key)
+                lastSyncCompleted[key] = true
+                return
+            }
 
             val gate = Semaphore(MATCH_PARALLELISM)
             val sinceLastEmit = AtomicInteger(0)
@@ -750,7 +961,11 @@ object SpotifySnapshotCache {
                 entries = finalEntries,
                 matchVersion = CURRENT_MATCH_VERSION,
             )
+            currentCoroutineContext().ensureActive()
             synchronized(lock(key)) { writePlaylistLocked(appCtx, key, finalSnapshot) }
+            currentCoroutineContext().ensureActive()
+            lastSyncErrors.remove(key)
+            lastSyncCompleted[key] = true
             updatesFlow.emit(
                 PlaylistUpdate(
                     accountKey = key.accountKey,
@@ -780,7 +995,14 @@ object SpotifySnapshotCache {
     internal fun needsMissingRetry(snapshot: PlaylistSnapshot?): Boolean =
         snapshot != null &&
             snapshot.matchVersion < CURRENT_MATCH_VERSION &&
-            snapshot.entries.any { it.missing }
+            snapshot.entries.any { it.missing || !isCachedMatchCompatible(it) }
+
+    internal fun isCachedMatchCompatible(entry: CachedTrackEntry): Boolean {
+        val matched = entry.matched ?: return true
+        val wantedLang = com.music.bitchord.data.sources.TrackMatcher.languageMarkersOf(entry.title)
+        val matchedLang = com.music.bitchord.data.sources.TrackMatcher.languageMarkersOf(matched.title)
+        return wantedLang == matchedLang
+    }
 
     internal data class MergeResult(
         val entries: List<CachedTrackEntry>,
@@ -799,7 +1021,8 @@ object SpotifySnapshotCache {
     ): MergeResult {
         val reused = HashMap<String, CachedTrackEntry>(previous.size)
         for (entry in previous) {
-            if (entry.matched != null || (!retryMissing && entry.missing)) {
+            val keepMatch = entry.matched != null && (!retryMissing || isCachedMatchCompatible(entry))
+            if (keepMatch || (!retryMissing && entry.missing)) {
                 reused.putIfAbsent(entry.spotifyId, entry)
             }
         }
@@ -874,8 +1097,9 @@ object SpotifySnapshotCache {
             if (raw != null && raw.length <= MAX_SNAPSHOT_BYTES) {
                 val parsed = runCatching {
                     val stored = json.decodeFromString<StoredMenu>(raw)
-                    if (stored.schema == SCHEMA && stored.accountKey == accountKey) {
-                        stored.playlists.map { it.toModel() } to stored.checkedAt
+                    if (stored.accountKey == accountKey && (stored.schema == MENU_SCHEMA || stored.schema == SCHEMA)) {
+                        val effectiveCheckedAt = if (stored.schema == MENU_SCHEMA) stored.checkedAt else 0L
+                        stored.playlists.map { it.toModel() } to effectiveCheckedAt
                     } else null
                 }.getOrNull()
                 if (parsed != null) return parsed
@@ -905,6 +1129,7 @@ object SpotifySnapshotCache {
     private fun writeMenu(context: Context, accountKey: String, playlists: List<SpotifyPlaylist>, checkedAt: Long) {
         val raw = json.encodeToString(
             StoredMenu(
+                schema = MENU_SCHEMA,
                 accountKey = accountKey,
                 checkedAt = checkedAt,
                 playlists = playlists.map(StoredPlaylist::from),
@@ -913,11 +1138,44 @@ object SpotifySnapshotCache {
         if (raw.toByteArray(Charsets.UTF_8).size > MAX_SNAPSHOT_BYTES) return
         val store = ReChordStoreBridge.store(context) ?: return
         val key = menuKey(accountKey)
-        store.putKvBlob(KV_MENU_NAMESPACE, key, SCHEMA, raw)
+        store.putKvBlob(KV_MENU_NAMESPACE, key, MENU_SCHEMA, raw)
         val legacy = menuFile(legacyCacheDir(context), accountKey)
         if (legacy.isFile && runCatching { store.checkpointDurable() }.isSuccess) {
             runCatching { legacy.renameTo(File(legacy.parentFile, "${legacy.name}.bak")) }
         }
+    }
+
+    private fun readFolderMenu(context: Context, accountKey: String, folderUri: String): Pair<List<SpotifyPlaylist>, Long>? {
+        val store = ReChordStoreBridge.store(context) ?: return null
+        val key = "${menuKey(accountKey)}_f_${sha256(folderUri).take(16)}"
+        val raw = runCatching { store.getKvBlob(KV_MENU_NAMESPACE, key) }.getOrNull() ?: return null
+        if (raw.length > MAX_SNAPSHOT_BYTES) return null
+        return runCatching {
+            val stored = json.decodeFromString<StoredMenu>(raw)
+            if (stored.accountKey != accountKey) return null
+            stored.playlists.map { it.toModel() } to stored.checkedAt
+        }.getOrNull()
+    }
+
+    private fun writeFolderMenu(
+        context: Context,
+        accountKey: String,
+        folderUri: String,
+        playlists: List<SpotifyPlaylist>,
+        checkedAt: Long,
+    ) {
+        val raw = json.encodeToString(
+            StoredMenu(
+                schema = MENU_SCHEMA,
+                accountKey = accountKey,
+                checkedAt = checkedAt,
+                playlists = playlists.map(StoredPlaylist::from),
+            ),
+        )
+        if (raw.toByteArray(Charsets.UTF_8).size > MAX_SNAPSHOT_BYTES) return
+        val store = ReChordStoreBridge.store(context) ?: return
+        val key = "${menuKey(accountKey)}_f_${sha256(folderUri).take(16)}"
+        store.putKvBlob(KV_MENU_NAMESPACE, key, MENU_SCHEMA, raw)
     }
 
     private fun readPlaylistLocked(context: Context, key: PlaylistKey): PlaylistSnapshot? {

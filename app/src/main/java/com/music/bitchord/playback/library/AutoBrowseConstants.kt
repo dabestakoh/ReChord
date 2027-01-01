@@ -50,4 +50,20 @@ internal const val MEDIA_DOWNLOADS_ID = "downloads"
 
 internal const val MEDIA_LOCAL_MUSIC_ID = "local_music"
 
+internal const val MEDIA_LOCAL_SONGS_ID = "local_songs"
+
+internal const val MEDIA_LOCAL_ARTISTS_ID = "local_artists"
+
+internal const val MEDIA_LOCAL_ALBUMS_ID = "local_albums"
+
+internal const val MEDIA_LOCAL_FOLDERS_ID = "local_folders"
+
+internal const val MEDIA_LOCAL_PLAYLISTS_ID = "local_playlists"
+
+internal const val LOCAL_GROUP_PREFIX = "local_group:"
+
+internal const val LOCAL_OFFLINE_PREFIX = "local:offline:"
+
+internal const val LOCAL_PLAYLIST_PREFIX = "local:playlist:"
+
 

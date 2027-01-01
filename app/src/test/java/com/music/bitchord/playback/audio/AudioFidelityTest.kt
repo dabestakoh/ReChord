@@ -596,4 +596,23 @@ class AudioFidelityTest {
         assertEquals("Bluetooth re-encodes PCM", a.deductions.single().label)
         assertPositiveCompact(a)
     }
+
+    @Test fun phoneSpeaker24BitUsesSpeakerSpecific16BitLabel() {
+        val a = AudioFidelity.assess(
+            input(
+                route = AudioRouting.Kind.PHONE,
+                exact = false,
+                rate = 48_000,
+                outputRate = 48_000,
+                bits = 24,
+                outputBits = 16,
+            ),
+        )
+        assertEquals(88, a.score)
+        assertEquals(AudioFidelity.Verification.MODIFIED, a.verification)
+        assertEquals(1, a.deductions.size)
+        assertEquals(AudioFidelity.PHONE_SPEAKER_16BIT_LABEL, a.deductions.single().label)
+        assertEquals("Built-in speaker only uses 16-bit output", a.deductions.single().label)
+        assertPositiveCompact(a)
+    }
 }

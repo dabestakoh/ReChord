@@ -56,6 +56,7 @@ import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.spotify.PlaylistLinkImporter
+import com.music.bitchord.ui.components.glass.rechordGlassCard
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
@@ -391,8 +392,7 @@ fun SpotifyImportAlert(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(percent = 50))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .rechordGlassCard(RoundedCornerShape(percent = 50))
                                     .clickable(enabled = !working) {
                                         val text = missed.joinToString("\n") { t ->
                                             if (t.artist.isBlank()) t.title else "${t.title} - ${t.artist}"
@@ -415,8 +415,7 @@ fun SpotifyImportAlert(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(percent = 50))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .rechordGlassCard(RoundedCornerShape(percent = 50))
                                     .clickable(enabled = !working) { retryMissedLoose() }
                                     .padding(vertical = 7.dp),
                                 contentAlignment = Alignment.Center,
@@ -432,8 +431,7 @@ fun SpotifyImportAlert(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 180.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .rechordGlassCard(RoundedCornerShape(12.dp))
                                 .verticalScroll(rememberScrollState())
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -482,8 +480,7 @@ fun SpotifyImportAlert(
                         }
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(percent = 50))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .rechordGlassCard(RoundedCornerShape(percent = 50))
                                 .clickable(enabled = !working) {
                                     val pasted = clipboard.getText()?.text.orEmpty()
                                     val extracted = PlaylistLinkImporter.extractSupportedUrl(pasted) ?: pasted.trim()
@@ -514,8 +511,7 @@ fun SpotifyImportAlert(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                            .rechordGlassCard(RoundedCornerShape(14.dp))
                             .clickable(enabled = !working) { languageExpanded = !languageExpanded }
                             .padding(horizontal = 14.dp, vertical = 11.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -598,8 +594,7 @@ fun SpotifyImportAlert(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .rechordGlassCard(RoundedCornerShape(percent = 50))
                         .clickable(onClick = ::cancelWorkOrDismiss)
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center,

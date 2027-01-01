@@ -19,6 +19,7 @@ import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.VinylAppearance
 import com.music.bitchord.data.settings.TapeDeckAppearance
 import com.music.bitchord.data.settings.SpeakerAppearance
+import com.music.bitchord.data.settings.SpectrumAppearance
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.SmartAnalysis
 import com.music.bitchord.data.settings.MixBlend
@@ -325,6 +326,8 @@ interface PlayerSettingsSource {
     val fullBleedArtwork: StateFlow<Boolean>
     val nativeAspectArtwork: StateFlow<Boolean> get() = DefaultFalse
     val seekbarStyle: StateFlow<SeekbarStyle> get() = DefaultSeekbarStyle
+    val seekIncrementSeconds: StateFlow<Int> get() = DefaultSeekIncrementSeconds
+    val doubleTapArtworkToSeek: StateFlow<Boolean> get() = DefaultTrue
     val showTotalDuration: StateFlow<Boolean> get() = DefaultFalse
     val hideSongStatus: StateFlow<Boolean>
     /** Hides the lyrics preview strip on the main and mini player screens. */
@@ -344,6 +347,7 @@ interface PlayerSettingsSource {
     val vinylLandscapeFullDisc: StateFlow<Boolean> get() = DefaultVinylLandscapeFullDisc
     val tapeDeckAppearance: StateFlow<TapeDeckAppearance> get() = DefaultTapeDeckAppearance
     val speakerAppearance: StateFlow<SpeakerAppearance> get() = DefaultSpeakerAppearance
+    val spectrumAppearance: StateFlow<SpectrumAppearance> get() = DefaultSpectrumAppearance
     /** Tape Deck layout in landscape: both reels whole instead of cropped by the screen edges. */
     val tapeDeckWholeReels: StateFlow<Boolean> get() = DefaultTrue
     /** Tape Deck layout in landscape, with whole reels: level with each other instead of staggered. */
@@ -428,12 +432,14 @@ private val NoExtensionThemes = MutableStateFlow(emptyMap<String, PlayerTheme>()
 private val NoExtensionHideVolume = MutableStateFlow(emptyMap<String, Boolean>())
 private val DefaultTrue = MutableStateFlow(true)
 private val DefaultSeekbarStyle = MutableStateFlow(SeekbarStyle.CAPSULE)
+private val DefaultSeekIncrementSeconds = MutableStateFlow(10)
 private val DefaultLyricsStyle = MutableStateFlow(LyricsStyle.DEFAULT)
 private val DefaultVinylAppearance = MutableStateFlow(VinylAppearance())
 private val DefaultPosterVisualizer = MutableStateFlow(false)
 private val DefaultVinylLandscapeFullDisc = MutableStateFlow(false)
 private val DefaultTapeDeckAppearance = MutableStateFlow(TapeDeckAppearance())
 private val DefaultSpeakerAppearance = MutableStateFlow(SpeakerAppearance())
+private val DefaultSpectrumAppearance = MutableStateFlow(SpectrumAppearance())
 private val DefaultPerSongLyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
 private val DefaultLyricsAutoSync = MutableStateFlow<LyricsAutoSyncState>(LyricsAutoSyncState.Idle)
 private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = MutableStateFlow(AutoMixArtworkPreferences())

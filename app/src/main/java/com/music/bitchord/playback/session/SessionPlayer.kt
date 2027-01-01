@@ -11,6 +11,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.session.DefaultMediaNotificationProvider
 import com.music.bitchord.data.listentogether.ListenTogether
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.crossfade.CrossfadeController
 import com.music.bitchord.playback.PartySync
 import com.music.bitchord.playback.queue.QueueCoordinator
@@ -543,26 +544,52 @@ internal class SessionPlayer(
         super.seekTo(positionMs)
     }
 
+    override fun getSeekBackIncrement(): Long = AppSettings.seekIncrementSeconds.value * 1_000L
+
+    override fun getSeekForwardIncrement(): Long = AppSettings.seekIncrementSeconds.value * 1_000L
+
+    fun onSeekIncrementChanged() {
+        val back = seekBackIncrement
+        val forward = seekForwardIncrement
+        listeners.forEach {
+            it.onSeekBackIncrementChanged(back)
+            it.onSeekForwardIncrementChanged(forward)
+        }
+        val events = Player.Events(
+            FlagSet.Builder()
+                .add(Player.EVENT_SEEK_BACK_INCREMENT_CHANGED)
+                .add(Player.EVENT_SEEK_FORWARD_INCREMENT_CHANGED)
+                .build(),
+        )
+        listeners.forEach { it.onEvents(this, events) }
+    }
+
     override fun seekBack() {
         if (locked()) return
         transportFade.cancelAndRestore(wrappedPlayer)
         onAutoMixInterruptingIntent()
+        val delta = seekBackIncrement
         if (cast.active) {
-            cast.seekTo(cast.positionMs - seekBackIncrement)
+            cast.seekTo((cast.positionMs - delta).coerceAtLeast(0L))
             return
         }
-        super.seekBack()
+        super.seekTo((currentPosition - delta).coerceAtLeast(0L))
     }
 
     override fun seekForward() {
         if (locked()) return
         transportFade.cancelAndRestore(wrappedPlayer)
         onAutoMixInterruptingIntent()
+        val delta = seekForwardIncrement
         if (cast.active) {
-            cast.seekTo(cast.positionMs + seekForwardIncrement)
+            val dur = duration
+            val raw = cast.positionMs + delta
+            cast.seekTo(if (dur != C.TIME_UNSET && dur > 0L) raw.coerceAtMost(dur) else raw)
             return
         }
-        super.seekForward()
+        val dur = duration
+        val raw = currentPosition + delta
+        super.seekTo(if (dur != C.TIME_UNSET && dur > 0L) raw.coerceAtMost(dur) else raw)
     }
 
     override fun seekToPrevious() {

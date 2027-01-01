@@ -42,7 +42,7 @@
         android:pathData="M116,16 A38,38 0 1 1 115.9,16 Z"
         android:strokeColor="#FFC8CED8"
         android:strokeWidth="4" />
-    <path android:fillColor="#FF8B5CF6" android:pathData="M116,40 A14,14 0 1 1 115.9,40 Z" />
+    <path android:fillColor="#FF9F3A68" android:pathData="M116,40 A14,14 0 1 1 115.9,40 Z" />
     <path android:fillColor="#FF111216" android:pathData="M116,50.8 A3.2,3.2 0 1 1 115.9,50.8 Z" />
 
     <!-- Lower-right take-up reel (r=38 at cx=208, cy=90) -->

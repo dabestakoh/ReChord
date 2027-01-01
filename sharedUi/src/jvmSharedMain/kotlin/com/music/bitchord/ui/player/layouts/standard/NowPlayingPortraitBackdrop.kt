@@ -21,6 +21,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import com.music.bitchord.ui.player.layouts.NowPlayingLayoutHost
+import com.music.bitchord.ui.player.layouts.common.AppThemePlayerBackdrop
 import com.music.bitchord.ui.player.layouts.common.LayoutAutoMixHost
 import com.music.bitchord.ui.player.layouts.common.LayoutPlayerArgs
 import com.music.bitchord.ui.player.layouts.common.ThemeBackdropKind
@@ -257,10 +258,13 @@ internal fun BoxScope.NowPlayingPortraitBackdropAndHero(
                 // have no sleeve for a mesh to carry on from.
                 val legacyMeshBackdrop = !spotifyCanvasPresentation &&
                     playerTheme == PlayerTheme.LEGACY
+                val appThemeBackdrop = !spotifyCanvasPresentation &&
+                    playerTheme == PlayerTheme.APP_THEME
                 val artworkMeshBackdrop = playerTheme == PlayerTheme.DEFAULT || playerTheme == PlayerTheme.SOLID
                 val fullArtworkBackdropAlpha by animateFloatAsState(
                     targetValue = if (
                         !legacyMeshBackdrop &&
+                        !appThemeBackdrop &&
                         blurAvailable &&
                         (!spotifyCanvasPresentation || lyricsOpen || queueOpen) &&
                         (!artworkMeshBackdrop || lyricsOpen || queueOpen)
@@ -274,6 +278,13 @@ internal fun BoxScope.NowPlayingPortraitBackdropAndHero(
                         .recordBackdrop(backdropLayer)
                         .then(if (frostOff) Modifier else Modifier.hazeSource(playerHaze, zIndex = -1f)),
                 ) {
+                    if (appThemeBackdrop) {
+                        AppThemePlayerBackdrop(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = -1f) else Modifier),
+                        )
+                    }
                     if (legacyMeshBackdrop) {
                         val kind = resolveThemeBackdropKind(
                             playerTheme,
@@ -515,7 +526,7 @@ internal fun BoxScope.NowPlayingPortraitBackdropAndHero(
                 }
 
 
-                if (artworkMeshBackdrop && clipPortrait && canvasAspect < PORTRAIT_SCRIM_MAX_ASPECT) {
+                if ((artworkMeshBackdrop || appThemeBackdrop) && clipPortrait && canvasAspect < PORTRAIT_SCRIM_MAX_ASPECT) {
                     // A clip tall enough to run on under the controls stays visible
                     // through them; a plain scrim protects text and touch targets
                     // without erasing the video. A 3:4 cover has stopped by then.

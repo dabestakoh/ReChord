@@ -214,4 +214,43 @@ class SpotifySnapshotCacheTest {
         assertEquals(null, com.music.bitchord.ui.app.firstPlayableDetailIndex(listOf(pending, missing), shuffle = false))
         assertEquals(null, com.music.bitchord.ui.app.firstPlayableDetailIndex(listOf(pending, missing), shuffle = true))
     }
+
+    @Test
+    fun shouldReplaceActiveJobOnlyReplacesNonForcedInFlightJobWhenForced() {
+        assertTrue(
+            SpotifySnapshotCache.shouldReplaceActiveJob(
+                existingActive = true,
+                existingForced = false,
+                requestForced = true,
+            ),
+        )
+        assertFalse(
+            SpotifySnapshotCache.shouldReplaceActiveJob(
+                existingActive = true,
+                existingForced = true,
+                requestForced = true,
+            ),
+        )
+        assertFalse(
+            SpotifySnapshotCache.shouldReplaceActiveJob(
+                existingActive = true,
+                existingForced = false,
+                requestForced = false,
+            ),
+        )
+        assertFalse(
+            SpotifySnapshotCache.shouldReplaceActiveJob(
+                existingActive = true,
+                existingForced = true,
+                requestForced = false,
+            ),
+        )
+        assertFalse(
+            SpotifySnapshotCache.shouldReplaceActiveJob(
+                existingActive = false,
+                existingForced = false,
+                requestForced = true,
+            ),
+        )
+    }
 }

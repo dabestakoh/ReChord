@@ -50,6 +50,10 @@ object AppSettings {
 
     internal lateinit var prefs: SharedPreferences
 
+    /** Application context set during [init] for background worker scheduling/cancellation. */
+    @Volatile
+    internal var appContext: Context? = null
+
     /** Only for the Discord, WebDAV and SMB secrets — everything else on here is plain prefs. */
     internal lateinit var authStore: AuthStore
 
@@ -441,6 +445,7 @@ object AppSettings {
     val hidePosterVolumeBar = MutableStateFlow(false)
     val hideTapeDeckVolumeBar = MutableStateFlow(false)
     val hideSpeakerVolumeBar = MutableStateFlow(false)
+    val hideSpectrumVolumeBar = MutableStateFlow(false)
     val posterVisualizer = MutableStateFlow(false)
     val posterInteractiveLyrics = MutableStateFlow(true)
     val posterWordZoom = MutableStateFlow(true)
@@ -483,7 +488,12 @@ object AppSettings {
     /** Home's Top Picks for You shelf. */
     val hideTopPicks = MutableStateFlow(false)
     val homeSectionOverrides = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    /** Persisted labels ONLY for explicitly hidden dynamic YouTube Music shelves (never grows unboundedly). */
     val homeShelfCatalog = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** In-memory extra YouTube Music shelves seen in the current session (never written to disk). */
+    val liveHomeShelves = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** User-configured order of Home page sections (normalized against [com.music.bitchord.data.model.HomeSections.DEFAULT_ORDER]). */
+    val homeSectionOrder = MutableStateFlow(com.music.bitchord.data.model.HomeSections.DEFAULT_ORDER)
 
     /** Home's Find Your Mood shelf. Explore's moods are a page the listener opened, so they stay. */
     val hideHomeMoods = MutableStateFlow(false)
@@ -653,6 +663,8 @@ object AppSettings {
     /** Shows the track's total duration at the end of the player scrubber. */
     val showTotalDuration = MutableStateFlow(false)
     val seekbarStyle = MutableStateFlow(SeekbarStyle.CAPSULE)
+    val seekIncrementSeconds = MutableStateFlow(DEFAULT_SEEK_INCREMENT_SECONDS)
+    val doubleTapArtworkToSeek = MutableStateFlow(true)
 
     /**
      * What the main player stands on below the artwork.
@@ -680,26 +692,14 @@ object AppSettings {
     val lyricsStyle = MutableStateFlow(LyricsStyle.MOTION)
     val vinylAppearance = MutableStateFlow(VinylAppearance())
     val tapeDeckAppearance = MutableStateFlow(TapeDeckAppearance())
-    internal const val TAPE_DECK_REEL_FINISH = "tape_deck_reel_finish"
-    internal const val TAPE_DECK_COLOR_MODE = "tape_deck_color_mode"
-    internal const val TAPE_DECK_CUSTOM_COLOR = "tape_deck_custom_color"
-    internal const val TAPE_DECK_TAPE_COLOR = "tape_deck_tape_color"
-    internal const val TAPE_DECK_ALBUM_COVER = "tape_deck_album_cover"
     val speakerAppearance = MutableStateFlow(SpeakerAppearance())
-    internal const val SPEAKER_CONE_FINISH = "speaker_cone_finish"
-    internal const val SPEAKER_COLOR_MODE = "speaker_color_mode"
-    internal const val SPEAKER_CUSTOM_COLOR = "speaker_custom_color"
-    internal const val SPEAKER_FULL = "speaker_full"
-    internal const val SPEAKER_MOVE_WITH_MUSIC = "speaker_move_with_music"
-    internal const val VINYL_COLOR_MODE = "vinyl_color_mode"
-    internal const val VINYL_FINISH = "vinyl_finish"
-    internal const val VINYL_CUSTOM_COLOR = "vinyl_custom_color"
-    internal const val VINYL_SECONDARY_COLOR = "vinyl_secondary_color"
+    val spectrumAppearance = MutableStateFlow(SpectrumAppearance())
     val playerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
     val vinylPlayerTheme = MutableStateFlow(PlayerTheme.SOLID)
     val posterPlayerTheme = MutableStateFlow(PlayerTheme.SOLID)
     val tapeDeckPlayerTheme = MutableStateFlow(PlayerTheme.SOLID)
     val speakerPlayerTheme = MutableStateFlow(PlayerTheme.SOLID)
+    val spectrumPlayerTheme = MutableStateFlow(PlayerTheme.SOLID)
 
     /** Restores the expanded player to the surface the listener left open. */
     val lastPlayerScreen = MutableStateFlow(LastPlayerScreen.MAIN)
@@ -901,6 +901,11 @@ object AppSettings {
     val listenBrainzToken = MutableStateFlow("")
     val listenBrainzPrimaryArtistOnly = MutableStateFlow(false)
     val spotifySpdcToken = MutableStateFlow("")
+    val spotifyLikedSyncAutoEnabled = MutableStateFlow(false)
+    val spotifyLikedSyncWifiOnly = MutableStateFlow(true)
+    val spotifyViewType = MutableStateFlow(LibraryViewType.GRID)
+    val spotifySort = MutableStateFlow(com.music.bitchord.data.spotify.SpotifySort.SPOTIFY_ORDER)
+    val spotifyPinnedItems = MutableStateFlow<Set<String>>(emptySet())
 
     // ── Discord Rich Presence ───────────────────────────────────────────
 
@@ -1121,6 +1126,7 @@ object AppSettings {
      * one here was a measurable slice of cold start.
      */
     fun init(context: Context, authStore: AuthStore) {
+        appContext = context.applicationContext
         prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
         this.authStore = authStore
         if (prefs.all.isEmpty()) {
@@ -1284,7 +1290,10 @@ object AppSettings {
     fun setAutoplayMode(mode: com.music.bitchord.data.model.AutoplayMode)= setAutoplayModeImpl(mode)
     fun setHideHomeVideos(value: Boolean)= setHideHomeVideosImpl(value)
     fun setHomeSectionVisible(key: String, visible: Boolean)= setHomeSectionVisibleImpl(key, visible)
+    fun setHomeSectionOrder(order: List<String>)= setHomeSectionOrderImpl(order)
+    fun resetHomeSectionOrder()= setHomeSectionOrderImpl(com.music.bitchord.data.model.HomeSections.DEFAULT_ORDER)
     fun rememberHomeShelves(shelves: Map<String, String>)= rememberHomeShelvesImpl(shelves)
+    fun clearHiddenDynamicHomeShelves()= clearHiddenDynamicHomeShelvesImpl()
     fun setHideTopPicks(value: Boolean)= setHideTopPicksImpl(value)
     fun setHideHomeMoods(value: Boolean)= setHideHomeMoodsImpl(value)
     fun setSquareVideoThumbnails(value: Boolean)= setSquareVideoThumbnailsImpl(value)
@@ -1332,7 +1341,7 @@ object AppSettings {
     fun setNativeAspectArtwork(value: Boolean)= setNativeAspectArtworkImpl(value)
     fun setFullBleedDetailArtwork(value: Boolean)= setFullBleedDetailArtworkImpl(value)
     fun setDetailMeshBackground(value: Boolean)= setDetailMeshBackgroundImpl(value)
-    fun applyNowPlayingLayoutSettings(layout: NowPlayingLayout, defaultHideVolume: Boolean, vinylHideVolume: Boolean, posterHideVolume: Boolean, fullBleed: Boolean, theme: PlayerTheme, coverOverCellular: Boolean, canvasAutoHide: Boolean, tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value, speakerHideVolume: Boolean = hideSpeakerVolumeBar.value, nativeAspect: Boolean = nativeAspectArtwork.value, seekbarStyle: SeekbarStyle = this.seekbarStyle.value, vinylTheme: PlayerTheme = vinylPlayerTheme.value, posterTheme: PlayerTheme = posterPlayerTheme.value, tapeDeckTheme: PlayerTheme = tapeDeckPlayerTheme.value, speakerTheme: PlayerTheme = speakerPlayerTheme.value, extensionLayout: String? = null, extensionHideVolume: Map<String, Boolean> = extensionLayoutHideVolume.value)= applyNowPlayingLayoutSettingsImpl(layout, defaultHideVolume, vinylHideVolume, posterHideVolume, fullBleed, theme, coverOverCellular, canvasAutoHide, tapeDeckHideVolume, speakerHideVolume, nativeAspect, seekbarStyle, vinylTheme, posterTheme, tapeDeckTheme, speakerTheme, extensionLayout, extensionHideVolume)
+    fun applyNowPlayingLayoutSettings(layout: NowPlayingLayout, defaultHideVolume: Boolean, vinylHideVolume: Boolean, posterHideVolume: Boolean, fullBleed: Boolean, theme: PlayerTheme, coverOverCellular: Boolean, canvasAutoHide: Boolean, tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value, speakerHideVolume: Boolean = hideSpeakerVolumeBar.value, nativeAspect: Boolean = nativeAspectArtwork.value, seekbarStyle: SeekbarStyle = this.seekbarStyle.value, vinylTheme: PlayerTheme = vinylPlayerTheme.value, posterTheme: PlayerTheme = posterPlayerTheme.value, tapeDeckTheme: PlayerTheme = tapeDeckPlayerTheme.value, speakerTheme: PlayerTheme = speakerPlayerTheme.value, extensionLayout: String? = null, extensionHideVolume: Map<String, Boolean> = extensionLayoutHideVolume.value, spectrumHideVolume: Boolean = hideSpectrumVolumeBar.value, spectrumTheme: PlayerTheme = spectrumPlayerTheme.value)= applyNowPlayingLayoutSettingsImpl(layout, defaultHideVolume, vinylHideVolume, posterHideVolume, fullBleed, theme, coverOverCellular, canvasAutoHide, tapeDeckHideVolume, speakerHideVolume, nativeAspect, seekbarStyle, vinylTheme, posterTheme, tapeDeckTheme, speakerTheme, extensionLayout, extensionHideVolume, spectrumHideVolume, spectrumTheme)
     fun setSeekbarStyle(value: SeekbarStyle)= setSeekbarStyleImpl(value)
     fun setNowPlayingLayout(value: NowPlayingLayout)= setNowPlayingLayoutImpl(value)
     fun setNowPlayingExtensionLayout(key: String)= setNowPlayingExtensionLayoutImpl(key)
@@ -1344,6 +1353,7 @@ object AppSettings {
     fun setTapeDeckReelsLevel(enabled: Boolean)= setTapeDeckReelsLevelImpl(enabled)
     fun setTapeDeckAppearance(value: TapeDeckAppearance)= setTapeDeckAppearanceImpl(value)
     fun setSpeakerAppearance(value: SpeakerAppearance)= setSpeakerAppearanceImpl(value)
+    fun setSpectrumAppearance(value: SpectrumAppearance)= setSpectrumAppearanceImpl(value)
     fun setVinylLandscapeFullDisc(enabled: Boolean)= setVinylLandscapeFullDiscImpl(enabled)
     fun setLyricsOffsetFor(songId: String, offsetMs: Int)= setLyricsOffsetForImpl(songId, offsetMs)
     fun setVinylAppearance(value: VinylAppearance)= setVinylAppearanceImpl(value)

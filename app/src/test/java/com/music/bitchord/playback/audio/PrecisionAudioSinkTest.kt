@@ -110,9 +110,11 @@ class PrecisionAudioSinkTest {
 
         override fun hasPendingData(): Boolean = hasPendingDataReturn
 
-        override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {}
-
-        override fun getPlaybackParameters(): PlaybackParameters = PlaybackParameters.DEFAULT
+        var lastPlaybackParameters: PlaybackParameters = PlaybackParameters.DEFAULT
+        override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
+            lastPlaybackParameters = playbackParameters
+        }
+        override fun getPlaybackParameters(): PlaybackParameters = lastPlaybackParameters
 
         override fun setSkipSilenceEnabled(skipSilenceEnabled: Boolean) {}
 
@@ -1340,5 +1342,185 @@ class PrecisionAudioSinkTest {
         assertEquals(PcmEncoding.PCM_FLOAT, sink.inputPcmEncoding)
         assertEquals(PcmEncoding.PCM_16BIT, sink.targetOutputEncoding)
         assertEquals(C.ENCODING_PCM_16BIT, fakeDelegate.configuredConfig?.format?.pcmEncoding)
+    }
+
+    private class FakePitchBackend(
+        override val isAvailable: Boolean = true,
+        private val latency: Int = 0,
+    ) : PitchShifterBackend {
+        var createdCount = 0
+        var lastFactor = 1.0f
+        var processCalls = 0
+        var processedFrames = 0
+        var lastMaxAbsSample = 0f
+        var resetCalls = 0
+        var closedCount = 0
+        override fun create(channels: Int, sampleRate: Int): Long {
+            createdCount++
+            return 42L
+        }
+        override fun setPitchFactor(handle: Long, factor: Float) { lastFactor = factor }
+        override fun processInterleaved(handle: Long, interleaved: FloatArray, frameCount: Int) {
+            processCalls++
+            processedFrames += frameCount
+            var maxAbs = 0f
+            val limit = minOf(interleaved.size, frameCount * 2)
+            for (i in 0 until limit) {
+                val a = kotlin.math.abs(interleaved[i])
+                if (a > maxAbs) maxAbs = a
+            }
+            lastMaxAbsSample = maxAbs
+        }
+        override fun latencyFrames(handle: Long): Int = latency
+        override fun reset(handle: Long) { resetCalls++ }
+        override fun destroy(handle: Long) { closedCount++ }
+    }
+
+    @Test
+    fun `unity pitch bypasses Signalsmith and forwards playback parameters verbatim`() {
+        val fakeDelegate = FakeAudioSink()
+        val backend = FakePitchBackend(isAvailable = true)
+        val sink = PrecisionAudioSink(
+            delegate = fakeDelegate,
+            dspChain = DspChain(spatial = SpatialAudioProcessor(), equalizer = EqualizerProcessor(), transition = TransitionFilterProcessor()),
+            enableFloatOutput = false,
+            pitchProcessor = SignalsmithPitchProcessor(backend),
+        )
+        val inputFormat = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_RAW)
+            .setPcmEncoding(C.ENCODING_PCM_16BIT)
+            .setChannelCount(2)
+            .setSampleRate(48000)
+            .build()
+        sink.configure(AudioSink.AudioSinkConfig.Builder(inputFormat).build())
+        val params = PlaybackParameters(1.25f, 1.0f)
+        sink.setPlaybackParameters(params)
+        assertEquals(params, fakeDelegate.lastPlaybackParameters)
+        assertEquals(params, sink.playbackParameters)
+
+        val pcm = ByteBuffer.allocateDirect(4 * 2 * 64).order(ByteOrder.nativeOrder())
+        sink.handleBuffer(pcm, 0L, 1)
+        assertEquals(0, backend.processCalls)
+    }
+
+    @Test
+    fun `non-unity pitch runs Signalsmith and strips delegate pitch to unity`() {
+        val fakeDelegate = FakeAudioSink()
+        val backend = FakePitchBackend(isAvailable = true)
+        val sink = PrecisionAudioSink(
+            delegate = fakeDelegate,
+            dspChain = DspChain(spatial = SpatialAudioProcessor(), equalizer = EqualizerProcessor(), transition = TransitionFilterProcessor()),
+            enableFloatOutput = true,
+            pitchProcessor = SignalsmithPitchProcessor(backend),
+        )
+        val inputFormat = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_RAW)
+            .setPcmEncoding(C.ENCODING_PCM_FLOAT)
+            .setChannelCount(2)
+            .setSampleRate(48000)
+            .build()
+        sink.configure(AudioSink.AudioSinkConfig.Builder(inputFormat).build())
+        val params = PlaybackParameters(1.1f, 1.1892f) // +3 semitones
+        sink.setPlaybackParameters(params)
+        assertEquals(PlaybackParameters(1.1f, 1.0f), fakeDelegate.lastPlaybackParameters)
+        assertEquals(params, sink.playbackParameters)
+        assertEquals(1.1892f, backend.lastFactor, 1e-4f)
+
+        val pcm = ByteBuffer.allocateDirect(4 * 2 * 64).order(ByteOrder.nativeOrder())
+        sink.handleBuffer(pcm, 0L, 1)
+        assertEquals(1, backend.processCalls)
+        val resetsBeforeFlush = backend.resetCalls
+        sink.flush()
+        assertEquals(resetsBeforeFlush + 1, backend.resetCalls)
+        sink.release()
+        assertEquals(1, backend.closedCount)
+    }
+
+    @Test
+    fun `unavailable Signalsmith backend falls back to delegate pitch`() {
+        val fakeDelegate = FakeAudioSink()
+        val backend = FakePitchBackend(isAvailable = false)
+        val sink = PrecisionAudioSink(
+            delegate = fakeDelegate,
+            dspChain = DspChain(spatial = SpatialAudioProcessor(), equalizer = EqualizerProcessor(), transition = TransitionFilterProcessor()),
+            enableFloatOutput = false,
+            pitchProcessor = SignalsmithPitchProcessor(backend),
+        )
+        val inputFormat = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_RAW)
+            .setPcmEncoding(C.ENCODING_PCM_16BIT)
+            .setChannelCount(2)
+            .setSampleRate(48000)
+            .build()
+        sink.configure(AudioSink.AudioSinkConfig.Builder(inputFormat).build())
+        val params = PlaybackParameters(1.0f, 1.25f)
+        sink.setPlaybackParameters(params)
+        assertEquals(params, fakeDelegate.lastPlaybackParameters)
+        assertEquals(0, backend.createdCount)
+    }
+
+    @Test
+    fun `playToEndOfStream drains Signalsmith latency tail before ending delegate`() {
+        val fakeDelegate = FakeAudioSink()
+        val backend = FakePitchBackend(isAvailable = true, latency = 256)
+        val sink = PrecisionAudioSink(
+            delegate = fakeDelegate,
+            dspChain = DspChain(spatial = SpatialAudioProcessor(), equalizer = EqualizerProcessor(), transition = TransitionFilterProcessor()),
+            enableFloatOutput = true,
+            pitchProcessor = SignalsmithPitchProcessor(backend),
+        )
+        val inputFormat = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_RAW)
+            .setPcmEncoding(C.ENCODING_PCM_FLOAT)
+            .setChannelCount(2)
+            .setSampleRate(48000)
+            .build()
+        sink.configure(AudioSink.AudioSinkConfig.Builder(inputFormat).build())
+        sink.setPlaybackParameters(PlaybackParameters(1.0f, 1.1892f))
+
+        val pcm = ByteBuffer.allocateDirect(4 * 2 * 64).order(ByteOrder.nativeOrder())
+        pcm.asFloatBuffer().put(FloatArray(2 * 64) { 0.5f })
+        sink.handleBuffer(pcm, 0L, 1)
+        val framesBeforeEos = backend.processedFrames
+        sink.playToEndOfStream()
+        assertEquals(framesBeforeEos + 256, backend.processedFrames)
+        assertEquals(0f, backend.lastMaxAbsSample, 0f)
+        assertTrue(fakeDelegate.playedToEndOfStream)
+    }
+
+    @Test
+    fun `resetting pitch to unity mid tail drain clears pending tail and completes EOS`() {
+        val fakeDelegate = FakeAudioSink()
+        val backend = FakePitchBackend(isAvailable = true, latency = AudioBlock.DEFAULT_CAPACITY_FRAMES * 2)
+        val sink = PrecisionAudioSink(
+            delegate = fakeDelegate,
+            dspChain = DspChain(spatial = SpatialAudioProcessor(), equalizer = EqualizerProcessor(), transition = TransitionFilterProcessor()),
+            enableFloatOutput = true,
+            pitchProcessor = SignalsmithPitchProcessor(backend),
+        )
+        val inputFormat = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_RAW)
+            .setPcmEncoding(C.ENCODING_PCM_FLOAT)
+            .setChannelCount(2)
+            .setSampleRate(48000)
+            .build()
+        sink.configure(AudioSink.AudioSinkConfig.Builder(inputFormat).build())
+        sink.setPlaybackParameters(PlaybackParameters(1.0f, 1.1892f))
+
+        val pcm = ByteBuffer.allocateDirect(4 * 2 * 64).order(ByteOrder.nativeOrder())
+        sink.handleBuffer(pcm, 0L, 1)
+
+        // Backpressure stops EOS mid-drain.
+        fakeDelegate.bytesToConsumePerCall = 0
+        sink.playToEndOfStream()
+        assertTrue(sink.hasPendingData())
+        assertFalse(fakeDelegate.playedToEndOfStream)
+
+        // Resetting pitch to unity while delegate resumes must clear the leftover tail.
+        sink.setPlaybackParameters(PlaybackParameters.DEFAULT)
+        fakeDelegate.bytesToConsumePerCall = Int.MAX_VALUE
+        sink.playToEndOfStream()
+        assertFalse(sink.hasPendingData())
+        assertTrue(fakeDelegate.playedToEndOfStream)
     }
 }

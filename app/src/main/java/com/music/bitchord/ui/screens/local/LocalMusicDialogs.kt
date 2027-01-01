@@ -38,6 +38,7 @@ import com.music.bitchord.data.settings.LocalScanFolder
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.components.dialogs.ArtworkEditRequest
 import com.music.bitchord.ui.components.dialogs.ArtworkPickerDialog
+import com.music.bitchord.ui.components.dialogs.SpotifyCoverTarget
 import com.music.bitchord.ui.components.local.LocalDeleteFromDeviceDialog
 import com.music.bitchord.ui.components.local.LocalDuplicateSongsDialog
 import com.music.bitchord.ui.components.local.LocalTagEditorDialog
@@ -152,6 +153,31 @@ internal object LocalMusicDialogRequests {
             currentCoverUrl = currentCoverUrl ?: playlist.thumbnailUrl,
             albumMode = false,
             onlinePlaylist = playlist,
+            centerCropSquare = true,
+        )
+    }
+
+    fun openSpotifyArtwork(
+        accountKey: String,
+        itemKey: String,
+        title: String,
+        subtitle: String,
+        currentCoverUrl: String?,
+        detailBrowseId: String? = null,
+    ) {
+        if (accountKey.isBlank() || itemKey.isBlank()) return
+        artworkTarget.value = ArtworkEditRequest(
+            songs = emptyList(),
+            title = title,
+            subtitle = subtitle,
+            initialQuery = title,
+            currentCoverUrl = currentCoverUrl,
+            albumMode = false,
+            spotifyCoverTarget = SpotifyCoverTarget(
+                accountKey = accountKey,
+                itemKey = itemKey,
+                detailBrowseId = detailBrowseId,
+            ),
             centerCropSquare = true,
         )
     }
@@ -421,6 +447,30 @@ internal fun LocalMusicEffectsAndDialogs(
                         else -> context.getString(R.string.artwork_update_failed)
                     }
                     onNotice(msg)
+                }
+            },
+            onSaveSpotifyCover = { target, jpeg ->
+                scope.launch {
+                    val cookie = AppSettings.spotifySpdcToken.value
+                    val currentAccount = com.music.bitchord.data.spotify.SpotifySnapshotCache.accountKey(cookie)
+                    if (cookie.isBlank() || currentAccount != target.accountKey) {
+                        onNotice(context.getString(R.string.artwork_update_failed))
+                        return@launch
+                    }
+                    val savedUrl = com.music.bitchord.data.spotify.SpotifyCustomCoverStore.setCover(
+                        context,
+                        target.accountKey,
+                        target.itemKey,
+                        jpeg,
+                    )
+                    if (savedUrl != null) {
+                        target.detailBrowseId?.let { browseId ->
+                            viewModel.updateOfflinePlaylistCoverInOpenPages(browseId, savedUrl)
+                        }
+                        onNotice(context.getString(R.string.artwork_updated))
+                    } else {
+                        onNotice(context.getString(R.string.artwork_update_failed))
+                    }
                 }
             },
             onDismiss = { LocalMusicDialogRequests.artworkTarget.value = null },

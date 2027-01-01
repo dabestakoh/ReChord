@@ -24,7 +24,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -130,6 +129,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -157,7 +157,10 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -213,15 +216,8 @@ import com.music.bitchord.data.settings.SeekbarStyle
 import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.cache.AudioCache
 import com.music.bitchord.ui.player.lyrics.LyricsStyleSample
-import com.music.bitchord.ui.player.NowPlayingLayoutPicker
-import com.music.bitchord.ui.player.PlayerLayoutChoice
-import com.music.bitchord.ui.player.rememberLayoutPreviewCache
 import com.music.bitchord.ui.player.lyricsStyleLabel
 import com.music.bitchord.ui.player.nowPlayingLayoutLabel
-import com.music.bitchord.ui.player.VinylAppearanceEditor
-import com.music.bitchord.ui.player.SpeakerAppearanceEditor
-import com.music.bitchord.ui.player.TapeDeckAppearanceEditor
-import com.music.bitchord.ui.player.fullBleedArtworkAvailable
 import com.music.bitchord.data.AppDiagnostics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -233,69 +229,6 @@ import com.music.bitchord.ui.screens.local.label
 import com.music.bitchord.ui.screens.local.localizedLabel
 import com.music.bitchord.ui.screens.localizedLabel
 
-
-@Composable
-private fun HomeSectionSettings() {
-    val overrides by AppSettings.homeSectionOverrides.collectAsStateWithLifecycle()
-    val catalog by AppSettings.homeShelfCatalog.collectAsStateWithLifecycle()
-    val featured = linkedMapOf(
-        HomeSections.CAROUSEL to stringResource(R.string.home_show_carousel),
-        HomeSections.CONTINUE to stringResource(R.string.home_continue_listening),
-        HomeSections.RELEASE to stringResource(R.string.home_new_from_artists),
-        HomeSections.SONG to stringResource(R.string.home_song_recommendations),
-        HomeSections.ARTIST to stringResource(R.string.home_artist_recommendations),
-    )
-    val shelves = linkedMapOf(
-        HomeSections.FLOW to stringResource(R.string.home_flow),
-        HomeSections.SPEED_DIAL to stringResource(R.string.home_speed_dial),
-        HomeSections.RECENTS to stringResource(R.string.home_recently_played),
-        HomeSections.EXPLORE to stringResource(R.string.explore),
-        HomeSections.RADIO to stringResource(R.string.radio),
-        HomeSections.QUICK_PICKS to stringResource(R.string.shelf_quick_picks),
-        HomeSections.MOODS to stringResource(R.string.find_your_mood),
-        HomeSections.TOP_SONGS to stringResource(R.string.top_songs),
-        HomeSections.TRENDING to stringResource(R.string.home_trending),
-    )
-    catalog.entries.sortedBy { it.value.lowercase(Locale.ROOT) }.forEach { (key, title) ->
-        shelves.putIfAbsent(key, title)
-    }
-    HomeSectionSwitches(stringResource(R.string.home_featured_carousel), featured, overrides)
-    HomeSectionSwitches(stringResource(R.string.home_shelves), shelves, overrides)
-}
-
-@Composable
-private fun HomeSectionSwitches(title: String, sections: Map<String, String>, overrides: Map<String, Boolean>) {
-    SettingsGroup(header = title) {
-        sections.entries.forEachIndexed { index, (key, label) ->
-            if (index > 0) RowDivider()
-            val checked = HomeSections.visible(key, overrides)
-            val sectionIcon = when (key) {
-                HomeSections.CAROUSEL -> SfIcons.Appearance
-                HomeSections.CONTINUE -> SfIcons.PlayCircle
-                HomeSections.RELEASE -> SfIcons.AutoAwesome
-                HomeSections.SONG -> SfIcons.MusicNote
-                HomeSections.ARTIST -> SfIcons.Artist
-                HomeSections.FLOW -> SfIcons.AutoAwesome
-                HomeSections.SPEED_DIAL -> SfIcons.Apps
-                HomeSections.RECENTS -> SfIcons.History
-                HomeSections.EXPLORE -> SfIcons.Apps
-                HomeSections.RADIO -> SfIcons.Radio
-                HomeSections.QUICK_PICKS -> SfIcons.PlaylistPlay
-                HomeSections.MOODS -> SfIcons.Label
-                HomeSections.TOP_SONGS -> SfIcons.BarChart
-                HomeSections.TRENDING -> SfIcons.ShowChart
-                else -> SfIcons.LibraryMusic
-            }
-            SettingsRow(
-                icon = sectionIcon,
-                title = label,
-                titleMaxLines = Int.MAX_VALUE,
-                trailing = { IosSwitch(checked = checked, onCheckedChange = { AppSettings.setHomeSectionVisible(key, it) }) },
-                onClick = { AppSettings.setHomeSectionVisible(key, !checked) },
-            )
-        }
-    }
-}
 
 /** The main page's list of categories: a glyph and a name each, and a chevron into it. */
 @Composable
@@ -520,18 +453,20 @@ fun SettingsChoicePage(
     val railActive = LocalStartRailClearance.current > 0.dp
     val landscapeWindow = railActive || resolveSideBySideChrome(windowWidth.value, windowHeight.value)
     val editorPage = choice == SettingsChoiceKind.VINYL_APPEARANCE || choice == SettingsChoiceKind.TAPE_DECK_APPEARANCE ||
-        choice == SettingsChoiceKind.SPEAKER_APPEARANCE
-    val fixedPage = editorPage || (
-        landscapeWindow && choice in listOf(
-            SettingsChoiceKind.NOW_PLAYING_LAYOUT,
-            SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
-            SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
-            SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
-            SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS,
-            SettingsChoiceKind.SPEAKER_LAYOUT_SETTINGS,
-        )
-        )
+        choice == SettingsChoiceKind.SPEAKER_APPEARANCE || choice == SettingsChoiceKind.SPECTRUM_APPEARANCE
+    val layoutPickerPage = choice in listOf(
+        SettingsChoiceKind.NOW_PLAYING_LAYOUT,
+        SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
+        SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
+        SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
+        SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS,
+        SettingsChoiceKind.SPEAKER_LAYOUT_SETTINGS,
+        SettingsChoiceKind.SPECTRUM_LAYOUT_SETTINGS,
+    )
+    val fixedPage = editorPage || layoutPickerPage
     val pageScroll = rememberScrollState()
+    var pageViewportTop by remember { mutableFloatStateOf(0f) }
+    var pageViewportHeight by remember { mutableFloatStateOf(0f) }
     // In landscape the tabs and mini player share one row, so a fixed page
     // reserves only that much instead of the scrolling pages' deeper clearance.
     val pagePadding = if (editorPage && !landscapeWindow) {
@@ -555,11 +490,15 @@ fun SettingsChoicePage(
     Column(
         modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                pageViewportTop = coords.positionInWindow().y
+                pageViewportHeight = coords.size.height.toFloat()
+            }
             .then(if (fixedPage) Modifier.fillMaxHeight() else Modifier.verticalScroll(pageScroll))
             .padding(pagePadding),
     ) {
         // A short fixed page gives its title's room to the preview.
-        if (!fixedPage || windowHeight >= 480.dp) SettingsPageTitle(stringResource(choice.title))
+        if (!fixedPage || !landscapeWindow || windowHeight >= 480.dp) SettingsPageTitle(stringResource(choice.title))
         when (choice) {
             SettingsChoiceKind.AUDIO_QUALITY_WIFI, SettingsChoiceKind.AUDIO_QUALITY_CELLULAR -> {
                 val wifi = choice == SettingsChoiceKind.AUDIO_QUALITY_WIFI
@@ -696,39 +635,56 @@ fun SettingsChoicePage(
                 }
             }
 
-            SettingsChoiceKind.HOME -> HomeSectionSettings()
+            SettingsChoiceKind.HOME -> {
+                val density = LocalDensity.current
+                val topInsetPx = with(density) { pagePadding.calculateTopPadding().toPx() }
+                val bottomInsetPx = with(density) { pagePadding.calculateBottomPadding().toPx() }
+                HomeSectionSettings(
+                    scrollState = pageScroll,
+                    viewportTopInWindow = pageViewportTop + topInsetPx,
+                    viewportHeightPx = (pageViewportHeight - topInsetPx - bottomInsetPx).coerceAtLeast(0f),
+                )
+            }
             SettingsChoiceKind.NOW_PLAYING_LAYOUT,
             SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
             SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
             SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
             SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS,
-            SettingsChoiceKind.SPEAKER_LAYOUT_SETTINGS -> NowPlayingLayoutChoiceSection(
-                choice = choice,
-                fixedPage = fixedPage,
-                localOnly = localOnly,
-                currentArtwork = currentArtwork,
-                windowWidth = windowWidth,
-                windowHeight = windowHeight,
-                onChosen = onChosen,
-                onOpenChoice = onOpenChoice,
-                onOpenLayoutAppearance = onOpenLayoutAppearance,
-                onSpotifyCanvasAuth = onSpotifyCanvasAuth,
-            )
-            SettingsChoiceKind.VINYL_APPEARANCE -> {
-                val appearance by AppSettings.vinylAppearance.collectAsStateWithLifecycle()
-                val bottomClearance = if (landscapeWindow) 0.dp else contentPadding.calculateBottomPadding()
-                VinylAppearanceEditor(
-                    appearance, AppSettings::setVinylAppearance, currentArtwork,
-                    Modifier.fillMaxWidth().weight(1f).padding(horizontal = ROW_INSET),
-                    availableHeight = windowHeight,
-                    bottomContentPadding = bottomClearance,
+            SettingsChoiceKind.SPEAKER_LAYOUT_SETTINGS,
+            SettingsChoiceKind.SPECTRUM_LAYOUT_SETTINGS -> {
+                val layout by ShownPlayerLayout.layout.collectAsStateWithLifecycle()
+                NowPlayingLayoutSettingsContent(
+                    initialPage = when (choice) {
+                        SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS -> NowPlayingLayout.DEFAULT
+                        SettingsChoiceKind.VINYL_LAYOUT_SETTINGS -> NowPlayingLayout.VINYL
+                        SettingsChoiceKind.POSTER_LAYOUT_SETTINGS -> NowPlayingLayout.POSTER
+                        SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS -> NowPlayingLayout.TAPE_DECK
+                        SettingsChoiceKind.SPEAKER_LAYOUT_SETTINGS -> NowPlayingLayout.SPEAKER
+                        SettingsChoiceKind.SPECTRUM_LAYOUT_SETTINGS -> NowPlayingLayout.SPECTRUM
+                        else -> layout
+                    },
+                    localOnly = localOnly,
+                    currentArtwork = currentArtwork,
+                    windowWidth = windowWidth,
+                    windowHeight = windowHeight,
+                    showTitle = false,
+                    onApplied = onChosen,
+                    onDismiss = onChosen,
+                    onOpenAppearance = onOpenChoice,
+                    onOpenLayoutAppearance = { it.appearanceKey?.let(onOpenLayoutAppearance) },
+                    onSpotifyCanvasAuth = onSpotifyCanvasAuth,
+                    modifier = if (fixedPage) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
                 )
             }
-            SettingsChoiceKind.TAPE_DECK_APPEARANCE -> TapeDeckAppearancePage(
-                currentArtwork, windowHeight, if (landscapeWindow) 0.dp else contentPadding.calculateBottomPadding(),
-            )
-            SettingsChoiceKind.SPEAKER_APPEARANCE -> SpeakerAppearancePage(
-                currentArtwork, windowHeight, if (landscapeWindow) 0.dp else contentPadding.calculateBottomPadding(),
+            SettingsChoiceKind.VINYL_APPEARANCE,
+            SettingsChoiceKind.TAPE_DECK_APPEARANCE,
+            SettingsChoiceKind.SPEAKER_APPEARANCE,
+            SettingsChoiceKind.SPECTRUM_APPEARANCE -> NowPlayingAppearanceEditorPage(
+                choice = choice,
+                artwork = currentArtwork,
+                windowHeight = windowHeight,
+                bottomClearance = if (landscapeWindow) 0.dp else contentPadding.calculateBottomPadding(),
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = ROW_INSET),
             )
             SettingsChoiceKind.LYRICS_STYLE -> {
                 val style by AppSettings.lyricsStyle.collectAsStateWithLifecycle()
@@ -881,407 +837,4 @@ private fun SecureDnsChoiceSection(onChosen: () -> Unit) {
             modifier = Modifier.padding(horizontal = ROW_INSET + 4.dp, vertical = 12.dp),
         )
     }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoiceSection(
-    choice: SettingsChoiceKind,
-    fixedPage: Boolean,
-    localOnly: Boolean,
-    currentArtwork: String?,
-    windowWidth: Dp,
-    windowHeight: Dp,
-    onChosen: () -> Unit,
-    onOpenChoice: (SettingsChoiceKind) -> Unit,
-    onOpenLayoutAppearance: (layoutKey: String) -> Unit,
-    onSpotifyCanvasAuth: () -> Unit,
-) {
-    val layout by ShownPlayerLayout.layout.collectAsStateWithLifecycle()
-    var defaultHide by rememberSaveable { mutableStateOf(AppSettings.hideVolumeBar.value) }
-    var vinylHide by rememberSaveable { mutableStateOf(AppSettings.hideVinylVolumeBar.value) }
-    var posterHide by rememberSaveable { mutableStateOf(AppSettings.hidePosterVolumeBar.value) }
-    var tapeDeckHide by rememberSaveable { mutableStateOf(AppSettings.hideTapeDeckVolumeBar.value) }
-    var speakerHide by rememberSaveable { mutableStateOf(AppSettings.hideSpeakerVolumeBar.value) }
-    var extensionHide by rememberSaveable { mutableStateOf(AppSettings.extensionLayoutHideVolume.value) }
-    val extensionThemes by AppSettings.extensionLayoutThemes.collectAsStateWithLifecycle()
-    var fullBleed by rememberSaveable { mutableStateOf(AppSettings.fullBleedArtwork.value) }
-    var nativeAspect by rememberSaveable { mutableStateOf(AppSettings.nativeAspectArtwork.value) }
-    var defaultTheme by rememberSaveable { mutableStateOf(AppSettings.playerTheme.value) }
-    var vinylTheme by rememberSaveable { mutableStateOf(AppSettings.vinylPlayerTheme.value) }
-    var posterTheme by rememberSaveable { mutableStateOf(AppSettings.posterPlayerTheme.value) }
-    var tapeDeckTheme by rememberSaveable { mutableStateOf(AppSettings.tapeDeckPlayerTheme.value) }
-    var speakerTheme by rememberSaveable { mutableStateOf(AppSettings.speakerPlayerTheme.value) }
-    var seekbarStyle by rememberSaveable { mutableStateOf(AppSettings.seekbarStyle.value) }
-    var cellular by rememberSaveable { mutableStateOf(AppSettings.canvasOverCellular.value) }
-    var autoHide by rememberSaveable { mutableStateOf(AppSettings.spotifyCanvasAutoHide.value) }
-    val coversEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
-    val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
-    val posterVisualizer by AppSettings.posterVisualizer.collectAsStateWithLifecycle()
-    val posterInteractiveLyrics by AppSettings.posterInteractiveLyrics.collectAsStateWithLifecycle()
-    val posterWordZoom by AppSettings.posterWordZoom.collectAsStateWithLifecycle()
-    val posterAnimatedArtwork by AppSettings.posterAnimatedArtwork.collectAsStateWithLifecycle()
-    val vinylLandscapeFullDisc by AppSettings.vinylLandscapeFullDisc.collectAsStateWithLifecycle()
-    val hideVolume: (PlayerLayoutChoice) -> Boolean = { card ->
-        when (card.layout) {
-            NowPlayingLayout.DEFAULT -> defaultHide
-            NowPlayingLayout.EXTENSION -> extensionHide[card.extensionKey] ?: defaultHide
-            NowPlayingLayout.VINYL -> vinylHide
-            NowPlayingLayout.POSTER -> posterHide
-            NowPlayingLayout.TAPE_DECK -> tapeDeckHide
-            NowPlayingLayout.SPEAKER -> speakerHide
-        }
-    }
-    val setHideVolume: (PlayerLayoutChoice, Boolean) -> Unit = { card, hidden ->
-        when (card.layout) {
-            NowPlayingLayout.DEFAULT -> defaultHide = hidden
-            NowPlayingLayout.EXTENSION -> card.extensionKey?.let { extensionHide = extensionHide + (it to hidden) }
-            NowPlayingLayout.VINYL -> vinylHide = hidden
-            NowPlayingLayout.POSTER -> posterHide = hidden
-            NowPlayingLayout.TAPE_DECK -> tapeDeckHide = hidden
-            NowPlayingLayout.SPEAKER -> speakerHide = hidden
-        }
-    }
-    val previewCache = rememberLayoutPreviewCache()
-    val themeFor: (PlayerLayoutChoice) -> PlayerTheme = { card ->
-        when (card.layout) {
-            NowPlayingLayout.DEFAULT -> defaultTheme
-            NowPlayingLayout.EXTENSION -> extensionThemes[card.extensionKey] ?: PlayerTheme.DEFAULT
-            NowPlayingLayout.VINYL -> vinylTheme
-            NowPlayingLayout.POSTER -> posterTheme
-            NowPlayingLayout.TAPE_DECK -> tapeDeckTheme
-            NowPlayingLayout.SPEAKER -> speakerTheme
-        }
-    }
-    NowPlayingLayoutPicker(
-        selected = layout,
-        initialPage = when (choice) {
-            SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS -> NowPlayingLayout.DEFAULT
-            SettingsChoiceKind.VINYL_LAYOUT_SETTINGS -> NowPlayingLayout.VINYL
-            SettingsChoiceKind.POSTER_LAYOUT_SETTINGS -> NowPlayingLayout.POSTER
-            SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS -> NowPlayingLayout.TAPE_DECK
-            SettingsChoiceKind.SPEAKER_LAYOUT_SETTINGS -> NowPlayingLayout.SPEAKER
-            else -> layout
-        },
-        onApply = {
-            AppSettings.applyNowPlayingLayoutSettings(
-                // Under an extension's layout the built-in one stays what it was.
-                if (it.extensionKey == null) it.layout else AppSettings.nowPlayingLayout.value,
-                defaultHide, vinylHide, posterHide, fullBleed, defaultTheme, cellular, autoHide, tapeDeckHide,
-                speakerHide, nativeAspect, seekbarStyle, vinylTheme, posterTheme, tapeDeckTheme, speakerTheme,
-                extensionLayout = it.extensionKey ?: ShownPlayerLayout.keptExtension(it.layout),
-                extensionHideVolume = extensionHide,
-            )
-            onChosen()
-        },
-        onDismiss = onChosen,
-        modifier = if (fixedPage) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
-        showTitle = false,
-        artwork = currentArtwork,
-        hideVolumeFor = hideVolume,
-        playerThemeFor = themeFor,
-        defaultArtworkFullBleed = fullBleed,
-        defaultArtworkNativeAspect = nativeAspect,
-        defaultPlayerTheme = defaultTheme,
-        defaultSeekbarStyle = seekbarStyle,
-        availableHeight = windowHeight,
-        previewCache = previewCache,
-        options = { choice ->
-            val skin = choice.layout
-            Column(Modifier.fillMaxWidth()) {
-                choice.appearanceKey?.let { key -> LayoutAppearanceRow { onOpenLayoutAppearance(key) } }
-                // What only the built-in layout has to set does nothing for an extension's in its place.
-                if (skin == NowPlayingLayout.VINYL && !choice.isReplaced) {
-                    SettingsRow(
-                        icon = SfIcons.Appearance,
-                        title = stringResource(R.string.vinyl_appearance),
-                        trailing = { Chevron() },
-                        onClick = { onOpenChoice(SettingsChoiceKind.VINYL_APPEARANCE) },
-                    )
-                }
-                if (skin == NowPlayingLayout.TAPE_DECK && !choice.isReplaced) {
-                    TapeDeckAppearanceRow { onOpenChoice(SettingsChoiceKind.TAPE_DECK_APPEARANCE) }
-                }
-                if (skin == NowPlayingLayout.SPEAKER && !choice.isReplaced) {
-                    SettingsRow(
-                        icon = SfIcons.Appearance,
-                        title = stringResource(R.string.speaker_appearance),
-                        trailing = { Chevron() },
-                        onClick = { onOpenChoice(SettingsChoiceKind.SPEAKER_APPEARANCE) },
-                    )
-                }
-                HideVolumeBarRow(hideVolume(choice)) { setHideVolume(choice, it) }
-                val themeOptions = if (skin == NowPlayingLayout.DEFAULT) {
-                    listOf(PlayerTheme.DEFAULT, PlayerTheme.LEGACY, PlayerTheme.SIMPLE)
-                } else {
-                    listOf(PlayerTheme.SOLID, PlayerTheme.DEFAULT, PlayerTheme.LEGACY, PlayerTheme.SIMPLE)
-                }
-                val skinTheme = themeFor(choice).let { current ->
-                    if (current in themeOptions) current else themeOptions.first()
-                }
-                val setSkinTheme: (PlayerTheme) -> Unit = { selectedTheme ->
-                    when (skin) {
-                        NowPlayingLayout.DEFAULT -> defaultTheme = selectedTheme
-                        NowPlayingLayout.EXTENSION ->
-                            choice.extensionKey?.let { AppSettings.setExtensionLayoutTheme(it, selectedTheme) }
-                        NowPlayingLayout.VINYL -> vinylTheme = selectedTheme
-                        NowPlayingLayout.POSTER -> posterTheme = selectedTheme
-                        NowPlayingLayout.TAPE_DECK -> tapeDeckTheme = selectedTheme
-                        NowPlayingLayout.SPEAKER -> speakerTheme = selectedTheme
-                    }
-                    AppSettings.setPlayerThemeFor(skin, selectedTheme)
-                }
-                SettingsRow(
-                    icon = SfIcons.Gradient,
-                    title = stringResource(R.string.player_theme),
-                    subtitle = skinTheme.description(),
-                )
-                SegmentedControl(
-                    options = themeOptions.map { it.localizedLabel() },
-                    selectedIndex = themeOptions.indexOf(skinTheme).coerceAtLeast(0),
-                    onSelect = { setSkinTheme(themeOptions[it]) },
-                    modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 8.dp),
-                )
-                if (choice.isReplaced) return@Column
-                if (skin == NowPlayingLayout.VINYL) {
-                    SettingsRow(
-                        icon = SfIcons.Album,
-                        title = stringResource(R.string.vinyl_landscape_full_disc),
-                        subtitle = stringResource(R.string.vinyl_landscape_full_disc_subtitle),
-                        trailing = { IosSwitch(checked = vinylLandscapeFullDisc, onCheckedChange = AppSettings::setVinylLandscapeFullDisc) },
-                        onClick = { AppSettings.setVinylLandscapeFullDisc(!vinylLandscapeFullDisc) },
-                    )
-                }
-                if (skin == NowPlayingLayout.TAPE_DECK) TapeDeckWholeReelsRow()
-                if (skin == NowPlayingLayout.POSTER) {
-                    SettingsRow(
-                        icon = SfIcons.GraphicEq,
-                        title = stringResource(R.string.poster_visualizer),
-                        subtitle = stringResource(R.string.poster_visualizer_subtitle),
-                        trailing = { IosSwitch(checked = posterVisualizer, onCheckedChange = AppSettings::setPosterVisualizer) },
-                        onClick = { AppSettings.setPosterVisualizer(!posterVisualizer) },
-                    )
-                    SettingsRow(
-                        icon = SfIcons.Notes,
-                        title = stringResource(R.string.synced_lyrics),
-                        subtitle = stringResource(R.string.poster_live_lyrics_subtitle),
-                        trailing = { IosSwitch(checked = syncedLyrics, onCheckedChange = AppSettings::setSyncedLyrics) },
-                        onClick = { AppSettings.setSyncedLyrics(!syncedLyrics) },
-                    )
-                    SettingsRow(
-                        icon = SfIcons.AutoAwesome,
-                        title = stringResource(R.string.poster_interactive_lyrics),
-                        subtitle = stringResource(R.string.poster_interactive_lyrics_subtitle),
-                        titleMaxLines = 2,
-                        trailing = { IosSwitch(checked = posterInteractiveLyrics, onCheckedChange = AppSettings::setPosterInteractiveLyrics) },
-                        onClick = { AppSettings.setPosterInteractiveLyrics(!posterInteractiveLyrics) },
-                    )
-                    if (posterInteractiveLyrics) {
-                        SettingsRow(
-                            icon = SfIcons.AutoAwesome,
-                            title = stringResource(R.string.poster_word_zoom),
-                            subtitle = stringResource(R.string.poster_word_zoom_subtitle),
-                            titleMaxLines = 2,
-                            trailing = { IosSwitch(checked = posterWordZoom, onCheckedChange = AppSettings::setPosterWordZoom) },
-                            onClick = { AppSettings.setPosterWordZoom(!posterWordZoom) },
-                        )
-                    }
-                    if (!localOnly) {
-                        SettingsRow(
-                            icon = SfIcons.AutoAwesome,
-                            title = stringResource(R.string.poster_animated_artwork),
-                            subtitle = stringResource(R.string.poster_animated_artwork_subtitle),
-                            titleMaxLines = 2,
-                            trailing = { IosSwitch(checked = posterAnimatedArtwork, onCheckedChange = AppSettings::setPosterAnimatedArtwork) },
-                            onClick = { AppSettings.setPosterAnimatedArtwork(!posterAnimatedArtwork) },
-                        )
-                    }
-                }
-                if (skin == NowPlayingLayout.DEFAULT) {
-                    if (fullBleedArtworkAvailable(windowWidth)) {
-                        SettingsRow(
-                            icon = SfIcons.Fullscreen,
-                            title = stringResource(R.string.full_screen_cover_art),
-                            subtitle = stringResource(R.string.full_screen_cover_art_subtitle),
-                            trailing = { IosSwitch(checked = fullBleed, onCheckedChange = { fullBleed = it }) },
-                            onClick = { fullBleed = !fullBleed },
-                        )
-                    }
-                    if (!fullBleed || !fullBleedArtworkAvailable(windowWidth)) {
-                        SettingsRow(
-                            icon = SfIcons.Appearance,
-                            title = stringResource(R.string.native_aspect_cover_art),
-                            subtitle = stringResource(R.string.native_aspect_cover_art_subtitle),
-                            trailing = { IosSwitch(checked = nativeAspect, onCheckedChange = { nativeAspect = it }) },
-                            onClick = { nativeAspect = !nativeAspect },
-                        )
-                    }
-                    SettingsRow(
-                        icon = SfIcons.Tune,
-                        title = stringResource(R.string.seekbar_style),
-                        subtitle = stringResource(R.string.seekbar_style_subtitle),
-                    )
-                    SegmentedControl(
-                        options = SeekbarStyle.entries.map { it.localizedLabel() },
-                        selectedIndex = seekbarStyle.ordinal,
-                        onSelect = { seekbarStyle = SeekbarStyle.entries[it] },
-                        modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 8.dp),
-                    )
-                    if (!localOnly) {
-                        SettingsRow(
-                            icon = SfIcons.AutoAwesome,
-                            title = stringResource(R.string.animated_cover_art),
-                            subtitle = stringResource(R.string.animated_cover_art_subtitle),
-                            trailing = { IosSwitch(checked = coversEnabled, onCheckedChange = AppSettings::setAnimatedCanvas) },
-                            onClick = { AppSettings.setAnimatedCanvas(!coversEnabled) },
-                        )
-                        if (coversEnabled) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(onClick = onSpotifyCanvasAuth)
-                                    .padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.integrate_spotify_canvas),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.width(16.dp))
-                                Chevron()
-                            }
-                            SettingsSubRow(
-                                stringResource(R.string.animated_cover_cellular),
-                                checked = cellular,
-                                onCheckedChange = { cellular = it },
-                                icon = SfIcons.SignalCellularAlt,
-                            )
-                            SettingsSubRow(
-                                stringResource(R.string.spotify_canvas_auto_hide),
-                                checked = autoHide,
-                                onCheckedChange = { autoHide = it },
-                                subtitle = stringResource(R.string.spotify_canvas_auto_hide_subtitle),
-                                icon = SfIcons.VisibilityOff,
-                            )
-                        }
-                    }
-                }
-            }
-        },
-    )
-}
-
-/** An extension's layout options: opens its own appearance page. */
-@Composable
-private fun LayoutAppearanceRow(onOpen: () -> Unit) {
-    SettingsRow(
-        icon = SfIcons.Appearance,
-        title = stringResource(R.string.appearance),
-        trailing = { Chevron() },
-        onClick = onOpen,
-    )
-}
-
-/** Tape Deck layout options: opens the Tape Deck appearance page. */
-@Composable
-private fun TapeDeckAppearanceRow(onOpen: () -> Unit) {
-    SettingsRow(
-        icon = SfIcons.Appearance,
-        title = stringResource(R.string.tape_deck_appearance),
-        trailing = { Chevron() },
-        onClick = onOpen,
-    )
-}
-
-/**
- * Tape Deck layout options for landscape: whole reels instead of cropped by the screen edges and, with
- * whole reels, whether they sit level with each other instead of staggered. Portrait always keeps the
- * original cropped reels.
- */
-@Composable
-private fun TapeDeckWholeReelsRow() {
-    val whole by AppSettings.tapeDeckWholeReels.collectAsStateWithLifecycle()
-    val level by AppSettings.tapeDeckReelsLevel.collectAsStateWithLifecycle()
-    SettingsRow(
-        icon = SfIcons.Album,
-        title = stringResource(R.string.tape_deck_whole_reels),
-        subtitle = stringResource(R.string.tape_deck_whole_reels_subtitle),
-        trailing = { IosSwitch(checked = whole, onCheckedChange = AppSettings::setTapeDeckWholeReels) },
-        onClick = { AppSettings.setTapeDeckWholeReels(!whole) },
-    )
-    if (whole) {
-        SettingsRow(
-            icon = SfIcons.Album,
-            title = stringResource(R.string.tape_deck_reels_level),
-            subtitle = stringResource(R.string.tape_deck_reels_level_subtitle),
-            trailing = { IosSwitch(checked = level, onCheckedChange = AppSettings::setTapeDeckReelsLevel) },
-            onClick = { AppSettings.setTapeDeckReelsLevel(!level) },
-        )
-    }
-}
-
-/** The Tape Deck appearance page, laid out as the Vinyl one is. */
-@Composable
-private fun androidx.compose.foundation.layout.ColumnScope.TapeDeckAppearancePage(
-    artwork: String?,
-    windowHeight: androidx.compose.ui.unit.Dp,
-    bottomClearance: androidx.compose.ui.unit.Dp,
-) {
-    val appearance by AppSettings.tapeDeckAppearance.collectAsStateWithLifecycle()
-    TapeDeckAppearanceEditor(
-        appearance, AppSettings::setTapeDeckAppearance, artwork,
-        Modifier.fillMaxWidth().weight(1f).padding(horizontal = ROW_INSET),
-        availableHeight = windowHeight,
-        bottomContentPadding = bottomClearance,
-    )
-}
-
-/** The Speaker appearance page, laid out as the Tape Deck one is, with the cone's "Move with the music" switch. */
-@Composable
-private fun androidx.compose.foundation.layout.ColumnScope.SpeakerAppearancePage(
-    artwork: String?,
-    windowHeight: androidx.compose.ui.unit.Dp,
-    bottomClearance: androidx.compose.ui.unit.Dp,
-) {
-    val appearance by AppSettings.speakerAppearance.collectAsStateWithLifecycle()
-    SpeakerAppearanceEditor(
-        appearance, AppSettings::setSpeakerAppearance, artwork,
-        Modifier.fillMaxWidth().weight(1f).padding(horizontal = ROW_INSET),
-        availableHeight = windowHeight,
-        bottomContentPadding = bottomClearance,
-    ) {
-        val full = appearance.fullSpeaker
-        SettingsRow(
-            icon = SfIcons.Fullscreen,
-            title = stringResource(R.string.speaker_show_whole),
-            subtitle = stringResource(R.string.speaker_show_whole_subtitle),
-            trailing = {
-                IosSwitch(checked = full, onCheckedChange = { AppSettings.setSpeakerAppearance(appearance.copy(fullSpeaker = it)) })
-            },
-            onClick = { AppSettings.setSpeakerAppearance(appearance.copy(fullSpeaker = !full)) },
-        )
-        val moving = appearance.moveWithMusic
-        SettingsRow(
-            icon = SfIcons.GraphicEq,
-            title = stringResource(R.string.speaker_move_with_music),
-            subtitle = stringResource(R.string.speaker_move_with_music_subtitle),
-            trailing = {
-                IosSwitch(checked = moving, onCheckedChange = { AppSettings.setSpeakerAppearance(appearance.copy(moveWithMusic = it)) })
-            },
-            onClick = { AppSettings.setSpeakerAppearance(appearance.copy(moveWithMusic = !moving)) },
-        )
-    }
-}
-
-@Composable
-private fun HideVolumeBarRow(hidden: Boolean, onChange: (Boolean) -> Unit) {
-    SettingsRow(
-        icon = SfIcons.VolumeOff,
-        title = stringResource(R.string.hide_volume_bar),
-        trailing = { IosSwitch(checked = hidden, onCheckedChange = onChange) },
-        onClick = { onChange(!hidden) },
-    )
 }

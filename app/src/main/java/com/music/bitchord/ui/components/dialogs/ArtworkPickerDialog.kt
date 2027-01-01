@@ -99,7 +99,14 @@ import com.music.bitchord.ui.components.chrome.glassIndicatorColor
 import com.music.bitchord.ui.components.chrome.isGlassSupported
 import com.music.bitchord.ui.components.chrome.liquidGlassRim
 
-/** Target payload for [ArtworkPickerDialog] — a local song, local album, or owned online playlist. */
+/** Target payload for saving an on-device custom cover for a Spotify playlist or folder. */
+data class SpotifyCoverTarget(
+    val accountKey: String,
+    val itemKey: String,
+    val detailBrowseId: String? = null,
+)
+
+/** Target payload for [ArtworkPickerDialog] — a local song, local album, owned online playlist, or Spotify item. */
 data class ArtworkEditRequest(
     val songs: List<Song>,
     val title: String,
@@ -108,6 +115,7 @@ data class ArtworkEditRequest(
     val currentCoverUrl: String?,
     val albumMode: Boolean,
     val onlinePlaylist: UserPlaylist? = null,
+    val spotifyCoverTarget: SpotifyCoverTarget? = null,
     val centerCropSquare: Boolean = false,
 )
 
@@ -125,6 +133,7 @@ internal fun ArtworkPickerDialog(
     request: ArtworkEditRequest,
     onApplied: (List<Song>) -> Unit,
     onSaveOnlinePlaylist: (UserPlaylist, NormalizedJpeg) -> Unit = { _, _ -> },
+    onSaveSpotifyCover: (SpotifyCoverTarget, NormalizedJpeg) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -149,8 +158,10 @@ internal fun ArtworkPickerDialog(
     var searchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val onlinePlaylist = request.onlinePlaylist
-    val hasCustomOverride = remember(request.songs, onlinePlaylist) {
-        onlinePlaylist == null && request.songs.any { LocalTagWriter.hasCustomArtworkOverride(it) }
+    val spotifyCoverTarget = request.spotifyCoverTarget
+    val isPlaylistCoverMode = onlinePlaylist != null || spotifyCoverTarget != null
+    val hasCustomOverride = remember(request.songs, isPlaylistCoverMode) {
+        !isPlaylistCoverMode && request.songs.any { LocalTagWriter.hasCustomArtworkOverride(it) }
     }
 
     fun runSearch(term: String) {
@@ -333,7 +344,7 @@ internal fun ArtworkPickerDialog(
                             Text(
                                 text = stringResource(
                                     when {
-                                        onlinePlaylist != null -> R.string.change_cover
+                                        isPlaylistCoverMode -> R.string.change_cover
                                         request.albumMode -> R.string.change_album_art
                                         else -> R.string.change_artwork
                                     },
@@ -423,7 +434,7 @@ internal fun ArtworkPickerDialog(
                             }
                             if (saving) {
                                 Spacer(Modifier.height(14.dp))
-                                if (onlinePlaylist == null && progressTotal > 1) {
+                                if (!isPlaylistCoverMode && progressTotal > 1) {
                                     LinearProgressIndicator(
                                         progress = { (progressDone.toFloat() / progressTotal.coerceAtLeast(1)).coerceIn(0f, 1f) },
                                         modifier = Modifier.fillMaxWidth(),
@@ -482,9 +493,14 @@ internal fun ArtworkPickerDialog(
                                             return@launch
                                         }
                                         val targetPlaylist = onlinePlaylist
+                                        val targetSpotify = spotifyCoverTarget
                                         if (targetPlaylist != null) {
                                             saving = false
                                             onSaveOnlinePlaylist(targetPlaylist, normalized)
+                                            onDismiss()
+                                        } else if (targetSpotify != null) {
+                                            saving = false
+                                            onSaveSpotifyCover(targetSpotify, normalized)
                                             onDismiss()
                                         } else {
                                             executeBatchSave(

@@ -122,21 +122,28 @@ private fun PosterStage(
     active: Boolean,
 ) {
     val swipe = poster.swipe
-    val fontScale = LocalDensity.current.fontScale
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
     var seekExpand by remember { mutableFloatStateOf(0f) }
     BoxWithConstraints(
-        Modifier.fillMaxSize().trackSwipeAndHold(args, swipe, POSTER_STRIDE)
+        Modifier.fillMaxSize()
             .graphicsLayer { alpha = 1f - (args.queuePreview?.invoke() ?: 0f) },
     ) {
         val stageHeight = minOf(maxHeight, artworkLimit)
         val proportions = PosterProportions(stageHeight, maxWidth, sizes.compact, fontScale)
+        val nextCoverBottomPx = with(density) { (proportions.coverHeight - 8.dp).coerceAtLeast(0.dp).toPx() }
         if (active) {
             SideEffect {
                 poster.rim.curveHeight = proportions.curveHeight
                 poster.rim.seekFooter = proportions.seekFooter
             }
         }
-        Column(Modifier.fillMaxWidth().height(stageHeight)) {
+        Column(
+            Modifier.fillMaxWidth().height(stageHeight).trackSwipeAndHold(
+                args, swipe, POSTER_STRIDE,
+                maxDoubleTapY = { nextCoverBottomPx },
+            ),
+        ) {
             val coverArea = Modifier.fillMaxWidth().height(proportions.coverHeight + proportions.seekFooter)
             if (args.showingVideo) {
                 LayoutVideo(

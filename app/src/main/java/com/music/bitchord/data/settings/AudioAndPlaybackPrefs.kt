@@ -49,6 +49,17 @@ internal fun AppSettings.setPlayAlongsideOtherAppsImpl(value: Boolean) {
     if (isPrefsInitialized()) prefs.edit().putBoolean(KEY_PLAY_ALONGSIDE_OTHER_APPS, value).apply()
 }
 
+fun AppSettings.setSeekIncrementSeconds(value: Int) {
+    val normalized = value.coerceIn(MIN_SEEK_INCREMENT_SECONDS, MAX_SEEK_INCREMENT_SECONDS)
+    seekIncrementSeconds.value = normalized
+    if (isPrefsInitialized()) prefs.edit().putInt(KEY_SEEK_INCREMENT_SECONDS, normalized).apply()
+}
+
+fun AppSettings.setDoubleTapArtworkToSeek(value: Boolean) {
+    doubleTapArtworkToSeek.value = value
+    if (isPrefsInitialized()) prefs.edit().putBoolean(KEY_DOUBLE_TAP_ARTWORK_TO_SEEK, value).apply()
+}
+
 internal fun AppSettings.setRepeatModeImpl(value: Int) {
     repeatMode.value = value
     prefs.edit().putInt(KEY_REPEAT_MODE, value).apply()

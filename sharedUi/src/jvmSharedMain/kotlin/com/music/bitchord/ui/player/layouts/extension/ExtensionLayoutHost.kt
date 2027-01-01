@@ -179,7 +179,9 @@ private fun BoxWithConstraintsScope.Portrait(
             Box(
                 Modifier.fillMaxSize()
                     .then(
-                        if (front) Modifier.trackSwipeAndHold(args, player.swipe, STAGE_STRIDE, floor.touchLimit)
+                        if (front) Modifier.trackSwipeAndHold(
+                            args, player.swipe, STAGE_STRIDE, floor.touchLimit,
+                        )
                         else Modifier.clearAndSetSemantics {},
                     )
                     .then(presence.modifier(args.queuePreview)),

@@ -28,7 +28,7 @@ enum class AudioQuality(
 }
 
 enum class NowPlayingLayout {
-    DEFAULT, VINYL, POSTER, TAPE_DECK, SPEAKER,
+    DEFAULT, SPECTRUM, VINYL, POSTER, TAPE_DECK, SPEAKER,
 
     /** Drawn by an extension. Never saved: what is saved is the extension's layout, and the built-in one under it. */
     EXTENSION,
@@ -96,6 +96,19 @@ data class SpeakerAppearance(
     val moveWithMusic: Boolean = true,
 )
 
+/** What colours the Spectrum visualizer layout's bars. */
+enum class SpectrumColorMode { MONOCHROME, ALBUM_ART, MATERIAL_YOU, CUSTOM }
+
+/** How the Spectrum visualizer layout draws its 24 frequency bands. */
+enum class SpectrumStyle { BARS, LED_SEGMENTS, MIRROR }
+
+data class SpectrumAppearance(
+    val colorMode: SpectrumColorMode = SpectrumColorMode.ALBUM_ART,
+    val style: SpectrumStyle = SpectrumStyle.BARS,
+    val customColor: Int = 0xFF00E5FF.toInt(),
+    val showPeakHold: Boolean = true,
+)
+
 enum class LyricsStyle(val rises: Boolean, val blooms: Boolean, val shimmers: Boolean) {
     DEFAULT(rises = true, blooms = true, shimmers = false),
     MOTION(rises = true, blooms = true, shimmers = false),
@@ -117,6 +130,9 @@ enum class PlayerTheme {
 
     /** Each alternate skin's original dark tinted studio backdrop (subtle 36% mesh on Poster). */
     SOLID,
+
+    /** Matches the app's harmonized surface and accent color uniformly across skins. */
+    APP_THEME,
 }
 
 /** The surface that was last open inside the expanded player. */

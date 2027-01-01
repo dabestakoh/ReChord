@@ -421,13 +421,13 @@
     <string name="app_icon_pixel_glass_clear_dark" translatable="false">Pixel Glass Clear Dark</string>
     <string name="app_icon_neon_silver" translatable="false">Neon Silver</string>
     <string name="app_icon_neon_cyan" translatable="false">Neon Cyan</string>
-    <string name="app_icon_neon_violet" translatable="false">Neon Violet</string>
+    <string name="app_icon_neon_violet" translatable="false">Neon Burgundy</string>
     <string name="app_icon_samsung_neon_silver" translatable="false">Samsung Neon Silver</string>
     <string name="app_icon_samsung_neon_cyan" translatable="false">Samsung Neon Cyan</string>
-    <string name="app_icon_samsung_neon_violet" translatable="false">Samsung Neon Violet</string>
+    <string name="app_icon_samsung_neon_violet" translatable="false">Samsung Neon Burgundy</string>
     <string name="app_icon_pixel_neon_silver" translatable="false">Pixel Neon Silver</string>
     <string name="app_icon_pixel_neon_cyan" translatable="false">Pixel Neon Cyan</string>
-    <string name="app_icon_pixel_neon_violet" translatable="false">Pixel Neon Violet</string>
+    <string name="app_icon_pixel_neon_violet" translatable="false">Pixel Neon Burgundy</string>
     <string name="theme">Theme</string>
     <string name="font">Font</string>
     <string name="font_default">Default</string>
@@ -2305,7 +2305,7 @@
     <string name="graphics_audio_visualizer_subtitle">Live spectrum ribbon that moves with the music</string>
     <string name="accent_color">Color theme</string>
     <string name="accent_style_rechord">ReChord</string>
-    <string name="accent_style_rechord_subtitle">Signature obsidian navy with violet-to-rose highlights</string>
+    <string name="accent_style_rechord_subtitle">Warm espresso plum with burgundy wine and mauve highlights</string>
     <string name="accent_style_dynamic">Dynamic</string>
     <string name="accent_style_dynamic_subtitle">Follows the currently playing album cover</string>
     <string name="accent_style_monochrome">Monochrome</string>
@@ -2387,4 +2387,78 @@
     <string name="poster_word_zoom_subtitle">Emphasize short words and swell letters as they play</string>
     <string name="local_apply_sort_to_all">Apply sort to all</string>
     <string name="local_sort_applied_all">Sort applied to all folders</string>
+    <string name="spotify_liked_sync_title">Mirror Liked Songs to ReChord</string>
+    <string name="spotify_liked_sync_subtitle">Keep a real ReChord playlist synced in Spotify\'s newest-first order</string>
+    <string name="spotify_liked_sync_now">Sync now</string>
+    <string name="spotify_liked_sync_cancel">Cancel</string>
+    <string name="spotify_liked_sync_open_playlist">Open playlist</string>
+    <string name="spotify_liked_sync_matching">Matching Spotify Liked Songs…</string>
+    <string name="spotify_liked_sync_reordering">Updating playlist order…</string>
+    <string name="spotify_liked_sync_progress">Syncing %1$d / %2$d…</string>
+    <string name="spotify_liked_sync_summary">+%1$d added, -%2$d removed</string>
+    <string name="spotify_liked_sync_summary_unmatched">+%1$d added, -%2$d removed, %3$d unmatched</string>
+    <string name="spotify_liked_sync_auto">Auto-sync every 6 hours</string>
+    <string name="spotify_liked_sync_wifi_only">Wi-Fi only</string>
+    <string name="spotify_liked_sync_reconnect">Reconnect Spotify</string>
+    <string name="spotify_liked_sync_auth_expired">Spotify sign-in expired. Reconnect to resume syncing.</string>
+    <string name="spotify_liked_sync_error_auth_expired">Spotify sign-in expired</string>
+    <string name="spotify_liked_sync_error_load_failed">Could not load Spotify Liked Songs</string>
+    <string name="spotify_liked_sync_note_empty_paused">Spotify returned 0 songs — removals paused to protect your playlist</string>
+    <string name="spotify_liked_sync_note_pending_paused">Removals paused until all Spotify tracks finish syncing</string>
+    <string name="spotify_liked_sync_error_partial_retry">Some tracks failed to sync; will retry</string>
+    <string name="spotify_liked_sync_error_account_changed">Account changed during sync</string>
+    <string name="spotify_liked_sync_error_failed">Spotify sync failed</string>
+    <string name="spotify_liked_sync_note_read_partial">Could not read full playlist — removals &amp; reordering skipped</string>
+    <string name="spotify_liked_sync_note_reorder_failed">Songs synced, but reordering failed</string>
+    <string name="spotify_liked_sync_note_batches_failed">Some batches failed to sync — tap Sync now to retry</string>
+    <string name="spotify_liked_sync_note_created_partial">Playlist created, but some batches failed — tap Sync now to finish</string>
+    <string name="spotify_filter_all">All</string>
+    <string name="spotify_filter_playlists">Playlists</string>
+    <string name="spotify_filter_folders">Folders</string>
+    <string name="spotify_filter_by_you">By you</string>
+    <string name="spotify_filter_by_spotify">By Spotify</string>
+    <string name="spotify_sort_custom">Spotify order</string>
+    <string name="spotify_sort_alphabetical">Alphabetical</string>
+    <string name="spotify_sort_recent">Recents</string>
+    <string name="spotify_folder_label">Folder</string>
+    <string name="spotify_folder_item_count">%1$d items</string>
+    <string name="spotify_folder_empty">This folder is empty</string>
+    <string name="spotify_filter_empty">No matching playlists or folders</string>
+    <string name="spotify_liked_sync_options">Sync options</string>
+    <string name="spotify_search_placeholder">Search playlists and folders…</string>
+    <string name="spotify_search_in_folder">In %1$s</string>
+    <string name="spotify_unmatched_title">Unmatched songs (%1$d)</string>
+    <string name="spotify_unmatched_more">and %1$d more</string>
+    <string name="spotify_pin_item">Pin to top</string>
+    <string name="spotify_unpin_item">Unpin</string>
+    <string name="audio_pipeline_phone_speaker_16bit">Built-in speaker only uses 16-bit output</string>
+    <string name="home_layout_presets">Layout presets</string>
+    <string name="home_layout_and_order">Home layout &amp; order</string>
+    <string name="home_preset_default">Default</string>
+    <string name="home_preset_ytm">YouTube Music</string>
+    <string name="home_reset_order">Reset order</string>
+    <string name="home_shortcuts_group">Explore &amp; Radio</string>
+    <string name="home_more_ytm_feeds">More YouTube Music feeds</string>
+    <string name="home_move_up">Move up</string>
+    <string name="home_move_down">Move down</string>
+    <string name="home_current_ytm_shelves">Current YouTube Music shelves</string>
+    <string name="home_current_ytm_shelves_count">Manage %1$d shelves</string>
+    <string name="home_clear_hidden_feeds">Clear hidden feeds</string>
+    <string name="spectrum_appearance">Spectrum appearance</string>
+    <string name="seek_interval">Seek interval</string>
+    <string name="seek_interval_subtitle">How far holding Previous/Next, double-tapping artwork, TV, and media controls jump</string>
+    <string name="seek_interval_seconds_value">%1$ds</string>
+    <string name="double_tap_artwork_to_seek">Double-tap artwork to seek</string>
+    <string name="double_tap_artwork_to_seek_subtitle">Double-tap the left or right side of the artwork to jump backward or forward</string>
+
+    <string name="accent_style_pastel_rose">Sakura</string>
+    <string name="accent_style_pastel_rose_subtitle">Soft blossom pink highlights</string>
+    <string name="accent_style_pastel_lavender">Lilac</string>
+    <string name="accent_style_pastel_lavender_subtitle">Soft muted lavender highlights</string>
+    <string name="accent_style_pastel_sage">Sage</string>
+    <string name="accent_style_pastel_sage_subtitle">Soft botanical green highlights</string>
+    <string name="accent_style_pastel_sky">Sky</string>
+    <string name="accent_style_pastel_sky_subtitle">Soft pale blue highlights</string>
+    <string name="player_theme_app_theme">App Theme</string>
+    <string name="player_theme_app_theme_subtitle">Match the app\'s background and accent</string>
 </resources>

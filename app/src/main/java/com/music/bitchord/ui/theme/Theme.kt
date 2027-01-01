@@ -114,13 +114,13 @@ private val LightColors = lightColorScheme(
     outline = Color(0xFFE5E5EA),
 )
 
-// ReChord default icon-matched Obsidian Navy dark scheme — crisp #F4F6FA text (>16:1 contrast).
+// ReChord default Burgundy Wine & Mauve dark scheme — crisp #F7F2F4 text (>16:1 contrast).
 private val ReChordDarkColors = darkColorScheme(
     primary = Color(ReChordBrandColors.OBSIDIAN_ON_SURFACE),
     onPrimary = Color(ReChordBrandColors.OBSIDIAN_BG),
     primaryContainer = Color(ReChordBrandColors.OBSIDIAN_CONTAINER_HIGHEST),
     onPrimaryContainer = Color(ReChordBrandColors.OBSIDIAN_ON_SURFACE),
-    secondary = Color(0xFFD5D9E8),
+    secondary = Color(0xFFE6D4DC),
     onSecondary = Color(ReChordBrandColors.OBSIDIAN_BG),
     secondaryContainer = Color(ReChordBrandColors.OBSIDIAN_CONTAINER_HIGH),
     onSecondaryContainer = Color(ReChordBrandColors.OBSIDIAN_ON_SURFACE),
@@ -140,10 +140,10 @@ private val ReChordDarkColors = darkColorScheme(
     surfaceContainerHigh = Color(ReChordBrandColors.OBSIDIAN_CONTAINER_HIGH),
     surfaceContainerHighest = Color(ReChordBrandColors.OBSIDIAN_CONTAINER_HIGHEST),
     outline = Color(ReChordBrandColors.OBSIDIAN_OUTLINE),
-    outlineVariant = Color(0xFF23283D),
+    outlineVariant = Color(0xFF2B2026),
 )
 
-// Pure #000000 OLED surfaces paired with ReChord's cool-white ink and subtle indigo-tinted outline.
+// Pure #000000 OLED surfaces paired with ReChord's warm-white ink and subtle burgundy-tinted outline.
 private val ReChordAmoledColors = ReChordDarkColors.copy(
     background = Color.Black,
     surface = Color.Black,
@@ -157,13 +157,13 @@ private val ReChordAmoledColors = ReChordDarkColors.copy(
     surfaceBright = Color.Black,
 )
 
-// Cool alabaster Light scheme matching ReChord's foreground tone with deep obsidian ink (>16:1 contrast).
+// Warm alabaster Light scheme matching ReChord's Burgundy Wine & Mauve tone (>16:1 contrast).
 private val ReChordLightColors = lightColorScheme(
     primary = Color(ReChordBrandColors.LIGHT_ON_SURFACE),
     onPrimary = Color.White,
     primaryContainer = Color(ReChordBrandColors.LIGHT_CONTAINER_HIGHEST),
     onPrimaryContainer = Color(ReChordBrandColors.LIGHT_ON_SURFACE),
-    secondary = Color(0xFF33384D),
+    secondary = Color(0xFF47353E),
     onSecondary = Color.White,
     secondaryContainer = Color(ReChordBrandColors.LIGHT_CONTAINER_HIGH),
     onSecondaryContainer = Color(ReChordBrandColors.LIGHT_ON_SURFACE),
@@ -183,7 +183,7 @@ private val ReChordLightColors = lightColorScheme(
     surfaceContainerHigh = Color(ReChordBrandColors.LIGHT_CONTAINER_HIGH),
     surfaceContainerHighest = Color(ReChordBrandColors.LIGHT_CONTAINER_HIGHEST),
     outline = Color(ReChordBrandColors.LIGHT_OUTLINE),
-    outlineVariant = Color(0xFFE1E5F0),
+    outlineVariant = Color(0xFFEADCE2),
 )
 
 /**

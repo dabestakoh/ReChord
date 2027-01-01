@@ -29,6 +29,7 @@ import com.music.bitchord.data.settings.GraphicsEffects
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.ReelCover
+import com.music.bitchord.data.settings.computeHarmonizedSurfacePalette
 import com.music.bitchord.data.settings.SpeakerAppearance
 import com.music.bitchord.data.settings.TapeDeckAppearance
 import com.music.bitchord.data.settings.VinylAppearance
@@ -134,6 +135,7 @@ data class WidgetSkinSpec(
             NowPlayingLayout.SPEAKER ->
                 "${speakerAppearance.finish.ordinal}:${speakerAppearance.colorMode.ordinal}:${speakerAppearance.customColor}:${if (speakerAppearance.fullSpeaker) 1 else 0}:${if (vinylLandscapeFullDisc) 1 else 0}"
             NowPlayingLayout.POSTER,
+            NowPlayingLayout.SPECTRUM,
             NowPlayingLayout.DEFAULT,
             NowPlayingLayout.EXTENSION,
             -> "base"
@@ -189,6 +191,7 @@ object WidgetSkinCanvas {
         -> true
         NowPlayingLayout.DEFAULT,
         NowPlayingLayout.TAPE_DECK,
+        NowPlayingLayout.SPECTRUM,
         NowPlayingLayout.EXTENSION,
         -> false
     }
@@ -468,6 +471,7 @@ object WidgetSkinCanvas {
                 NowPlayingLayout.POSTER -> drawPosterSkin(spec, cover, blurredBackdrop, artKey, palette, accent)
                 NowPlayingLayout.TAPE_DECK -> drawTapeDeckSkin(spec, cover, blurredBackdrop, artKey, palette, accent)
                 NowPlayingLayout.SPEAKER -> drawSpeakerSkin(spec, cover, blurredBackdrop, artKey, palette, accent)
+                NowPlayingLayout.SPECTRUM,
                 NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> drawStandardFallback(spec, cover, blurredBackdrop, artKey, palette, accent)
             }
         }
@@ -487,6 +491,26 @@ object WidgetSkinCanvas {
     ) {
         when (spec.playerTheme) {
             PlayerTheme.SOLID -> solidDrawer()
+            PlayerTheme.APP_THEME -> {
+                val surfaces = computeHarmonizedSurfacePalette(spec.accentArgb, darkTheme = true)
+                val bgColor = Color(surfaces.background)
+                val surfaceColor = Color(surfaces.surface)
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to surfaceColor,
+                        0.55f to bgColor,
+                        1f to bgColor,
+                    ),
+                )
+                drawRect(
+                    Brush.radialGradient(
+                        0f to Color(spec.accentArgb).copy(alpha = 0.14f),
+                        0.72f to Color.Transparent,
+                        center = Offset.Zero,
+                        radius = size.maxDimension.coerceAtLeast(1f) * 1.1f,
+                    ),
+                )
+            }
             PlayerTheme.DEFAULT -> {
                 // Blend: cover's own deeply diffused colours carrying across the widget.
                 if (blurredBackdrop != null && !spec.isMonochrome) {
@@ -571,7 +595,7 @@ object WidgetSkinCanvas {
 
     /** Protects End-side title/artist/controls in 4×2 split widgets over bright Blur/Blend/Aura art. */
     private fun DrawScope.drawSplitEndReadabilityScrim(spec: WidgetSkinSpec) {
-        if (spec.playerTheme == PlayerTheme.SOLID) return
+        if (spec.playerTheme == PlayerTheme.SOLID || spec.playerTheme == PlayerTheme.APP_THEME) return
         val w = size.width
         val brush = if (spec.isRtl) {
             Brush.horizontalGradient(
@@ -696,7 +720,7 @@ object WidgetSkinCanvas {
                 )
                 drawBottomLegibilityScrim(
                     spec.bandPx.toFloat(),
-                    strength = if (spec.playerTheme == PlayerTheme.SOLID) 0.84f else 0.90f,
+                    strength = if (spec.playerTheme == PlayerTheme.SOLID || spec.playerTheme == PlayerTheme.APP_THEME) 0.84f else 0.90f,
                 )
                 drawTopSpecularSheen(d)
             }
@@ -1002,7 +1026,7 @@ object WidgetSkinCanvas {
                 drawPath(arc.path, rimInk.copy(alpha = 0.90f), style = Stroke(1.6f * d, cap = StrokeCap.Round))
                 drawBottomLegibilityScrim(
                     spec.bandPx.toFloat(),
-                    strength = if (spec.playerTheme == PlayerTheme.SOLID) 0.72f else 0.84f,
+                    strength = if (spec.playerTheme == PlayerTheme.SOLID || spec.playerTheme == PlayerTheme.APP_THEME) 0.72f else 0.84f,
                 )
                 drawTopSpecularSheen(d)
             }
@@ -1172,7 +1196,7 @@ object WidgetSkinCanvas {
 
                 drawBottomLegibilityScrim(
                     spec.bandPx.toFloat(),
-                    strength = if (spec.playerTheme == PlayerTheme.SOLID) 0.88f else 0.92f,
+                    strength = if (spec.playerTheme == PlayerTheme.SOLID || spec.playerTheme == PlayerTheme.APP_THEME) 0.88f else 0.92f,
                 )
                 drawTopSpecularSheen(d)
             }
@@ -1361,7 +1385,7 @@ object WidgetSkinCanvas {
                 }
                 drawBottomLegibilityScrim(
                     spec.bandPx.toFloat(),
-                    strength = if (spec.playerTheme == PlayerTheme.SOLID) 0.84f else 0.90f,
+                    strength = if (spec.playerTheme == PlayerTheme.SOLID || spec.playerTheme == PlayerTheme.APP_THEME) 0.84f else 0.90f,
                 )
                 drawTopSpecularSheen(d)
             }

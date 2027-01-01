@@ -114,15 +114,42 @@ fun speakerConeFinishLabel(finish: SpeakerConeFinish): String = when (finish) {
 fun speakerColorModeLabel(mode: SpeakerColorMode): String =
     if (mode == SpeakerColorMode.ALBUM) "Album Color" else "Graphite"
 
+fun tvSpectrumAppearance(
+    colorMode: SpectrumColorMode,
+    style: SpectrumStyle,
+    showPeakHold: Boolean,
+): SpectrumAppearance = SpectrumAppearance(
+    colorMode = when (colorMode) {
+        SpectrumColorMode.MONOCHROME, SpectrumColorMode.MATERIAL_YOU, SpectrumColorMode.ALBUM_ART -> colorMode
+        SpectrumColorMode.CUSTOM -> SpectrumColorMode.ALBUM_ART
+    },
+    style = style,
+    showPeakHold = showPeakHold,
+)
+
+fun spectrumColorModeLabel(mode: SpectrumColorMode): String = when (mode) {
+    SpectrumColorMode.MONOCHROME -> "Monochrome"
+    SpectrumColorMode.MATERIAL_YOU -> "Material You"
+    SpectrumColorMode.ALBUM_ART, SpectrumColorMode.CUSTOM -> "Album art"
+}
+
+fun spectrumStyleLabel(style: SpectrumStyle): String = when (style) {
+    SpectrumStyle.LED_SEGMENTS -> "LED segments"
+    SpectrumStyle.BARS -> "Bars"
+    SpectrumStyle.MIRROR -> "Mirror"
+}
+
 fun tvPlayerLayoutSummary(
     layout: NowPlayingLayout,
     fullDisc: Boolean,
     tapeDeckWholeReels: Boolean = true,
     tapeDeckReelsLevel: Boolean = false,
     speakerFull: Boolean = true,
+    spectrumStyle: SpectrumStyle = SpectrumStyle.LED_SEGMENTS,
 ): String = when (layout) {
     // Extensions run on phones and tablets only.
     NowPlayingLayout.DEFAULT, NowPlayingLayout.EXTENSION -> "Default"
+    NowPlayingLayout.SPECTRUM -> "Spectrum · ${spectrumStyleLabel(spectrumStyle)}"
     NowPlayingLayout.VINYL -> if (fullDisc) "Vinyl · Full Disc" else "Vinyl · Cropped"
     NowPlayingLayout.POSTER -> "Poster"
     NowPlayingLayout.TAPE_DECK -> when {
@@ -194,6 +221,9 @@ object TvSettings {
     val tvSpeakerConeFinish = MutableStateFlow(SpeakerConeFinish.PAPER)
     val tvSpeakerColorMode = MutableStateFlow(SpeakerColorMode.GRAPHITE)
     val tvSpeakerMoveWithMusic = MutableStateFlow(true)
+    val tvSpectrumColorMode = MutableStateFlow(SpectrumColorMode.ALBUM_ART)
+    val tvSpectrumStyle = MutableStateFlow(SpectrumStyle.LED_SEGMENTS)
+    val tvSpectrumPeakHold = MutableStateFlow(true)
 
     /** UI density/scale multiplier for the TV layout: 0.8 (Small) → 1.0 (Normal) → 1.2 (Large) → 1.4 (XL). */
     val tvUiScale = MutableStateFlow(1.0f)
@@ -264,6 +294,17 @@ object TvSettings {
             }
         }.getOrDefault(SpeakerColorMode.GRAPHITE)
         tvSpeakerMoveWithMusic.value = prefs.getBoolean(KEY_TV_SPEAKER_MOVE_WITH_MUSIC, true)
+        tvSpectrumColorMode.value = runCatching {
+            when (SpectrumColorMode.valueOf(prefs.getString(KEY_TV_SPECTRUM_COLOR_MODE, null) ?: SpectrumColorMode.ALBUM_ART.name)) {
+                SpectrumColorMode.MONOCHROME -> SpectrumColorMode.MONOCHROME
+                SpectrumColorMode.MATERIAL_YOU -> SpectrumColorMode.MATERIAL_YOU
+                else -> SpectrumColorMode.ALBUM_ART
+            }
+        }.getOrDefault(SpectrumColorMode.ALBUM_ART)
+        tvSpectrumStyle.value = runCatching {
+            SpectrumStyle.valueOf(prefs.getString(KEY_TV_SPECTRUM_STYLE, null) ?: SpectrumStyle.LED_SEGMENTS.name)
+        }.getOrDefault(SpectrumStyle.LED_SEGMENTS)
+        tvSpectrumPeakHold.value = prefs.getBoolean(KEY_TV_SPECTRUM_PEAK_HOLD, true)
     }
 
     fun init(context: Context) {
@@ -447,6 +488,22 @@ object TvSettings {
         save { putBoolean(KEY_TV_SPEAKER_MOVE_WITH_MUSIC, enabled) }
     }
 
+    fun setTvSpectrumColorMode(mode: SpectrumColorMode) {
+        val normalized = if (mode == SpectrumColorMode.CUSTOM) SpectrumColorMode.ALBUM_ART else mode
+        tvSpectrumColorMode.value = normalized
+        save { putString(KEY_TV_SPECTRUM_COLOR_MODE, normalized.name) }
+    }
+
+    fun setTvSpectrumStyle(style: SpectrumStyle) {
+        tvSpectrumStyle.value = style
+        save { putString(KEY_TV_SPECTRUM_STYLE, style.name) }
+    }
+
+    fun setTvSpectrumPeakHold(enabled: Boolean) {
+        tvSpectrumPeakHold.value = enabled
+        save { putBoolean(KEY_TV_SPECTRUM_PEAK_HOLD, enabled) }
+    }
+
     /**
      * Stores a PBKDF2-HMAC-SHA256 salted hash of the given PIN per profile, or clears it if null/blank.
      */
@@ -600,4 +657,7 @@ object TvSettings {
     private const val KEY_TV_SPEAKER_CONE_FINISH = "tv_speaker_cone_finish"
     private const val KEY_TV_SPEAKER_COLOR_MODE = "tv_speaker_color_mode"
     private const val KEY_TV_SPEAKER_MOVE_WITH_MUSIC = "tv_speaker_move_with_music"
+    private const val KEY_TV_SPECTRUM_COLOR_MODE = "tv_spectrum_color_mode"
+    private const val KEY_TV_SPECTRUM_STYLE = "tv_spectrum_style"
+    private const val KEY_TV_SPECTRUM_PEAK_HOLD = "tv_spectrum_peak_hold"
 }

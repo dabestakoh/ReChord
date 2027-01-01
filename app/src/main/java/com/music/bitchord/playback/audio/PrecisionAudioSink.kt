@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.audio.AudioSink
@@ -81,7 +82,13 @@ class PrecisionAudioSink(
     private val heard: HeardSpectrum = HeardSpectrum(),
     /** Optional context for best-effort ADPF audio-thread hints (API 31+). */
     context: Context? = null,
+    /** High-quality STFT pitch shifter covering both PCM16 and Float32 routes when pitch != 1.0f. */
+    private val pitchProcessor: SignalsmithPitchProcessor = SignalsmithPitchProcessor(),
 ) : ForwardingAudioSink(delegate) {
+
+    @Volatile private var requestedPlaybackParameters: PlaybackParameters = PlaybackParameters.DEFAULT
+    private var pitchTailFramesRemaining: Int = 0
+    private var pitchDraining: Boolean = false
 
     private val threadHint: AudioThreadHintSession? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -189,8 +196,9 @@ class PrecisionAudioSink(
                 val sampleRate = format.sampleRate
                 val channelCount = format.channelCount
 
-                // 1. Configure the Float32 DSP chain
+                // 1. Configure the Float32 DSP chain and optional pitch shifter
                 dspChain.configure(sampleRate, channelCount)
+                pitchProcessor.configure(sampleRate, channelCount)
 
                 // 2. Ensure internal buffers are sized for max frames and channel count
                 ensureBuffers(channelCount)
@@ -226,6 +234,7 @@ class PrecisionAudioSink(
                     inputPcmEncoding = encoding
                     targetOutputEncoding = targetEncoding
                     isPrecisionActive = true
+                    applyPlaybackParametersSplit(requestedPlaybackParameters)
                     publishLoopFormat(sampleRate, channelCount, true)
                     publishTelemetry(encoding, targetEncoding)
                     logConfig(
@@ -252,6 +261,7 @@ class PrecisionAudioSink(
                             inputPcmEncoding = encoding
                             targetOutputEncoding = PcmEncoding.PCM_16BIT
                             isPrecisionActive = true
+                            applyPlaybackParametersSplit(requestedPlaybackParameters)
                             publishLoopFormat(sampleRate, channelCount, true)
                             publishTelemetry(encoding, PcmEncoding.PCM_16BIT)
                             logConfig(
@@ -296,6 +306,7 @@ class PrecisionAudioSink(
             )
         }
         delegate.configure(audioSinkConfig)
+        applyPlaybackParametersSplit(requestedPlaybackParameters)
         logConfig(
             precisionActive = false,
             inputEncoding = format.pcmEncoding.toString(),
@@ -397,6 +408,8 @@ class PrecisionAudioSink(
                 maxFrames = framesToRead,
             )
             if (decodedFrames <= 0) break
+            pitchDraining = false
+            pitchTailFramesRemaining = 0
 
             if (BuildConfig.DEBUG) {
                 processCounter++
@@ -437,6 +450,10 @@ class PrecisionAudioSink(
                 }
             }
 
+            // Run pitch shifter before DSP so EQ/limiters protect against phase-vocoder overshoot.
+            if (pitchProcessor.isActive) {
+                pitchProcessor.process(audioBlock)
+            }
             // Process normalized Float32 samples through custom DSP chain
             dspChain.process(audioBlock)
 
@@ -534,8 +551,9 @@ class PrecisionAudioSink(
         val delegatePosition = super.getCurrentPositionUs(sourceEnded)
         if (delegatePosition == AudioSink.CURRENT_POSITION_NOT_SET) return delegatePosition
         // The delegate counts any silence the loop mix inserted, and none of the
-        // frames it dropped; the player is told the track's own position.
-        val position = delegatePosition - delegateOffsetUs
+        // frames it dropped; subtract STFT pitch-shift latency too so lyrics/seek stay aligned.
+        val pitchLatencyUs = if (isPrecisionActive) pitchProcessor.latencyUs else 0L
+        val position = (delegatePosition - delegateOffsetUs - pitchLatencyUs).coerceAtLeast(0L)
         heard.heardAt(position)
         if (isAudible()) PosterSpectrumTap.audible = heard
         val processed = processedEndUs
@@ -627,6 +645,9 @@ class PrecisionAudioSink(
             audioBlock.reset(frames)
             arm.renderer.render(loopNextFrame, audioBlock.samples, 0, frames)
             loopNextFrame += frames
+            if (pitchProcessor.isActive) {
+                pitchProcessor.process(audioBlock)
+            }
             dspChain.process(audioBlock)
             outputByteBuffer.clear()
             PcmBoundary.encode(sourceBlock = audioBlock, encoding = outEncoding, outputBuffer = outputByteBuffer)
@@ -701,6 +722,8 @@ class PrecisionAudioSink(
         dspChain.transition.leadUs = 0L
         loopInterrupted()
         streaming = false
+        pitchTailFramesRemaining = 0
+        pitchDraining = false
         outputByteBuffer.clear()
         outputByteBuffer.flip()
         audioBlock.clear()
@@ -710,8 +733,36 @@ class PrecisionAudioSink(
         framesEmittedForInput = 0L
         if (isPrecisionActive) {
             dspChain.flush()
+            pitchProcessor.reset()
         }
         delegate.flush()
+    }
+
+    override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
+        requestedPlaybackParameters = playbackParameters
+        applyPlaybackParametersSplit(playbackParameters)
+    }
+
+    override fun getPlaybackParameters(): PlaybackParameters {
+        val delegateParams = delegate.playbackParameters
+        return if (isPrecisionActive && pitchProcessor.isActive) {
+            PlaybackParameters(delegateParams.speed, requestedPlaybackParameters.pitch)
+        } else {
+            delegateParams
+        }
+    }
+
+    private fun applyPlaybackParametersSplit(playbackParameters: PlaybackParameters) {
+        val wantsPitchShift = isPrecisionActive &&
+            pitchProcessor.isReady &&
+            kotlin.math.abs(playbackParameters.pitch - 1.0f) > SignalsmithPitchProcessor.UNITY_EPSILON
+        if (wantsPitchShift) {
+            pitchProcessor.setPitchFactor(playbackParameters.pitch)
+            delegate.setPlaybackParameters(PlaybackParameters(playbackParameters.speed, 1.0f))
+        } else {
+            pitchProcessor.setPitchFactor(1.0f)
+            delegate.setPlaybackParameters(playbackParameters)
+        }
     }
 
     override fun pause() {
@@ -722,6 +773,7 @@ class PrecisionAudioSink(
     override fun release() {
         threadHint?.close()
         heard.close()
+        pitchProcessor.close()
         dspChain.release()
         super.release()
     }
@@ -733,6 +785,8 @@ class PrecisionAudioSink(
         dspChain.transition.leadUs = 0L
         loopInterrupted()
         streaming = false
+        pitchTailFramesRemaining = 0
+        pitchDraining = false
         processCounter = 0L
         outputByteBuffer.clear()
         outputByteBuffer.flip()
@@ -743,6 +797,7 @@ class PrecisionAudioSink(
         framesEmittedForInput = 0L
         if (isPrecisionActive) {
             dspChain.reset()
+            pitchProcessor.reset()
         }
         isPrecisionActive = false
         inputPcmEncoding = null
@@ -783,20 +838,56 @@ class PrecisionAudioSink(
 
     override fun playToEndOfStream() {
         if (isPrecisionActive && outputByteBuffer.hasRemaining()) {
-            delegate.handleBuffer(outputByteBuffer, pendingPresentationTimeUs, pendingAccessUnitCount)
+            val consumed = delegate.handleBuffer(outputByteBuffer, pendingPresentationTimeUs, pendingAccessUnitCount)
+            if (!consumed || outputByteBuffer.hasRemaining()) return
+        }
+        val inEnc = inputPcmEncoding
+        val outEnc = targetOutputEncoding
+        if (isPrecisionActive && pitchProcessor.isActive && inEnc != null && outEnc != null) {
+            if (!pitchDraining) {
+                pitchDraining = true
+                pitchTailFramesRemaining = pitchProcessor.latencyFrames
+            }
+            while (pitchTailFramesRemaining > 0) {
+                val frames = minOf(pitchTailFramesRemaining, audioBlock.capacityFrames)
+                audioBlock.reset(frames)
+                audioBlock.samples.fill(0.0f, 0, frames * audioBlock.channelCount)
+                pitchProcessor.process(audioBlock)
+                dspChain.process(audioBlock)
+                outputByteBuffer.clear()
+                PcmBoundary.encode(
+                    sourceBlock = audioBlock,
+                    encoding = outEnc,
+                    outputBuffer = outputByteBuffer,
+                    dither = outEnc == PcmEncoding.PCM_16BIT && inEnc != PcmEncoding.PCM_16BIT,
+                )
+                outputByteBuffer.flip()
+                pitchTailFramesRemaining -= frames
+                val tailUs = if (processedEndUs != C.TIME_UNSET) processedEndUs else pendingPresentationTimeUs
+                if (processedEndUs != C.TIME_UNSET && configuredSampleRate > 0) {
+                    processedEndUs += Util.sampleCountToDurationUs(frames.toLong(), configuredSampleRate)
+                }
+                pendingPresentationTimeUs = tailUs
+                pendingAccessUnitCount = 0
+                val consumed = delegate.handleBuffer(outputByteBuffer, tailUs, 0)
+                if (!consumed || outputByteBuffer.hasRemaining()) return
+            }
+        } else {
+            pitchTailFramesRemaining = 0
+            pitchDraining = false
         }
         delegate.playToEndOfStream()
     }
 
     override fun isEnded(): Boolean {
-        if (isPrecisionActive && outputByteBuffer.hasRemaining()) {
+        if (isPrecisionActive && (outputByteBuffer.hasRemaining() || pitchTailFramesRemaining > 0)) {
             return false
         }
         return delegate.isEnded()
     }
 
     override fun hasPendingData(): Boolean {
-        if (isPrecisionActive && outputByteBuffer.hasRemaining()) {
+        if (isPrecisionActive && (outputByteBuffer.hasRemaining() || pitchTailFramesRemaining > 0)) {
             return true
         }
         return delegate.hasPendingData()

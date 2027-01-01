@@ -63,3 +63,6 @@ rust/target/
 .specify/
 .agents/skills/speckit-*/
 .claude/skills/speckit-*/
+
+# Local unit test thumbnail cache artifact
+app/local-thumbnails/

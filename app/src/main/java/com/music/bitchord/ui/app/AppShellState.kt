@@ -346,6 +346,9 @@ internal class AppShellState(
     val artistShelfListStates: MutableMap<String, LazyListState> = mutableMapOf()
     val pageKeysSeen: MutableSet<String> = mutableSetOf()
     val floatingBarsHeight: MutableIntState = mutableIntStateOf(0)
+    var homeRevealedSignedIn: Boolean? = null
+    var cachedTopPlayedSongs: List<Song> = emptyList()
+    var lastHomeSectionOrder: List<String>? = null
 
     internal lateinit var detailSearchingBacking: MutableState<Boolean>
     var detailSearching: Boolean
@@ -746,3 +749,14 @@ internal fun NotificationPermissionEffect() {
         launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }
+
+internal fun shouldStartHomeRevealed(
+    revealedSignedIn: Boolean?,
+    currentSignedIn: Boolean,
+    isFeedSuccess: Boolean,
+): Boolean = isFeedSuccess && revealedSignedIn == currentSignedIn
+
+internal fun shouldResetHomeScroll(
+    previousOrder: List<String>?,
+    currentOrder: List<String>,
+): Boolean = previousOrder != null && previousOrder != currentOrder

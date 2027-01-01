@@ -9,21 +9,25 @@ import kotlin.math.roundToInt
 /**
  * App-wide color accent & brand scheme.
  *
- * [RECHORD] is the default identity pulled from the launcher icon: obsidian-navy
- * dark surfaces with the violet -> fuchsia -> rose equalizer gradient, clamped
+ * [RECHORD] is the default identity pulled from the launcher icon: warm espresso-plum
+ * dark surfaces with the Burgundy Wine & Mauve equalizer gradient, clamped
  * for WCAG-AA legibility on Dark, AMOLED, and Light backgrounds.
  */
 enum class AccentStyle(
     /** Representative swatch color (0xAARRGGBB) shown in the Appearance picker. */
     val swatchArgb: Int,
 ) {
-    RECHORD(0xFF8B5CF6.toInt()),
-    DYNAMIC(0xFFD946EF.toInt()),
+    RECHORD(0xFF9F3A68.toInt()),
+    DYNAMIC(0xFFCE5D7A.toInt()),
     MONOCHROME(0xFF8E8E93.toInt()),
     WARM_AMBER(0xFFF59E0B.toInt()),
     STUDIO_COBALT(0xFF3B82F6.toInt()),
     CRIMSON(0xFFF43F5E.toInt()),
     EMERALD(0xFF10B981.toInt()),
+    PASTEL_ROSE(0xFFF2B5C4.toInt()),
+    PASTEL_LAVENDER(0xFFC9B6F2.toInt()),
+    PASTEL_SAGE(0xFFA3D4C0.toInt()),
+    PASTEL_SKY(0xFFA3C8F2.toInt()),
     ;
 
     companion object {
@@ -32,40 +36,40 @@ enum class AccentStyle(
     }
 }
 
-/** Exact brand surface & spectrum tokens extracted from `ic_launcher_background.xml` and `ic_launcher_foreground.xml`. */
+/** Brand surface & Burgundy Deep spectrum tokens matching `ic_launcher_background.xml` and `ic_launcher_foreground.xml`. */
 object ReChordBrandColors {
-    const val OBSIDIAN_BG = 0xFF07080D.toInt()
-    const val OBSIDIAN_SURFACE = 0xFF0E1019.toInt()
-    const val OBSIDIAN_CONTAINER = 0xFF141724.toInt()
-    const val OBSIDIAN_CONTAINER_HIGH = 0xFF1B1F30.toInt()
-    const val OBSIDIAN_CONTAINER_HIGHEST = 0xFF23283D.toInt()
-    const val OBSIDIAN_OUTLINE = 0xFF2E344D.toInt()
-    const val OBSIDIAN_ON_SURFACE = 0xFFF4F6FA.toInt()
-    const val OBSIDIAN_ON_SURFACE_VARIANT = 0xFFA2A8BF.toInt()
+    const val OBSIDIAN_BG = 0xFF0B080A.toInt()
+    const val OBSIDIAN_SURFACE = 0xFF151013.toInt()
+    const val OBSIDIAN_CONTAINER = 0xFF1A1418.toInt()
+    const val OBSIDIAN_CONTAINER_HIGH = 0xFF21191E.toInt()
+    const val OBSIDIAN_CONTAINER_HIGHEST = 0xFF291F25.toInt()
+    const val OBSIDIAN_OUTLINE = 0xFF3D2E37.toInt()
+    const val OBSIDIAN_ON_SURFACE = 0xFFF7F2F4.toInt()
+    const val OBSIDIAN_ON_SURFACE_VARIANT = 0xFFB4A2AA.toInt()
 
-    const val LIGHT_BG = 0xFFF8F9FC.toInt()
-    const val LIGHT_SURFACE = 0xFFF2F4FA.toInt()
-    const val LIGHT_CONTAINER_LOW = 0xFFF6F7FB.toInt()
-    const val LIGHT_CONTAINER = 0xFFEEF0F7.toInt()
-    const val LIGHT_CONTAINER_HIGH = 0xFFE6E9F2.toInt()
-    const val LIGHT_CONTAINER_HIGHEST = 0xFFDDE1EE.toInt()
-    const val LIGHT_OUTLINE = 0xFFD5DAE8.toInt()
-    const val LIGHT_ON_SURFACE = 0xFF0D0F18.toInt()
-    const val LIGHT_ON_SURFACE_VARIANT = 0xFF565C73.toInt()
+    const val LIGHT_BG = 0xFFFBF7F9.toInt()
+    const val LIGHT_SURFACE = 0xFFF6EFF2.toInt()
+    const val LIGHT_CONTAINER_LOW = 0xFFF8F2F5.toInt()
+    const val LIGHT_CONTAINER = 0xFFF1E7EB.toInt()
+    const val LIGHT_CONTAINER_HIGH = 0xFFECDFE5.toInt()
+    const val LIGHT_CONTAINER_HIGHEST = 0xFFE4D7DD.toInt()
+    const val LIGHT_OUTLINE = 0xFFD9C8D0.toInt()
+    const val LIGHT_ON_SURFACE = 0xFF170E13.toInt()
+    const val LIGHT_ON_SURFACE_VARIANT = 0xFF5E4954.toInt()
 
-    // Exact 3-stop spectrum from ic_launcher_foreground.xml
-    const val SPECTRUM_VIOLET = 0xFF8B5CF6.toInt()
-    const val SPECTRUM_FUCHSIA = 0xFFD946EF.toInt()
-    const val SPECTRUM_ROSE = 0xFFF43F5E.toInt()
+    // Burgundy Deep 3-stop spectrum from ic_launcher_foreground.xml
+    const val SPECTRUM_VIOLET = 0xFF6E2B5C.toInt()
+    const val SPECTRUM_FUCHSIA = 0xFF9F3A68.toInt()
+    const val SPECTRUM_ROSE = 0xFFCE5D7A.toInt()
 
-    // Slightly deepened spectrum for Light mode pills so white text over the gradient exceeds WCAG AA
-    const val SPECTRUM_VIOLET_LIGHT = 0xFF7C3AED.toInt()
-    const val SPECTRUM_FUCHSIA_LIGHT = 0xFFC026D3.toInt()
-    const val SPECTRUM_ROSE_LIGHT = 0xFFE11D48.toInt()
+    // Deepened Burgundy spectrum for Light mode pills so white text over the gradient exceeds WCAG AA
+    const val SPECTRUM_VIOLET_LIGHT = 0xFF5E224E.toInt()
+    const val SPECTRUM_FUCHSIA_LIGHT = 0xFF8C305B.toInt()
+    const val SPECTRUM_ROSE_LIGHT = 0xFFB84B68.toInt()
 
     // WCAG-AA+ readable primary accent tones
-    const val ACCENT_DARK = 0xFFA78BFA.toInt()
-    const val ACCENT_LIGHT = 0xFF6D28D9.toInt()
+    const val ACCENT_DARK = 0xFFE49BB0.toInt()
+    const val ACCENT_LIGHT = 0xFF8C2D52.toInt()
 }
 
 /**
@@ -193,6 +197,14 @@ fun computeAccessibleAccentArgb(
             clampForContrast(0xFFF43F5E.toInt(), darkTheme, refSurface)
         AccentStyle.EMERALD ->
             clampForContrast(0xFF10B981.toInt(), darkTheme, refSurface)
+        AccentStyle.PASTEL_ROSE ->
+            clampForContrast(0xFFF2B5C4.toInt(), darkTheme, refSurface, maxSaturation = if (darkTheme) 0.72f else 0.45f)
+        AccentStyle.PASTEL_LAVENDER ->
+            clampForContrast(0xFFC9B6F2.toInt(), darkTheme, refSurface, maxSaturation = if (darkTheme) 0.72f else 0.45f)
+        AccentStyle.PASTEL_SAGE ->
+            clampForContrast(0xFFA3D4C0.toInt(), darkTheme, refSurface, maxSaturation = if (darkTheme) 0.50f else 0.40f)
+        AccentStyle.PASTEL_SKY ->
+            clampForContrast(0xFFA3C8F2.toInt(), darkTheme, refSurface, maxSaturation = if (darkTheme) 0.72f else 0.45f)
         AccentStyle.DYNAMIC -> {
             if (artworkSeedArgb == null) {
                 if (darkTheme) ReChordBrandColors.ACCENT_DARK else ReChordBrandColors.ACCENT_LIGHT
@@ -244,22 +256,29 @@ fun computeAccentGradientArgbs(
         if (chroma < 0.08f) return listOf(base, base)
         val shiftedHue = (hsl[0] + 28f) % 360f
         val shifted = clampForContrast(
-            hslToRgb(shiftedHue, hsl[1].coerceIn(0.45f, 0.85f), hsl[2]),
+            hslToRgb(shiftedHue, hsl[1].coerceAtMost(0.85f), hsl[2]),
             darkTheme,
             if (darkTheme) DARK_REF_SURFACE else LIGHT_REF_SURFACE,
+            maxSaturation = hsl[1].coerceIn(0.40f, 0.84f),
         )
         listOf(base, shifted)
     }
 }
 
-private fun clampForContrast(seedArgb: Int, darkTheme: Boolean, refSurfaceArgb: Int): Int {
+private fun clampForContrast(
+    seedArgb: Int,
+    darkTheme: Boolean,
+    refSurfaceArgb: Int,
+    maxSaturation: Float = 0.84f,
+): Int {
     val hsl = rgbToHsl(seedArgb)
     val h = hsl[0]
     // Use HSL chroma rather than raw saturation: off-white (#FFFDF8) and near-black (#0A0505)
     // can have high HSL saturation despite near-zero visual color, and must stay neutral.
     val chroma = hsl[1] * (1f - abs(2f * hsl[2] - 1f))
-    val s = if (chroma < 0.08f) 0f else hsl[1].coerceIn(0.42f, 0.84f)
-    var l = if (darkTheme) hsl[2].coerceIn(0.64f, 0.78f) else hsl[2].coerceIn(0.28f, 0.42f)
+    val minSat = min(0.42f, maxSaturation)
+    val s = if (chroma < 0.08f) 0f else hsl[1].coerceIn(minSat, maxSaturation)
+    var l = if (darkTheme) hsl[2].coerceIn(0.64f, 0.82f) else hsl[2].coerceIn(0.28f, 0.42f)
 
     var candidate = hslToRgb(h, s, l)
     var guard = 0

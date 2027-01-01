@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.music.bitchord.data.ReChordStoreBridge
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.Song
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import uniffi.rechord_core.FfiKvWriteOp
@@ -92,6 +94,13 @@ object LocalPlaylistStore {
 
     const val LOCAL_IMPORTED_PREFIX = "local:playlist:sp_local_"
 
+    private val readyDeferred = CompletableDeferred<Unit>()
+
+    /** Waits until the initial disk load finishes (bounded so tests/cold starts never hang). */
+    suspend fun awaitReady(timeoutMs: Long = 3_000L) {
+        withTimeoutOrNull(timeoutMs) { readyDeferred.await() }
+    }
+
     fun init(context: Context) {
         val appContext = context.applicationContext
         val gen: Long
@@ -102,7 +111,8 @@ object LocalPlaylistStore {
             gen = ++loadGeneration
         }
         io.launch {
-            val sqlStore = ReChordStoreBridge.store(appContext)
+            try {
+                val sqlStore = ReChordStoreBridge.store(appContext)
             val store: BlobBacking = when {
                 sqlStore != null -> {
                     when (migrateLegacyPrefsToSqlite(appContext, sqlStore)) {
@@ -140,6 +150,9 @@ object LocalPlaylistStore {
                 } else {
                     collector.cancel()
                 }
+            }
+            } finally {
+                readyDeferred.complete(Unit)
             }
         }
     }

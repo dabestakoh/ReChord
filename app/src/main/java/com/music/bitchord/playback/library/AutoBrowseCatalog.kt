@@ -12,11 +12,19 @@ import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
 import com.music.bitchord.R
 import com.music.bitchord.data.LikeState
+import com.music.bitchord.data.local.LocalGroup
+import com.music.bitchord.data.local.LocalGroups
+import com.music.bitchord.data.local.LocalLibraryIndex
 import com.music.bitchord.data.local.LocalMediaRepository
+import com.music.bitchord.data.playlists.OfflinePlaylists
+import com.music.bitchord.data.settings.AppMode
+import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.spotify.LocalPlaylistStore
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.aifilter.AiMusicFilter
 import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.model.BrowseItem
+import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.NOTIFICATION_ART_PX
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
@@ -412,6 +420,7 @@ internal class AutoBrowseCatalog(
         if (localUri != null) {
             return LocalMediaRepository.songFromUri(context, Uri.parse(localUri)).copy(videoId = id)
         }
+        LocalLibraryIndex.songs.value.firstOrNull { it.videoId == id || it.localUri == id }?.let { return it }
         return id.takeIf(AUTO_YOUTUBE_ID::matches)?.let {
             Song(videoId = it, title = "", artist = "", thumbnailUrl = null)
         }
@@ -463,25 +472,139 @@ internal class AutoBrowseCatalog(
         )
     }
 
+    suspend fun localLikedSongs(): List<Song> {
+        OfflinePlaylists.awaitReady()
+        return OfflinePlaylists.playlists.value
+            .firstOrNull { it.id == OfflinePlaylists.LIKED_ID }
+            ?.songs
+            .orEmpty()
+    }
+
+    suspend fun localPlaylistItems(): List<MediaItem> {
+        OfflinePlaylists.awaitReady()
+        LocalPlaylistStore.awaitReady()
+        val offline = OfflinePlaylists.playlists.value
+            .filter { it.id != OfflinePlaylists.LIKED_ID }
+            .map { playlist ->
+                createGridPlaylistItem(
+                    mediaId = playlist.browseId,
+                    title = playlist.title,
+                    subtitle = context.resources.getQuantityString(R.plurals.song_count_plural, playlist.songs.size, playlist.songs.size),
+                    artworkUrl = playlist.customCoverUrl() ?: playlist.songs.firstOrNull()?.thumbnailUrl,
+                )
+            }
+        val imported = LocalPlaylistStore.playlists.value.map { playlist ->
+            createGridPlaylistItem(
+                mediaId = playlist.browseId,
+                title = playlist.title,
+                subtitle = context.resources.getQuantityString(R.plurals.song_count_plural, playlist.songs.size, playlist.songs.size),
+                artworkUrl = playlist.coverUrl ?: playlist.songs.firstOrNull()?.thumbnailUrl,
+            )
+        }
+        return offline + imported
+    }
+
+    suspend fun localPlaylistSongs(mediaId: String): Pair<String, List<Song>>? {
+        if (mediaId.startsWith(LOCAL_OFFLINE_PREFIX)) {
+            OfflinePlaylists.awaitReady()
+            val id = mediaId.removePrefix(LOCAL_OFFLINE_PREFIX)
+            val playlist = OfflinePlaylists.playlists.value.firstOrNull { it.id == id } ?: return null
+            return playlist.title to playlist.songs
+        }
+        if (mediaId.startsWith(LOCAL_PLAYLIST_PREFIX)) {
+            LocalPlaylistStore.awaitReady()
+            val id = mediaId.removePrefix(LOCAL_PLAYLIST_PREFIX)
+            val playlist = LocalPlaylistStore.playlists.value.firstOrNull { it.id == id } ?: return null
+            return playlist.title to playlist.songs
+        }
+        return null
+    }
+
+    fun localGroupMediaId(group: LocalGroup): String = LOCAL_GROUP_PREFIX + Uri.encode(group.browseId)
+
+    fun localGroupToItem(group: LocalGroup, folderType: Int): MediaItem = createGridPlaylistItem(
+        mediaId = localGroupMediaId(group),
+        title = group.title,
+        subtitle = group.subtitle.ifBlank {
+            context.resources.getQuantityString(R.plurals.song_count_plural, group.songs.size, group.songs.size)
+        },
+        artworkUrl = group.thumbnailUrl,
+        folderType = folderType,
+    )
+
+    suspend fun localGroupSongs(mediaId: String): Pair<String, List<Song>>? {
+        if (!mediaId.startsWith(LOCAL_GROUP_PREFIX)) return null
+        val browseId = Uri.decode(mediaId.removePrefix(LOCAL_GROUP_PREFIX))
+        val local = LocalMediaRepository.getLocalMusic(context)
+        val group = LocalGroups.groupOf(browseId, local)
+        val songs = LocalGroups.songsOf(browseId, local)
+        if (songs.isEmpty()) return null
+        return (group?.title ?: context.getString(R.string.local_music)) to songs
+    }
+
+    suspend fun searchLocalSongs(query: String): List<Song> {
+        val safeQuery = query.trim().take(MAX_AUTO_SEARCH_QUERY_CHARS)
+        if (safeQuery.isEmpty()) return emptyList()
+        val local = LocalMediaRepository.getLocalMusic(context)
+        val indexed = LocalLibraryIndex.searchIndexedSongs(context, local, safeQuery, limit = 100)
+        val downloaded = Downloads.getDownloadedSongs(context).filter { song ->
+            song.title.contains(safeQuery, ignoreCase = true) ||
+                song.artist.contains(safeQuery, ignoreCase = true) ||
+                song.albumName?.contains(safeQuery, ignoreCase = true) == true
+        }
+        return (indexed + downloaded).distinctBy { it.localUri ?: it.videoId }
+    }
+
     suspend fun searchAll(query: String): Pair<List<Song>, List<BrowseItem>> {
         val safeQuery = query.trim().take(MAX_AUTO_SEARCH_QUERY_CHARS)
         if (safeQuery.isEmpty()) return emptyList<Song>() to emptyList()
-        val results = try {
+        OfflinePlaylists.awaitReady()
+        LocalPlaylistStore.awaitReady()
+        val local = LocalMediaRepository.getLocalMusic(context)
+        val localSongs = searchLocalSongs(safeQuery)
+        val localGroups = if (local.isNotEmpty()) LocalGroups.hubSearchGroupsOf(local) else null
+        val matchingBrowses = buildList {
+            if (localGroups != null) {
+                localGroups.artists.filter { it.title.contains(safeQuery, ignoreCase = true) }.take(10).forEach {
+                    add(BrowseItem(localGroupMediaId(it), it.title, it.subtitle, it.thumbnailUrl, BrowseType.ARTIST))
+                }
+                localGroups.albums.filter {
+                    it.title.contains(safeQuery, ignoreCase = true) || it.subtitle.contains(safeQuery, ignoreCase = true)
+                }.take(10).forEach {
+                    add(BrowseItem(localGroupMediaId(it), it.title, it.subtitle, it.thumbnailUrl, BrowseType.ALBUM))
+                }
+            }
+            OfflinePlaylists.playlists.value
+                .filter { it.id != OfflinePlaylists.LIKED_ID && it.title.contains(safeQuery, ignoreCase = true) }
+                .take(10)
+                .forEach {
+                    add(BrowseItem(it.browseId, it.title, "", it.customCoverUrl() ?: it.songs.firstOrNull()?.thumbnailUrl, BrowseType.PLAYLIST))
+                }
+            LocalPlaylistStore.playlists.value
+                .filter { it.title.contains(safeQuery, ignoreCase = true) }
+                .take(10)
+                .forEach {
+                    add(BrowseItem(it.browseId, it.title, "", it.coverUrl ?: it.songs.firstOrNull()?.thumbnailUrl, BrowseType.PLAYLIST))
+                }
+        }
+        val localOnly = AppSettings.appMode.value == AppMode.LOCAL_ONLY
+        val onlineResults = if (localOnly) emptyList() else try {
             withTimeoutOrNull(3_500L) {
                 YtMusicRepository.search(safeQuery, SearchFilter.ALL).getOrNull()
             } ?: emptyList()
         } catch (_: Exception) {
             emptyList()
         }
-        val songs = results.mapNotNull {
+        val onlineSongs = onlineResults.mapNotNull {
             when (it) {
                 is SearchResult.Track -> it.song
                 is SearchResult.TopTrack -> it.song
                 else -> null
             }
-        }.distinctBy { it.videoId }
-        val browses = results.mapNotNull { (it as? SearchResult.Browse)?.item }
-            .distinctBy { it.browseId }
+        }
+        val onlineBrowses = onlineResults.mapNotNull { (it as? SearchResult.Browse)?.item }
+        val songs = (localSongs + onlineSongs).distinctBy { it.videoId }
+        val browses = (matchingBrowses + onlineBrowses).distinctBy { it.browseId }
         return songs to browses
     }
 
@@ -496,13 +619,25 @@ internal class AutoBrowseCatalog(
         songs.forEach { songCache.put(it.videoId, it) }
     }
 
-    fun browseItemToGridItem(item: BrowseItem): MediaItem = createGridPlaylistItem(
-        mediaId = "browse:${item.browseId}",
-        title = item.title,
-        subtitle = item.subtitle,
-        artworkUrl = item.thumbnailUrl,
-        folderType = if (item.browseId.startsWith("MPREb_")) MediaMetadata.FOLDER_TYPE_ALBUMS else MediaMetadata.FOLDER_TYPE_PLAYLISTS,
-    )
+    fun browseItemToGridItem(item: BrowseItem): MediaItem {
+        val rawId = item.browseId
+        val mediaId = if (
+            rawId.startsWith(LOCAL_GROUP_PREFIX) ||
+            rawId.startsWith(LOCAL_OFFLINE_PREFIX) ||
+            rawId.startsWith(LOCAL_PLAYLIST_PREFIX)
+        ) rawId else "browse:$rawId"
+        return createGridPlaylistItem(
+            mediaId = mediaId,
+            title = item.title,
+            subtitle = item.subtitle,
+            artworkUrl = item.thumbnailUrl,
+            folderType = when {
+                item.type == BrowseType.ALBUM || rawId.startsWith("MPREb_") -> MediaMetadata.FOLDER_TYPE_ALBUMS
+                item.type == BrowseType.ARTIST -> MediaMetadata.FOLDER_TYPE_ARTISTS
+                else -> MediaMetadata.FOLDER_TYPE_PLAYLISTS
+            },
+        )
+    }
 
     fun createFolderItem(
         mediaId: String,

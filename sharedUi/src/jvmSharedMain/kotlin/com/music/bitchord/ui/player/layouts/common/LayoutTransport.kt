@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -40,13 +41,21 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.sharedui.resources.*
 import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.Haptics
 import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.player.PlayerSettings
 import com.music.bitchord.ui.player.controls.LocalPlayerAccent
+import com.music.bitchord.ui.player.controls.LocalPlayerSeekSession
+import com.music.bitchord.ui.player.controls.PlayerSeekFeedbackState
+import com.music.bitchord.ui.player.controls.SeekChainTracker
+import com.music.bitchord.ui.player.controls.performHoldSeekStep
+import com.music.bitchord.ui.player.controls.rememberPlayerSeekFeedback
+import com.music.bitchord.ui.player.controls.transportTapOrHoldSeek
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.DrawableResource
@@ -76,6 +85,9 @@ internal class LayoutTransport(
     private val canAct: () -> Boolean,
     private val likedShown: @Composable () -> Boolean,
     private val announceSkips: Boolean,
+    private val seekTracker: SeekChainTracker,
+    private val seekFeedback: PlayerSeekFeedbackState,
+    private val seekSeconds: Int,
 ) {
     val canRotate: Boolean get() = args.canRotate
 
@@ -106,12 +118,33 @@ internal class LayoutTransport(
         )
     }
 
+    private fun holdSeek(direction: Int): Boolean {
+        val seek = args.onSeek ?: return false
+        return performHoldSeekStep(
+            tracker = seekTracker,
+            feedback = seekFeedback,
+            trackId = args.song.videoId,
+            currentPositionMs = (args.shown() * args.durationMs).toLong(),
+            durationMs = args.durationMs,
+            direction = direction,
+            incrementSeconds = seekSeconds,
+            onSeek = seek,
+            onHaptic = { haptics.play(Haptic.Tap) },
+        )
+    }
+
     @Composable
     fun Previous() {
         PlaybackPill(
             Res.drawable.ic_player_previous, stringResource(Res.string.widget_previous), args.previousEnabled,
             reduced = args.reduceAnimation,
             extraOffsetX = motion.previousNudge.value.dp,
+            trackId = args.song.videoId,
+            holdSeekDirection = if (!args.preview && args.onSeek != null) -1 else 0,
+            seekEnabled = args.canSeek && args.onSeek != null && args.durationMs > 0L && !args.controlsLocked,
+            controlsLocked = args.controlsLocked,
+            onBlockedControl = args.onBlockedControl,
+            onHoldSeekStep = { holdSeek(-1) },
         ) {
             skip(motion.previousNudge, args.previousSong, 1f)
             haptics.play(Haptic.SkipPrevious)
@@ -125,6 +158,12 @@ internal class LayoutTransport(
             Res.drawable.ic_player_next, stringResource(Res.string.widget_next), args.nextEnabled,
             reduced = args.reduceAnimation,
             extraOffsetX = motion.nextNudge.value.dp,
+            trackId = args.song.videoId,
+            holdSeekDirection = if (!args.preview && args.onSeek != null) 1 else 0,
+            seekEnabled = args.canSeek && args.onSeek != null && args.durationMs > 0L && !args.controlsLocked,
+            controlsLocked = args.controlsLocked,
+            onBlockedControl = args.onBlockedControl,
+            onHoldSeekStep = { holdSeek(1) },
         ) {
             skip(motion.nextNudge, args.nextSong, -1f)
             haptics.play(Haptic.SkipNext)
@@ -194,7 +233,7 @@ internal class LayoutTransport(
     @Composable
     fun FittedRow(modifier: Modifier) {
         AdaptivePlaybackPillRow(buttonCount = if (canRotate) 6 else 5, modifier = modifier) {
-            Previous(); PlayPause(); Next(); Like(); More(); Rotate()
+            Like(); Previous(); PlayPause(); Next(); More(); Rotate()
         }
     }
 
@@ -206,7 +245,7 @@ internal class LayoutTransport(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Previous(); PlayPause(); Next(); Like(); More()
+            Like(); Previous(); PlayPause(); Next(); More()
         }
     }
 }
@@ -222,6 +261,10 @@ internal fun rememberLayoutTransport(
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     val motion = remember { TransportMotion() }
+    val sharedSeek = LocalPlayerSeekSession.current
+    val seekTracker = sharedSeek?.tracker ?: remember { SeekChainTracker() }
+    val seekFeedback = sharedSeek?.feedback ?: rememberPlayerSeekFeedback(args.song.videoId, seekTracker)
+    val seekSeconds by PlayerSettings.seekIncrementSeconds.collectAsStateWithLifecycle()
     var wasLiked by remember(args.song.swipeIdentity) { mutableStateOf(args.liked) }
     LaunchedEffect(args.liked) {
         if (args.liked && !wasLiked && !args.reduceAnimation) {
@@ -231,7 +274,10 @@ internal fun rememberLayoutTransport(
         }
         wasLiked = args.liked
     }
-    return LayoutTransport(args, swipe, motion, haptics, scope, canAct, likedShown, announceSkips)
+    return LayoutTransport(
+        args, swipe, motion, haptics, scope, canAct, likedShown, announceSkips,
+        seekTracker, seekFeedback, seekSeconds,
+    )
 }
 
 private val LocalPlaybackPillWidth = compositionLocalOf { 52.dp }
@@ -295,6 +341,12 @@ private fun PlaybackPill(
     reduced: Boolean = false,
     extraScale: Float = 1f,
     extraOffsetX: Dp = 0.dp,
+    trackId: String = "",
+    holdSeekDirection: Int = 0,
+    seekEnabled: Boolean = false,
+    controlsLocked: Boolean = false,
+    onBlockedControl: () -> Unit = {},
+    onHoldSeekStep: () -> Boolean = { false },
     onClick: () -> Unit,
 ) {
     val pillW = LocalPlaybackPillWidth.current
@@ -303,7 +355,19 @@ private fun PlaybackPill(
         pillW < 44.dp -> 19.dp
         else -> 22.dp
     }
-    PlaybackPillFrame(onClick, enabled, reduced = reduced, extraScale = extraScale, extraOffsetX = extraOffsetX) {
+    PlaybackPillFrame(
+        onClick = onClick,
+        enabled = enabled,
+        reduced = reduced,
+        extraScale = extraScale,
+        extraOffsetX = extraOffsetX,
+        trackId = trackId,
+        holdSeekDirection = holdSeekDirection,
+        seekEnabled = seekEnabled,
+        controlsLocked = controlsLocked,
+        onBlockedControl = onBlockedControl,
+        onHoldSeekStep = onHoldSeekStep,
+    ) {
         Icon(
             painterResource(icon), description, modifier = Modifier.size(iconSize),
             tint = LocalPlayerAccent.current.copy(alpha = if (enabled) 1f else 0.32f),
@@ -319,6 +383,12 @@ private fun PlaybackPillFrame(
     reduced: Boolean = false,
     extraScale: Float = 1f,
     extraOffsetX: Dp = 0.dp,
+    trackId: String = "",
+    holdSeekDirection: Int = 0,
+    seekEnabled: Boolean = false,
+    controlsLocked: Boolean = false,
+    onBlockedControl: () -> Unit = {},
+    onHoldSeekStep: () -> Boolean = { false },
     icon: @Composable () -> Unit,
 ) {
     val pillW = LocalPlaybackPillWidth.current
@@ -328,16 +398,11 @@ private fun PlaybackPillFrame(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.84f else 1f,
+        targetValue = if (pressed && (enabled || seekEnabled)) 0.84f else 1f,
         animationSpec = if (reduced) snap() else spring(dampingRatio = 0.54f, stiffness = 720f),
         label = "pillPressScale",
     )
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        interactionSource = interaction,
-        modifier = modifier.size(pillW, pillH),
-    ) {
+    val content: @Composable () -> Unit = {
         Box(
             Modifier
                 .size(capsuleW, capsuleH)
@@ -350,5 +415,30 @@ private fun PlaybackPillFrame(
                 .background(LocalPlayerAccent.current.copy(alpha = 0.13f), CircleShape),
             contentAlignment = Alignment.Center,
         ) { icon() }
+    }
+    if (holdSeekDirection != 0) {
+        Box(
+            modifier = modifier
+                .size(pillW, pillH)
+                .transportTapOrHoldSeek(
+                    trackId = trackId,
+                    tapEnabled = enabled,
+                    seekEnabled = seekEnabled,
+                    controlsLocked = controlsLocked,
+                    onBlockedControl = onBlockedControl,
+                    direction = holdSeekDirection,
+                    interactionSource = interaction,
+                    onTap = onClick,
+                    onHoldSeekStep = onHoldSeekStep,
+                ),
+            contentAlignment = Alignment.Center,
+        ) { content() }
+    } else {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            interactionSource = interaction,
+            modifier = modifier.size(pillW, pillH),
+        ) { content() }
     }
 }

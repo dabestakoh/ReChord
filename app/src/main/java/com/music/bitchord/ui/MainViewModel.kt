@@ -645,7 +645,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             )
                             else -> page.songs
                         }
-                        val nextArt = update.coverUrl?.takeIf(String::isNotBlank) ?: page.thumbnailUrl
+                        val spotifyCustomCover = com.music.bitchord.data.spotify.SpotifyCustomCoverStore.coverUrlFor(
+                            getApplication(),
+                            update.accountKey,
+                            update.browseId.removePrefix(SPOTIFY_PAGE_PREFIX),
+                        )
+                        val nextArt = spotifyCustomCover
+                            ?: update.coverUrl?.takeIf(String::isNotBlank)
+                            ?: page.thumbnailUrl
                         val nextTitle = update.title?.takeIf(String::isNotBlank) ?: page.title
                         val nextSub = update.subtitle?.takeIf(String::isNotBlank) ?: page.subtitle
                         if (nextSongs == page.songs && nextArt == page.thumbnailUrl &&

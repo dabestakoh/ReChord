@@ -102,6 +102,8 @@ internal fun SpeakerScrubber(
         },
         onDragging = { seeking = it; onSeeking(it) },
     )
+    val doubleTapSeekEnabled by PlayerSettings.doubleTapArtworkToSeek.collectAsStateWithLifecycle()
+    val latestDoubleTapEnabled by rememberUpdatedState(doubleTapSeekEnabled)
     // A tap on the cone punches it. Nothing is claimed until the finger lifts, so swipes and seeks pass through.
     val punch = Modifier.pointerInput(mountTopInset, maxDiscBottom, landscape, whole, full) {
         awaitEachGesture {
@@ -117,7 +119,8 @@ internal fun SpeakerScrubber(
                 if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
                 if (!change.pressed) {
                     if (change.uptimeMillis - down.uptimeMillis > 500L) return@awaitEachGesture
-                    change.consume()
+                    // Leave the tap unconsumed when double-tap seek is on so left/right double-taps still seek.
+                    if (!latestDoubleTapEnabled) change.consume()
                     haptics.play(if (strength > 0.85f) Haptic.Slam else Haptic.Tap)
                     val d = down.position - g.center
                     SpeakerStage.punch.value = SpeakerPunch(d.x / g.coneRadius, d.y / g.coneRadius, strength)
