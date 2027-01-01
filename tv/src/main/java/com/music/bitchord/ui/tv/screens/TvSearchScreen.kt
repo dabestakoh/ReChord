@@ -1,5 +1,11 @@
 package com.music.bitchord.ui.tv.screens
 
+import android.content.ActivityNotFoundException
+import android.view.KeyEvent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,13 +17,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -29,6 +39,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
@@ -56,8 +73,18 @@ import com.music.bitchord.ui.tv.components.TvShelf
 import com.music.bitchord.ui.tv.components.TvShelfTitle
 import com.music.bitchord.ui.tv.components.TvSongRow
 import com.music.bitchord.ui.tv.components.TvTextField
+import com.music.bitchord.ui.tv.components.tvClick
+import com.music.bitchord.ui.tv.components.tvLift
+import com.music.bitchord.ui.tv.components.tvPlatter
 import com.music.bitchord.ui.tv.dialogs.TvSongMenu
+import com.music.bitchord.ui.tv.search.TvMicIcon
+import com.music.bitchord.ui.tv.search.VoiceSearchOutcome
+import com.music.bitchord.ui.tv.search.buildVoiceSearchIntent
+import com.music.bitchord.ui.tv.search.isVoiceSearchAvailable
+import com.music.bitchord.ui.tv.search.parseVoiceSearchResult
 import com.music.bitchord.ui.tv.theme.TvDimensions
+import com.music.bitchord.ui.tv.theme.TvGlass
+import com.music.bitchord.ui.tv.theme.TvType
 import kotlinx.coroutines.launch
 
 private val SearchFilters = listOf(
@@ -83,8 +110,53 @@ fun TvSearchScreen(
     val suggestions by viewModel.suggestions.collectAsState()
     val loadingMore by viewModel.searchLoadingMore.collectAsState()
     val keyboard = LocalSoftwareKeyboardController.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val searchFieldFocus = remember { FocusRequester() }
     var menuSong by remember { mutableStateOf<Song?>(null) }
+    var voiceMessage by remember { mutableStateOf<String?>(null) }
+
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { activityResult ->
+        when (val outcome = parseVoiceSearchResult(activityResult.resultCode, activityResult.data)) {
+            is VoiceSearchOutcome.Recognized -> {
+                voiceMessage = null
+                keyboard?.hide()
+                viewModel.onQueryChange(outcome.query)
+                viewModel.submitSearch()
+            }
+            VoiceSearchOutcome.Cancelled -> {
+                voiceMessage = null
+            }
+            VoiceSearchOutcome.Unavailable -> {
+                voiceMessage = "Voice search isn't available on this TV. Use the keyboard to search."
+                runCatching { searchFieldFocus.requestFocus() }
+            }
+            is VoiceSearchOutcome.Error -> {
+                voiceMessage = outcome.message
+                runCatching { searchFieldFocus.requestFocus() }
+            }
+        }
+    }
+
+    val launchVoiceSearch: () -> Unit = {
+        if (!isVoiceSearchAvailable(context)) {
+            voiceMessage = "Voice search isn't available on this TV. Use the keyboard to search."
+            runCatching { searchFieldFocus.requestFocus() }
+        } else {
+            voiceMessage = null
+            try {
+                voiceLauncher.launch(buildVoiceSearchIntent())
+            } catch (_: ActivityNotFoundException) {
+                voiceMessage = "Voice search isn't available on this TV. Use the keyboard to search."
+                runCatching { searchFieldFocus.requestFocus() }
+            } catch (_: SecurityException) {
+                voiceMessage = "Microphone access is required for voice search."
+                runCatching { searchFieldFocus.requestFocus() }
+            }
+        }
+    }
 
     val listState = rememberLazyListState()
     TvChromeScrollEffect(listState)
@@ -139,27 +211,76 @@ fun TvSearchScreen(
 
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown &&
+                    (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_SEARCH ||
+                        event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_VOICE_ASSIST)
+                ) {
+                    launchVoiceSearch()
+                    true
+                } else {
+                    false
+                }
+            },
         contentPadding = PaddingValues(top = TvDimensions.ContentTop, bottom = 45.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "field") {
             Column(
-                modifier = Modifier.padding(horizontal = TvDimensions.SafeMarginHorizontal),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = TvDimensions.SafeMarginHorizontal),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                TvTextField(
-                    value = query,
-                    onValueChange = viewModel::onQueryChange,
-                    placeholder = "Artists, Songs, Albums and More",
-                    leadingIcon = Icons.Rounded.Search,
-                    imeAction = ImeAction.Search,
-                    onImeAction = {
-                        keyboard?.hide()
-                        viewModel.submitSearch()
-                    },
-                    modifier = Modifier.widthIn(max = 576.dp),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TvTextField(
+                        value = query,
+                        onValueChange = {
+                            voiceMessage = null
+                            viewModel.onQueryChange(it)
+                        },
+                        placeholder = "Artists, Songs, Albums and More",
+                        leadingIcon = Icons.Rounded.Search,
+                        imeAction = ImeAction.Search,
+                        onImeAction = {
+                            keyboard?.hide()
+                            viewModel.submitSearch()
+                        },
+                        modifier = Modifier
+                            .widthIn(max = 524.dp)
+                            .focusRequester(searchFieldFocus),
+                    )
+                    val micInteraction = remember { MutableInteractionSource() }
+                    val micFocused by micInteraction.collectIsFocusedAsState()
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .tvLift(micInteraction, CircleShape, focusedScale = 1.1f, elevation = 10.dp)
+                            .tvPlatter(micInteraction, resting = Color.White.copy(alpha = 0.10f))
+                            .tvClick(micInteraction, onClick = launchVoiceSearch),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = TvMicIcon,
+                            contentDescription = "Voice search",
+                            tint = if (micFocused) TvGlass.OnPlatter else TvGlass.TextPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                voiceMessage?.let { msg ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = msg,
+                        style = TvType.Caption,
+                        color = TvGlass.TextSecondary,
+                    )
+                }
                 if (resultsState != null) {
                     Spacer(modifier = Modifier.height(14.dp))
                     TvSegmented(

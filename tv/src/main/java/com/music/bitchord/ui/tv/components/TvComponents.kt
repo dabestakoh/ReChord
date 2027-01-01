@@ -57,6 +57,8 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.ui.tv.theme.LocalTvGlassTokens
+import com.music.bitchord.ui.tv.theme.LocalTvGraphicsBudget
 import com.music.bitchord.ui.tv.theme.TvGlass
 import com.music.bitchord.ui.tv.theme.TvType
 import kotlinx.coroutines.Dispatchers
@@ -75,15 +77,12 @@ private val cardColorCache = androidx.collection.LruCache<String, Color>(300)
  */
 @Composable
 fun rememberDominantCardColor(artworkUrl: String?, defaultColor: Color = Color(0xFF2C2D31)): Color {
+    if (artworkUrl.isNullOrBlank()) return defaultColor
     val context = LocalContext.current
     var color by remember(artworkUrl) {
-        mutableStateOf(artworkUrl?.let { cardColorCache.get(it) } ?: defaultColor)
+        mutableStateOf(cardColorCache.get(artworkUrl) ?: defaultColor)
     }
     LaunchedEffect(artworkUrl) {
-        if (artworkUrl.isNullOrBlank()) {
-            color = defaultColor
-            return@LaunchedEffect
-        }
         cardColorCache.get(artworkUrl)?.let {
             color = it
             return@LaunchedEffect
@@ -190,10 +189,12 @@ fun TvCard(
                 modifier = Modifier.padding(bottom = 6.dp),
             )
         }
+        val cardShape = RoundedCornerShape(11.dp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .tvLift(interaction, RoundedCornerShape(11.dp), focusedScale = 1.07f, elevation = 18.dp)
+                .tvLift(interaction, cardShape, focusedScale = 1.07f, elevation = 18.dp)
+                .tvGlassSurface(shape = cardShape, elevated = false, allowBlur = false, drawFill = false)
                 .tvClick(interaction, onLongClick = onLongClick, onClick = onClick)
                 .drawBehind { drawRect(footer.value) },
         ) {
@@ -275,10 +276,12 @@ fun TvButton(
         focused -> TvGlass.OnPlatter
         else -> TvGlass.TextPrimary
     }
+    val btnShape = RoundedCornerShape(10.dp)
     Row(
         modifier = modifier
             .heightIn(min = 37.dp)
-            .tvLift(interaction, RoundedCornerShape(10.dp), focusedScale = 1.06f, elevation = 11.dp)
+            .tvLift(interaction, btnShape, focusedScale = 1.06f, elevation = 11.dp)
+            .tvGlassSurface(shape = btnShape, elevated = isPrimary, allowBlur = false, drawFill = false)
             .tvPlatter(
                 interaction,
                 resting = when {
@@ -401,11 +404,14 @@ fun TvDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
+        val glassTokens = LocalTvGlassTokens.current
+        val budget = LocalTvGraphicsBudget.current
+        val panelShape = RoundedCornerShape(18.dp)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = progress }
-                .background(Color(0xF2111113)),
+                .background(glassTokens.scrim),
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -416,7 +422,12 @@ fun TvDialog(
                         scaleX = s
                         scaleY = s
                     }
-                    .padding(vertical = 26.dp),
+                    .tvGlassSurface(
+                        shape = panelShape,
+                        elevated = true,
+                        allowBlur = budget.allowSingleLayerBlur,
+                    )
+                    .padding(horizontal = 26.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(

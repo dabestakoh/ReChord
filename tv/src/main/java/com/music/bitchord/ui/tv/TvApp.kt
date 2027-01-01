@@ -4,7 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -60,9 +66,14 @@ import androidx.compose.ui.zIndex
 import androidx.media3.session.MediaController
 import com.music.bitchord.R
 import com.music.bitchord.data.model.BrowseType
+import com.music.bitchord.data.settings.AppBackdropStyle
+import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.ReChordBrandColors
 import com.music.bitchord.data.settings.TvSettings
 import com.music.bitchord.playback.PlayerState
 import com.music.bitchord.ui.MainViewModel
+import com.music.bitchord.ui.theme.LocalReChordAccent
+import com.music.bitchord.ui.theme.ReChordAccentBus
 import com.music.bitchord.ui.tv.components.LocalTvChrome
 import com.music.bitchord.ui.tv.components.TvArtwork
 import com.music.bitchord.ui.tv.components.TvChrome
@@ -70,6 +81,7 @@ import com.music.bitchord.ui.tv.components.TvTabIcon
 import com.music.bitchord.ui.tv.components.TvTabPill
 import com.music.bitchord.ui.tv.components.rememberDominantCardColor
 import com.music.bitchord.ui.tv.components.tvClick
+import com.music.bitchord.ui.tv.components.tvGlassSurface
 import com.music.bitchord.ui.tv.components.tvLift
 import com.music.bitchord.ui.tv.dialogs.TvAccountDialog
 import com.music.bitchord.ui.tv.dialogs.TvUpdateDialog
@@ -80,8 +92,12 @@ import com.music.bitchord.ui.tv.screens.TvHomeScreen
 import com.music.bitchord.ui.tv.screens.TvLibraryScreen
 import com.music.bitchord.ui.tv.screens.TvSearchScreen
 import com.music.bitchord.ui.tv.screens.TvSettingsScreen
+import com.music.bitchord.ui.tv.theme.LocalTvGraphicsBudget
+import com.music.bitchord.ui.tv.theme.TvDimensions
 import com.music.bitchord.ui.tv.theme.TvGlass
 import com.music.bitchord.ui.tv.theme.TvThemeColors
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.delay
 
 /** The tabs of the top bar. Now Playing is a tab too, but it opens the player rather than a page. */
@@ -182,6 +198,9 @@ fun TvApp(
     }
 
     val appContext = LocalContext.current.applicationContext
+    LaunchedEffect(playerState.song?.thumbnailUrl) {
+        ReChordAccentBus.currentArtworkUrl.value = playerState.song?.thumbnailUrl
+    }
     LaunchedEffect(Unit) {
         com.music.bitchord.data.TvUsbMusic.ensureInitialized(appContext)
         com.music.bitchord.data.local.LocalLibraryIndex.changes(appContext).collect { change ->
@@ -248,7 +267,7 @@ fun TvApp(
                     sessionAuthenticated = true
                     showAccountDialog = false
                 },
-                allowPhoneSignIn = false,
+                allowPhoneSignIn = true,
             )
         }
 
@@ -267,24 +286,52 @@ fun TvApp(
 @Composable
 private fun Modifier.tvCanvas(artworkUrl: String?): Modifier {
     val palette = TvThemeColors.current
+    val budget = LocalTvGraphicsBudget.current
+    val backdropStyle by AppSettings.appBackdropStyle.collectAsState()
+    val accent = LocalReChordAccent.current
+    val defaultTint = if (accent != Color.Unspecified && palette.tintsCanvas) accent else palette.canvasTop
+
     val tintSource = rememberDominantCardColor(
-        artworkUrl = if (palette.tintsCanvas) artworkUrl else null,
-        defaultColor = palette.canvasTop,
+        artworkUrl = if (palette.tintsCanvas && backdropStyle != AppBackdropStyle.NONE) artworkUrl else null,
+        defaultColor = defaultTint,
     )
-    val tint = animateColorAsState(tintSource, tween(900), label = "canvasTint")
+    val tint = animateColorAsState(
+        targetValue = tintSource,
+        animationSpec = if (budget.allowAmbientDrift) tween(900) else snap(),
+        label = "canvasTint",
+    )
+    val drift = if (palette.tintsCanvas && backdropStyle == AppBackdropStyle.AMBIENT_MESH && budget.allowAmbientDrift) {
+        val transition = rememberInfiniteTransition(label = "tvCanvasDrift")
+        transition.animateFloat(
+            initialValue = -0.08f,
+            targetValue = 0.08f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 16_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "tvCanvasDriftX",
+        ).value
+    } else {
+        0f
+    }
+
     val top = palette.canvasTop
     val bottom = palette.canvasBottom
+    val bg = palette.background
     return drawBehind {
-        drawRect(Brush.verticalGradient(listOf(top, bottom)))
-        if (palette.tintsCanvas) {
-            drawRect(
-                Brush.radialGradient(
-                    colors = listOf(tint.value.copy(alpha = 0.55f), Color.Transparent),
-                    center = Offset(size.width * 0.5f, -size.height * 0.15f),
-                    radius = size.width * 0.75f,
-                ),
-            )
+        if (!palette.tintsCanvas || backdropStyle == AppBackdropStyle.NONE) {
+            drawRect(bg)
+            return@drawBehind
         }
+        drawRect(Brush.verticalGradient(listOf(top, bottom)))
+        val radialAlpha = if (backdropStyle == AppBackdropStyle.AMBIENT_MESH) 0.50f else 0.34f
+        drawRect(
+            Brush.radialGradient(
+                colors = listOf(tint.value.copy(alpha = radialAlpha), Color.Transparent),
+                center = Offset(size.width * (0.5f + drift), -size.height * 0.15f),
+                radius = size.width * 0.78f,
+            ),
+        )
     }
 }
 
@@ -415,6 +462,8 @@ private fun TvMainShell(
     val barProgress by animateFloatAsState(if (barVisible) 1f else 0f, tween(260), label = "barProgress")
 
     CompositionLocalProvider(LocalTvChrome provides chrome) {
+        val budget = LocalTvGraphicsBudget.current
+        val barHazeState = remember { HazeState() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -427,6 +476,7 @@ private fun TvMainShell(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .let { if (budget.allowSingleLayerBlur) it.hazeSource(barHazeState) else it }
                     .graphicsLayer { alpha = if (activeDetail == null) 1f else 0f }
                     .focusProperties { onEnter = { if (detailStack.isNotEmpty()) cancelFocusChange() } }
                     .focusGroup(),
@@ -509,6 +559,7 @@ private fun TvMainShell(
                 tabFocus = tabFocus,
                 // Down from the bar goes into whatever page is on top.
                 contentFocus = if (activeDetail != null) detailFocus else contentFocus,
+                hazeState = if (budget.allowSingleLayerBlur) barHazeState else null,
                 onSelect = select,
                 onOpenNowPlaying = openNowPlaying,
                 onOpenAccount = onOpenAccount,
@@ -536,6 +587,7 @@ private fun TvTopBar(
     viewModel: MainViewModel,
     tabFocus: FocusRequester,
     contentFocus: FocusRequester,
+    hazeState: HazeState? = null,
     onSelect: (TvDestination) -> Unit,
     onOpenNowPlaying: () -> Unit,
     onOpenAccount: () -> Unit,
@@ -561,7 +613,7 @@ private fun TvTopBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 18.dp, start = 38.dp, end = 38.dp),
+            .padding(top = 18.dp, start = TvDimensions.SafeMarginHorizontal, end = TvDimensions.SafeMarginHorizontal),
     ) {
         // The mark only, as the phone's Home heading shows it.
         Icon(
@@ -580,8 +632,12 @@ private fun TvTopBar(
         Row(
             modifier = Modifier
                 .align(Alignment.Center)
-                .clip(CircleShape)
-                .background(TvGlass.Bar)
+                .tvGlassSurface(
+                    shape = CircleShape,
+                    elevated = true,
+                    allowBlur = true,
+                    hazeState = hazeState,
+                )
                 .padding(4.dp)
                 .focusRestorer(tabFocus)
                 .focusGroup(),
@@ -666,7 +722,13 @@ fun TvAppMark(modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp =
             .size(size)
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(size * 0.225f))
             .background(
-                Brush.linearGradient(listOf(Color(0xFF151515), Color(0xFF050505))),
+                Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF261820),
+                        Color(0xFF140D11),
+                        Color(ReChordBrandColors.OBSIDIAN_BG),
+                    ),
+                ),
             ),
         contentAlignment = Alignment.Center,
     ) {

@@ -13,6 +13,9 @@ enum class TvPlayerStyle(val label: String) {
     /** The moving mesh of the artwork's colours. */
     DEFAULT("Default"),
 
+    /** Matches the active TV theme and accent style instead of sampling artwork colors. */
+    APP_THEME("App Theme"),
+
     /** Pure black, so an OLED panel's pixels stay off around the cover and lyrics. */
     AMOLED("AMOLED"),
 }
@@ -233,7 +236,12 @@ object TvSettings {
         TvPinThrottle.init(preferences)
         tvRefreshRate.value = prefs.getString(KEY_TV_REFRESH_RATE, "AUTO") ?: "AUTO"
         tvNickname.value = prefs.getString(KEY_TV_NICKNAME, "Listener") ?: "Listener"
-        tvTheme.value = prefs.getString(KEY_TV_THEME, "dynamic_artwork") ?: "dynamic_artwork"
+        val rawTheme = prefs.getString(KEY_TV_THEME, "dynamic_artwork")
+        val normalizedTheme = normalizeTvThemeId(rawTheme)
+        tvTheme.value = normalizedTheme
+        if (rawTheme != null && rawTheme != normalizedTheme) {
+            save { putString(KEY_TV_THEME, normalizedTheme) }
+        }
         tvFontFamily.value = prefs.getString(KEY_TV_FONT, "sf_pro") ?: "sf_pro"
         soundCheckEnabled.value = prefs.getBoolean(KEY_SOUND_CHECK, true)
         addPlaylistSongsToLibrary.value = prefs.getBoolean(KEY_ADD_PLAYLIST_SONGS_TO_LIBRARY, true)
@@ -311,6 +319,12 @@ object TvSettings {
         init(context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE))
     }
 
+    private fun normalizeTvThemeId(raw: String?): String = when (raw?.lowercase()) {
+        "pure_black", "oled", "pure_black_oled" -> "pure_black"
+        // Legacy "midnight" and unrecognized values migrate cleanly to the Burgundy dark canvas.
+        else -> "dynamic_artwork"
+    }
+
     private fun save(edit: SharedPreferences.Editor.() -> Unit) {
         if (this::prefs.isInitialized) prefs.edit().apply(edit).apply()
     }
@@ -384,8 +398,9 @@ object TvSettings {
     }
 
     fun setTvTheme(themeId: String) {
-        tvTheme.value = themeId
-        save { putString(KEY_TV_THEME, themeId) }
+        val normalized = normalizeTvThemeId(themeId)
+        tvTheme.value = normalized
+        save { putString(KEY_TV_THEME, normalized) }
     }
 
     fun setTvNavLayout(layout: String) {

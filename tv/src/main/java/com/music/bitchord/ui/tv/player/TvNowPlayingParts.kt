@@ -106,6 +106,8 @@ import com.music.bitchord.sharedui.resources.ic_player_pause
 import com.music.bitchord.sharedui.resources.ic_player_play
 import com.music.bitchord.sharedui.resources.ic_player_previous
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.theme.LocalReChordAccent
+import com.music.bitchord.ui.tv.theme.LocalTvColors
 import com.music.bitchord.data.settings.TvPlayerStyle
 import com.music.bitchord.ui.player.automix.ArtworkMeshBackdrop
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
@@ -139,7 +141,8 @@ import java.util.Locale
 
 /**
  * The artwork's colours, smeared into the phone's moving mesh, darkened a touch
- * so white type always reads over it — or plain black under [TvPlayerStyle.AMOLED].
+ * so white type always reads over it — the active TV theme under [TvPlayerStyle.APP_THEME],
+ * or plain black under [TvPlayerStyle.AMOLED].
  */
 @Composable
 fun TvPlayerBackground(
@@ -153,12 +156,41 @@ fun TvPlayerBackground(
         Box(modifier = modifier.fillMaxSize().background(Color.Black))
         return
     }
-    if (layout != NowPlayingLayout.DEFAULT) {
-        val tint = if (accent == Color.Unspecified) Color(0xFF424652) else accent
+    if (style == TvPlayerStyle.APP_THEME) {
+        val palette = LocalTvColors.current
+        val themeAccent = LocalReChordAccent.current
+        val washTint = if (themeAccent != Color.Unspecified) themeAccent else palette.accentRed
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(Color(0xFF141417))
+                .drawBehind {
+                    if (!palette.tintsCanvas) {
+                        drawRect(Color.Black)
+                        return@drawBehind
+                    }
+                    drawRect(Brush.verticalGradient(listOf(palette.canvasTop, palette.canvasBottom)))
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                washTint.copy(alpha = 0.28f),
+                                washTint.copy(alpha = 0.08f),
+                                Color.Transparent,
+                            ),
+                            center = Offset(size.width * 0.28f, size.height * 0.44f),
+                            radius = (size.maxDimension * 0.85f).coerceAtLeast(1f),
+                        ),
+                    )
+                },
+        )
+        return
+    }
+    if (layout != NowPlayingLayout.DEFAULT) {
+        val palette = LocalTvColors.current
+        val tint = if (accent == Color.Unspecified) palette.accentRed else accent
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(palette.background)
                 .drawBehind {
                     drawRect(
                         brush = Brush.radialGradient(
@@ -349,6 +381,7 @@ internal fun TvUpNext(
     onCycleRepeat: () -> Unit,
     onToggleAutoplay: () -> Unit,
     onToggleAutoplayMode: () -> Unit,
+    onManageQueue: () -> Unit = {},
 ) {
     val upcoming = remember(queue, currentIndex) { queue.drop(currentIndex + 1) }
     Column {
@@ -393,6 +426,12 @@ internal fun TvUpNext(
                     TvAutoplayModePill(
                         mode = autoplayMode,
                         onClick = onToggleAutoplayMode,
+                    )
+                }
+                if (upcoming.isNotEmpty()) {
+                    TvButton(
+                        text = "Manage Queue",
+                        onClick = onManageQueue,
                     )
                 }
             }

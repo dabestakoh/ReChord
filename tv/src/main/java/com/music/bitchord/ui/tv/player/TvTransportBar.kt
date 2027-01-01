@@ -106,6 +106,7 @@ import com.music.bitchord.sharedui.resources.ic_player_pause
 import com.music.bitchord.sharedui.resources.ic_player_play
 import com.music.bitchord.sharedui.resources.ic_player_previous
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.icons.rounded.Timer
 import com.music.bitchord.data.settings.TvPlayerStyle
 import com.music.bitchord.ui.player.automix.ArtworkMeshBackdrop
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
@@ -158,6 +159,8 @@ internal fun TvTransport(
     upNextOpen: Boolean,
     scrubberFocus: FocusRequester,
     seekStepMs: Long = 10_000L,
+    sleepTimerLabel: String? = null,
+    onOpenSleepTimer: () -> Unit = {},
     onScrub: (Long) -> Unit,
     onSelectOnScrubber: () -> Unit,
     onOpenUpNext: () -> Unit,
@@ -217,6 +220,10 @@ internal fun TvTransport(
                     active = upNextOpen,
                     onClick = onToggleUpNext,
                 )
+                TvSleepTimerPillButton(
+                    label = sleepTimerLabel,
+                    onClick = onOpenSleepTimer,
+                )
                 TvTransportButton(
                     icon = Icons.Rounded.MoreHoriz,
                     contentDescription = "More",
@@ -251,6 +258,47 @@ internal fun TvTransport(
 }
 
 /** A round glyph button on the transport; [active] keeps it lit while focus is elsewhere. */
+@Composable
+private fun TvSleepTimerPillButton(
+    label: String?,
+    onClick: () -> Unit,
+) {
+    if (label == null) {
+        TvTransportButton(
+            icon = Icons.Rounded.Timer,
+            contentDescription = "Sleep Timer",
+            onClick = onClick,
+        )
+        return
+    }
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val tint = if (focused) TvGlass.OnPlatter else TvGlass.TextPrimary
+    Row(
+        modifier = Modifier
+            .height(37.dp)
+            .tvLift(interaction, CircleShape, focusedScale = 1.08f, elevation = 10.dp)
+            .tvPlatter(interaction, resting = TvGlass.FillSelected)
+            .tvClick(interaction, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Timer,
+            contentDescription = "Sleep Timer active: $label",
+            tint = tint,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = label,
+            style = TvType.Caption.copy(fontSize = 12.sp, fontWeight = FontWeight.W600),
+            color = tint,
+            maxLines = 1,
+        )
+    }
+}
+
 @Composable
 internal fun TvTransportButton(
     icon: ImageVector?,
@@ -394,6 +442,7 @@ private fun TvScrubTimes(
     scrubTarget: Long?,
     isLoading: Boolean,
 ) {
+    val showTotalDuration by com.music.bitchord.data.settings.AppSettings.showTotalDuration.collectAsState()
     val second by remember(position) { derivedStateOf { position.positionMs / 1000L } }
     val shownMs = scrubTarget ?: (second * 1000L)
     Box(modifier = Modifier.fillMaxWidth().padding(top = 3.dp)) {
@@ -407,7 +456,11 @@ private fun TvScrubTimes(
             TvActivityIndicator(size = 13.dp, modifier = Modifier.align(Alignment.Center))
         }
         Text(
-            text = if (durationMs > 0) "-" + formatClock((durationMs - shownMs).coerceAtLeast(0L)) else "",
+            text = when {
+                durationMs <= 0 -> ""
+                showTotalDuration -> formatClock(durationMs)
+                else -> "-" + formatClock((durationMs - shownMs).coerceAtLeast(0L))
+            },
             style = TvType.Caption,
             color = TvGlass.TextSecondary,
             modifier = Modifier.align(Alignment.CenterEnd),

@@ -67,17 +67,26 @@ import com.music.bitchord.ui.tv.dialogs.TvReplayGainDialog
 import com.music.bitchord.ui.tv.dialogs.TvScrobbleDialog
 import com.music.bitchord.ui.tv.dialogs.buildVersionLabel
 import com.music.bitchord.ui.tv.dialogs.replayGainSummary
+import androidx.compose.ui.res.stringResource
+import com.music.bitchord.R
 import com.music.bitchord.data.settings.TvPlayerStyle
+import com.music.bitchord.ui.tv.dialogs.TvAccentStyleDialog
+import com.music.bitchord.ui.tv.dialogs.TvBackdropDialog
+import com.music.bitchord.ui.tv.dialogs.TvFontDialog
 import com.music.bitchord.ui.tv.dialogs.TvThemeDialog
 import com.music.bitchord.ui.tv.dialogs.TvUpdateDialog
+import com.music.bitchord.ui.tv.dialogs.accentStyleLabelRes
+import com.music.bitchord.ui.tv.dialogs.appBackdropLabelRes
+import com.music.bitchord.ui.tv.dialogs.tvFontLabel
 import com.music.bitchord.ui.tv.display.TvRefreshRateController
 import com.music.bitchord.ui.tv.personalization.AppThemeOption
+import com.music.bitchord.ui.tv.theme.LocalTvGraphicsBudget
 import com.music.bitchord.ui.tv.theme.TvDimensions
 import com.music.bitchord.ui.tv.theme.TvGlass
 import com.music.bitchord.ui.tv.theme.TvType
 
 // Discord Rich Presence is hidden on TV for now; TvDiscordDialog is kept for when it returns.
-private enum class SettingsSheet { Theme, RefreshRate, Equalizer, ReplayGain, PlayerLayout, Scrobbling, LyricsSources, Update, About }
+private enum class SettingsSheet { Theme, AccentStyle, AppBackdrop, Font, RefreshRate, Equalizer, ReplayGain, PlayerLayout, Scrobbling, LyricsSources, Update, About }
 
 private const val DefaultBlurb = "Playback, sound and display preferences for ReChord on this TV."
 
@@ -110,7 +119,7 @@ fun TvSettingsScreen(
             modifier = Modifier
                 .weight(0.42f)
                 .fillMaxHeight()
-                .padding(horizontal = 32.dp),
+                .padding(start = 32.dp, end = 16.dp),
         )
 
         val settingsListState = rememberLazyListState()
@@ -137,7 +146,7 @@ fun TvSettingsScreen(
                         )
                     }
                 },
-            contentPadding = PaddingValues(end = TvDimensions.SafeMarginHorizontal, bottom = 38.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = TvDimensions.SafeMarginHorizontal, bottom = 38.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             item { TvListHeader("Account") }
@@ -407,15 +416,52 @@ fun TvSettingsScreen(
                 )
             }
             item {
+                val accentStyle by AppSettings.accentStyle.collectAsState()
+                TvListRow(
+                    title = stringResource(R.string.accent_color),
+                    value = stringResource(accentStyleLabelRes(accentStyle)),
+                    onFocused = { blurbState.text = "Changes highlights and surface tint across ReChord on this TV." },
+                    onClick = { sheet = SettingsSheet.AccentStyle },
+                )
+            }
+            item {
+                val appBackdrop by AppSettings.appBackdropStyle.collectAsState()
+                TvListRow(
+                    title = stringResource(R.string.app_backdrop),
+                    value = stringResource(appBackdropLabelRes(appBackdrop)),
+                    onFocused = { blurbState.text = "Choose ambient glow, static gradient, or solid background behind pages." },
+                    onClick = { sheet = SettingsSheet.AppBackdrop },
+                )
+            }
+            item {
+                val appFont by AppSettings.appFont.collectAsState()
+                TvListRow(
+                    title = "Font",
+                    value = tvFontLabel(appFont),
+                    onFocused = { blurbState.text = "Switches between Default SF Pro, Legacy cut, and Siglo." },
+                    onClick = { sheet = SettingsSheet.Font },
+                )
+            }
+            item {
                 val playerStyle by TvSettings.tvPlayerStyle.collectAsState()
                 TvListRow(
                     title = "Player Background",
                     value = playerStyle.label,
-                    onFocused = { blurbState.text = "What Now Playing shows behind the song: the artwork's colours, or AMOLED's pure black." },
+                    onFocused = { blurbState.text = "What Now Playing shows behind the song: Artwork colors, App Theme, or AMOLED black." },
                     onClick = {
                         val styles = TvPlayerStyle.entries
                         TvSettings.setTvPlayerStyle(styles[(playerStyle.ordinal + 1) % styles.size])
                     },
+                )
+            }
+            item {
+                val showTotal by AppSettings.showTotalDuration.collectAsState()
+                val showTotalSubtitle = stringResource(R.string.show_total_duration_subtitle)
+                TvListRow(
+                    title = stringResource(R.string.show_total_duration),
+                    value = onOff(showTotal),
+                    onFocused = { blurbState.text = showTotalSubtitle },
+                    onClick = { AppSettings.setShowTotalDuration(!showTotal) },
                 )
             }
             item {
@@ -451,10 +497,18 @@ fun TvSettingsScreen(
             }
             item {
                 val reduceTransparency by AppSettings.reduceDynamicBlur.collectAsState()
+                val budget = LocalTvGraphicsBudget.current
+                val hardwareCapped = budget.apiLevel < 31 || budget.isLowRamDevice
                 TvListRow(
                     title = "Reduce Transparency",
-                    value = onOff(reduceTransparency),
-                    onFocused = { blurbState.text = "Replaces blurred backgrounds with solid ones. Helps on slower TVs." },
+                    value = if (hardwareCapped) "Auto-off" else onOff(reduceTransparency),
+                    onFocused = {
+                        blurbState.text = if (hardwareCapped) {
+                            "Live blur is automatically turned off on this TV to keep navigation smooth."
+                        } else {
+                            "Replaces blurred backgrounds with crisp solid surfaces. Helps on slower TVs."
+                        }
+                    },
                     onClick = { AppSettings.setReduceDynamicBlur(!reduceTransparency) },
                 )
             }
@@ -499,6 +553,9 @@ fun TvSettingsScreen(
 
     when (sheet) {
         SettingsSheet.Theme -> TvThemeDialog(onDismiss = { sheet = null })
+        SettingsSheet.AccentStyle -> TvAccentStyleDialog(onDismiss = { sheet = null })
+        SettingsSheet.AppBackdrop -> TvBackdropDialog(onDismiss = { sheet = null })
+        SettingsSheet.Font -> TvFontDialog(onDismiss = { sheet = null })
         SettingsSheet.RefreshRate -> TvRefreshRateDialog(onDismiss = { sheet = null })
         SettingsSheet.Equalizer -> TvEqualizerDialog(onDismiss = { sheet = null })
         SettingsSheet.ReplayGain -> TvReplayGainDialog(onDismiss = { sheet = null })

@@ -525,16 +525,9 @@ internal fun TvSpectrumNowPlayingStage(
         onSeek = onSeek,
         modifier = modifier,
     ) { deckModifier ->
-        val context = androidx.compose.ui.platform.LocalContext.current
-        val tvScheme = androidx.tv.material3.MaterialTheme.colorScheme
-        val (matPrimary, matTertiary) = remember(context, tvScheme.primary, tvScheme.secondary) {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                val dyn = androidx.compose.material3.dynamicDarkColorScheme(context)
-                dyn.primary to dyn.tertiary
-            } else {
-                tvScheme.primary to tvScheme.secondary
-            }
-        }
+        val m3Scheme = androidx.compose.material3.MaterialTheme.colorScheme
+        val matPrimary = m3Scheme.primary
+        val matTertiary = m3Scheme.tertiary
         TvSpectrumStage(
             song = song,
             artworkUrl = song.thumbnailUrl,

@@ -58,7 +58,6 @@ import com.music.bitchord.ui.tv.dialogs.TvAccountDialog
 import com.music.bitchord.ui.tv.personalization.AppThemeOption
 import com.music.bitchord.ui.tv.theme.TvDarkPalette
 import com.music.bitchord.ui.tv.theme.TvGlass
-import com.music.bitchord.ui.tv.theme.TvMidnightPalette
 import com.music.bitchord.ui.tv.theme.TvOledPalette
 import com.music.bitchord.ui.tv.theme.TvType
 
@@ -232,8 +231,8 @@ private fun TvSignInStep(viewModel: MainViewModel, onContinue: () -> Unit) {
     }
 
     if (signingIn && !signedIn) {
-        // Phone (QR) sign-in is held back from setup for now; Settings still offers it.
-        TvAccountDialog(viewModel = viewModel, onDismiss = { signingIn = false }, allowPhoneSignIn = false)
+        // Phone (QR) sign-in is offered alongside direct on-TV sign-in.
+        TvAccountDialog(viewModel = viewModel, onDismiss = { signingIn = false }, allowPhoneSignIn = true)
     }
 }
 
@@ -289,7 +288,6 @@ private fun TvThemeSwatch(
     onClick: () -> Unit,
 ) {
     val palette = when (option) {
-        AppThemeOption.MIDNIGHT -> TvMidnightPalette
         AppThemeOption.PURE_BLACK -> TvOledPalette
         AppThemeOption.DYNAMIC_ARTWORK -> TvDarkPalette
     }
@@ -306,7 +304,7 @@ private fun TvThemeSwatch(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            if (option == AppThemeOption.DYNAMIC_ARTWORK) Color(0xFF3A2A44) else palette.canvasTop,
+                            if (option == AppThemeOption.DYNAMIC_ARTWORK) TvDarkPalette.canvasTop else palette.canvasTop,
                             palette.canvasBottom,
                         ),
                     ),

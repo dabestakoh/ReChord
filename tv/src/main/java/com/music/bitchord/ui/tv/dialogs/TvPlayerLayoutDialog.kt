@@ -127,8 +127,8 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
             state = listState,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f, fill = false)
-                .heightIn(max = 285.dp)
+                .weight(1f, fill = true)
+                .heightIn(min = 240.dp, max = 285.dp)
                 .graphicsLayer {
                     compositingStrategy = if (fadeTop || fadeBottom) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 }
@@ -193,11 +193,13 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                             title = "Player Background",
                             value = playerStyle.label,
                             modifier = Modifier.onLeftRightKey {
-                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                val styles = TvPlayerStyle.entries
+                                val next = styles[(playerStyle.ordinal + 1) % styles.size]
                                 TvSettings.setTvPlayerStyle(next)
                             },
                             onClick = {
-                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                val styles = TvPlayerStyle.entries
+                                val next = styles[(playerStyle.ordinal + 1) % styles.size]
                                 TvSettings.setTvPlayerStyle(next)
                             },
                         )
@@ -272,11 +274,13 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                             title = "Player Background",
                             value = playerStyle.label,
                             modifier = Modifier.onLeftRightKey {
-                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                val styles = TvPlayerStyle.entries
+                                val next = styles[(playerStyle.ordinal + 1) % styles.size]
                                 TvSettings.setTvPlayerStyle(next)
                             },
                             onClick = {
-                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                val styles = TvPlayerStyle.entries
+                                val next = styles[(playerStyle.ordinal + 1) % styles.size]
                                 TvSettings.setTvPlayerStyle(next)
                             },
                         )
@@ -308,11 +312,13 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                             title = "Player Background",
                             value = playerStyle.label,
                             modifier = Modifier.onLeftRightKey {
-                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                val styles = TvPlayerStyle.entries
+                                val next = styles[(playerStyle.ordinal + 1) % styles.size]
                                 TvSettings.setTvPlayerStyle(next)
                             },
                             onClick = {
-                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                val styles = TvPlayerStyle.entries
+                                val next = styles[(playerStyle.ordinal + 1) % styles.size]
                                 TvSettings.setTvPlayerStyle(next)
                             },
                         )
@@ -417,11 +423,13 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                             title = "Player Background",
                             value = playerStyle.label,
                             modifier = Modifier.onLeftRightKey {
-                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                val styles = TvPlayerStyle.entries
+                                val next = styles[(playerStyle.ordinal + 1) % styles.size]
                                 TvSettings.setTvPlayerStyle(next)
                             },
                             onClick = {
-                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                val styles = TvPlayerStyle.entries
+                                val next = styles[(playerStyle.ordinal + 1) % styles.size]
                                 TvSettings.setTvPlayerStyle(next)
                             },
                         )
@@ -488,11 +496,13 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                             title = "Player Background",
                             value = playerStyle.label,
                             modifier = Modifier.onLeftRightKey {
-                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                val styles = TvPlayerStyle.entries
+                                val next = styles[(playerStyle.ordinal + 1) % styles.size]
                                 TvSettings.setTvPlayerStyle(next)
                             },
                             onClick = {
-                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                val styles = TvPlayerStyle.entries
+                                val next = styles[(playerStyle.ordinal + 1) % styles.size]
                                 TvSettings.setTvPlayerStyle(next)
                             },
                         )
@@ -568,11 +578,13 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                             title = "Player Background",
                             value = playerStyle.label,
                             modifier = Modifier.onLeftRightKey {
-                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                val styles = TvPlayerStyle.entries
+                                val next = styles[(playerStyle.ordinal + 1) % styles.size]
                                 TvSettings.setTvPlayerStyle(next)
                             },
                             onClick = {
-                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                val styles = TvPlayerStyle.entries
+                                val next = styles[(playerStyle.ordinal + 1) % styles.size]
                                 TvSettings.setTvPlayerStyle(next)
                             },
                         )

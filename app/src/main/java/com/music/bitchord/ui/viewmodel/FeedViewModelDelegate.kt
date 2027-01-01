@@ -656,7 +656,11 @@ internal class FeedViewModelDelegate(
 
     private fun homeShelfRequestSettled(identity: String?, generation: Long) {
         if (!isCurrentHomeLoad(identity, generation)) return
-        _homePendingShelves.value = (_homePendingShelves.value - 1).coerceAtLeast(0)
+        val remaining = (_homePendingShelves.value - 1).coerceAtLeast(0)
+        _homePendingShelves.value = remaining
+        if (remaining == 0 && _home.value is UiState.Loading) {
+            _home.value = UiState.Success(emptyList())
+        }
     }
 
     private fun isCurrentHomeLoad(identity: String?, generation: Long) =

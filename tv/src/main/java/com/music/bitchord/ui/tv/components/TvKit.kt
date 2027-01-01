@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -61,14 +62,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -88,9 +93,13 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.screens.MOOD_CARD_ASPECT
 import com.music.bitchord.ui.screens.MoodGenreSleeve
+import com.music.bitchord.ui.tv.theme.LocalTvGlassTokens
+import com.music.bitchord.ui.tv.theme.LocalTvGraphicsBudget
 import com.music.bitchord.ui.tv.theme.TvDimensions
 import com.music.bitchord.ui.tv.theme.TvGlass
 import com.music.bitchord.ui.tv.theme.TvType
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeEffect
 import kotlin.math.floor
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -129,7 +138,7 @@ fun Modifier.tvLift(
     )
     val shadow = animateDpAsState(
         targetValue = if (focused && !pressed) elevation else 0.dp,
-        animationSpec = LiftDpSpring,
+        animationSpec = if (focused && !pressed) LiftDpSpring else snap(),
         label = "tvLiftShadow",
     )
     return this
@@ -160,6 +169,61 @@ fun Modifier.tvClick(
     onLongClick = onLongClick,
     onClick = onClick,
 )
+
+/**
+ * TV-budgeted frosted-glass surface modifier.
+ *
+ * Cards, list rows, pills, and menus always pass `allowBlur = false` so they never allocate
+ * live blur passes: they render a translucent fill (or crisp solid fallback when blur is off)
+ * plus a static 1.dp luminous hairline rim drawn via [drawWithCache].
+ * Only `TvTopBar` capsule and `TvDialog` pass `allowBlur = true`, and live Haze blur only runs
+ * when [TvGraphicsBudget.allowSingleLayerBlur] is true (API 31+, non-low-RAM, blur enabled).
+ */
+@Composable
+fun Modifier.tvGlassSurface(
+    shape: Shape,
+    elevated: Boolean = false,
+    allowBlur: Boolean = false,
+    hazeState: HazeState? = null,
+    drawFill: Boolean = true,
+): Modifier {
+    val budget = LocalTvGraphicsBudget.current
+    val tokens = LocalTvGlassTokens.current
+    val useLiveBlur = allowBlur && budget.allowSingleLayerBlur && hazeState != null
+    val fillColor = when {
+        useLiveBlur -> if (elevated) tokens.fillElevated else tokens.fill
+        budget.allowSingleLayerBlur -> if (elevated) tokens.fillElevated else tokens.fill
+        else -> if (elevated) tokens.solidFallbackElevated else tokens.solidFallback
+    }
+    val rimTop = tokens.rimTop
+    val rimBottom = tokens.rimBottom
+
+    val base = this
+        .clip(shape)
+        .let { mod ->
+            if (allowBlur && budget.allowSingleLayerBlur && hazeState != null) {
+                mod.hazeEffect(state = hazeState) {
+                    blurRadius = if (elevated) 22.dp else 16.dp
+                    noiseFactor = 0.02f
+                    tints = emptyList()
+                }
+            } else {
+                mod
+            }
+        }
+    return base.drawWithCache {
+        val strokeWidth = 1.dp.toPx()
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val rimBrush = Brush.verticalGradient(listOf(rimTop, rimBottom))
+        onDrawWithContent {
+            if (drawFill) {
+                drawOutline(outline = outline, color = fillColor)
+            }
+            drawContent()
+            drawOutline(outline = outline, brush = rimBrush, style = Stroke(width = strokeWidth))
+        }
+    }
+}
 
 /**
  * Fills the layer behind the content with the resting colour, or the white platter
@@ -642,7 +706,7 @@ fun TvSegmented(
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(TvGlass.Bar)
+            .tvGlassSurface(shape = CircleShape, elevated = false, allowBlur = false)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -669,6 +733,7 @@ fun TvListRow(
     value: String? = null,
     subtitle: String? = null,
     leadingIcon: ImageVector? = null,
+    leading: (@Composable () -> Unit)? = null,
     trailingIcon: ImageVector? = null,
     destructive: Boolean = false,
     enabled: Boolean = true,
@@ -688,19 +753,23 @@ fun TvListRow(
         else -> TvGlass.TextPrimary
     }
     val secondaryColor = if (focused) TvGlass.OnPlatterSecondary else TvGlass.TextSecondary
+    val rowShape = RoundedCornerShape(11.dp)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 42.dp)
-            .tvLift(interaction, RoundedCornerShape(11.dp), focusedScale = 1.03f, elevation = 11.dp)
+            .tvLift(interaction, rowShape, focusedScale = 1.03f, elevation = 11.dp)
+            .tvGlassSurface(shape = rowShape, elevated = false, allowBlur = false, drawFill = false)
             .tvPlatter(interaction, resting = resting)
             .tvClick(interaction, enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
-        if (leadingIcon != null) {
+        if (leading != null) {
+            leading()
+        } else if (leadingIcon != null) {
             Icon(
                 imageVector = leadingIcon,
                 contentDescription = null,

@@ -465,7 +465,7 @@ updateStatus();
 </html>
 """.trimIndent()
 
-    private fun getAuthHtml(error: String? = null): String = """
+    internal fun getAuthHtml(error: String? = null): String = """
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -487,20 +487,20 @@ textarea { width: 100%; height: 90px; background: rgba(0,0,0,0.5); border: 1px s
 <div class="card" style="text-align: center;">
   <div style="width: 52px; height: 52px; border-radius: 50%; background: #FA2D48; margin: 0 auto 12px; display: flex; align-items: center; justify-content: center; font-size: 24px;">♪</div>
   <h1 style="font-size: 22px; font-weight: 800; margin-bottom: 6px;">Sign In to ReChord TV</h1>
-  <p style="font-size: 14px; color: #A0A0AB;">Fast & easy login from your mobile phone</p>
+  <p style="font-size: 14px; color: #A0A0AB;">Sign in from your phone or computer</p>
 
   <div class="step-box" style="text-align: left; margin-top: 18px;">
-    <strong>Option 1 (Fastest):</strong>
+    <strong>How to sign in:</strong>
     <ol style="margin-left: 18px; margin-top: 6px;">
-      <li>Tap the button below to open YouTube Music in your browser.</li>
-      <li>Sign in with your Google Account if not already logged in.</li>
-      <li>Return here and paste your cookie, or use the 1-click script to log in automatically!</li>
+      <li>Open YouTube Music in your browser and sign in to your Google Account.</li>
+      <li>Copy your <code>music.youtube.com</code> <code>Cookie</code> request header (from browser DevTools &rarr; Network).</li>
+      <li>Return here, paste the cookie below, and select <strong>Connect Account to TV</strong>.</li>
     </ol>
   </div>
 
   <a href="https://music.youtube.com" target="_blank" class="btn-google">
     <svg width="20" height="20" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.34 24 12 24z"/><path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.15z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/></svg>
-    Open YouTube Music on Phone
+    Open YouTube Music
   </a>
 </div>
 
@@ -517,7 +517,7 @@ textarea { width: 100%; height: 90px; background: rgba(0,0,0,0.5); border: 1px s
 </html>
 """.trimIndent()
 
-    private fun getSuccessHtml(): String = """
+    internal fun getSuccessHtml(): String = """
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -527,15 +527,13 @@ textarea { width: 100%; height: 90px; background: rgba(0,0,0,0.5); border: 1px s
 <style>
 body { background: #08080B; color: #FFF; font-family: -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; text-align: center; }
 .card { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); border-radius: 24px; padding: 32px; max-width: 380px; }
-.btn { display: inline-block; background: #FA2D48; color: #FFF; padding: 12px 24px; border-radius: 14px; text-decoration: none; font-weight: bold; margin-top: 18px; }
 </style>
 </head>
 <body>
 <div class="card">
   <div style="font-size: 48px; margin-bottom: 12px;">✅</div>
   <h1 style="font-size: 22px; font-weight: bold; margin-bottom: 8px;">Paired Successfully!</h1>
-  <p style="font-size: 14px; color: #AAA;">Your ReChord TV is now connected. You can now use the mobile remote to control playback.</p>
-  <a href="/remote" class="btn">📱 Open TV Remote</a>
+  <p style="font-size: 14px; color: #AAA;">Your ReChord TV is signing in now. You can close this tab.</p>
 </div>
 </body>
 </html>

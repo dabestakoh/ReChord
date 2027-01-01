@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.tv.dialogs
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -72,6 +73,9 @@ import com.music.bitchord.ui.tv.components.TvTextField
 import com.music.bitchord.ui.tv.components.tvInitialFocus
 import com.music.bitchord.ui.tv.theme.TvGlass
 import com.music.bitchord.ui.tv.theme.TvType
+import com.music.bitchord.ui.tv.player.buildSleepTimerViewState
+import com.music.bitchord.ui.tv.player.formatSleepRemaining
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -503,14 +507,40 @@ fun TvAddToPlaylistDialog(
 @Composable
 fun TvSleepTimerDialog(onDismiss: () -> Unit) {
     val deadline by SleepTimer.deadline.collectAsState()
+    val selectedMinutes by SleepTimer.minutes.collectAsState()
     val afterTrack by SleepTimer.afterTrack.collectAsState()
-    val active = deadline != null || afterTrack
+    var nowElapsedMs by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
 
-    TvDialog(title = "Sleep Timer", message = "Stop playing music after", onDismissRequest = onDismiss) {
+    LaunchedEffect(deadline) {
+        while (deadline != null) {
+            nowElapsedMs = SystemClock.elapsedRealtime()
+            delay(1_000L)
+        }
+    }
+
+    val timerState = buildSleepTimerViewState(
+        deadlineMs = deadline,
+        selectedMinutes = selectedMinutes,
+        afterTrack = afterTrack,
+        nowElapsedMs = nowElapsedMs,
+    )
+    val remainingLabel = formatSleepRemaining(timerState.remainingMs, timerState.afterTrack, compact = false)
+    val dialogMessage = when {
+        timerState.afterTrack -> "Pauses at the end of this song."
+        remainingLabel != null -> "Pauses in $remainingLabel."
+        else -> "Stop playing music after"
+    }
+
+    TvDialog(title = "Sleep Timer", message = dialogMessage, onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             listOf(15, 30, 45, 60).forEachIndexed { index, minutes ->
                 TvListRow(
                     title = "$minutes Minutes",
+                    trailingIcon = if (timerState.selectedMinutes == minutes && !timerState.afterTrack) {
+                        Icons.Rounded.Check
+                    } else {
+                        null
+                    },
                     modifier = if (index == 0) Modifier.tvInitialFocus() else Modifier,
                     onClick = {
                         SleepTimer.start(minutes)
@@ -520,13 +550,13 @@ fun TvSleepTimerDialog(onDismiss: () -> Unit) {
             }
             TvListRow(
                 title = "End of Current Song",
-                trailingIcon = if (afterTrack) Icons.Rounded.Check else null,
+                trailingIcon = if (timerState.afterTrack) Icons.Rounded.Check else null,
                 onClick = {
                     SleepTimer.startAfterTrack()
                     onDismiss()
                 },
             )
-            if (active) {
+            if (timerState.isActive) {
                 TvListRow(
                     title = "Turn Off Timer",
                     destructive = true,

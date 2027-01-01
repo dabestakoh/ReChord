@@ -2,6 +2,7 @@ package com.music.bitchord.ui.tv.player
 
 import com.music.bitchord.data.lyrics.lyricsArtist
 
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -53,7 +54,10 @@ import com.music.bitchord.data.settings.tvSpectrumAppearance
 import com.music.bitchord.data.settings.tvTapeDeckAppearance
 import com.music.bitchord.data.settings.tvVinylAppearance
 import com.music.bitchord.playback.PlayerState
+import com.music.bitchord.playback.SleepTimer
+import com.music.bitchord.playback.moveQueueItemSynchronized
 import com.music.bitchord.playback.refreshAutoplayMode
+import com.music.bitchord.playback.removeQueueItemWithUndo
 import com.music.bitchord.playback.toggleAutoplay
 import com.music.bitchord.playback.toggleShuffle
 import com.music.bitchord.ui.MainViewModel
@@ -61,6 +65,8 @@ import com.music.bitchord.ui.player.rememberTvLyricsTranslation
 import com.music.bitchord.ui.player.rememberTvSpeakerAccent
 import com.music.bitchord.ui.theme.rememberArtworkPlayerAnalysis
 import com.music.bitchord.ui.tv.dialogs.TvPlayerLayoutDialog
+import com.music.bitchord.ui.tv.dialogs.TvQueueManagerDialog
+import com.music.bitchord.ui.tv.dialogs.TvSleepTimerDialog
 import com.music.bitchord.ui.tv.dialogs.TvSongActionMenuDialog
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Job
@@ -76,7 +82,7 @@ private const val ControlsTimeoutMs = 5_000L
 /** How long the scrubber waits for more presses before it actually seeks. */
 private const val ScrubCommitDelayMs = 650L
 
-private enum class PlayerSheet { Menu, Layout }
+private enum class PlayerSheet { Menu, Layout, SleepTimer, QueueManager }
 
 /**
  * Now Playing, as Apple Music has it on Apple TV.
@@ -146,6 +152,22 @@ fun TvNowPlayingScreen(
     val reduceBlur by AppSettings.reduceDynamicBlur.collectAsState()
     val seekIncrementSeconds by AppSettings.seekIncrementSeconds.collectAsState()
     val seekStepMs = seekIncrementSeconds * 1_000L
+    val sleepDeadline by SleepTimer.deadline.collectAsState()
+    val sleepMinutes by SleepTimer.minutes.collectAsState()
+    val sleepAfterTrack by SleepTimer.afterTrack.collectAsState()
+    var sleepNowElapsedMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(sleepDeadline) {
+        while (sleepDeadline != null) {
+            sleepNowElapsedMs = SystemClock.elapsedRealtime()
+            delay(1_000L)
+        }
+    }
+    val sleepTimerState = buildSleepTimerViewState(
+        deadlineMs = sleepDeadline,
+        selectedMinutes = sleepMinutes,
+        afterTrack = sleepAfterTrack,
+        nowElapsedMs = sleepNowElapsedMs,
+    )
     val interactiveLyrics = effectiveTvLyricsMode(playerLayout, explicitLyricsMode) == TvLyricsMode.INTERACTIVE
     val artworkAnalysis = rememberArtworkPlayerAnalysis(song.thumbnailUrl, 512)
     val accent = if (playerLayout == NowPlayingLayout.SPEAKER) {
@@ -476,6 +498,8 @@ fun TvNowPlayingScreen(
                 upNextOpen = upNextOpen,
                 scrubberFocus = scrubberFocus,
                 seekStepMs = seekStepMs,
+                sleepTimerLabel = sleepTimerState.label,
+                onOpenSleepTimer = { sheet = PlayerSheet.SleepTimer },
                 onScrub = scrubBy,
                 onSelectOnScrubber = {
                     if (scrubTarget != null) commitScrub() else togglePlay()
@@ -520,6 +544,7 @@ fun TvNowPlayingScreen(
                             AppSettings.setAutoplayMode(next)
                             mediaController?.refreshAutoplayMode()
                         },
+                        onManageQueue = { sheet = PlayerSheet.QueueManager },
                     )
                 },
             )
@@ -562,6 +587,32 @@ fun TvNowPlayingScreen(
             )
         }
         PlayerSheet.Layout -> TvPlayerLayoutDialog(
+            onDismiss = { sheet = null },
+        )
+        PlayerSheet.SleepTimer -> TvSleepTimerDialog(
+            onDismiss = { sheet = null },
+        )
+        PlayerSheet.QueueManager -> TvQueueManagerDialog(
+            queue = playerState.queue,
+            currentIndex = playerState.queueIndex,
+            onJump = { index ->
+                mediaController?.seekToDefaultPosition(index)
+                mediaController?.play()
+            },
+            onMove = { from, to ->
+                scope.launch { mediaController?.moveQueueItemSynchronized(from, to) }
+            },
+            onRemove = { index, removed ->
+                scope.launch { mediaController?.removeQueueItemWithUndo(index, removed) }
+            },
+            onClearUpcoming = {
+                mediaController?.let { controller ->
+                    val nextIndex = controller.currentMediaItemIndex + 1
+                    if (controller.mediaItemCount > nextIndex) {
+                        controller.removeMediaItems(nextIndex, controller.mediaItemCount)
+                    }
+                }
+            },
             onDismiss = { sheet = null },
         )
         null -> Unit

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Lock
 import com.music.bitchord.ui.icons.rounded.LockOpen
 import com.music.bitchord.ui.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
 import com.music.bitchord.ui.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Settings
 import com.music.bitchord.ui.icons.rounded.Tv
@@ -114,6 +115,7 @@ import com.music.bitchord.ui.tv.components.tvPlatter
 import com.music.bitchord.ui.tv.display.TvRefreshRateController
 import com.music.bitchord.ui.tv.display.TvRefreshRatePreference
 import com.music.bitchord.ui.tv.personalization.AppThemeOption
+import com.music.bitchord.ui.tv.theme.LocalTvGlassTokens
 import com.music.bitchord.ui.tv.theme.TvGlass
 import com.music.bitchord.ui.tv.theme.TvType
 import kotlinx.coroutines.Dispatchers
@@ -134,8 +136,8 @@ fun TvAccountDialog(
     viewModel: MainViewModel,
     onDismiss: () -> Unit,
     onSignOut: () -> Unit = {},
-    /** Offer signing in with a phone (QR). Off goes straight to signing in on the TV. */
-    allowPhoneSignIn: Boolean = false,
+    /** Offer signing in with a phone (QR). On shows both phone and on-TV sign-in choices. */
+    allowPhoneSignIn: Boolean = true,
 ) {
     val googleAccounts by viewModel.googleAccounts.collectAsState()
     val activeAccountId by viewModel.activeAccountId.collectAsState()
@@ -209,7 +211,12 @@ fun TvAccountDialog(
                 onClick = backFromSignIn,
             )
         }
-        AccountDialogMode.SignInPhone -> TvPhoneSignIn(viewModel = viewModel, onBack = backFromSignIn)
+        AccountDialogMode.SignInPhone -> TvPhoneSignIn(
+            viewModel = viewModel,
+            onBack = backFromSignIn,
+            onSignedIn = onDismiss,
+            onSwitchToTvSignIn = { mode = AccountDialogMode.SignInTv },
+        )
         AccountDialogMode.SignInTv -> TvGoogleSignIn(
             viewModel = viewModel,
             onBack = backFromSignIn,
@@ -350,10 +357,11 @@ private fun TvProfileSwitcher(
             }
         }
 
+        val glassTokens = LocalTvGlassTokens.current
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xF2111113)),
+                .background(glassTokens.scrim),
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -1032,41 +1040,155 @@ private fun TvPinDialog(
 
 /** A code for the phone to open; the TV serves a page there that takes the session. */
 @Composable
-private fun TvPhoneSignIn(viewModel: MainViewModel, onBack: () -> Unit) {
-    var url by remember { mutableStateOf<String?>(null) }
+private fun TvPhoneSignIn(
+    viewModel: MainViewModel,
+    onBack: () -> Unit,
+    onSignedIn: () -> Unit,
+    onSwitchToTvSignIn: () -> Unit,
+) {
+    val signedIn by viewModel.signedIn.collectAsState()
+    var state by remember { mutableStateOf<TvPhoneSignInState>(TvPhoneSignInState.Starting) }
+    var attemptKey by remember { mutableIntStateOf(0) }
+    val startedSignedIn = remember { viewModel.signedIn.value }
     val scope = rememberCoroutineScope()
-    DisposableEffect(Unit) {
-        scope.launch {
-            TvAuthServer.start { cookie ->
-                scope.launch(Dispatchers.Main) { viewModel.onSignedIn(cookie) }
-            }?.let { (port, ip) -> url = "http://$ip:$port/" }
+
+    DisposableEffect(attemptKey) {
+        state = TvPhoneSignInState.Starting
+        val startJob = scope.launch {
+            val host = TvAuthServer.start { cookie ->
+                scope.launch(Dispatchers.Main) {
+                    val (nextState, acceptedCookie) = onPhoneCookieReceived(state, cookie)
+                    state = nextState
+                    if (acceptedCookie != null) {
+                        TvAuthServer.stop()
+                        try {
+                            viewModel.onSignedIn(acceptedCookie)
+                        } catch (_: Exception) {
+                            state = onPhoneAuthCompleted(signedIn = false)
+                        }
+                    } else if (shouldStopPhoneServerOnState(nextState)) {
+                        TvAuthServer.stop()
+                    }
+                }
+            }
+            val startedState = onPhoneServerStarted(host)
+            state = startedState
+            if (shouldStopPhoneServerOnState(startedState)) {
+                TvAuthServer.stop()
+            }
         }
-        onDispose { TvAuthServer.stop() }
+        onDispose {
+            startJob.cancel()
+            TvAuthServer.stop()
+        }
     }
 
-    TvDialog(title = "Sign In with Your Phone", width = 576.dp, onDismissRequest = onBack) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(29.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(160.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(Color.White),
-                contentAlignment = Alignment.Center,
-            ) {
-                val link = url
-                if (link != null) TvQrCodeView(content = link, size = 147.dp) else TvActivityIndicator(color = Color.Black)
+    LaunchedEffect(signedIn, state) {
+        if (state is TvPhoneSignInState.Verifying && signedIn) {
+            state = onPhoneAuthCompleted(signedIn = true)
+            TvAuthServer.stop()
+            onSignedIn()
+        } else if (!startedSignedIn && signedIn && state !is TvPhoneSignInState.Error) {
+            state = onPhoneAuthCompleted(signedIn = true)
+            TvAuthServer.stop()
+            onSignedIn()
+        }
+    }
+
+    val dismiss: () -> Unit = {
+        TvAuthServer.stop()
+        onBack()
+    }
+
+    TvDialog(title = "Sign In with Your Phone", width = 576.dp, onDismissRequest = dismiss) {
+        when (val current = state) {
+            TvPhoneSignInState.Starting -> {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TvActivityIndicator()
+                    Text(
+                        text = "Starting local pairing on your Wi-Fi network…",
+                        style = TvType.Callout,
+                        color = TvGlass.TextSecondary,
+                    )
+                }
+                Spacer(modifier = Modifier.height(24.dp))
+                TvDialogButton(text = "Back", onClick = dismiss, initialFocus = true, modifier = Modifier.width(256.dp))
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                TvStep(1, "Connect your phone to the same Wi-Fi as this TV.")
-                TvStep(2, "Scan the code, or open ${url ?: "the address shown here"}.")
-                TvStep(3, "Follow the steps on your phone. This TV signs in by itself.")
+            is TvPhoneSignInState.Ready -> {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(29.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(160.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(Color.White),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        TvQrCodeView(content = current.url, size = 147.dp)
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                        TvStep(1, "Connect your phone to the same Wi-Fi as this TV.")
+                        TvStep(2, "Scan the code, or open ${current.url}.")
+                        TvStep(3, "Follow the steps on your phone. This TV signs in by itself.")
+                    }
+                }
+                Spacer(modifier = Modifier.height(24.dp))
+                TvDialogButton(text = "Back", onClick = dismiss, initialFocus = true, modifier = Modifier.width(256.dp))
+            }
+            is TvPhoneSignInState.Verifying -> {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TvActivityIndicator()
+                    Text(
+                        text = "Finishing sign-in on this TV…",
+                        style = TvType.Callout,
+                        color = TvGlass.TextSecondary,
+                    )
+                }
+                Spacer(modifier = Modifier.height(24.dp))
+                TvDialogButton(text = "Cancel", onClick = dismiss, initialFocus = true, modifier = Modifier.width(256.dp))
+            }
+            is TvPhoneSignInState.Error -> {
+                Text(
+                    text = current.message,
+                    style = TvType.Callout,
+                    color = TvGlass.TextSecondary,
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TvListRow(
+                        title = "Try Again",
+                        leadingIcon = Icons.Rounded.Refresh,
+                        modifier = Modifier.tvInitialFocus(),
+                        onClick = { attemptKey++ },
+                    )
+                    TvListRow(
+                        title = "Sign In on This TV",
+                        leadingIcon = Icons.Rounded.Tv,
+                        onClick = {
+                            TvAuthServer.stop()
+                            onSwitchToTvSignIn()
+                        },
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                TvDialogButton(text = "Back", onClick = dismiss, modifier = Modifier.width(256.dp))
+            }
+            TvPhoneSignInState.Success -> {
+                Text(
+                    text = "Signed in.",
+                    style = TvType.Callout,
+                    color = TvGlass.TextPrimary,
+                )
             }
         }
-        Spacer(modifier = Modifier.height(24.dp))
-        TvDialogButton(text = "Back", onClick = onBack, initialFocus = true, modifier = Modifier.width(256.dp))
     }
 }
 

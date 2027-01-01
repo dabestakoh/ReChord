@@ -426,12 +426,17 @@ internal class AccountSessionViewModelDelegate(
             else -> null
         } ?: profiles.firstOrNull()?.profileId
         authStore.upsertSession(current.copy(profiles = profiles, activeProfileId = selected), activate = false)
+        val previousProfileId = _activeProfileId.value
         if (selected != null &&
             accountId == authStore.activeSession?.accountId &&
             (authStore.activeProfileId != selected || _activeProfileId.value != selected)
         ) {
             authStore.select(accountId, selected)
             _activeProfileId.value = selected
+            _selectedChannelKey.value = selected
+            if (shouldReloadAfterProfileResolution(previousProfileId, selected)) {
+                reloadForAccount()
+            }
         }
         _googleAccounts.value = authStore.sessions
     }
@@ -536,3 +541,8 @@ internal class AccountSessionViewModelDelegate(
         loadHomeAfterSignOut()
     }
 }
+
+internal fun shouldReloadAfterProfileResolution(
+    previousProfileId: String?,
+    resolvedProfileId: String?,
+): Boolean = resolvedProfileId != null && previousProfileId != resolvedProfileId

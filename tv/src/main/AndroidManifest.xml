@@ -17,6 +17,12 @@
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Audio output routing & preferred mixer attributes. Normal permission, granted at install. -->
+
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!--

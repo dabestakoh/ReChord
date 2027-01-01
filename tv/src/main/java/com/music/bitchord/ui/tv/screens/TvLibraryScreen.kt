@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
 /** One entry in Library's sidebar. [key] survives the library reloading under it. */
 private sealed class LibraryCategory(val key: String, val title: String) {
     data object RecentlyPlayed : LibraryCategory("recent", "Recently Played")
+    data object Replay : LibraryCategory("replay", "Replay")
     data object Liked : LibraryCategory("liked", "Liked Songs")
     data object Songs : LibraryCategory("songs", "Songs")
     class Collection(val shelf: HomeShelf) : LibraryCategory("shelf:${shelf.title}", shelf.title)
@@ -75,6 +76,7 @@ fun TvLibraryScreen(
 ) {
     TvChromePinned()
     val signedIn by viewModel.signedIn.collectAsState()
+    val activeProfileId by viewModel.activeProfileId.collectAsState()
     val libraryState by viewModel.library.collectAsState()
     val library = (libraryState as? UiState.Success)?.data
     val scope = rememberCoroutineScope()
@@ -83,6 +85,7 @@ fun TvLibraryScreen(
     val categories = remember(library, signedIn) {
         buildList {
             add(LibraryCategory.RecentlyPlayed)
+            add(LibraryCategory.Replay)
             if (signedIn && library != null) {
                 if (library.likedSongs.isNotEmpty()) add(LibraryCategory.Liked)
                 if (library.librarySongs.isNotEmpty()) add(LibraryCategory.Songs)
@@ -153,10 +156,18 @@ fun TvLibraryScreen(
             when (selected) {
                 LibraryCategory.RecentlyPlayed -> TvRecentlyPlayed(
                     viewModel = viewModel,
+                    activeProfileId = activeProfileId,
                     playingId = playerState.song?.videoId,
                     isPlaying = playerState.isPlaying,
                     onPlay = play,
                     onSongMenu = { menuSong = it },
+                )
+                LibraryCategory.Replay -> TvReplayPane(
+                    activeProfileId = activeProfileId,
+                    playingId = playerState.song?.videoId,
+                    onPlay = play,
+                    onSongMenu = { menuSong = it },
+                    onNavigateToDetail = onNavigateToDetail,
                 )
                 LibraryCategory.Liked -> TvLibrarySongs(
                     songs = library?.likedSongs.orEmpty(),
@@ -202,12 +213,13 @@ fun TvLibraryScreen(
 @Composable
 private fun TvRecentlyPlayed(
     viewModel: MainViewModel,
+    activeProfileId: String?,
     playingId: String?,
     isPlaying: Boolean,
     onPlay: (List<Song>, Int) -> Unit,
     onSongMenu: (Song) -> Unit,
 ) {
-    LaunchedEffect(Unit) { viewModel.loadHistory() }
+    LaunchedEffect(activeProfileId) { viewModel.loadHistory() }
     val history by viewModel.history.collectAsState()
     when (val state = history) {
         UiState.Loading -> TvPaneLoading()
@@ -278,7 +290,7 @@ private fun TvLibraryGrid(
 }
 
 @Composable
-private fun TvPaneLoading() {
+internal fun TvPaneLoading() {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         TvActivityIndicator()
     }
