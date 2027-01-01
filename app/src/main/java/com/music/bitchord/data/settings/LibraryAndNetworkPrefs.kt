@@ -106,6 +106,36 @@ internal fun AppSettings.setSpotifySpdcTokenImpl(value: String) {
     SpotifyToken.invalidate()
 }
 
+fun AppSettings.setSpotifyLikedSyncAutoEnabled(value: Boolean) {
+    spotifyLikedSyncAutoEnabled.value = value
+    prefs.edit().putBoolean(KEY_SPOTIFY_LIKED_SYNC_AUTO_ENABLED, value).apply()
+}
+
+fun AppSettings.setSpotifyLikedSyncWifiOnly(value: Boolean) {
+    spotifyLikedSyncWifiOnly.value = value
+    prefs.edit().putBoolean(KEY_SPOTIFY_LIKED_SYNC_WIFI_ONLY, value).apply()
+}
+
+fun AppSettings.setSpotifyViewType(value: LibraryViewType) {
+    spotifyViewType.value = value
+    prefs.edit().putString(KEY_SPOTIFY_VIEW_TYPE, value.name).apply()
+}
+
+fun AppSettings.setSpotifySort(value: com.music.bitchord.data.spotify.SpotifySort) {
+    spotifySort.value = value
+    prefs.edit().putString(KEY_SPOTIFY_SORT, value.name).apply()
+}
+
+fun AppSettings.toggleSpotifyPinnedItem(key: String): Boolean {
+    if (key.isBlank()) return false
+    val current = spotifyPinnedItems.value
+    val nowPinned = key !in current
+    val next = if (nowPinned) current + key else current - key
+    spotifyPinnedItems.value = next
+    prefs.edit().putStringSet(KEY_SPOTIFY_PINNED_ITEMS, next).apply()
+    return nowPinned
+}
+
 internal fun AppSettings.setDownloadSaveModeImpl(mode: DownloadSaveMode) {
     val effective = if (mode == DownloadSaveMode.CUSTOM && downloadFolderUri.value.isNullOrBlank()) {
         DownloadSaveMode.MUSIC

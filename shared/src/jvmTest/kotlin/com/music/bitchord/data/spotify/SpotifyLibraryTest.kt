@@ -34,6 +34,126 @@ class SpotifyLibraryTest {
     }
 
     @Test
+    fun libraryParseReadsFoldersAndPlaylistsTogether() {
+        val root = json.parseToJsonElement(
+            """
+            {"data":{"me":{"libraryV3":{"totalCount":2,"items":[
+              {"item":{"__typename":"FolderResponseWrapper","_uri":"spotify:user:allan:folder:f1","data":{
+                "__typename":"Folder","name":"Study Playlist","playlistCount":4,"folderCount":0
+              }}},
+              {"item":{"__typename":"PlaylistResponseWrapper","_uri":"spotify:playlist:p1","data":{
+                "__typename":"Playlist","name":"Focus Mix","ownerV2":{"data":{"name":"Allan","uri":"spotify:user:allan"}},
+                "images":{"items":[{"sources":[{"url":"https://i.scdn.co/p1"}]}]}
+              }}}
+            ]}}}}
+            """.trimIndent(),
+        ).jsonObject
+        val (items, total) = parsePlaylistPage(root)
+        assertEquals(2, total)
+        assertEquals(2, items.size)
+        val folder = items[0]
+        assertTrue(folder.isFolder)
+        assertEquals("f1", folder.id)
+        assertEquals("Study Playlist", folder.name)
+        assertEquals("spotify:user:allan:folder:f1", folder.folderUri)
+        assertEquals(4, folder.itemCount)
+
+        val playlist = items[1]
+        assertEquals(false, playlist.isFolder)
+        assertEquals("p1", playlist.id)
+        assertEquals("spotify:user:allan", playlist.ownerUri)
+    }
+
+    @Test
+    fun filterAndSortCoversAllChipsSortsAndLikedPinning() {
+        val liked = SpotifyPlaylist(id = SpotifyLibrary.LIKED_ID, name = "Liked Songs", owner = null, imageUrl = null)
+        val folder = SpotifyPlaylist(
+            id = "f1",
+            name = "Study Playlist",
+            owner = null,
+            imageUrl = null,
+            isFolder = true,
+            folderUri = "spotify:user:allan:folder:f1",
+            itemCount = 4,
+        )
+        val mine = SpotifyPlaylist(
+            id = "p1",
+            name = "Zebra Mix",
+            owner = "Allan",
+            imageUrl = null,
+            ownerUri = "spotify:user:allan",
+        )
+        val spotify = SpotifyPlaylist(
+            id = "p2",
+            name = "Alpha Hits",
+            owner = "Spotify",
+            imageUrl = null,
+            ownerUri = "spotify:user:spotify",
+        )
+        val list = listOf(liked, folder, mine, spotify)
+        val (selfUri, selfName) = inferSpotifySelfIdentity(list)
+        assertEquals("spotify:user:allan", selfUri)
+        assertEquals("Allan", selfName)
+
+        // Folders chip hides Liked Songs and playlists
+        assertEquals(
+            listOf("f1"),
+            applySpotifyFilterAndSort(list, SpotifyFilter.FOLDERS, SpotifySort.SPOTIFY_ORDER, selfUri, selfName).map { it.id },
+        )
+        // By Spotify hides Liked Songs and user playlists
+        assertEquals(
+            listOf("p2"),
+            applySpotifyFilterAndSort(list, SpotifyFilter.BY_SPOTIFY, SpotifySort.SPOTIFY_ORDER, selfUri, selfName).map { it.id },
+        )
+        // By you keeps Liked Songs pinned first + user playlists
+        assertEquals(
+            listOf(SpotifyLibrary.LIKED_ID, "p1"),
+            applySpotifyFilterAndSort(list, SpotifyFilter.BY_YOU, SpotifySort.SPOTIFY_ORDER, selfUri, selfName).map { it.id },
+        )
+        // Alphabetical keeps Liked Songs first, sorts rest A-Z
+        assertEquals(
+            listOf(SpotifyLibrary.LIKED_ID, "p2", "f1", "p1"),
+            applySpotifyFilterAndSort(list, SpotifyFilter.ALL, SpotifySort.ALPHABETICAL, selfUri, selfName).map { it.id },
+        )
+        // Recents puts most recently opened item first after Liked Songs
+        assertEquals(
+            listOf(SpotifyLibrary.LIKED_ID, "p1", "f1", "p2"),
+            applySpotifyFilterAndSort(
+                list,
+                SpotifyFilter.ALL,
+                SpotifySort.RECENT,
+                selfUri,
+                selfName,
+                recentOpenedAtMs = mapOf("p1" to 200L, "spotify:user:allan:folder:f1" to 100L),
+            ).map { it.id },
+        )
+        // Pinned items float right below Liked Songs in Spotify order, respecting active filter
+        assertEquals(
+            listOf(SpotifyLibrary.LIKED_ID, "p2", "f1", "p1"),
+            applySpotifyFilterAndSort(
+                list,
+                SpotifyFilter.ALL,
+                SpotifySort.SPOTIFY_ORDER,
+                selfUri,
+                selfName,
+                pinnedKeys = setOf("p2"),
+            ).map { it.id },
+        )
+        // Pinning a playlist must NOT leak it into Folders chip
+        assertEquals(
+            listOf("f1"),
+            applySpotifyFilterAndSort(
+                list,
+                SpotifyFilter.FOLDERS,
+                SpotifySort.SPOTIFY_ORDER,
+                selfUri,
+                selfName,
+                pinnedKeys = setOf("p2"),
+            ).map { it.id },
+        )
+    }
+
+    @Test
     fun tracksReadTitleArtistAndDuration() {
         val root = json.parseToJsonElement(
             """

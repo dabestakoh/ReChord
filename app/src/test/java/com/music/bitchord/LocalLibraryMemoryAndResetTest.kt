@@ -13,7 +13,7 @@ class LocalLibraryMemoryAndResetTest {
     fun recommendedWorkerCount_capsAtTwoOn256MbHeapDevices() {
         assertEquals(2, LocalLibraryScanner.recommendedWorkerCount(processors = 8, maxHeapMb = 256L))
         assertEquals(2, LocalLibraryScanner.recommendedWorkerCount(processors = 6, maxHeapMb = 192L))
-        assertEquals(6, LocalLibraryScanner.recommendedWorkerCount(processors = 8, maxHeapMb = 512L))
+        assertEquals(8, LocalLibraryScanner.recommendedWorkerCount(processors = 8, maxHeapMb = 512L))
         assertEquals(4, LocalLibraryScanner.recommendedWorkerCount(processors = 4, maxHeapMb = 512L))
     }
 

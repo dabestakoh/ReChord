@@ -1313,6 +1313,26 @@ private fun AppBrowseMenuBody(
             offlineEditable != null -> {
                 { shell.browseActions = null; LocalMusicDialogRequests.playlistCoverTarget.value = offlineEditable.browseId }
             }
+            target.browseId != null &&
+                com.music.bitchord.data.spotify.SpotifySnapshotCache.isSpotifyPlaylist(target.browseId) &&
+                AppSettings.spotifySpdcToken.value.isNotBlank() -> {
+                val spotifyBrowseId = target.browseId
+                val action: () -> Unit = {
+                    shell.browseActions = null
+                    val accountKey = com.music.bitchord.data.spotify.SpotifySnapshotCache
+                        .accountKey(AppSettings.spotifySpdcToken.value)
+                    val playlistId = spotifyBrowseId.removePrefix(com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX)
+                    LocalMusicDialogRequests.openSpotifyArtwork(
+                        accountKey = accountKey,
+                        itemKey = playlistId,
+                        title = target.title,
+                        subtitle = target.subtitle,
+                        currentCoverUrl = target.thumbnailUrl,
+                        detailBrowseId = spotifyBrowseId,
+                    )
+                }
+                action
+            }
             playlist != null &&
                 normalizedBrowseId != YtMusicRepository.LIKED_MUSIC &&
                 playlist.playlistId.removePrefix("VL") != "LM" -> {
@@ -1326,15 +1346,56 @@ private fun AppBrowseMenuBody(
             }
             else -> null
         },
-        onResetCover = offlineEditable?.takeIf { it.customCoverUrl() != null }?.let { offline ->
-            {
-                shell.browseActions = null
-                scope.launch {
-                    withContext(Dispatchers.IO) { OfflinePlaylists.setCustomCover(context, offline.browseId, null) }
-                    viewModel.updateOfflinePlaylistCoverInOpenPages(offline.browseId, null)
-                    shell.showQueueNotice(context.getString(R.string.artwork_reset_done))
+        onResetCover = when {
+            offlineEditable?.takeIf { it.customCoverUrl() != null } != null -> {
+                val offline = offlineEditable
+                val action: () -> Unit = {
+                    shell.browseActions = null
+                    scope.launch {
+                        withContext(Dispatchers.IO) { OfflinePlaylists.setCustomCover(context, offline.browseId, null) }
+                        viewModel.updateOfflinePlaylistCoverInOpenPages(offline.browseId, null)
+                        shell.showQueueNotice(context.getString(R.string.artwork_reset_done))
+                    }
                 }
+                action
             }
+            target.browseId != null &&
+                com.music.bitchord.data.spotify.SpotifySnapshotCache.isSpotifyPlaylist(target.browseId) &&
+                AppSettings.spotifySpdcToken.value.isNotBlank() &&
+                com.music.bitchord.data.spotify.SpotifyCustomCoverStore.coverUrlFor(
+                    context,
+                    com.music.bitchord.data.spotify.SpotifySnapshotCache.accountKey(AppSettings.spotifySpdcToken.value),
+                    target.browseId.removePrefix(com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX),
+                ) != null -> {
+                val spotifyBrowseId = target.browseId
+                val action: () -> Unit = {
+                    shell.browseActions = null
+                    scope.launch {
+                        val cookie = AppSettings.spotifySpdcToken.value
+                        val accountKey = com.music.bitchord.data.spotify.SpotifySnapshotCache.accountKey(cookie)
+                        val playlistId = spotifyBrowseId.removePrefix(com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX)
+                        withContext(Dispatchers.IO) {
+                            com.music.bitchord.data.spotify.SpotifyCustomCoverStore.setCover(
+                                context,
+                                accountKey,
+                                playlistId,
+                                null,
+                            )
+                        }
+                        val fallbackUrl = withContext(Dispatchers.IO) {
+                            com.music.bitchord.data.spotify.SpotifyCustomCoverStore.resolveFallbackSpotifyCoverUrl(
+                                context,
+                                cookie,
+                                playlistId,
+                            )
+                        }
+                        viewModel.updateOfflinePlaylistCoverInOpenPages(spotifyBrowseId, fallbackUrl)
+                        shell.showQueueNotice(context.getString(R.string.artwork_reset_done))
+                    }
+                }
+                action
+            }
+            else -> null
         },
         onExcludeFolder = LocalGroups.directoryPathOf(target.browseId)?.let { dirPath ->
             {

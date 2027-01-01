@@ -893,6 +893,11 @@ object AppSettings {
     val listenBrainzToken = MutableStateFlow("")
     val listenBrainzPrimaryArtistOnly = MutableStateFlow(false)
     val spotifySpdcToken = MutableStateFlow("")
+    val spotifyLikedSyncAutoEnabled = MutableStateFlow(false)
+    val spotifyLikedSyncWifiOnly = MutableStateFlow(true)
+    val spotifyViewType = MutableStateFlow(LibraryViewType.GRID)
+    val spotifySort = MutableStateFlow(com.music.bitchord.data.spotify.SpotifySort.SPOTIFY_ORDER)
+    val spotifyPinnedItems = MutableStateFlow<Set<String>>(emptySet())
 
     // ── Discord Rich Presence ───────────────────────────────────────────
 

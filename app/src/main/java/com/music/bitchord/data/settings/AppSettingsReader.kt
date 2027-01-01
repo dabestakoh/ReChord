@@ -462,6 +462,13 @@ internal fun AppSettings.readAll() {
     listenBrainzToken.value = secret(KEY_LISTENBRAINZ_TOKEN)
     listenBrainzPrimaryArtistOnly.value = prefs.getBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, false)
     spotifySpdcToken.value = secret(KEY_SPOTIFY_SPDC_TOKEN)
+    spotifyLikedSyncAutoEnabled.value = prefs.getBoolean(KEY_SPOTIFY_LIKED_SYNC_AUTO_ENABLED, false)
+    spotifyLikedSyncWifiOnly.value = prefs.getBoolean(KEY_SPOTIFY_LIKED_SYNC_WIFI_ONLY, true)
+    spotifyViewType.value = readLibraryViewType(KEY_SPOTIFY_VIEW_TYPE, default = LibraryViewType.GRID)
+    spotifySort.value = prefs.getString(KEY_SPOTIFY_SORT, null)
+        ?.let { raw -> runCatching { com.music.bitchord.data.spotify.SpotifySort.valueOf(raw) }.getOrNull() }
+        ?: com.music.bitchord.data.spotify.SpotifySort.SPOTIFY_ORDER
+    spotifyPinnedItems.value = prefs.getStringSet(KEY_SPOTIFY_PINNED_ITEMS, emptySet()).orEmpty().toSet()
     replayGenres.value = prefs.getBoolean(KEY_REPLAY_GENRES, true)
     filterNonMusicAudio.value = prefs.getBoolean(KEY_FILTER_NON_MUSIC_AUDIO, true)
     localMusicSort.value = readLocalMusicSort(KEY_LOCAL_MUSIC_SORT)
