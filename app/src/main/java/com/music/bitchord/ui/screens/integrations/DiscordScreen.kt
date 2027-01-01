@@ -82,6 +82,7 @@ import com.music.bitchord.ui.screens.settings.SettingsGroup
 import com.music.bitchord.ui.components.glass.ReChordSubpageScaffold
 import com.music.bitchord.ui.screens.settings.SettingsPageTitle
 import com.music.bitchord.ui.screens.settings.SettingsRow
+import com.music.bitchord.ui.screens.settings.settingsCardSurface
 
 /** Which dot Discord draws on the avatar, and what it tells other people. */
 enum class DiscordPresenceStatus(val value: String, val label: String, val detail: String) {
@@ -513,14 +514,13 @@ private fun DiscordAccountCard(
     icon: ImageVector,
     onConnect: () -> Unit,
 ) {
-    val cardColor = MaterialTheme.colorScheme.surfaceVariant
+    val ringColor = MaterialTheme.colorScheme.background
     val needsConnect = (!connected || sessionExpired) && !authorizing
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GROUP_INSET)
-            .clip(GroupShape)
-            .background(cardColor)
+            .settingsCardSurface(GroupShape)
             .then(if (needsConnect) Modifier.clickable(onClick = onConnect) else Modifier)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -556,7 +556,7 @@ private fun DiscordAccountCard(
                         .align(Alignment.BottomEnd)
                         // Discord rings the dot in the card's own colour so it
                         // reads as punched out of the avatar rather than on it.
-                        .border(2.5.dp, cardColor, CircleShape)
+                        .border(2.5.dp, ringColor, CircleShape)
                         .padding(2.5.dp)
                         .clip(CircleShape)
                         .background(
@@ -618,8 +618,7 @@ private fun NoticeCard(text: String, onDismiss: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(GroupShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .settingsCardSurface(GroupShape)
                 .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
         ) {
             Text(

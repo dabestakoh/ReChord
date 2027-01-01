@@ -98,6 +98,14 @@ class AuroraMeshMathTest {
             ThemeBackdropKind.BLUR,
             resolveThemeBackdropKind(PlayerTheme.SIMPLE, auroraEnabled = true, reduceAnimation = false),
         )
+        assertEquals(
+            ThemeBackdropKind.APP_THEME,
+            resolveThemeBackdropKind(PlayerTheme.APP_THEME, auroraEnabled = true, reduceAnimation = false),
+        )
+        assertEquals(
+            ThemeBackdropKind.APP_THEME,
+            resolveThemeBackdropKind(PlayerTheme.APP_THEME, auroraEnabled = false, reduceAnimation = true),
+        )
     }
 
     @Test

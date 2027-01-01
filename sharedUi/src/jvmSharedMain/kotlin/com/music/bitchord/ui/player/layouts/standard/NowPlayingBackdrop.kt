@@ -21,6 +21,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import com.music.bitchord.ui.player.layouts.NowPlayingLayoutHost
+import com.music.bitchord.ui.player.layouts.common.AppThemePlayerBackdrop
 import com.music.bitchord.ui.player.layouts.common.LayoutAutoMixHost
 import com.music.bitchord.ui.player.layouts.common.LayoutPlayerArgs
 import com.music.bitchord.ui.player.layouts.common.ThemeBackdropKind
@@ -412,6 +413,7 @@ internal fun LandscapeThemedBackdrop(
                 alpha = { 1f },
                 modifier = Modifier.fillMaxSize(),
             )
+            ThemeBackdropKind.APP_THEME -> AppThemePlayerBackdrop(Modifier.fillMaxSize())
             ThemeBackdropKind.BLUR -> fullArtworkBlurContent(Modifier.fillMaxSize())
         }
     }

@@ -31,6 +31,7 @@ import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.PlayerTheme
+import com.music.bitchord.data.settings.computeHarmonizedSurfacePalette
 import com.music.bitchord.ui.player.WidgetSkinCanvas
 import com.music.bitchord.ui.player.WidgetSkinForm
 import com.music.bitchord.ui.player.WidgetSkinSpec
@@ -280,7 +281,21 @@ internal object MediaWidgetArt {
         val composed = if (skin == NowPlayingLayout.DEFAULT && theme != PlayerTheme.LEGACY) {
             val canvasBmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(canvasBmp)
-            if (cover == null || theme == PlayerTheme.SOLID || (theme == PlayerTheme.DEFAULT && visual.isMonochrome)) {
+            if (theme == PlayerTheme.APP_THEME) {
+                val surfaces = computeHarmonizedSurfacePalette(visual.accentArgb, darkTheme = true)
+                canvas.drawRect(
+                    0f,
+                    0f,
+                    widthPx.toFloat(),
+                    heightPx.toFloat(),
+                    Paint().apply {
+                        shader = LinearGradient(
+                            0f, 0f, 0f, heightPx.toFloat(),
+                            surfaces.surface, surfaces.background, Shader.TileMode.CLAMP,
+                        )
+                    },
+                )
+            } else if (cover == null || theme == PlayerTheme.SOLID || (theme == PlayerTheme.DEFAULT && visual.isMonochrome)) {
                 canvas.fillPlaceholder()
             } else {
                 val small = createBlurredBackdrop(

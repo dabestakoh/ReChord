@@ -175,12 +175,12 @@ private fun swatchBrush(style: AccentStyle, isDark: Boolean): Brush = when (styl
     )
     AccentStyle.DYNAMIC -> Brush.sweepGradient(
         listOf(
-            Color(0xFF8B5CF6),
+            Color(ReChordBrandColors.SPECTRUM_FUCHSIA),
             Color(0xFF3B82F6),
             Color(0xFF10B981),
             Color(0xFFF59E0B),
             Color(0xFFF43F5E),
-            Color(0xFF8B5CF6),
+            Color(ReChordBrandColors.SPECTRUM_FUCHSIA),
         ),
     )
     AccentStyle.MONOCHROME -> {
@@ -203,6 +203,10 @@ private fun AccentStyle.localizedLabel(): String = stringResource(
         AccentStyle.STUDIO_COBALT -> R.string.accent_style_cobalt
         AccentStyle.CRIMSON -> R.string.accent_style_crimson
         AccentStyle.EMERALD -> R.string.accent_style_emerald
+        AccentStyle.PASTEL_ROSE -> R.string.accent_style_pastel_rose
+        AccentStyle.PASTEL_LAVENDER -> R.string.accent_style_pastel_lavender
+        AccentStyle.PASTEL_SAGE -> R.string.accent_style_pastel_sage
+        AccentStyle.PASTEL_SKY -> R.string.accent_style_pastel_sky
     },
 )
 
@@ -216,5 +220,9 @@ private fun AccentStyle.localizedDescription(): String = stringResource(
         AccentStyle.STUDIO_COBALT -> R.string.accent_style_cobalt_subtitle
         AccentStyle.CRIMSON -> R.string.accent_style_crimson_subtitle
         AccentStyle.EMERALD -> R.string.accent_style_emerald_subtitle
+        AccentStyle.PASTEL_ROSE -> R.string.accent_style_pastel_rose_subtitle
+        AccentStyle.PASTEL_LAVENDER -> R.string.accent_style_pastel_lavender_subtitle
+        AccentStyle.PASTEL_SAGE -> R.string.accent_style_pastel_sage_subtitle
+        AccentStyle.PASTEL_SKY -> R.string.accent_style_pastel_sky_subtitle
     },
 )

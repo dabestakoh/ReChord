@@ -1,8 +1,8 @@
 <div align="center">
   <img src="docs/screenshots/rechord-banner.jpg" alt="ReChord" width="880" />
   <p>
-    <a href="https://github.com/dabestakoh/ReChord/releases"><img src="https://img.shields.io/github/v/release/dabestakoh/ReChord?style=flat-square&color=8B5CF6" alt="Latest Release" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-F43F5E?style=flat-square" alt="License GPL-3.0" /></a>
+    <a href="https://github.com/dabestakoh/ReChord/releases"><img src="https://img.shields.io/github/v/release/dabestakoh/ReChord?style=flat-square&color=9F3A68" alt="Latest Release" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-CE5D7A?style=flat-square" alt="License GPL-3.0" /></a>
     <img src="https://img.shields.io/badge/Android-8.0%2B%20(Phone%20%7C%20TV)-1F2937?style=flat-square" alt="Android 8.0+ Phone and TV" />
     <a href="https://github.com/dabestakoh/ReChord/actions/workflows/preview-apk.yml"><img src="https://img.shields.io/badge/Preview-Develop%20APK-374151?style=flat-square" alt="Develop Preview APK" /></a>
   </p>

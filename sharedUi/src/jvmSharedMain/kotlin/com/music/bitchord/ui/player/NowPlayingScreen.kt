@@ -561,7 +561,10 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
             modifier = modifier,
             chrome = !plainInk && !media.videoFullscreen,
             softened = !hero.spotifyCanvasPresentation &&
-                (prefs.playerTheme == PlayerTheme.DEFAULT || prefs.playerTheme == PlayerTheme.LEGACY || prefs.playerTheme == PlayerTheme.SOLID),
+                (prefs.playerTheme == PlayerTheme.DEFAULT ||
+                    prefs.playerTheme == PlayerTheme.LEGACY ||
+                    prefs.playerTheme == PlayerTheme.SOLID ||
+                    prefs.playerTheme == PlayerTheme.APP_THEME),
             frost = frost,
             live = hero.spotifyCanvasPresentation,
             overlayOpen = { panel.overlayOpen.value && !panel.currentMenuOpen() },

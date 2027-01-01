@@ -17,8 +17,8 @@
                 android:startX="0"
                 android:startY="0"
                 android:type="linear">
-                <item android:color="#FF211834" android:offset="0" />
-                <item android:color="#FF0E0B18" android:offset="1" />
+                <item android:color="#FF261620" android:offset="0" />
+                <item android:color="#FF0E090C" android:offset="1" />
             </gradient>
         </aapt:attr>
     </path>
@@ -32,9 +32,9 @@
                 android:startX="0"
                 android:startY="0"
                 android:type="linear">
-                <item android:color="#FF7C3AED" android:offset="0" />
-                <item android:color="#FFC026D3" android:offset="0.52" />
-                <item android:color="#FF9F1239" android:offset="1" />
+                <item android:color="#FF6E2B5C" android:offset="0" />
+                <item android:color="#FF9F3A68" android:offset="0.52" />
+                <item android:color="#FFCE5D7A" android:offset="1" />
             </gradient>
         </aapt:attr>
     </path>
@@ -42,10 +42,10 @@
     <!-- Glowing curved rim accent stroke -->
     <path
         android:pathData="M144,0 C144,65 130,131 104,196"
-        android:strokeColor="#48E879F9"
+        android:strokeColor="#48CE5D7A"
         android:strokeWidth="7" />
     <path
         android:pathData="M144,0 C144,65 130,131 104,196"
-        android:strokeColor="#FFF0ABFC"
+        android:strokeColor="#FFE49BB0"
         android:strokeWidth="2.4" />
 </vector>

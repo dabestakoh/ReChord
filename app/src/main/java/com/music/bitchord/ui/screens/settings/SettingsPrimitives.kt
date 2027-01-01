@@ -282,6 +282,7 @@ internal fun PlayerTheme.localizedLabel(): String = stringResource(
         PlayerTheme.LEGACY -> R.string.player_theme_legacy
         PlayerTheme.SIMPLE -> R.string.player_theme_simple
         PlayerTheme.SOLID -> R.string.player_theme_solid
+        PlayerTheme.APP_THEME -> R.string.player_theme_app_theme
     },
 )
 
@@ -292,6 +293,7 @@ internal fun PlayerTheme.description(): String = stringResource(
         PlayerTheme.LEGACY -> R.string.player_theme_legacy_subtitle
         PlayerTheme.SIMPLE -> R.string.player_theme_simple_subtitle
         PlayerTheme.SOLID -> R.string.player_theme_solid_subtitle
+        PlayerTheme.APP_THEME -> R.string.player_theme_app_theme_subtitle
     },
 )
 

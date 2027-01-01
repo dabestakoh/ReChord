@@ -90,6 +90,6 @@ Finish the current task with the smallest safe fix where one exists. If none doe
 
 ## When reviewing
 
-Check in this order: is the cause proven, or only likely? Does the fix sit at the owner? Can a healthy path behave differently now? Which caller, retry or old saved value was missed? Would the test fail without the fix? Report only what you can back with `file:line` and a concrete failure scenario. "No defects found" is a valid result.
+Check in this order: is the cause proven, or only likely? Does the fix sit at the owner? Can a healthy path behave differently now? Which caller, retry or old saved value was missed? Would the test fail without the fix? Does the diff introduce AI-slop colors, unglassed solid cards, fluff copy, or decorative chrome? Report only what you can back with `file:line` and a concrete failure scenario. "No defects found" is a valid result.
 
 > Part of the ReChord docs: see the [Documentation Map](../../AGENTS.md#documentation-map).

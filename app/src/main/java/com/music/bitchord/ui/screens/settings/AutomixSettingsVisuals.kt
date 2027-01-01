@@ -287,7 +287,7 @@ internal fun AutomixLiveBadgePreview(enabled: Boolean, phase: () -> Float) {
             Row(
                 modifier = Modifier
                     .clip(pillShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .background(onSurface.copy(alpha = 0.08f))
                     .border(0.5.dp, onSurface.copy(alpha = 0.14f), pillShape)
                     .drawWithContent {
                         val sweep = phase().coerceIn(0f, 1f) * size.width
@@ -482,7 +482,7 @@ internal fun AutomixMiniArtTransitionPreview(enabled: Boolean, phase: () -> Floa
                 .fillMaxWidth()
                 .height(36.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .background(onSurface.copy(alpha = 0.08f))
                 .border(0.5.dp, onSurface.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

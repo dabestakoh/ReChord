@@ -1,6 +1,9 @@
 package com.music.bitchord.ui.player.layouts.common
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -8,10 +11,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.settings.PlayerTheme
+import com.music.bitchord.data.settings.computeHarmonizedSurfacePalette
 import com.music.bitchord.ui.effects.LocalGraphicsEffects
 import com.music.bitchord.ui.player.automix.ArtworkMeshBackdrop
 import com.music.bitchord.ui.player.automix.FullArtworkBlurBackdrop
@@ -20,11 +28,14 @@ import com.music.bitchord.ui.player.automix.isArtworkMeshLoading
 import com.music.bitchord.ui.player.automix.rememberArtworkColors
 import com.music.bitchord.ui.player.automix.rememberArtworkMesh
 import com.music.bitchord.ui.player.automix.rememberFullArtworkBlurImage
+import com.music.bitchord.ui.theme.LocalReChordAccent
+import com.music.bitchord.ui.theme.isAmoledScheme
 import kotlin.math.abs
 
 /** Resolved backdrop renderer for a [PlayerTheme] given current graphics/motion preferences. */
 internal enum class ThemeBackdropKind {
     SOLID,
+    APP_THEME,
     BLEND_MESH,
     AURORA,
     LEGACY_MESH,
@@ -35,6 +46,7 @@ internal enum class ThemeBackdropKind {
  * Single source of truth mapping [PlayerTheme] to its concrete backdrop renderer across all
  * player views:
  * - [PlayerTheme.SOLID] -> skin's own solid studio backdrop
+ * - [PlayerTheme.APP_THEME] -> app's harmonized surface with subtle active accent glow
  * - [PlayerTheme.DEFAULT] ("Blend") -> vivid cover-color artwork mesh
  * - [PlayerTheme.LEGACY] ("Aura") -> orbiting aurora blobs when enabled & animated, else mesh gradient
  * - [PlayerTheme.SIMPLE] ("Blur") -> full blurred album cover
@@ -45,6 +57,7 @@ internal fun resolveThemeBackdropKind(
     reduceAnimation: Boolean,
 ): ThemeBackdropKind = when (theme) {
     PlayerTheme.SOLID -> ThemeBackdropKind.SOLID
+    PlayerTheme.APP_THEME -> ThemeBackdropKind.APP_THEME
     PlayerTheme.DEFAULT -> ThemeBackdropKind.BLEND_MESH
     PlayerTheme.LEGACY -> if (auroraEnabled && !reduceAnimation) {
         ThemeBackdropKind.AURORA
@@ -52,6 +65,44 @@ internal fun resolveThemeBackdropKind(
         ThemeBackdropKind.LEGACY_MESH
     }
     PlayerTheme.SIMPLE -> ThemeBackdropKind.BLUR
+}
+
+/**
+ * Uniform app-theme player backdrop. Uses dark harmonized surfaces (or pure black on AMOLED)
+ * paired with a subtle [LocalReChordAccent] wash so white Now Playing controls and lyrics stay
+ * crisp even while the app chrome uses Light mode.
+ */
+@Composable
+internal fun AppThemePlayerBackdrop(modifier: Modifier = Modifier) {
+    val isAmoled = MaterialTheme.colorScheme.isAmoledScheme()
+    val accent = LocalReChordAccent.current
+    val surfaces = remember(accent) {
+        computeHarmonizedSurfacePalette(accent.toArgb(), darkTheme = true)
+    }
+    val bgColor = if (isAmoled) Color.Black else Color(surfaces.background)
+    val surfaceColor = if (isAmoled) Color.Black else Color(surfaces.surface)
+    val glowAlpha = if (isAmoled) 0.08f else 0.14f
+    Box(
+        modifier = modifier
+            .background(
+                Brush.verticalGradient(
+                    0f to surfaceColor,
+                    0.55f to bgColor,
+                    1f to bgColor,
+                ),
+            )
+            .drawBehind {
+                val radius = size.maxDimension.coerceAtLeast(1f) * 1.1f
+                drawRect(
+                    Brush.radialGradient(
+                        0f to accent.copy(alpha = glowAlpha),
+                        0.72f to Color.Transparent,
+                        center = Offset.Zero,
+                        radius = radius,
+                    ),
+                )
+            },
+    )
 }
 
 /**
@@ -69,6 +120,7 @@ internal fun LayoutThemeBackdrop(
 ) {
     when (resolveThemeBackdropKind(args.theme, LocalGraphicsEffects.current.auroraBackdrop, args.reduceAnimation)) {
         ThemeBackdropKind.SOLID -> solid()
+        ThemeBackdropKind.APP_THEME -> AppThemePlayerBackdrop(Modifier.fillMaxSize())
         ThemeBackdropKind.BLEND_MESH -> LayoutCoverColors(args, swipe, covers, showsNeighbors)
         ThemeBackdropKind.AURORA -> {
             val prevPalette = if (showsNeighbors && covers.previousUrl != null) {

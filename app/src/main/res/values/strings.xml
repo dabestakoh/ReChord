@@ -421,13 +421,13 @@
     <string name="app_icon_pixel_glass_clear_dark" translatable="false">Pixel Glass Clear Dark</string>
     <string name="app_icon_neon_silver" translatable="false">Neon Silver</string>
     <string name="app_icon_neon_cyan" translatable="false">Neon Cyan</string>
-    <string name="app_icon_neon_violet" translatable="false">Neon Violet</string>
+    <string name="app_icon_neon_violet" translatable="false">Neon Burgundy</string>
     <string name="app_icon_samsung_neon_silver" translatable="false">Samsung Neon Silver</string>
     <string name="app_icon_samsung_neon_cyan" translatable="false">Samsung Neon Cyan</string>
-    <string name="app_icon_samsung_neon_violet" translatable="false">Samsung Neon Violet</string>
+    <string name="app_icon_samsung_neon_violet" translatable="false">Samsung Neon Burgundy</string>
     <string name="app_icon_pixel_neon_silver" translatable="false">Pixel Neon Silver</string>
     <string name="app_icon_pixel_neon_cyan" translatable="false">Pixel Neon Cyan</string>
-    <string name="app_icon_pixel_neon_violet" translatable="false">Pixel Neon Violet</string>
+    <string name="app_icon_pixel_neon_violet" translatable="false">Pixel Neon Burgundy</string>
     <string name="theme">Theme</string>
     <string name="font">Font</string>
     <string name="font_default">Default</string>
@@ -2305,7 +2305,7 @@
     <string name="graphics_audio_visualizer_subtitle">Live spectrum ribbon that moves with the music</string>
     <string name="accent_color">Color theme</string>
     <string name="accent_style_rechord">ReChord</string>
-    <string name="accent_style_rechord_subtitle">Signature obsidian navy with violet-to-rose highlights</string>
+    <string name="accent_style_rechord_subtitle">Warm espresso plum with burgundy wine and mauve highlights</string>
     <string name="accent_style_dynamic">Dynamic</string>
     <string name="accent_style_dynamic_subtitle">Follows the currently playing album cover</string>
     <string name="accent_style_monochrome">Monochrome</string>
@@ -2440,4 +2440,14 @@
     <string name="double_tap_artwork_to_seek">Double-tap artwork to seek</string>
     <string name="double_tap_artwork_to_seek_subtitle">Double-tap the left or right side of the artwork to jump backward or forward</string>
 
+    <string name="accent_style_pastel_rose">Sakura</string>
+    <string name="accent_style_pastel_rose_subtitle">Soft blossom pink highlights</string>
+    <string name="accent_style_pastel_lavender">Lilac</string>
+    <string name="accent_style_pastel_lavender_subtitle">Soft muted lavender highlights</string>
+    <string name="accent_style_pastel_sage">Sage</string>
+    <string name="accent_style_pastel_sage_subtitle">Soft botanical green highlights</string>
+    <string name="accent_style_pastel_sky">Sky</string>
+    <string name="accent_style_pastel_sky_subtitle">Soft pale blue highlights</string>
+    <string name="player_theme_app_theme">App Theme</string>
+    <string name="player_theme_app_theme_subtitle">Match the app\'s background and accent</string>
 </resources>

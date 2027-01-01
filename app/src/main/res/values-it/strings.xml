@@ -2494,4 +2494,14 @@
     <string name="double_tap_artwork_to_seek">Doppio tocco sulla copertina</string>
     <string name="double_tap_artwork_to_seek_subtitle">Tocca due volte il lato sinistro o destro della copertina per tornare indietro o andare avanti</string>
 
+    <string name="accent_style_pastel_rose">Sakura</string>
+    <string name="accent_style_pastel_rose_subtitle">Soft blossom pink highlights</string>
+    <string name="accent_style_pastel_lavender">Lilac</string>
+    <string name="accent_style_pastel_lavender_subtitle">Soft muted lavender highlights</string>
+    <string name="accent_style_pastel_sage">Sage</string>
+    <string name="accent_style_pastel_sage_subtitle">Soft botanical green highlights</string>
+    <string name="accent_style_pastel_sky">Sky</string>
+    <string name="accent_style_pastel_sky_subtitle">Soft pale blue highlights</string>
+    <string name="player_theme_app_theme">App Theme</string>
+    <string name="player_theme_app_theme_subtitle">Match the app\'s background and accent</string>
 </resources>

@@ -49,7 +49,7 @@
         <path
             android:fillColor="#FF16171E"
             android:pathData="M40,69 A29,29 0 1 1 39.9,69 Z"
-            android:strokeColor="#77A78BFA"
+            android:strokeColor="#77E49BB0"
             android:strokeWidth="2.6" />
         <path android:pathData="M40,72 A26,26 0 1 1 39.9,72 Z">
             <aapt:attr name="android:fillColor">
@@ -59,9 +59,9 @@
                     android:startX="14"
                     android:startY="72"
                     android:type="linear">
-                    <item android:color="#FF8B5CF6" android:offset="0" />
-                    <item android:color="#FFD946EF" android:offset="0.55" />
-                    <item android:color="#FFF43F5E" android:offset="1" />
+                    <item android:color="#FF6E2B5C" android:offset="0" />
+                    <item android:color="#FF9F3A68" android:offset="0.55" />
+                    <item android:color="#FFCE5D7A" android:offset="1" />
                 </gradient>
             </aapt:attr>
         </path>
@@ -74,16 +74,16 @@
         <!-- Active glowing rim arc (20°..101°) + knob -->
         <path
             android:pathData="M68.8,18.9 A84.2,84.2 0 0 1 122.6,114.1"
-            android:strokeColor="#48C4B5FD"
+            android:strokeColor="#48CE5D7A"
             android:strokeLineCap="round"
             android:strokeWidth="6.4" />
         <path
             android:pathData="M68.8,18.9 A84.2,84.2 0 0 1 122.6,114.1"
-            android:strokeColor="#F0E9D5FF"
+            android:strokeColor="#F0E49BB0"
             android:strokeLineCap="round"
             android:strokeWidth="2.6" />
         <path
-            android:fillColor="#FFF5F3FF"
+            android:fillColor="#FFF7F2F4"
             android:pathData="M122.6,109.6 A4.5,4.5 0 1 1 122.5,109.6 Z" />
         <!-- Visible right-arc bezel screw dots -->
         <path android:fillColor="#FF9699A6" android:pathData="M104,36 A2.1,2.1 0 1 1 103.9,36 Z" />

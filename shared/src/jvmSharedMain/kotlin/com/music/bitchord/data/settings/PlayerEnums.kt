@@ -130,6 +130,9 @@ enum class PlayerTheme {
 
     /** Each alternate skin's original dark tinted studio backdrop (subtle 36% mesh on Poster). */
     SOLID,
+
+    /** Matches the app's harmonized surface and accent color uniformly across skins. */
+    APP_THEME,
 }
 
 /** The surface that was last open inside the expanded player. */

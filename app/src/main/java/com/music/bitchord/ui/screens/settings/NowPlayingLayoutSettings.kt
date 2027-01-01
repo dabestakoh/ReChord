@@ -284,9 +284,9 @@ internal fun NowPlayingLayoutSettingsContent(
                 }
                 HideVolumeBarRow(draft.hideVolumeFor(skin)) { draft.setHideVolumeFor(skin, it) }
                 val themeOptions = if (skin == NowPlayingLayout.DEFAULT) {
-                    listOf(PlayerTheme.DEFAULT, PlayerTheme.LEGACY, PlayerTheme.SIMPLE)
+                    listOf(PlayerTheme.DEFAULT, PlayerTheme.LEGACY, PlayerTheme.SIMPLE, PlayerTheme.APP_THEME)
                 } else {
-                    listOf(PlayerTheme.SOLID, PlayerTheme.DEFAULT, PlayerTheme.LEGACY, PlayerTheme.SIMPLE)
+                    listOf(PlayerTheme.SOLID, PlayerTheme.DEFAULT, PlayerTheme.LEGACY, PlayerTheme.SIMPLE, PlayerTheme.APP_THEME)
                 }
                 val skinTheme = draft.themeFor(skin).let { current ->
                     if (current in themeOptions) current else themeOptions.first()

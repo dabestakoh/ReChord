@@ -604,7 +604,7 @@ internal fun rememberNowPlayingMediaState(
         val spotifyCanvasDeckHeightState = remember(canvas?.url) { mutableStateOf(0.dp) }
         val spotifyCanvasExpandedTopHeightState = remember(canvas?.url) { mutableStateOf(0.dp) }
         val canvasCover = remember(canvas?.url) { mutableFloatStateOf(if (promotedCanvas?.incomingReady == true) 1f else 0f) }
-        val tintsOffClip = playerTheme != PlayerTheme.SIMPLE
+        val tintsOffClip = playerTheme != PlayerTheme.SIMPLE && playerTheme != PlayerTheme.APP_THEME
         val meshRefreshMs = MESH_REFRESH_MS.takeIf { tintsOffClip }
         val scrub = rememberPlayerScrub(song.videoId, position, durationMs)
         val shown: () -> Float = { scrub.shown(position.positionMs, durationMs) }
