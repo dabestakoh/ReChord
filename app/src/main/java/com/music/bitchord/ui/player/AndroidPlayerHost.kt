@@ -34,6 +34,8 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.StopAfterTrack
 import com.music.bitchord.data.settings.AppMode
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.extensionLayoutHideVolume
+import com.music.bitchord.data.settings.extensionLayoutThemes
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.NowPlayingLayout

@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.extensionLayoutHideVolume
+import com.music.bitchord.data.settings.extensionLayoutThemes
+import com.music.bitchord.data.settings.setExtensionLayoutTheme
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.SeekbarStyle

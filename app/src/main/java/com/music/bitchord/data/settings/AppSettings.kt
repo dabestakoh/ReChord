@@ -680,15 +680,6 @@ object AppSettings {
      */
     val nowPlayingLayout = MutableStateFlow(NowPlayingLayout.DEFAULT)
 
-    /**
-     * The extension's layout chosen over [nowPlayingLayout], or null. It stays chosen while the extension is off
-     * or missing, so see [ShownPlayerLayout] for what the player looks like.
-     */
-    val nowPlayingExtensionLayout = MutableStateFlow<String?>(null)
-
-    /** The player theme and hidden volume bar of extensions' layouts, by key. Only those the user has set. */
-    val extensionLayoutThemes = MutableStateFlow<Map<String, PlayerTheme>>(emptyMap())
-    val extensionLayoutHideVolume = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     val lyricsStyle = MutableStateFlow(LyricsStyle.MOTION)
     val vinylAppearance = MutableStateFlow(VinylAppearance())
     val tapeDeckAppearance = MutableStateFlow(TapeDeckAppearance())
@@ -1361,7 +1352,6 @@ object AppSettings {
     fun setShowTotalDuration(value: Boolean)= setShowTotalDurationImpl(value)
     fun setPlayerTheme(value: PlayerTheme)= setPlayerThemeImpl(value)
     fun setPlayerThemeFor(layout: NowPlayingLayout, value: PlayerTheme)= setPlayerThemeForImpl(layout, value)
-    fun setExtensionLayoutTheme(key: String, value: PlayerTheme) = setExtensionLayoutThemeImpl(key, value)
     fun setLastPlayerScreen(value: LastPlayerScreen)= setLastPlayerScreenImpl(value)
     fun setAudioCacheLimitBytes(value: Long)= setAudioCacheLimitBytesImpl(value)
     fun setShowCacheFolder(value: Boolean)= setShowCacheFolderImpl(value)

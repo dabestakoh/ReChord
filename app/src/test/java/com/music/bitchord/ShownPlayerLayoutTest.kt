@@ -2,6 +2,9 @@ package com.music.bitchord
 
 import androidx.compose.runtime.Composable
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.extensionLayoutThemes
+import com.music.bitchord.data.settings.nowPlayingExtensionLayout
+import com.music.bitchord.data.settings.setExtensionLayoutTheme
 import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.keptExtensionLayout
