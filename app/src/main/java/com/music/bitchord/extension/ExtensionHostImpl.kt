@@ -145,6 +145,7 @@ internal class ExtensionHostImpl(
             pictureKey = { pictureKeyOf(layout) },
             picture = { pictureFrom(layout, it) },
             hasAppearance = layout.hasAppearance,
+            onFault = { ExtensionManager.fault(id, it) },
         )
     }
 

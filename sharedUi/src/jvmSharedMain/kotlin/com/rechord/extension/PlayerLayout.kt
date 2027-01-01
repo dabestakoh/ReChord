@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -190,6 +191,13 @@ interface PlayerLayoutScope {
 
     /** Marks where the cover is, for it to fly there from the mini player as the player opens. */
     fun Modifier.coverTarget(corner: Dp): Modifier
+
+    /**
+     * Like the other one, for a cover that is more than a rounded square on the stage. [look] runs on every frame of
+     * the flight, after ReChord has set its rounded shape, clip and opacity, and can turn, scale, shade, reshape or
+     * fade the flying cover. `open` is the same as [openFraction].
+     */
+    fun Modifier.coverTarget(corner: Dp, look: GraphicsLayerScope.(open: Float) -> Unit): Modifier
 
     /** The title and artist, and where the song is played from. */
     @Composable

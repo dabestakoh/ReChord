@@ -52,7 +52,6 @@ import com.music.bitchord.ui.player.layouts.common.LayoutFrame
 import com.music.bitchord.ui.player.layouts.common.LayoutInsets
 import com.music.bitchord.ui.player.layouts.common.LayoutPlayerArgs
 import com.music.bitchord.ui.player.layouts.common.LayoutTransport
-import com.music.bitchord.ui.player.layouts.common.PANE_COVER_CORNER
 import com.music.bitchord.ui.player.layouts.common.PortraitControls
 import com.music.bitchord.ui.player.layouts.common.PortraitMeasures
 import com.music.bitchord.ui.player.layouts.common.PortraitPanes
@@ -70,7 +69,6 @@ import com.music.bitchord.ui.player.layouts.common.rememberLayoutTransport
 import com.music.bitchord.ui.player.layouts.common.rememberNeighborCovers
 import com.music.bitchord.ui.player.layouts.common.rememberStageFloor
 import com.music.bitchord.ui.player.layouts.common.rememberStagePresence
-import com.music.bitchord.ui.player.layouts.common.roundDockCover
 import com.music.bitchord.ui.player.layouts.common.trackSwipeAndHold
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import com.rechord.extension.PlayerLayout
@@ -134,11 +132,7 @@ private fun Framed(
         backdrop = Modifier.background(BACKDROP_BASE),
         dockCover = {
             LayoutDockCover(anchor, covers.model(0), args.song.videoId) { dock ->
-                roundDockCover(
-                    dock,
-                    corner = if (args.onMainPane) player.coverCorner else PANE_COVER_CORNER,
-                    opacity = 1f - anchor.coverAlpha(),
-                )
+                with(player.flyingCover) { apply(dock, opacity = 1f - anchor.coverAlpha(), args.onMainPane) }
             }
         },
         behind = { layout?.Background(player) },

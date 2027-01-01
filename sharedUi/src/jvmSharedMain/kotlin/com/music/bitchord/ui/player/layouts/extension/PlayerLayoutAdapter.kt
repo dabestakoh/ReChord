@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -72,6 +73,7 @@ internal class PlayerLayoutAdapter(
     private val anchor: LayoutDockAnchor,
     val seeksOnStage: Boolean,
     private val buttonsInColumn: Boolean,
+    val flyingCover: FlyingCover,
 ) : PlayerLayoutScope {
     /** Set as the player is composed, before the extension's parts of it are. */
     var args by mutableStateOf(args)
@@ -86,8 +88,6 @@ internal class PlayerLayoutAdapter(
     var showsColumn by mutableStateOf(false)
         private set
     var onTitlePlaced: (LayoutCoordinates) -> Unit = {}
-    var coverCorner by mutableStateOf(0.dp)
-        private set
 
     // A state for each, so that a change to one doesn't compose what only reads another.
     override var song by mutableStateOf(args.song)
@@ -162,8 +162,13 @@ internal class PlayerLayoutAdapter(
         private set
     private var coverAt: LayoutCoordinates? = null
 
-    override fun Modifier.coverTarget(corner: Dp): Modifier = onGloballyPositioned {
-        coverCorner = corner
+    override fun Modifier.coverTarget(corner: Dp): Modifier = target(corner, null)
+
+    override fun Modifier.coverTarget(corner: Dp, look: GraphicsLayerScope.(open: Float) -> Unit): Modifier =
+        target(corner, look)
+
+    private fun Modifier.target(corner: Dp, look: (GraphicsLayerScope.(Float) -> Unit)?) = onGloballyPositioned {
+        flyingCover.set(corner, look)
         coverAt = it
         namesCover = true
         reportCover()
@@ -178,6 +183,7 @@ internal class PlayerLayoutAdapter(
     fun forgetCover() {
         namesCover = false
         coverAt = null
+        flyingCover.forgetLook()
     }
 
     @Composable
@@ -295,7 +301,7 @@ internal fun rememberPlayerLayoutScope(
     openSettled: Boolean,
 ): PlayerLayoutAdapter {
     val player = remember(swipe, anchor) {
-        PlayerLayoutAdapter(args, swipe, anchor, entry?.seeksOnStage == true, entry?.buttonsInColumn == true)
+        PlayerLayoutAdapter(args, swipe, anchor, entry?.seeksOnStage == true, entry?.buttonsInColumn == true, FlyingCover { entry?.onFault?.invoke(it) })
     }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     player.inView = lifecycle.isAtLeast(Lifecycle.State.STARTED)

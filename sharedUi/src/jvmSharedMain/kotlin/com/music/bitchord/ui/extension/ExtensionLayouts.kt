@@ -30,6 +30,8 @@ object ExtensionLayouts {
         /** Has the layout draw its stage, or gives null if it can't. Main thread. */
         val picture: suspend (LayoutPicture) -> ImageBitmap? = { null },
         val hasAppearance: Boolean = false,
+        /** Told when code of the layout's that ReChord called while drawing has thrown. */
+        val onFault: (Throwable) -> Unit = {},
     ) {
         /** Its player theme: that of the layout it is in place of, which is [replaced], or else its [own]. */
         fun playerTheme(own: Map<String, PlayerTheme>, replaced: PlayerTheme): PlayerTheme =
