@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
  */
 class QobuzSource(
     override val config: SourceConfig,
-    private val client: QobuzClient = QobuzClient(),
+    private val client: QobuzClient = QobuzClient.shared,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val tokenProvider: () -> String? = { QobuzAuth.userAuthToken },
 ) : MusicSource, SourceRegistry.ConfigBacked {

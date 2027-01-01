@@ -338,6 +338,7 @@ private fun resolveTopBarTitle(
     exploreLabel: String,
 ): String = when (route) {
     AppRoute.Spotify -> stringResource(R.string.spotify)
+    AppRoute.Qobuz -> stringResource(R.string.qobuz)
     AppRoute.Downloads -> stringResource(R.string.downloads)
     AppRoute.Explore -> selectedMoodGenre?.title ?: exploreLabel
     AppRoute.Radio -> stringResource(R.string.radio)

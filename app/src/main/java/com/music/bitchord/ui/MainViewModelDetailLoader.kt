@@ -167,12 +167,16 @@ internal fun MainViewModel.openDetailImpl(
         openSpotifyPage(browseId, title, subtitle, thumbnailUrl)
         return
     }
+    if (com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.isQobuzBrowseId(browseId)) {
+        openQobuzPage(browseId, title, subtitle, thumbnailUrl, type)
+        return
+    }
     val resolved = browseTypeOf(browseId, type)
     releasePages.push(
         DetailPage(
             browseId = browseId,
             title = title,
-            subtitle = subtitle,
+            subtitle = subtitle.orEmpty(),
             thumbnailUrl = thumbnailUrl,
             songs = UiState.Loading,
             type = resolved,
@@ -546,7 +550,7 @@ internal fun MainViewModel.openSpotifyPage(browseId: String, title: String, subt
         DetailPage(
             browseId = browseId,
             title = title,
-            subtitle = subtitle,
+            subtitle = subtitle.orEmpty(),
             thumbnailUrl = thumbnailUrl,
             songs = UiState.Loading,
             type = BrowseType.PLAYLIST,
@@ -596,7 +600,7 @@ internal fun MainViewModel.openSpotifyPage(browseId: String, title: String, subt
                 cookie,
                 playlistId,
                 title = title,
-                subtitle = subtitle,
+                subtitle = subtitle.orEmpty(),
                 thumbnailUrl = bestCover,
                 force = false,
             )
@@ -606,7 +610,7 @@ internal fun MainViewModel.openSpotifyPage(browseId: String, title: String, subt
                 cookie,
                 playlistId,
                 title = title,
-                subtitle = subtitle,
+                subtitle = subtitle.orEmpty(),
                 thumbnailUrl = thumbnailUrl,
                 force = true,
             )
@@ -775,4 +779,65 @@ internal fun MainViewModel.takePlaybackContextImpl(browseId: String): DetailPage
 internal fun List<Song>.withArtwork(fallback: String?): List<Song> {
     if (fallback == null) return this
     return map { if (it.thumbnailUrl == null) it.copy(thumbnailUrl = fallback) else it }
+}
+
+private fun MainViewModel.openQobuzPage(
+    browseId: String,
+    title: String,
+    subtitle: String?,
+    thumbnailUrl: String?,
+    type: BrowseType,
+) {
+    val accountKey = com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.currentAccountKey()
+    val itemKey = com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.itemKeyFromBrowseId(browseId)
+    val customCover = itemKey?.let {
+        com.music.bitchord.data.sources.qobuz.QobuzCustomCoverStore.coverUrlFor(getApplication(), accountKey, it)
+    }
+    val initialCover = customCover ?: thumbnailUrl
+    val resolvedType = if (browseId.startsWith(com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.ALBUM_PREFIX)) {
+        BrowseType.ALBUM
+    } else if (type != BrowseType.OTHER) {
+        type
+    } else {
+        BrowseType.PLAYLIST
+    }
+    releasePages.push(
+        DetailPage(
+            browseId = browseId,
+            title = title,
+            subtitle = subtitle.orEmpty(),
+            thumbnailUrl = initialCover,
+            songs = UiState.Loading,
+            type = resolvedType,
+        ),
+    )
+    viewModelScope.launch {
+        try {
+            val (fetchedCover, songs) = com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache
+                .loadDetailSongs(browseId)
+            val finalCover = customCover ?: fetchedCover ?: initialCover
+            releasePages.edit { page ->
+                if (page.browseId == browseId) {
+                    page.copy(
+                        thumbnailUrl = finalCover,
+                        songs = UiState.Success(songs.withArtwork(finalCover)),
+                    )
+                } else {
+                    page
+                }
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (err: Exception) {
+            releasePages.edit { page ->
+                if (page.browseId == browseId) {
+                    page.copy(
+                        songs = UiState.Error(err.message ?: "Couldn't load Qobuz tracks"),
+                    )
+                } else {
+                    page
+                }
+            }
+        }
+    }
 }

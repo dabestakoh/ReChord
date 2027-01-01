@@ -1333,6 +1333,26 @@ private fun AppBrowseMenuBody(
                 }
                 action
             }
+            target.browseId != null &&
+                com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.isQobuzBrowseId(target.browseId) &&
+                com.music.bitchord.auth.QobuzAuth.isSignedIn -> {
+                val qobuzBrowseId = target.browseId
+                val action: () -> Unit = {
+                    shell.browseActions = null
+                    val accountKey = com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.currentAccountKey()
+                    val itemKey = com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache
+                        .itemKeyFromBrowseId(qobuzBrowseId).orEmpty()
+                    LocalMusicDialogRequests.openQobuzArtwork(
+                        accountKey = accountKey,
+                        itemKey = itemKey,
+                        title = target.title,
+                        subtitle = target.subtitle,
+                        currentCoverUrl = target.thumbnailUrl,
+                        detailBrowseId = qobuzBrowseId,
+                    )
+                }
+                action
+            }
             playlist != null &&
                 normalizedBrowseId != YtMusicRepository.LIKED_MUSIC &&
                 playlist.playlistId.removePrefix("VL") != "LM" -> {
@@ -1390,6 +1410,39 @@ private fun AppBrowseMenuBody(
                             )
                         }
                         viewModel.updateOfflinePlaylistCoverInOpenPages(spotifyBrowseId, fallbackUrl)
+                        shell.showQueueNotice(context.getString(R.string.artwork_reset_done))
+                    }
+                }
+                action
+            }
+            target.browseId != null &&
+                com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.isQobuzBrowseId(target.browseId) &&
+                com.music.bitchord.auth.QobuzAuth.isSignedIn &&
+                com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.itemKeyFromBrowseId(target.browseId)?.let { key ->
+                    com.music.bitchord.data.sources.qobuz.QobuzCustomCoverStore.coverUrlFor(
+                        context,
+                        com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.currentAccountKey(),
+                        key,
+                    )
+                } != null -> {
+                val qobuzBrowseId = target.browseId
+                val action: () -> Unit = {
+                    shell.browseActions = null
+                    scope.launch {
+                        val accountKey = com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.currentAccountKey()
+                        val itemKey = com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache
+                            .itemKeyFromBrowseId(qobuzBrowseId).orEmpty()
+                        withContext(Dispatchers.IO) {
+                            com.music.bitchord.data.sources.qobuz.QobuzCustomCoverStore.setCover(
+                                context,
+                                accountKey,
+                                itemKey,
+                                null,
+                            )
+                        }
+                        val fallbackUrl = com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.menuState.value.items
+                            .firstOrNull { it.id == itemKey }?.imageUrl
+                        viewModel.updateOfflinePlaylistCoverInOpenPages(qobuzBrowseId, fallbackUrl)
                         shell.showQueueNotice(context.getString(R.string.artwork_reset_done))
                     }
                 }

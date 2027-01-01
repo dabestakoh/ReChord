@@ -85,6 +85,7 @@ import com.music.bitchord.ui.navigation.SearchTap
 import com.music.bitchord.ui.navigation.searchTapFor
 import com.music.bitchord.ui.player.MusicVideoEngine
 import com.music.bitchord.ui.player.panels.QueueBulkAction
+import com.music.bitchord.ui.screens.QOBUZ_BROWSE_ID
 import com.music.bitchord.ui.screens.SPOTIFY_BROWSE_ID
 import com.music.bitchord.ui.screens.detail.DetailTrackSelectionHost
 import com.music.bitchord.ui.screens.detail.withDeviceFiles
@@ -887,6 +888,10 @@ internal class AppPlaybackActions(
         item.browseId?.let { id ->
             if (id == SPOTIFY_BROWSE_ID) {
                 viewModel.navigator.push(AppRoute.Spotify)
+                return@let
+            }
+            if (id == QOBUZ_BROWSE_ID) {
+                viewModel.navigator.push(AppRoute.Qobuz)
                 return@let
             }
             val scanMode = localMusicScanModeState.value

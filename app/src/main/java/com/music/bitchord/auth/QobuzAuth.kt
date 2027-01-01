@@ -37,6 +37,9 @@ object QobuzAuth {
     @Volatile
     private var store: AuthStore? = null
 
+    @Volatile
+    private var appContext: Context? = null
+
     private val _state = MutableStateFlow(QobuzAccountState())
     val state: StateFlow<QobuzAccountState> = _state.asStateFlow()
 
@@ -53,7 +56,9 @@ object QobuzAuth {
         get() = store?.qobuzAppSecret
 
     fun init(context: Context) {
-        val authStore = AuthStore(context.applicationContext)
+        val ctx = context.applicationContext
+        appContext = ctx
+        val authStore = AuthStore(ctx)
         store = authStore
         refreshFromStore(authStore, bumpRevision = false)
     }
@@ -110,6 +115,9 @@ object QobuzAuth {
     fun signOut(clearAppCredentials: Boolean = false) {
         store?.clearQobuzSession(clearAppCredentials = clearAppCredentials)
         runCatching { clearQobuzWebSession() }
+        com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.clearMemory()
+        com.music.bitchord.data.sources.qobuz.QobuzFavoritesSyncCoordinator.cancelAndReset()
+        appContext?.let { com.music.bitchord.data.sources.qobuz.QobuzFavoritesSyncWorker.cancel(it) }
         _state.update { current ->
             QobuzAccountState(
                 isSignedIn = false,

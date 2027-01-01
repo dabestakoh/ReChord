@@ -16,7 +16,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
+import com.music.bitchord.auth.QobuzAuth
 import com.music.bitchord.sharedui.resources.Res
+import com.music.bitchord.sharedui.resources.qobuz_logo
 import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.data.local.FavoriteLocalArtist
 import com.music.bitchord.data.local.LocalGroups
@@ -53,6 +55,7 @@ fun libraryLinks(localOnly: Boolean = false): List<LibraryLink> {
     val subsonicPassword by AppSettings.subsonicPassword.collectAsStateWithLifecycle()
     val showCacheFolder by AppSettings.showCacheFolder.collectAsStateWithLifecycle()
     val spotifyConnected by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
+    val qobuzAccount by QobuzAuth.state.collectAsStateWithLifecycle()
     fun link(title: String, subtitle: String, browseId: String, icon: ImageVector = deviceFolderIcon(browseId) ?: Icons.Rounded.Cloud) = LibraryLink(
         item = ShelfItem(
             title = title,
@@ -104,6 +107,11 @@ fun libraryLinks(localOnly: Boolean = false): List<LibraryLink> {
             stringResource(R.string.spotify_library_subtitle),
             SPOTIFY_BROWSE_ID,
         ).takeIf { !localOnly && spotifyConnected.isNotBlank() }?.copy(logo = Res.drawable.spotify_logo),
+        link(
+            stringResource(R.string.qobuz),
+            stringResource(R.string.qobuz_library_subtitle),
+            QOBUZ_BROWSE_ID,
+        ).takeIf { !localOnly && qobuzAccount.isSignedIn }?.copy(logo = Res.drawable.qobuz_logo),
     )
 }
 
@@ -181,6 +189,9 @@ fun deviceFolderIcon(browseId: String): ImageVector? = when (browseId) {
 
 /** The Library row that opens the connected Spotify account; handled by the app, not a browse page. */
 const val SPOTIFY_BROWSE_ID = "app:spotify"
+
+/** The Library row that opens the connected Qobuz account; handled by the app, not a browse page. */
+const val QOBUZ_BROWSE_ID = "app:qobuz"
 
 /** The Cached songs folder's page id — one of the `local:` device folders. */
 const val CACHE_FOLDER_BROWSE_ID = "local:cache"

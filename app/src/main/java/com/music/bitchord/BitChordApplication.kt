@@ -125,9 +125,8 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         SpotifyLibrary.auth = SpotifyLibrary.Auth {
             SpotifyToken.accessToken()?.let { SpotifyLibrary.Tokens(it, SpotifyToken.clientToken()) }
         }
-        val qobuzPlaylistClient = lazy { com.music.bitchord.data.sources.qobuz.QobuzClient() }
         com.music.bitchord.data.spotify.PlaylistLinkImporter.qobuzPlaylistFetcher = { playlistId ->
-            qobuzPlaylistClient.value.getPlaylistTracks(playlistId)
+            com.music.bitchord.data.sources.qobuz.QobuzClient.shared.getPlaylistTracks(playlistId)
         }
         // The per-app language picker, which YouTube Music's `hl` follows.
         // Full tag (zh-Hant / zh-Hans preserved); Innertube maps to hl/gl.
@@ -227,6 +226,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                 wifiOnly = AppSettings.spotifyLikedSyncWifiOnly.value,
             )
         }
+        com.music.bitchord.data.sources.qobuz.QobuzFavoritesSyncWorker.syncSchedule(this)
         // Bind listening and peer directories synchronously (lightweight; month warm-up
         // runs on ListeningStats' background writer) before DriveBackup registers its
         // foreground catch-up worker so a cold-start sync never sees an uninitialized store.
@@ -366,6 +366,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         com.music.bitchord.data.playlists.PlaylistMembershipIndex.trimMemory()
         com.music.bitchord.data.spotify.SpotifySnapshotCache.trimMemory()
         com.music.bitchord.data.spotify.SpotifyImporter.trimMemory()
+        com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.trimMemory()
         com.music.bitchord.data.audio.AutoEqCatalog.trimMemory()
         com.music.bitchord.data.YtMusicRepository.trimMemory()
         com.music.bitchord.ui.replay.year.BestParts.trimMemory()

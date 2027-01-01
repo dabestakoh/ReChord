@@ -135,6 +135,7 @@ import com.music.bitchord.ui.screens.settings.SettingsAdaptiveHost
 import com.music.bitchord.ui.screens.settings.SettingsChoicePage
 import com.music.bitchord.ui.screens.settings.SettingsChoiceKind
 import com.music.bitchord.ui.screens.integrations.SourcesScreen
+import com.music.bitchord.ui.screens.integrations.QobuzLibraryScreen
 import com.music.bitchord.ui.screens.integrations.SpotifyLibraryScreen
 import com.music.bitchord.ui.screens.ExtensionPageHost
 import com.music.bitchord.ui.screens.ExtensionsScreen
@@ -412,6 +413,7 @@ private fun ExploreRoutePage(
 
 internal fun isSettingsOrIntegrationRoute(route: AppRoute?): Boolean = when (route) {
     AppRoute.Spotify,
+    AppRoute.Qobuz,
     AppRoute.Discord,
     AppRoute.AccountScrobbling,
     AppRoute.Sources,
@@ -511,6 +513,52 @@ internal fun SettingsAndIntegrationRoute(
                 pullState = spotifyPull,
                 contentPadding = contentPadding,
             )
+            AppRoute.Qobuz -> {
+                val qobuzMenuState by com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.menuState
+                    .collectAsStateWithLifecycle()
+                QobuzLibraryScreen(
+                    onOpenItem = { item ->
+                        val accountKey = com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.currentAccountKey()
+                        val customCover = com.music.bitchord.data.sources.qobuz.QobuzCustomCoverStore
+                            .coverUrlFor(context, accountKey, item.id)
+                        viewModel.openDetail(
+                            browseId = com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.browseIdFor(item),
+                            title = if (item.isFavoriteTracks) {
+                                context.getString(R.string.qobuz_favorites_playlist_title)
+                            } else {
+                                item.name
+                            },
+                            subtitle = item.subtitle ?: context.getString(R.string.qobuz),
+                            thumbnailUrl = customCover ?: item.imageUrl,
+                            type = if (item.isAlbum) BrowseType.ALBUM else BrowseType.PLAYLIST,
+                        )
+                    },
+                    onOpenSyncedPlaylist = { browseId, title ->
+                        viewModel.openDetail(
+                            browseId = browseId,
+                            title = title,
+                            subtitle = context.getString(R.string.qobuz),
+                            thumbnailUrl = null,
+                            type = BrowseType.PLAYLIST,
+                        )
+                    },
+                    onSyncCompleted = { viewModel.loadLibrary() },
+                    onCoverReset = { browseId, fallbackUrl ->
+                        viewModel.updateOfflinePlaylistCoverInOpenPages(browseId, fallbackUrl)
+                    },
+                    onNotice = onNotice,
+                    onOpenLogin = { showQobuzAccount = true },
+                    refreshing = qobuzMenuState.refreshing,
+                    onRefresh = {
+                        com.music.bitchord.data.sources.qobuz.QobuzSnapshotCache.ensureMenuLoaded(
+                            context,
+                            forceRefresh = true,
+                        )
+                    },
+                    pullState = spotifyPull,
+                    contentPadding = contentPadding,
+                )
+            }
             AppRoute.Discord -> DiscordScreen(
                 song = player.song,
                 positionMs = player.position.positionMs,
@@ -532,6 +580,7 @@ internal fun SettingsAndIntegrationRoute(
                 onOpenListenBrainzLogin = { showListenBrainzLogin = true },
                 onOpenDiscord = { navigator.push(AppRoute.Discord) },
                 onOpenSpotify = { navigator.push(AppRoute.Spotify) },
+                onOpenQobuz = { navigator.push(AppRoute.Qobuz) },
                 contentPadding = contentPadding,
             )
             AppRoute.Sources -> SourcesScreen(

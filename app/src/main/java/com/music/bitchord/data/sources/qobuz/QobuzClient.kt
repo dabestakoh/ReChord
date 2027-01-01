@@ -571,13 +571,7 @@ class QobuzClient(
                     if (tracks.size < total) partial = true
                     break
                 }
-                val qobuzConfig = SourceRegistry.currentConfigs()
-                    .firstOrNull { it.kind == SourceKind.QOBUZ && it.enabled }
-                val qobuzConfigId = if (qobuzConfig != null && QobuzAuth.isSignedIn && QobuzAuth.state.value.canStream) {
-                    qobuzConfig.id
-                } else {
-                    null
-                }
+                val qobuzConfigId = activeQobuzConfigId()
                 for (item in items) {
                     val trackTitle = (item["title"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
                     if (trackTitle.isEmpty()) continue
@@ -631,6 +625,269 @@ class QobuzClient(
             )
         }
 
+    /**
+     * Fetches the signed-in user's Qobuz playlists (created and followed), paced through [pacedApiCall].
+     */
+    suspend fun getUserPlaylists(): List<QobuzPlaylistSummary> = withContext(Dispatchers.IO) {
+        val token = normalizeAuthToken(tokenProvider()) ?: throw QobuzAuthException("Not signed in to Qobuz")
+        val creds = ensureAppCredentials(userAuthToken = token)
+        val results = mutableListOf<QobuzPlaylistSummary>()
+        var offset = 0
+        var total = Int.MAX_VALUE
+        val pageSize = 500
+        var pages = 0
+
+        while (offset < total && ++pages <= 20) {
+            currentCoroutineContext().ensureActive()
+            val url = "$API_BASE/playlist/getUserPlaylists".toHttpUrl().newBuilder()
+                .addQueryParameter("limit", pageSize.toString())
+                .addQueryParameter("offset", offset.toString())
+                .build()
+            val request = Request.Builder()
+                .url(url)
+                .header("X-App-Id", creds.appId)
+                .header("X-User-Auth-Token", token)
+                .applyWebPlayerHeaders()
+                .get()
+                .build()
+
+            val body = executeSignedLibraryRequest(request, "playlist/getUserPlaylists")
+            val parsed = json.decodeFromString(QobuzUserPlaylistsResponse.serializer(), body)
+            val page = parsed.playlists
+            total = page?.total ?: 0
+            val items = page?.items.orEmpty()
+            if (items.isEmpty()) break
+            results.addAll(items)
+            offset += items.size
+            if (items.size < pageSize) break
+        }
+        results
+    }
+
+    /**
+     * Fetches the signed-in user's Qobuz Favorite Albums, paced through [pacedApiCall].
+     */
+    suspend fun getUserFavoriteAlbums(): List<QobuzAlbum> = withContext(Dispatchers.IO) {
+        val token = normalizeAuthToken(tokenProvider()) ?: throw QobuzAuthException("Not signed in to Qobuz")
+        val creds = ensureAppCredentials(userAuthToken = token)
+        val results = mutableListOf<QobuzAlbum>()
+        var offset = 0
+        var total = Int.MAX_VALUE
+        val pageSize = 500
+        var pages = 0
+
+        while (offset < total && ++pages <= 20) {
+            currentCoroutineContext().ensureActive()
+            val url = "$API_BASE/favorite/getUserFavorites".toHttpUrl().newBuilder()
+                .addQueryParameter("type", "albums")
+                .addQueryParameter("limit", pageSize.toString())
+                .addQueryParameter("offset", offset.toString())
+                .build()
+            val request = Request.Builder()
+                .url(url)
+                .header("X-App-Id", creds.appId)
+                .header("X-User-Auth-Token", token)
+                .applyWebPlayerHeaders()
+                .get()
+                .build()
+
+            val body = executeSignedLibraryRequest(request, "favorite/getUserFavorites(albums)")
+            val parsed = json.decodeFromString(QobuzFavoritesResponse.serializer(), body)
+            val page = parsed.albums
+            total = page?.total ?: 0
+            val items = page?.items.orEmpty()
+            if (items.isEmpty()) break
+            results.addAll(items)
+            offset += items.size
+            if (items.size < pageSize) break
+        }
+        results
+    }
+
+    /**
+     * Fetches the signed-in user's Qobuz Favorite Tracks, paced through [pacedApiCall].
+     * Never calls `track/getFileUrl` — metadata only.
+     */
+    suspend fun getUserFavoriteTracks(maxPages: Int = 40): List<SpotifyImportTrack> = withContext(Dispatchers.IO) {
+        val token = normalizeAuthToken(tokenProvider()) ?: throw QobuzAuthException("Not signed in to Qobuz")
+        val creds = ensureAppCredentials(userAuthToken = token)
+        val tracks = mutableListOf<SpotifyImportTrack>()
+        var offset = 0
+        var total = Int.MAX_VALUE
+        val pageSize = 500
+        var pages = 0
+        val qobuzConfigId = activeQobuzConfigId()
+
+        while (offset < total && ++pages <= maxPages) {
+            currentCoroutineContext().ensureActive()
+            val url = "$API_BASE/favorite/getUserFavorites".toHttpUrl().newBuilder()
+                .addQueryParameter("type", "tracks")
+                .addQueryParameter("limit", pageSize.toString())
+                .addQueryParameter("offset", offset.toString())
+                .build()
+            val request = Request.Builder()
+                .url(url)
+                .header("X-App-Id", creds.appId)
+                .header("X-User-Auth-Token", token)
+                .applyWebPlayerHeaders()
+                .get()
+                .build()
+
+            val body = executeSignedLibraryRequest(request, "favorite/getUserFavorites(tracks)")
+            val root = json.parseToJsonElement(body) as? JsonObject
+                ?: error("Qobuz returned an unexpected favorites response.")
+            val tracksObj = root["tracks"] as? JsonObject
+            total = (tracksObj?.get("total") as? JsonPrimitive)?.intOrNull ?: 0
+            val items = (tracksObj?.get("items") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+            if (items.isEmpty()) break
+            for (item in items) {
+                parseTrackJsonObject(item, fallbackCoverUrl = null, qobuzConfigId = qobuzConfigId)?.let(tracks::add)
+            }
+            offset += items.size
+            if (items.size < pageSize) break
+        }
+        tracks
+    }
+
+    /**
+     * Fetches a Qobuz album's title, cover artwork, and tracklist via `/album/get`,
+     * paced through [pacedApiCall].
+     */
+    suspend fun getAlbumTracks(albumId: String): PlaylistLinkImporter.ExternalPlaylistFetch = withContext(Dispatchers.IO) {
+        val token = normalizeAuthToken(tokenProvider())
+        val creds = ensureAppCredentials(userAuthToken = token)
+        val url = "$API_BASE/album/get".toHttpUrl().newBuilder()
+            .addQueryParameter("album_id", albumId)
+            .build()
+        val requestBuilder = Request.Builder()
+            .url(url)
+            .header("X-App-Id", creds.appId)
+            .applyWebPlayerHeaders()
+            .get()
+        if (!token.isNullOrBlank()) {
+            requestBuilder.header("X-User-Auth-Token", token)
+        }
+        val body = executeSignedLibraryRequest(requestBuilder.build(), "album/get")
+        val root = json.parseToJsonElement(body) as? JsonObject
+            ?: error("Qobuz returned an unexpected album response.")
+        val albumTitle = (root["title"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        val albumArtist = ((root["artist"] as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        val coverUrl = (root["image"] as? JsonObject)?.let { img ->
+            (img["large"] as? JsonPrimitive)?.contentOrNull
+                ?: (img["small"] as? JsonPrimitive)?.contentOrNull
+        }
+        val tracksObj = root["tracks"] as? JsonObject
+        val items = (tracksObj?.get("items") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        val qobuzConfigId = activeQobuzConfigId()
+        val tracks = items.mapNotNull { item ->
+            parseTrackJsonObject(
+                item = item,
+                fallbackCoverUrl = coverUrl,
+                qobuzConfigId = qobuzConfigId,
+                fallbackArtist = albumArtist,
+                fallbackAlbumTitle = albumTitle,
+            )
+        }
+        check(tracks.isNotEmpty()) { "No readable tracks in this Qobuz album." }
+        PlaylistLinkImporter.ExternalPlaylistFetch(
+            title = albumTitle ?: "Qobuz",
+            tracks = tracks,
+            partial = false,
+            coverUrl = coverUrl,
+        )
+    }
+
+    private suspend fun executeSignedLibraryRequest(request: Request, label: String): String =
+        pacedApiCall(isFileUrl = false) {
+            httpClient.newCall(request).execute().use { response ->
+                val payload = response.body?.string().orEmpty()
+                if (response.isSuccessful) return@use payload
+                val apiMessage = parseApiErrorMessage(payload)
+                TrackLog.w(TAG, "Qobuz $label failed: HTTP ${response.code} ${apiMessage.orEmpty()}".trim())
+                when {
+                    isGeoBlockedResponse(response.code, payload, apiMessage) -> throw QobuzGeoBlockedException(
+                        apiMessage ?: "Qobuz is unavailable in this region.",
+                    )
+                    response.code == 401 -> throw QobuzAuthException(
+                        UserReadableErrors.cleanMessage(apiMessage, "Qobuz session expired — sign in again"),
+                    )
+                    response.code == 429 -> {
+                        val waitMs = retryAfterMs(response.header("Retry-After"))
+                        recordCooldown(waitMs)
+                        throw QobuzRateLimitException("Qobuz rate limited — paused for ${waitMs / 1000L}s")
+                    }
+                    response.code == 403 -> {
+                        recordCooldown(FORBIDDEN_COOLDOWN_MS)
+                        throw QobuzRateLimitException("Temporarily blocked by Qobuz — try again later")
+                    }
+                    else -> throw IOException(
+                        UserReadableErrors.cleanMessage(apiMessage, "Could not reach Qobuz (HTTP ${response.code})"),
+                    )
+                }
+            }
+        }
+
+    private fun activeQobuzConfigId(): String? {
+        if (!QobuzAuth.isSignedIn) return null
+        val configs = SourceRegistry.currentConfigs()
+        val preferred = configs.firstOrNull { it.kind == SourceKind.QOBUZ && it.enabled }
+            ?: configs.firstOrNull { it.kind == SourceKind.QOBUZ }
+        return preferred?.id
+    }
+
+    private fun parseTrackJsonObject(
+        item: JsonObject,
+        fallbackCoverUrl: String?,
+        qobuzConfigId: String?,
+        fallbackArtist: String = "",
+        fallbackAlbumTitle: String? = null,
+    ): SpotifyImportTrack? {
+        val rawTitle = (item["title"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        if (rawTitle.isEmpty()) return null
+        val version = (item["version"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        val trackTitle = if (version.isNotEmpty() && !rawTitle.contains(version, ignoreCase = true)) {
+            "$rawTitle ($version)"
+        } else {
+            rawTitle
+        }
+        val artist = ((item["performer"] as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull
+            ?: (((item["album"] as? JsonObject)?.get("artist") as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull
+            ?: fallbackArtist
+        val durationSec = (item["duration"] as? JsonPrimitive)?.longOrNull
+        val trackId = (item["id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        val albumObj = item["album"] as? JsonObject
+        val albumTitle = (albumObj?.get("title") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: fallbackAlbumTitle
+        val albumImage = (albumObj?.get("image") as? JsonObject)?.let { img ->
+            (img["large"] as? JsonPrimitive)?.contentOrNull
+                ?: (img["small"] as? JsonPrimitive)?.contentOrNull
+        }
+        val hires = (item["hires_streamable"] as? JsonPrimitive)?.contentOrNull == "true" ||
+            (item["hires"] as? JsonPrimitive)?.contentOrNull == "true"
+        val fallbackSong = if (qobuzConfigId != null && trackId != null) {
+            Song(
+                videoId = SourceRegistry.trackKey(qobuzConfigId, trackId),
+                title = trackTitle,
+                artist = artist.trim(),
+                albumName = albumTitle,
+                thumbnailUrl = albumImage ?: fallbackCoverUrl,
+                durationText = durationSec?.takeIf { it > 0 }?.let {
+                    "${it / 60}:${"%02d".format(Locale.ROOT, it % 60)}"
+                },
+                sourceQuality = ModuleSource.LOSSLESS,
+                sourceHiRes = hires,
+            )
+        } else {
+            null
+        }
+        return SpotifyImportTrack(
+            title = trackTitle,
+            artist = artist.trim(),
+            durationMs = durationSec?.takeIf { it > 0 }?.times(1000L),
+            directFallbackSong = fallbackSong,
+        )
+    }
+
     fun clearCompletedCalls() {
         searches.clearCompleted()
         streams.clearCompleted()
@@ -649,6 +906,13 @@ class QobuzClient(
     }
 
     companion object {
+        /**
+         * Process-wide shared client so Qobuz playback, playlist link import,
+         * Qobuz Library browsing, and Favorites sync share one single [apiMutex]
+         * pacer and [cooldownUntilMs] safety window.
+         */
+        val shared: QobuzClient by lazy { QobuzClient() }
+
         private const val TAG = "BitChord"
         private const val API_BASE = "https://www.qobuz.com/api.json/0.2"
         private const val PLAY_ORIGIN = "https://play.qobuz.com"
