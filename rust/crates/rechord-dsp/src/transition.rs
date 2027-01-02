@@ -254,6 +254,36 @@ impl TransitionFilterEngine {
             return;
         }
 
+        if self.echo_engaged {
+            const SCRATCH_SAMPLES: usize = 512;
+            let ch_count = self.channel_count;
+            if ch_count <= SCRATCH_SAMPLES {
+                let max_chunk_frames = (SCRATCH_SAMPLES / ch_count).max(1);
+                let mut scratch = [0.0_f32; SCRATCH_SAMPLES];
+                let mut frame_offset = 0usize;
+                while frame_offset < frame_count {
+                    let chunk = (frame_count - frame_offset).min(max_chunk_frames);
+                    let sample_len = chunk * ch_count;
+                    let base_byte = frame_offset * bytes_per_frame;
+                    for (i, slot) in scratch.iter_mut().take(sample_len).enumerate() {
+                        let off = base_byte + i * 2;
+                        *slot = i16::from_ne_bytes([input[off], input[off + 1]]) as f32 * INV_16;
+                    }
+                    let slice = &mut scratch[..sample_len];
+                    self.filter_float(slice, chunk);
+                    self.echo_float(slice, chunk);
+                    for (i, &sample) in slice.iter().enumerate() {
+                        let off = base_byte + i * 2;
+                        let out = clamp_16_from_float(sample).to_ne_bytes();
+                        output[off] = out[0];
+                        output[off + 1] = out[1];
+                    }
+                    frame_offset += chunk;
+                }
+                return;
+            }
+        }
+
         let target_low = self.target_low_pass_hz;
         let target_high = self.target_high_pass_hz;
         let parked = target_low >= OPEN_HZ
@@ -557,5 +587,47 @@ mod tests {
         let rms2 = (tail2.iter().map(|s| s * s).sum::<f32>() / delay_frames as f32).sqrt();
         assert!(rms1 > 0.05, "expected audible first echo repeat, got {rms1}");
         assert!(rms2 < rms1 * 0.6, "expected echo to decay: rms1={rms1}, rms2={rms2}");
+    }
+
+    #[test]
+    fn pcm16_echo_produces_wet_tail() {
+        let mut engine = TransitionFilterEngine::new();
+        engine.configure(48_000, 1);
+        let delay_sec = 0.1_f32;
+        let delay_frames = 4_800usize;
+        engine.sync_echo(true, delay_sec, 1.0, 1.0, 1, Some(vec![0.0_f32; delay_frames]));
+
+        let mut input = Vec::with_capacity(delay_frames * 2);
+        for i in 0..delay_frames {
+            let s = (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / 48_000.0).sin() * 0.5;
+            input.extend_from_slice(&clamp_16_from_float(s).to_ne_bytes());
+        }
+        let mut out_burst = vec![0u8; delay_frames * 2];
+        engine.process_pcm16(&input, &mut out_burst, delay_frames);
+
+        // Dry cut + send 0 with filters parked: PCM16 must still emit the decaying echo tail.
+        engine.sync_echo(true, delay_sec, 0.0, 0.0, 1, None);
+        let silence = vec![0u8; delay_frames * 2];
+        let mut tail1 = vec![0u8; delay_frames * 2];
+        engine.process_pcm16(&silence, &mut tail1, delay_frames);
+        let mut tail2 = vec![0u8; delay_frames * 2];
+        engine.process_pcm16(&silence, &mut tail2, delay_frames);
+
+        let rms = |bytes: &[u8]| -> f32 {
+            let sum_sq: f32 = bytes
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| {
+                    let s = i16::from_ne_bytes([c[0], c[1]]) as f32 * INV_16;
+                    s * s
+                })
+                .sum();
+            (sum_sq / delay_frames as f32).sqrt()
+        };
+        let rms1 = rms(&tail1);
+        let rms2 = rms(&tail2);
+        assert!(rms1 > 0.05, "expected audible PCM16 echo repeat, got {rms1}");
+        assert!(rms2 < rms1 * 0.6, "expected PCM16 echo to decay: rms1={rms1}, rms2={rms2}");
     }
 }

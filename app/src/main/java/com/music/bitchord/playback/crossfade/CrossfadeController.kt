@@ -434,6 +434,8 @@ class CrossfadeController(
                 FilterTransitionVariant.SWEEP -> ENTRY_OPEN_BY
                 FilterTransitionVariant.BASS_HANDOFF -> 0.38
                 FilterTransitionVariant.ECHO_RIDE -> 0.52
+                FilterTransitionVariant.HPF_WASH -> 0.42
+                FilterTransitionVariant.DROP_CUT -> 0.25
             },
         )
         val vocalEntryOpenBy = onBar(entryOpenBy + (VOCAL_SAFE_ENTRY_OPEN_BY - entryOpenBy) * clash)
@@ -444,20 +446,20 @@ class CrossfadeController(
                 FilterTransitionVariant.SWEEP -> FILTER_BASS_SWAP_AT
                 FilterTransitionVariant.BASS_HANDOFF -> 0.43
                 FilterTransitionVariant.ECHO_RIDE -> 0.58
+                FilterTransitionVariant.HPF_WASH -> 0.55
+                FilterTransitionVariant.DROP_CUT -> 0.35
             },
         )
         val filterSwapAtF = filterSwapAt.toFloat()
 
 
         /**
-         * Where the dry outgoing signal is killed and only its echo goes on:
-         * the filter ride's bass handover. The send opens
-         * across the beat before it, so what repeats is that one beat — the
-         * DJ move of hitting echo on the last beat and pulling the fader.
+         * Where the dry outgoing signal fades into its echo tail: smooth
+         * minimum ramps ensure zero-grid or unmatched tracks never hard-cut.
          */
         val echoAt = onBar(FILTER_ECHO_AT)
-        val echoFrom = if (grid > 0) echoAt - 1.0 / grid else echoAt
-        val echoKill = if (grid > 0) ECHO_KILL_BEATS / grid else 0.0
+        val echoFrom = (echoAt - maxOf(if (grid > 0) 1.0 / grid else 0.0, 0.14)).coerceAtLeast(0.0)
+        val echoKill = maxOf(if (grid > 0) ECHO_KILL_BEATS / grid else 0.0, 0.22)
 
         /**
          * How much of the DJ fader curve a blend keeps: all of it for two tracks
@@ -499,6 +501,9 @@ class CrossfadeController(
     }
 
     internal var fadeStartedAt = 0L
+
+    /** Most recently committed DJ_FILTER gesture in this session for Auto anti-repetition. */
+    internal var lastFilterVariant: FilterTransitionVariant? = null
 
     /**
      * Both tracks' analyses as the blend began, for the beat the scrubber
@@ -1455,12 +1460,11 @@ class CrossfadeController(
         const val FILTER_FLOOR_HZ = 300.0
 
         /**
-         * Where the low end is considered to end. Around the fundamental of a
-         * bass guitar's upper register, and the usual corner on a mixer's bass
-         * kill — high enough to clear the kick and the sub, low enough to leave
-         * the body of the vocal alone.
+         * Where the low end is considered to end. 280 Hz covers both sub-bass
+         * and the upper kick/bass punch so the low-end swap is clearly audible
+         * on earbuds and phone speakers while leaving lead vocals clean.
          */
-        const val BASS_SWAP_HZ = 200.0
+        const val BASS_SWAP_HZ = 280.0
 
         /** How much of the fade the low end takes to change hands. */
         const val BASS_SWAP_WIDTH = 0.10

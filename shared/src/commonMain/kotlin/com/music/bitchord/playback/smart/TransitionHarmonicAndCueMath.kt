@@ -20,9 +20,9 @@ internal fun itemText(track: TransitionTrackInfo?): String =
         .joinToString(" ")
 
 /**
- * Tempi no speed-up can meet, plus a key clash or a vocal on both sides. Any
- * overlap of such a pair is two unsynced kicks under two clashing songs, so it
- * gets a plain crossfade at the content end rather than a mix.
+ * Tempi no speed-up can meet that simultaneously clash in key AND carry heavy
+ * vocals on both sides. Requiring both (rather than either) prevents normal
+ * vocal playlists from collapsing into plain volume fades whenever tempos vary.
  */
 internal fun isUnmixablePair(
     analysis: TrackAnalysis,
@@ -39,37 +39,88 @@ internal fun isUnmixablePair(
         left.isNotEmpty() && right.isNotEmpty() && !harmonicallyCompatible(left, right)
     val vocalConflict = analysis.vocalProbability >= VOCAL_CONFLICT_PROBABILITY &&
         nextAnalysis.vocalProbability >= VOCAL_CONFLICT_PROBABILITY
-    return keyClash || vocalConflict
+    return keyClash && vocalConflict
+}
+
+/**
+ * Ambient tape-echo delay pocketed to the incoming track's groove (3/8 beat)
+ * so repeats never flam against the arriving beat. Clamped to a musical
+ * 0.28..0.48s dub window with a 0.375s fallback when incoming BPM is uncertain.
+ */
+internal fun unmixableEchoSeconds(nextAnalysis: TrackAnalysis): Double {
+    val nextBpm = nextAnalysis.bpm.orZero()
+    val trusted = nextBpm in MIN_BPM..MAX_BPM && nextAnalysis.beatConfidence.orZero() >= MIN_DJ_CONFIDENCE
+    if (!trusted) return 0.375
+    val beatSeconds = nextAnalysis.beatInterval.orZero().takeIf { it > 0 } ?: (60.0 / nextBpm)
+    return (beatSeconds * 0.375).coerceIn(0.28, 0.48)
 }
 
 /** Low-band level, against the track's own loud end, at which a passage counts as carrying a kick. */
 internal const val KICK_PRESENT = 0.5
 
 /**
- * The gesture for an unmatched-tempo filter ride, chosen from the material
- * either side of the join. Two kicks at the join want the one-kick bass
- * handoff; anything else gets the sweep. Deterministic, because the analysis is.
- * [FilterTransitionVariant.ECHO_RIDE] is never chosen: a beat echo at the
- * outgoing tempo flams over an incoming track at another one.
+ * The gesture for an unmatched-tempo filter ride, chosen deterministically from
+ * the material on either side of the join and rotated away from [recentVariant]
+ * in Auto mode so back-to-back transitions stay varied.
  */
 internal fun fallbackVariantFor(
     analysis: TrackAnalysis,
     nextAnalysis: TrackAnalysis,
     exitAt: Double,
     beatSeconds: Double,
+    recentVariant: FilterTransitionVariant? = null,
+    keyClash: Boolean = false,
 ): FilterTransitionVariant {
     val window = ENERGY_WINDOW_BEATS * (beatSeconds.takeIf { it > 0 } ?: 0.5)
     val entry = incomingStartPoint(nextAnalysis)
-    val outReference = lowEnergyReference(analysis.lowEnergyCurve) ?: return FilterTransitionVariant.SWEEP
-    val inReference = lowEnergyReference(nextAnalysis.lowEnergyCurve) ?: return FilterTransitionVariant.SWEEP
-    val out = averageEnergy(analysis.lowEnergyCurve, exitAt - window, exitAt) ?: return FilterTransitionVariant.SWEEP
-    val into = averageEnergy(nextAnalysis.lowEnergyCurve, entry, entry + window)
-        ?: return FilterTransitionVariant.SWEEP
-    return if (out / outReference >= KICK_PRESENT && into / inReference >= KICK_PRESENT) {
-        FilterTransitionVariant.BASS_HANDOFF
-    } else {
-        FilterTransitionVariant.SWEEP
+    val outReference = lowEnergyReference(analysis.lowEnergyCurve)
+    val inReference = lowEnergyReference(nextAnalysis.lowEnergyCurve)
+    val outLow = if (outReference != null) averageEnergy(analysis.lowEnergyCurve, exitAt - window, exitAt) else null
+    val inLow = if (inReference != null) averageEnergy(nextAnalysis.lowEnergyCurve, entry, entry + window) else null
+    val outHasKick = outReference != null && outLow != null && outLow / outReference >= KICK_PRESENT
+    val inHasKick = inReference != null && inLow != null && inLow / inReference >= KICK_PRESENT
+
+    val outEnergy = averageEnergy(analysis.energyCurve, exitAt - window, exitAt)
+    val inEnergy = averageEnergy(nextAnalysis.energyCurve, entry, entry + window)
+    val energyJump = if (outEnergy != null && inEnergy != null) inEnergy - outEnergy else 0.0
+
+    val primary = when {
+        energyJump >= 0.25 && inHasKick -> FilterTransitionVariant.DROP_CUT
+        inEnergy != null && inEnergy >= 0.65 && energyJump >= 0.10 -> FilterTransitionVariant.HPF_WASH
+        outHasKick && inHasKick -> FilterTransitionVariant.BASS_HANDOFF
+        keyClash -> FilterTransitionVariant.ECHO_RIDE
+        else -> FilterTransitionVariant.SWEEP
     }
+    if (recentVariant == null || recentVariant != primary) return primary
+
+    // Rotate deterministically to a musically compatible alternate so consecutive
+    // transitions in Auto mode do not repeat the same gesture back-to-back.
+    val rotation = when (primary) {
+        FilterTransitionVariant.BASS_HANDOFF -> listOf(
+            FilterTransitionVariant.HPF_WASH,
+            FilterTransitionVariant.ECHO_RIDE,
+            FilterTransitionVariant.SWEEP,
+        )
+        FilterTransitionVariant.SWEEP -> listOf(
+            FilterTransitionVariant.HPF_WASH,
+            FilterTransitionVariant.ECHO_RIDE,
+            FilterTransitionVariant.BASS_HANDOFF,
+        )
+        FilterTransitionVariant.HPF_WASH -> listOf(
+            if (inHasKick) FilterTransitionVariant.DROP_CUT else FilterTransitionVariant.ECHO_RIDE,
+            FilterTransitionVariant.SWEEP,
+        )
+        FilterTransitionVariant.ECHO_RIDE -> listOf(
+            FilterTransitionVariant.HPF_WASH,
+            FilterTransitionVariant.SWEEP,
+        )
+        FilterTransitionVariant.DROP_CUT -> listOf(
+            FilterTransitionVariant.HPF_WASH,
+            FilterTransitionVariant.BASS_HANDOFF,
+            FilterTransitionVariant.SWEEP,
+        )
+    }
+    return rotation.firstOrNull { it != recentVariant } ?: primary
 }
 
 /**

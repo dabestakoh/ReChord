@@ -173,8 +173,14 @@ enum class FilterTransitionVariant {
     /** Lighter colour change with a conspicuous low-end and fader handoff. */
     BASS_HANDOFF,
 
-    /** Filter ride whose outgoing side trails away through the beat-synced echo. */
+    /** Filter ride whose outgoing side trails away through the incoming-pocketed tape echo. */
     ECHO_RIDE,
+
+    /** Upward high-pass tension wash on outgoing releasing into a clean incoming drop. */
+    HPF_WASH,
+
+    /** Tight, high-impact downbeat drop-cut with outgoing echo tail into a punchy entry. */
+    DROP_CUT,
 }
 
 /**

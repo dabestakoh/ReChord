@@ -148,7 +148,8 @@ internal fun CrossfadeController.loopPlanFor(
     askLyrics(next, nextDurationMs)
     val outLyrics = lyricSpans[current.mediaId]
     val inLyrics = lyricSpans[next.mediaId]
-    if (outLyrics == null || inLyrics == null) {
+    val hasVocalMasks = currentAnalysis.vocalWindows.isNotEmpty() && nextAnalysis.vocalWindows.isNotEmpty()
+    if ((outLyrics == null || inLyrics == null) && !hasVocalMasks) {
         noteLoopVerdict(pair, null, "waiting on lyrics")
         return null
     }
@@ -166,13 +167,13 @@ internal fun CrossfadeController.loopPlanFor(
         inn = nextAnalysis,
         inDuration = nextDurationMs / 1000.0,
         earliestOutSec = player.currentPosition / 1000.0 + LOOP_SETUP_SECONDS,
-        sungOut = outLyrics.spans,
-        sungIn = inLyrics.spans,
+        sungOut = outLyrics?.spans.orEmpty(),
+        sungIn = inLyrics?.spans.orEmpty(),
         why = why,
     )
     loopPlanKey = key
     loopPlanned = plan
-    val lyricsNote = "lyrics ${if (outLyrics.spans != null) "out" else "-"}/${if (inLyrics.spans != null) "in" else "-"}"
+    val lyricsNote = "lyrics ${if (outLyrics?.spans != null) "out" else "-"}/${if (inLyrics?.spans != null) "in" else "-"}"
     noteLoopVerdict(pair, plan, if (plan == null) "$why; $lyricsNote" else null)
     return plan
 }

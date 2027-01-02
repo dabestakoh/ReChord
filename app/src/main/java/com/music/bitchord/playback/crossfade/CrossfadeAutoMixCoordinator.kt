@@ -323,6 +323,7 @@ internal fun CrossfadeController.considerSmartTransition(duration: Long, markerO
     // The DJ planner is Automix now; there is no separate mode switch.
     val advanced = true
 
+    val albumSequential = isAlbumSequentialPlayback(player, player.currentMediaItemIndex, nextIndex)
     val options = AutomixOptions(
         preset = AppSettings.automixStylePreset.value,
         loudnessMatchEnabled = AppSettings.automixLoudnessMatch.value,
@@ -337,8 +338,10 @@ internal fun CrossfadeController.considerSmartTransition(duration: Long, markerO
         duration = duration / 1000.0,
         fadeSeconds = fallbackSeconds,
         mode = CrossfadeMode.SMART,
+        albumSequential = albumSequential,
         advanced = advanced,
         options = options,
+        recentVariant = lastFilterVariant,
     )
     // One line per distinct verdict rather than one per 250ms tick, so the
     // log says what the planner decided for this pair without burying it.
@@ -702,11 +705,28 @@ internal fun CrossfadeController.queuedDurationMs(item: MediaItem): Long {
     return if (seconds > 0) seconds * 1000L else 0L
 }
 
-/** BitChord doesn't carry album metadata on [MediaMetadata] yet, so [TransitionTrackInfo.album] stays blank. */
+/**
+ * Returns true only when playback is advancing sequentially (unshuffled) through
+ * an intact single-album queue, preserving gapless album flow without disabling
+ * AutoMix on playlists or shuffles that happen to pair two album siblings.
+ */
+internal fun isAlbumSequentialPlayback(player: ExoPlayer, currentIndex: Int, nextIndex: Int): Boolean {
+    if (player.shuffleModeEnabled) return false
+    if (currentIndex < 0 || nextIndex != currentIndex + 1) return false
+    val count = player.mediaItemCount
+    if (nextIndex >= count) return false
+    val current = player.getMediaItemAt(currentIndex)
+    val scanLimit = minOf(count, currentIndex + 32)
+    val upcoming = (nextIndex until scanLimit).map { player.getMediaItemAt(it) }
+    return com.music.bitchord.playback.queue.SmartQueueOrderingHelper.isIntactSingleAlbum(current, upcoming)
+}
+
+/** Carries title, artist, and album metadata for gapless album and live-recording checks. */
 internal fun MediaItem.toTransitionInfo(durationMs: Long) = TransitionTrackInfo(
     id = mediaId,
     durationMs = durationMs,
     title = mediaMetadata.title?.toString().orEmpty(),
     artist = mediaMetadata.artist?.toString().orEmpty(),
+    album = mediaMetadata.albumTitle?.toString()?.trim().orEmpty(),
 )
 

@@ -103,7 +103,6 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.pow
-import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -154,6 +153,8 @@ internal fun CrossfadeController.rideStyle(progress: Float) {
     when (render.style) {
         TransitionStyle.DJ_FILTER -> when (render.filterVariant) {
             FilterTransitionVariant.BASS_HANDOFF -> rideFallbackBassHandoff(progress)
+            FilterTransitionVariant.HPF_WASH -> rideHpfWash(progress)
+            FilterTransitionVariant.DROP_CUT -> rideDropCut(progress)
             FilterTransitionVariant.SWEEP,
             FilterTransitionVariant.ECHO_RIDE,
             -> rideFilterSweep(progress)
@@ -347,6 +348,46 @@ internal fun CrossfadeController.rideFallbackBassHandoff(progress: Float) {
     )
     tracks.outgoing(outgoingTone, bassCutoff(handover))
     tracks.incoming(TransitionFilterProcessor.OPEN_HZ, maxOf(incomingEntry, bassCutoff(1.0 - handover)))
+}
+
+/**
+ * True DJ High-Pass Tension Wash ("Rise"): sweeps the outgoing track upward
+ * into an airy shimmer while holding incoming low-end back until the drop,
+ * then releases full-range energy on the arriving downbeat.
+ */
+internal fun CrossfadeController.rideHpfWash(progress: Float) {
+    val p = progress.toDouble()
+    val sweep = render.filterSweep.coerceIn(0.0, 1.0)
+    val washHighPass = glide(
+        TransitionFilterProcessor.OFF_HZ.toDouble(),
+        3_200.0,
+        sweep * p.pow(0.85),
+    ).toFloat()
+    val incomingEntry = entryHighPass(
+        progress,
+        sweep,
+        glide(600.0, VOCAL_SAFE_ENTRY_HIGH_PASS_HZ, render.clash),
+        render.vocalEntryOpenBy,
+    )
+    val handover = ((p - (render.filterSwapAt - render.swapWidth)) / render.swapWidth).coerceIn(0.0, 1.0)
+    tracks.outgoing(TransitionFilterProcessor.OPEN_HZ, maxOf(washHighPass, bassCutoff(handover)))
+    tracks.incoming(TransitionFilterProcessor.OPEN_HZ, maxOf(incomingEntry, bassCutoff(1.0 - handover)))
+}
+
+/**
+ * Tight, high-impact downbeat drop-cut: lifts outgoing low/mid weight quickly
+ * as the echo tail engages, and opens incoming full-range right on the cut.
+ */
+internal fun CrossfadeController.rideDropCut(progress: Float) {
+    val p = progress.toDouble()
+    val liftHighPass = glide(
+        TransitionFilterProcessor.OFF_HZ.toDouble(),
+        1_800.0,
+        p.pow(0.65),
+    ).toFloat()
+    val incomingEntry = entryHighPass(progress, 0.8, 420.0, render.entryOpenBy)
+    tracks.outgoing(TransitionFilterProcessor.OPEN_HZ, liftHighPass)
+    tracks.incoming(TransitionFilterProcessor.OPEN_HZ, incomingEntry)
 }
 
 /**
