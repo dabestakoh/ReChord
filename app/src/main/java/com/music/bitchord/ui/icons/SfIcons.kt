@@ -17,6 +17,7 @@ import com.composables.sfsymbols.monochrome.SFArrowUpCircle
 import com.composables.sfsymbols.monochrome.SFArrowUpDocument
 import com.composables.sfsymbols.monochrome.SFArrowUpLeftAndArrowDownRight
 import com.composables.sfsymbols.monochrome.SFArrowUturnBackward
+import com.composables.sfsymbols.monochrome.SFBell
 import com.composables.sfsymbols.monochrome.SFCableConnector
 import com.composables.sfsymbols.monochrome.SFCellularbars
 import com.composables.sfsymbols.monochrome.SFCharacterBubble
@@ -182,6 +183,7 @@ object SfIcons {
     val MusicNote: ImageVector by lazy { bold(SfSymbols.Monochrome.SFMusicNote) }
     val MusicOff: ImageVector by lazy { bold(SfSymbols.Monochrome.SFMusicNoteSlash) }
     val Notes: ImageVector by lazy { bold(SfSymbols.Monochrome.SFTextAlignleft) }
+    val Notifications: ImageVector by lazy { bold(SfSymbols.Monochrome.SFBell) }
     val Performance: ImageVector by lazy { bold(SfSymbols.Monochrome.SFGaugeWithDotsNeedle67percent) }
     val Person: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPerson) }
     val PlayCircle: ImageVector by lazy { bold(SfSymbols.Monochrome.SFPlayCircle) }

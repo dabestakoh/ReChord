@@ -2652,4 +2652,8 @@
     <string name="tv_companion_skip">Пропустить</string>
     <string name="tv_companion_volume_control_title">Громкость ТВ с телефона</string>
     <string name="tv_companion_volume_control_subtitle">Регулировать громкость ТВ кнопками и ползунком телефона</string>
+    <string name="playback_controls_notification">Уведомление с управлением воспроизведением</string>
+    <string name="playback_controls_notification_allowed">Разрешено</string>
+    <string name="playback_controls_notification_off">Выключено — нажмите, чтобы разрешить управление воспроизведением и уведомления о загрузках</string>
+    <string name="playback_controls_notification_blocked">Выключено в настройках телефона — нажмите, чтобы включить</string>
 </resources>

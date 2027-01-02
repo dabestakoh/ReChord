@@ -2567,4 +2567,8 @@
     <string name="tv_companion_skip">Lewati</string>
     <string name="tv_companion_volume_control_title">Kontrol volume TV</string>
     <string name="tv_companion_volume_control_subtitle">Gunakan tombol dan slider volume ponsel untuk mengatur TV</string>
+    <string name="playback_controls_notification">Notifikasi kontrol pemutaran</string>
+    <string name="playback_controls_notification_allowed">Diizinkan</string>
+    <string name="playback_controls_notification_off">Nonaktif — ketuk untuk mengizinkan kontrol pemutaran dan notifikasi unduhan</string>
+    <string name="playback_controls_notification_blocked">Nonaktif di pengaturan ponsel — ketuk untuk mengaktifkan</string>
 </resources>

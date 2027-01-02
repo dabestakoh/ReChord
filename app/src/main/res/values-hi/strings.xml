@@ -2600,4 +2600,8 @@
     <string name="tv_companion_skip">छोड़ें</string>
     <string name="tv_companion_volume_control_title">टीवी वॉल्यूम नियंत्रित करें</string>
     <string name="tv_companion_volume_control_subtitle">टीवी वॉल्यूम बदलने के लिए फ़ोन के बटन और स्लाइडर का उपयोग करें</string>
+    <string name="playback_controls_notification">प्लेबैक नियंत्रण सूचना</string>
+    <string name="playback_controls_notification_allowed">अनुमत</string>
+    <string name="playback_controls_notification_off">बंद — प्लेबैक नियंत्रण और डाउनलोड सूचनाओं की अनुमति देने के लिए टैप करें</string>
+    <string name="playback_controls_notification_blocked">फ़ोन सेटिंग्स में बंद — चालू करने के लिए टैप करें</string>
 </resources>

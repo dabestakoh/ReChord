@@ -2567,4 +2567,8 @@
     <string name="tv_companion_skip">跳过</string>
     <string name="tv_companion_volume_control_title">控制电视音量</string>
     <string name="tv_companion_volume_control_subtitle">使用手机音量键和滑块调整电视音量</string>
+    <string name="playback_controls_notification">播放控制通知</string>
+    <string name="playback_controls_notification_allowed">已允许</string>
+    <string name="playback_controls_notification_off">已关闭 — 点击以允许播放控制和下载通知</string>
+    <string name="playback_controls_notification_blocked">已在手机设置中关闭 — 点击前往开启</string>
 </resources>

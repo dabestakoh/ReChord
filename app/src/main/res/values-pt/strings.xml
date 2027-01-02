@@ -2605,4 +2605,8 @@
     <string name="tv_companion_skip">Pular</string>
     <string name="tv_companion_volume_control_title">Controlar volume da TV</string>
     <string name="tv_companion_volume_control_subtitle">Usar botões e controle do celular para ajustar o volume da TV</string>
+    <string name="playback_controls_notification">Notificação de controles de reprodução</string>
+    <string name="playback_controls_notification_allowed">Permitido</string>
+    <string name="playback_controls_notification_off">Desativado — toque para permitir controles de reprodução e notificações de download</string>
+    <string name="playback_controls_notification_blocked">Desativado nas configurações do telefone — toque para ativar</string>
 </resources>

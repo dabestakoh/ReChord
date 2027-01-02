@@ -2600,4 +2600,8 @@
     <string name="tv_companion_skip">Überspringen</string>
     <string name="tv_companion_volume_control_title">TV-Lautstärke steuern</string>
     <string name="tv_companion_volume_control_subtitle">Lautstärketasten und Regler des Telefons für den TV verwenden</string>
+    <string name="playback_controls_notification">Benachrichtigung für Wiedergabesteuerung</string>
+    <string name="playback_controls_notification_allowed">Erlaubt</string>
+    <string name="playback_controls_notification_off">Aus — tippen, um Wiedergabesteuerung und Download-Benachrichtigungen zu erlauben</string>
+    <string name="playback_controls_notification_blocked">In den Telefoneinstellungen aus — zum Aktivieren tippen</string>
 </resources>

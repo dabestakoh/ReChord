@@ -2601,4 +2601,8 @@
     <string name="tv_companion_skip">Ignorer</string>
     <string name="tv_companion_volume_control_title">Contrôler le volume de la TV</string>
     <string name="tv_companion_volume_control_subtitle">Utiliser les boutons et le curseur du téléphone pour la TV</string>
+    <string name="playback_controls_notification">Notification des contrôles de lecture</string>
+    <string name="playback_controls_notification_allowed">Autorisé</string>
+    <string name="playback_controls_notification_off">Désactivé — appuyez pour autoriser les contrôles de lecture et les notifications de téléchargement</string>
+    <string name="playback_controls_notification_blocked">Désactivé dans les paramètres du téléphone — appuyez pour activer</string>
 </resources>

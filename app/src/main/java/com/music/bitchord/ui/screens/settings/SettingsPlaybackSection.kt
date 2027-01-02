@@ -806,6 +806,7 @@ internal fun SettingsPlaybackSection(
                     onClick = { AppSettings.setSleepTimerFadeOut(!sleepTimerFadeOut) },
                 )
             }
+            PlaybackNotificationsRow()
             val stopMusicOnCloseTitle = stringResource(R.string.stop_music_on_close)
             row(stopMusicOnCloseTitle, "notification", "background", "close", "recents", "swipe") {
                 SettingsRow(

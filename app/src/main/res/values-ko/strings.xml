@@ -2447,4 +2447,8 @@
     <string name="tv_companion_skip">건너뛰기</string>
     <string name="tv_companion_volume_control_title">TV 음량 조절</string>
     <string name="tv_companion_volume_control_subtitle">휴대폰 음량 버튼과 슬라이더로 TV 음량을 조절합니다</string>
+    <string name="playback_controls_notification">재생 컨트롤 알림</string>
+    <string name="playback_controls_notification_allowed">허용됨</string>
+    <string name="playback_controls_notification_off">꺼짐 — 탭하여 재생 컨트롤 및 다운로드 알림 허용</string>
+    <string name="playback_controls_notification_blocked">기기 설정에서 꺼짐 — 탭하여 켜기</string>
 </resources>

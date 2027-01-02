@@ -2572,4 +2572,8 @@
     <string name="tv_companion_skip">Omitir</string>
     <string name="tv_companion_volume_control_title">Controlar volumen de la TV</string>
     <string name="tv_companion_volume_control_subtitle">Usar los botones y el control del teléfono para ajustar la TV</string>
+    <string name="playback_controls_notification">Notificación de controles de reproducción</string>
+    <string name="playback_controls_notification_allowed">Permitido</string>
+    <string name="playback_controls_notification_off">Desactivado — toca para permitir controles de reproducción y notificaciones de descarga</string>
+    <string name="playback_controls_notification_blocked">Desactivado en los ajustes del teléfono — toca para activar</string>
 </resources>

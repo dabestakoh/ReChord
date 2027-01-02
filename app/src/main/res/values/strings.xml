@@ -2485,4 +2485,8 @@
     <string name="tv_companion_skip">Skip</string>
     <string name="tv_companion_volume_control_title">Control TV volume</string>
     <string name="tv_companion_volume_control_subtitle">Use phone volume buttons and slider to adjust TV volume</string>
+    <string name="playback_controls_notification">Playback controls notification</string>
+    <string name="playback_controls_notification_allowed">Allowed</string>
+    <string name="playback_controls_notification_off">Off — tap to allow playback controls and download notifications</string>
+    <string name="playback_controls_notification_blocked">Off in phone settings — tap to turn on</string>
 </resources>

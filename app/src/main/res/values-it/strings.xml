@@ -2539,4 +2539,8 @@
     <string name="tv_companion_skip">Salta</string>
     <string name="tv_companion_volume_control_title">Controlla volume TV</string>
     <string name="tv_companion_volume_control_subtitle">Usa i tasti e il cursore del telefono per regolare la TV</string>
+    <string name="playback_controls_notification">Notifica dei controlli di riproduzione</string>
+    <string name="playback_controls_notification_allowed">Consentito</string>
+    <string name="playback_controls_notification_off">Disattivato — tocca per consentire controlli di riproduzione e notifiche di download</string>
+    <string name="playback_controls_notification_blocked">Disattivato nelle impostazioni del telefono — tocca per attivare</string>
 </resources>

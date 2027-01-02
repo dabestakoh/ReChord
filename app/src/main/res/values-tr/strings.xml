@@ -2557,4 +2557,8 @@
     <string name="tv_companion_skip">Atla</string>
     <string name="tv_companion_volume_control_title">TV sesini kontrol et</string>
     <string name="tv_companion_volume_control_subtitle">TV sesini telefonun tuşları ve kaydırıcısı ile ayarla</string>
+    <string name="playback_controls_notification">Oynatma kontrolleri bildirimi</string>
+    <string name="playback_controls_notification_allowed">İzin verildi</string>
+    <string name="playback_controls_notification_off">Kapalı — oynatma kontrolleri ve indirme bildirimlerine izin vermek için dokunun</string>
+    <string name="playback_controls_notification_blocked">Telefon ayarlarında kapalı — açmak için dokunun</string>
 </resources>

@@ -2568,4 +2568,8 @@
     <string name="tv_companion_skip">スキップ</string>
     <string name="tv_companion_volume_control_title">テレビの音量を操作</string>
     <string name="tv_companion_volume_control_subtitle">スマートフォンの音量ボタンとスライダーでテレビの音量を調整</string>
+    <string name="playback_controls_notification">再生コントロール通知</string>
+    <string name="playback_controls_notification_allowed">許可済み</string>
+    <string name="playback_controls_notification_off">オフ — タップして再生コントロールとダウンロード通知を許可</string>
+    <string name="playback_controls_notification_blocked">端末の設定でオフ — タップしてオンにする</string>
 </resources>

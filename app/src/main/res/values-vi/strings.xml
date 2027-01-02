@@ -2507,4 +2507,8 @@
     <string name="tv_companion_skip">Bỏ qua</string>
     <string name="tv_companion_volume_control_title">Điều khiển âm lượng TV</string>
     <string name="tv_companion_volume_control_subtitle">Dùng nút và thanh trượt âm lượng điện thoại để chỉnh âm lượng TV</string>
+    <string name="playback_controls_notification">Thông báo điều khiển phát nhạc</string>
+    <string name="playback_controls_notification_allowed">Đã cho phép</string>
+    <string name="playback_controls_notification_off">Đang tắt — chạm để cho phép điều khiển phát nhạc và thông báo tải xuống</string>
+    <string name="playback_controls_notification_blocked">Đang tắt trong cài đặt điện thoại — chạm để bật</string>
 </resources>

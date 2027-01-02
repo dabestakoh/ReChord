@@ -2658,4 +2658,8 @@
     <string name="tv_companion_skip">Pomiń</string>
     <string name="tv_companion_volume_control_title">Steruj głośnością TV</string>
     <string name="tv_companion_volume_control_subtitle">Używaj przycisków i suwaka telefonu do regulacji głośności TV</string>
+    <string name="playback_controls_notification">Powiadomienie ze sterowaniem odtwarzaniem</string>
+    <string name="playback_controls_notification_allowed">Dozwolone</string>
+    <string name="playback_controls_notification_off">Wyłączone — dotknij, aby zezwolić na sterowanie odtwarzaniem i powiadomienia o pobieraniu</string>
+    <string name="playback_controls_notification_blocked">Wyłączone w ustawieniach telefonu — dotknij, aby włączyć</string>
 </resources>

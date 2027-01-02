@@ -2573,4 +2573,8 @@
     <string name="tv_companion_skip">ข้าม</string>
     <string name="tv_companion_volume_control_title">ควบคุมระดับเสียงทีวี</string>
     <string name="tv_companion_volume_control_subtitle">ใช้ปุ่มและแถบเลื่อนเสียงของโทรศัพท์เพื่อปรับเสียงทีวี</string>
+    <string name="playback_controls_notification">การแจ้งเตือนตัวควบคุมการเล่น</string>
+    <string name="playback_controls_notification_allowed">อนุญาตแล้ว</string>
+    <string name="playback_controls_notification_off">ปิดอยู่ — แตะเพื่ออนุญาตตัวควบคุมการเล่นและการแจ้งเตือนการดาวน์โหลด</string>
+    <string name="playback_controls_notification_blocked">ปิดอยู่ในการตั้งค่าโทรศัพท์ — แตะเพื่อเปิดใช้งาน</string>
 </resources>

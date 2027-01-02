@@ -2605,4 +2605,8 @@
     <string name="tv_companion_skip">דלג</string>
     <string name="tv_companion_volume_control_title">שליטה בעוצמת הקול של הטלוויזיה</string>
     <string name="tv_companion_volume_control_subtitle">השתמש בכפתורי ובמחוון עוצמת הקול של הטלפון עבור הטלוויזיה</string>
+    <string name="playback_controls_notification">התראת פקדי הפעלה</string>
+    <string name="playback_controls_notification_allowed">מותר</string>
+    <string name="playback_controls_notification_off">כבוי — הקש כדי לאפשר פקדי הפעלה והתראות הורדה</string>
+    <string name="playback_controls_notification_blocked">כבוי בהגדרות הטלפון — הקש כדי להפעיל</string>
 </resources>
