@@ -222,7 +222,9 @@ internal fun adaptiveOverlap(
             when (filterVariant) {
                 FilterTransitionVariant.SWEEP -> 12
                 FilterTransitionVariant.BASS_HANDOFF,
-                FilterTransitionVariant.ECHO_RIDE -> 8
+                FilterTransitionVariant.ECHO_RIDE,
+                FilterTransitionVariant.HPF_WASH -> 8
+                FilterTransitionVariant.DROP_CUT -> 4
             }
         } else if (traits.keyClash || traits.vocalConflict) {
             8
@@ -337,6 +339,7 @@ fun planTransition(
     phraseBars: Int = 0,
     mixWindow: Boolean = false,
     options: AutomixOptions = AutomixOptions(),
+    recentVariant: FilterTransitionVariant? = null,
 ): TransitionPlan {
     val rawPlan = planTransitionInner(
         analysis = analysis,
@@ -352,6 +355,7 @@ fun planTransition(
         advanced = advanced,
         phraseBars = phraseBars,
         options = options,
+        recentVariant = recentVariant,
     )
     val styledPlan = if (mode == CrossfadeMode.SMART) {
         applyAutomixOptions(rawPlan, analysis, nextAnalysis, options)
@@ -364,6 +368,19 @@ fun planTransition(
         length = max(duration.orZero(), trackDurationSeconds(currentTrack)),
         playbackTime = max(0.0, currentTime.orZero()),
     )
+}
+
+internal fun resolvedPhraseBars(preset: AutomixStylePreset, explicitPhraseBars: Int): Int {
+    if (explicitPhraseBars == PHRASE_BARS_SHORT || explicitPhraseBars == PHRASE_BARS_LONG) {
+        return explicitPhraseBars
+    }
+    return when (preset) {
+        AutomixStylePreset.CLUB_BLEND -> PHRASE_BARS_LONG
+        AutomixStylePreset.SMOOTH -> PHRASE_BARS_SHORT
+        AutomixStylePreset.AUTO,
+        AutomixStylePreset.RISE,
+        AutomixStylePreset.FADE -> 0
+    }
 }
 
 internal fun applyAutomixOptions(
@@ -389,15 +406,19 @@ internal fun applyAutomixOptions(
         AutomixStylePreset.RISE -> plan.copy(
             transitionStyle = TransitionStyle.DJ_FILTER,
             filterSweep = FILTER_SWEEP,
-            filterVariant = FilterTransitionVariant.SWEEP,
+            filterVariant = FilterTransitionVariant.HPF_WASH,
             bassSwap = false,
+            echoSeconds = 0.0,
         )
         AutomixStylePreset.SMOOTH -> plan.copy(
-            filterSweep = if (plan.transitionStyle == TransitionStyle.DJ_FILTER) FILTER_SWEEP * 0.65 else 0.0,
-            bassSwapFraction = plan.bassSwapFraction.coerceIn(0.45, 0.65),
+            filterSweep = if (plan.transitionStyle == TransitionStyle.DJ_FILTER) FILTER_SWEEP * 0.6 else 0.0,
+            bassSwapFraction = plan.bassSwapFraction.coerceIn(0.45, 0.60),
         )
         AutomixStylePreset.CLUB_BLEND -> if (plan.transitionStyle == TransitionStyle.DJ_BLEND) {
-            plan.copy(bassSwap = true)
+            plan.copy(
+                bassSwap = true,
+                bassSwapFraction = plan.bassSwapFraction.coerceIn(0.42, 0.58),
+            )
         } else {
             plan
         }
@@ -461,6 +482,7 @@ internal fun planTransitionInner(
     advanced: Boolean = false,
     phraseBars: Int = 0,
     options: AutomixOptions = AutomixOptions(),
+    recentVariant: FilterTransitionVariant? = null,
 ): TransitionPlan {
     val length = max(duration.orZero(), trackDurationSeconds(currentTrack))
     val playbackTime = max(0.0, currentTime.orZero())
@@ -555,39 +577,58 @@ internal fun planTransitionInner(
         val transitionStart = max(0.0, finalMixAnchor - standardFade)
         val incomingCueTime = incomingStartPoint(nextAnalysis)
         val started = playbackTime >= transitionStart
+        val measuredVocalOverlap = plannedVocalOverlap(
+            analysis = analysis,
+            nextAnalysis = nextAnalysis,
+            transitionStart = transitionStart,
+            transitionEnd = finalMixAnchor,
+            incomingCueTime = incomingCueTime,
+            incomingPlaybackRate = 1.0,
+        )
+        val vocalOverlap = max(
+            measuredVocalOverlap,
+            if (analysis.vocalActivityMask.isEmpty() || nextAnalysis.vocalActivityMask.isEmpty()) {
+                VOCAL_MASK_MISSING_PROTECTION
+            } else {
+                0.0
+            },
+        )
+        val allowEcho = options.preset != AutomixStylePreset.FADE &&
+            vocalOverlap < VOCAL_SAFE_FALLBACK_THRESHOLD
         return TransitionPlan(
             shouldStart = started,
             markerVisible = true,
             transitionStart = transitionStart,
             transitionEnd = finalMixAnchor,
             fadeSeconds = finalMixAnchor - transitionStart,
-            transitionStyle = TransitionStyle.EQUAL_POWER,
+            transitionStyle = if (allowEcho) TransitionStyle.DJ_FILTER else TransitionStyle.EQUAL_POWER,
+            filterSweep = if (allowEcho) FILTER_SWEEP else 0.0,
+            filterVariant = if (allowEcho) FilterTransitionVariant.ECHO_RIDE else FilterTransitionVariant.SWEEP,
+            echoSeconds = if (allowEcho) unmixableEchoSeconds(nextAnalysis) else 0.0,
             incomingCueTime = incomingCueTime,
             incomingHandoffTime = incomingCueTime,
-            vocalOverlap = plannedVocalOverlap(
-                analysis = analysis,
-                nextAnalysis = nextAnalysis,
-                transitionStart = transitionStart,
-                transitionEnd = finalMixAnchor,
-                incomingCueTime = incomingCueTime,
-                incomingPlaybackRate = 1.0,
-            ),
+            vocalOverlap = vocalOverlap,
             policyReasons = policy.reasons + "unmixable-pair",
-            reason = if (started) "smart-unmixable-crossfade" else "before-unmixable-crossfade",
+            reason = when {
+                allowEcho && started -> "smart-unmixable-echo"
+                allowEcho -> "before-unmixable-echo"
+                started -> "smart-unmixable-crossfade"
+                else -> "before-unmixable-crossfade"
+            },
         )
     }
 
-    // Apple-style Automix: when the listener fixed the phrase length, a
-    // bar-aligned mix of exactly that many bars takes priority. A null answer
-    // means the evidence will not support it, so the adaptive plan below runs
-    // unchanged.
-    if (phraseBars == PHRASE_BARS_SHORT || phraseBars == PHRASE_BARS_LONG) {
+    // Apple-style Automix: when the listener fixed the phrase length (or chose
+    // Club Blend / Smooth), a bar-aligned mix of that many bars takes priority.
+    // A null answer means the evidence will not support it, so adaptive runs.
+    val effectivePhraseBars = resolvedPhraseBars(options.preset, phraseBars)
+    if (effectivePhraseBars == PHRASE_BARS_SHORT || effectivePhraseBars == PHRASE_BARS_LONG) {
         phraseBarPlan(
             analysis = analysis,
             nextAnalysis = nextAnalysis,
             length = length,
             nextLength = nextLength,
-            phraseBars = phraseBars,
+            phraseBars = effectivePhraseBars,
             mixAnchor = mixAnchor,
             advanced = advanced,
         )?.let { plan ->
@@ -597,7 +638,7 @@ internal fun planTransitionInner(
                     plan.copy(
                         shouldStart = started,
                         policyReasons = policy.reasons,
-                        reason = if (started) "smart-phrase-$phraseBars-bar" else "before-phrase-$phraseBars-bar",
+                        reason = if (started) "smart-phrase-$effectivePhraseBars-bar" else "before-phrase-$effectivePhraseBars-bar",
                     ),
                     nextAnalysis,
                     nextLength,
@@ -622,7 +663,7 @@ internal fun planTransitionInner(
         }
 
     val traits = if (advanced) PairTraits(analysis, nextAnalysis) else null
-    val primary = mixPlan(analysis, nextAnalysis, mixAnchor, mixOutAnchor.type, nextLength, traits)
+    val primary = mixPlan(analysis, nextAnalysis, mixAnchor, mixOutAnchor.type, nextLength, traits, recentVariant)
     // An exit where the outgoing track is still singing over the incoming one
     // is worth trading for another the analysis ranked, if one halves the
     // collision. Only planned while it could still be taken: once the playhead
@@ -634,7 +675,7 @@ internal fun planTransitionInner(
         rankedMixOuts.asSequence()
             .filter { abs(it.time - mixAnchor) > 1.0 && it.time <= length }
             .take(MAX_REROUTE_CANDIDATES)
-            .map { mixPlan(analysis, nextAnalysis, it.time, it.type, nextLength, traits) }
+            .map { mixPlan(analysis, nextAnalysis, it.time, it.type, nextLength, traits, recentVariant) }
             .filter { playbackTime < it.transitionStart }
             .minByOrNull { it.vocalOverlap }
             ?.takeIf { it.vocalOverlap <= primary.vocalOverlap * VOCAL_REROUTE_GAIN }
@@ -666,12 +707,20 @@ internal fun mixPlan(
     mixOutType: String,
     nextLength: Double,
     traits: PairTraits?,
+    recentVariant: FilterTransitionVariant? = null,
 ): TransitionPlan {
     val currentBpm = analysis.bpm.orZero()
     val nextBpm = nextAnalysis.bpm.orZero()
     val gridBeatSeconds = if (traits?.outgoingGrid == true) 60 / currentBpm else 0.0
     val filterVariant = if (traits != null) {
-        fallbackVariantFor(analysis, nextAnalysis, mixAnchor, if (currentBpm > 0) 60 / currentBpm else 0.0)
+        fallbackVariantFor(
+            analysis = analysis,
+            nextAnalysis = nextAnalysis,
+            exitAt = mixAnchor,
+            beatSeconds = if (currentBpm > 0) 60 / currentBpm else 0.0,
+            recentVariant = recentVariant,
+            keyClash = traits.keyClash,
+        )
     } else {
         FilterTransitionVariant.SWEEP
     }
@@ -711,6 +760,8 @@ internal fun mixPlan(
         FilterTransitionVariant.SWEEP -> 8.0
         FilterTransitionVariant.BASS_HANDOFF -> 7.0
         FilterTransitionVariant.ECHO_RIDE -> 7.0
+        FilterTransitionVariant.HPF_WASH -> 6.5
+        FilterTransitionVariant.DROP_CUT -> 2.8
     }
     val maxSeconds = when {
         traits != null && !sameBeatBlend -> fallbackMaxSeconds
@@ -810,11 +861,17 @@ internal fun mixPlan(
         ) VOCAL_MASK_MISSING_PROTECTION else 0.0,
     )
     val vocalSafeFallback = !sameBeatBlend && vocalOverlap >= VOCAL_SAFE_FALLBACK_THRESHOLD
-    // No echo out: the only plans that ever asked for one were these unmatched
-    // pairs, where repeats on the outgoing beat flam against the incoming grid
-    // and the dry kill under them was heard as the song cutting out.
-    val echoSeconds = 0.0
     val resolvedFilterVariant = if (vocalSafeFallback) FilterTransitionVariant.SWEEP else filterVariant
+    val echoSeconds = if (
+        !sameBeatBlend &&
+        !vocalSafeFallback &&
+        (resolvedFilterVariant == FilterTransitionVariant.ECHO_RIDE ||
+            resolvedFilterVariant == FilterTransitionVariant.DROP_CUT)
+    ) {
+        unmixableEchoSeconds(nextAnalysis)
+    } else {
+        0.0
+    }
     return TransitionPlan(
         markerVisible = true,
         transitionStart = transitionStart,

@@ -55,7 +55,7 @@ class AutomixUpgradeTest {
     }
 
     @Test
-    fun risePresetUsesFilterSweep() {
+    fun risePresetUsesHpfWash() {
         val out = track("a", bpm = 120.0, key = "C major")
         val inn = track("b", bpm = 120.0, key = "C major")
         val plan = planTransition(
@@ -70,9 +70,157 @@ class AutomixUpgradeTest {
             options = AutomixOptions(preset = AutomixStylePreset.RISE),
         )
         assertEquals(TransitionStyle.DJ_FILTER, plan.transitionStyle)
-        assertEquals(FilterTransitionVariant.SWEEP, plan.filterVariant)
+        assertEquals(FilterTransitionVariant.HPF_WASH, plan.filterVariant)
         assertTrue(plan.filterSweep > 0.0)
         assertFalse(plan.bassSwap)
+        assertEquals(0.0, plan.echoSeconds)
+    }
+
+    @Test
+    fun clubBlendUses16BarPhraseAndSmoothUses8BarPhrase() {
+        val out = track("a", bpm = 120.0, key = "C major")
+        val inn = track("b", bpm = 120.0, key = "C major")
+        val club = planTransition(
+            analysis = out,
+            nextAnalysis = inn,
+            currentTrack = TransitionTrackInfo("a", 200_000L),
+            nextTrack = TransitionTrackInfo("b", 200_000L),
+            currentTime = 140.0,
+            duration = 200.0,
+            mode = CrossfadeMode.SMART,
+            advanced = true,
+            options = AutomixOptions(preset = AutomixStylePreset.CLUB_BLEND),
+        )
+        assertTrue(club.reason.contains("phrase-16-bar"), "Expected 16-bar phrase plan, got ${club.reason}")
+        assertTrue(club.bassSwap)
+        assertTrue(club.bassSwapFraction in 0.42..0.58)
+
+        val smooth = planTransition(
+            analysis = out,
+            nextAnalysis = inn,
+            currentTrack = TransitionTrackInfo("a", 200_000L),
+            nextTrack = TransitionTrackInfo("b", 200_000L),
+            currentTime = 140.0,
+            duration = 200.0,
+            mode = CrossfadeMode.SMART,
+            advanced = true,
+            options = AutomixOptions(preset = AutomixStylePreset.SMOOTH),
+        )
+        assertTrue(smooth.reason.contains("phrase-8-bar"), "Expected 8-bar phrase plan, got ${smooth.reason}")
+        assertTrue(smooth.bassSwapFraction in 0.45..0.60)
+    }
+
+    @Test
+    fun tempoFarVocalPairsAvoidPlainFadeAndUnmixableEchoesCleanly() {
+        val cleanMask = List(200) { 0.0 }
+        val energy = List(200) { EnergySample(it.toDouble(), 0.5) }
+        val out = track("a", bpm = 128.0, key = "C major").copy(
+            vocalProbability = 0.85,
+            energyCurve = energy,
+            vocalActivityMask = cleanMask,
+        )
+        // Tempo-far + key-clashing + high vocalProbability, but clean outro/intro window -> Echo-Out instead of plain fade.
+        val inn = track("b", bpm = 92.0, key = "F♯ major").copy(
+            vocalProbability = 0.85,
+            energyCurve = energy,
+            vocalActivityMask = cleanMask,
+        )
+        val autoPlan = planTransition(
+            analysis = out,
+            nextAnalysis = inn,
+            currentTrack = TransitionTrackInfo("a", 200_000L),
+            nextTrack = TransitionTrackInfo("b", 200_000L),
+            currentTime = 170.0,
+            duration = 200.0,
+            mode = CrossfadeMode.SMART,
+            advanced = true,
+            options = AutomixOptions(preset = AutomixStylePreset.AUTO),
+        )
+        assertEquals(TransitionStyle.DJ_FILTER, autoPlan.transitionStyle)
+        assertEquals(FilterTransitionVariant.ECHO_RIDE, autoPlan.filterVariant)
+        assertTrue(autoPlan.echoSeconds in 0.28..0.48, "Expected incoming-pocketed echo, got ${autoPlan.echoSeconds}")
+
+        // FADE preset still forces plain EQUAL_POWER with zero echo.
+        val fadePlan = planTransition(
+            analysis = out,
+            nextAnalysis = inn,
+            currentTrack = TransitionTrackInfo("a", 200_000L),
+            nextTrack = TransitionTrackInfo("b", 200_000L),
+            currentTime = 170.0,
+            duration = 200.0,
+            mode = CrossfadeMode.SMART,
+            advanced = true,
+            options = AutomixOptions(preset = AutomixStylePreset.FADE),
+        )
+        assertEquals(TransitionStyle.EQUAL_POWER, fadePlan.transitionStyle)
+        assertEquals(0.0, fadePlan.echoSeconds)
+    }
+
+    @Test
+    fun autoModeRotatesFilterVariantAwayFromRecentVariant() {
+        val energy = List(200) { EnergySample(it.toDouble(), 0.5) }
+        val kicks = List(200) { EnergySample(it.toDouble(), 1.0) }
+        val out = track("a", bpm = 128.0, key = "C major").copy(energyCurve = energy, lowEnergyCurve = kicks)
+        val inn = track("b", bpm = 94.0, key = "C major").copy(energyCurve = energy, lowEnergyCurve = kicks)
+        val first = planTransition(
+            analysis = out,
+            nextAnalysis = inn,
+            currentTrack = TransitionTrackInfo("a", 200_000L),
+            nextTrack = TransitionTrackInfo("b", 200_000L),
+            currentTime = 170.0,
+            duration = 200.0,
+            mode = CrossfadeMode.SMART,
+            advanced = true,
+            recentVariant = null,
+        )
+        val second = planTransition(
+            analysis = out,
+            nextAnalysis = inn,
+            currentTrack = TransitionTrackInfo("a", 200_000L),
+            nextTrack = TransitionTrackInfo("b", 200_000L),
+            currentTime = 170.0,
+            duration = 200.0,
+            mode = CrossfadeMode.SMART,
+            advanced = true,
+            recentVariant = first.filterVariant,
+        )
+        assertEquals(TransitionStyle.DJ_FILTER, first.transitionStyle)
+        assertEquals(TransitionStyle.DJ_FILTER, second.transitionStyle)
+        assertTrue(first.filterVariant != second.filterVariant, "Expected variety rotation away from ${first.filterVariant}")
+    }
+
+    @Test
+    fun albumSequentialPreservesGaplessWhileShuffledMixes() {
+        val out = track("a", bpm = 120.0, key = "C major")
+        val inn = track("b", bpm = 120.0, key = "C major")
+        val t1 = TransitionTrackInfo("a", 200_000L, title = "Track 1", artist = "Artist", album = "Concept LP")
+        val t2 = TransitionTrackInfo("b", 200_000L, title = "Track 2", artist = "Artist", album = "Concept LP")
+
+        val sequential = planTransition(
+            analysis = out,
+            nextAnalysis = inn,
+            currentTrack = t1,
+            nextTrack = t2,
+            currentTime = 190.0,
+            duration = 200.0,
+            mode = CrossfadeMode.SMART,
+            albumSequential = true,
+            advanced = true,
+        )
+        assertEquals(TransitionStyle.GAPLESS, sequential.transitionStyle)
+
+        val shuffled = planTransition(
+            analysis = out,
+            nextAnalysis = inn,
+            currentTrack = t1,
+            nextTrack = t2,
+            currentTime = 170.0,
+            duration = 200.0,
+            mode = CrossfadeMode.SMART,
+            albumSequential = false,
+            advanced = true,
+        )
+        assertTrue(shuffled.transitionStyle != TransitionStyle.GAPLESS)
     }
 
     @Test

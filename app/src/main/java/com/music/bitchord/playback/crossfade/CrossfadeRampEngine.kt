@@ -441,6 +441,9 @@ internal fun CrossfadeController.startFade() {
     // The bar fills to the end through the first half of the blend, which
     // would run straight over the marker for the transition now under way.
     AppSettings.smartTransitionWindow.value = null
+    if (render.style == TransitionStyle.DJ_FILTER) {
+        lastFilterVariant = render.filterVariant
+    }
     phase = CrossfadeController.Phase.FADING
     AutoMixVisualFeed.start(visualGeneration, audioSeconds = 0.0, styleLabel = styleBadgeLabel(render))
 }
