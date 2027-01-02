@@ -908,6 +908,14 @@ private fun AppSourceAndSystemDialogs(
     val scope = rememberCoroutineScope()
     val modals = shell.chromeModals
     val pendingFixedVolumeApproval by BitPerfectOutput.fixedVolumeApprovalRequest.collectAsStateWithLifecycle()
+    val pendingTvPair by com.music.bitchord.playback.companion.TvPairDeepLink.pending.collectAsStateWithLifecycle()
+    val appModeTv by com.music.bitchord.data.settings.AppSettings.appMode.collectAsStateWithLifecycle()
+    val localOnlyTv = appModeTv == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY
+    androidx.compose.runtime.LaunchedEffect(pendingTvPair, localOnlyTv) {
+        if (pendingTvPair != null && !localOnlyTv && viewModel.navigator.visibleRoute() != AppRoute.TvCompanion) {
+            viewModel.navigator.push(AppRoute.TvCompanion)
+        }
+    }
 
     if (modals.showQobuzAccount) {
         QobuzAccountDialog(

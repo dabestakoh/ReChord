@@ -296,7 +296,10 @@ internal fun NerdAndAutomixStats(
     val showNerdStats by PlayerSettings.showNerdStats.collectAsStateWithLifecycle()
     if (!showNerdStats) return
     val nerdStats by NerdStats.current.collectAsStateWithLifecycle()
-    val matchingStats = matchingNerdStatsForSong(nerdStats, song.videoId)
+    val onRemoteTv by remember {
+        PlayerPlatform.host.tvCompanion.map { it.connectedDevice != null }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = PlayerPlatform.host.tvCompanion.value.connectedDevice != null)
+    val matchingStats = if (onRemoteTv) null else matchingNerdStatsForSong(nerdStats, song.videoId)
     val smartFadeOn by PlayerSettings.smartFadeEnabled.collectAsStateWithLifecycle()
     val smartAnalysis by PlayerSettings.smartAnalysis.collectAsStateWithLifecycle()
     val automixDetail by PlayerSettings.automixDetail.collectAsStateWithLifecycle()

@@ -117,6 +117,7 @@ internal fun AppSettings.readAll() {
     }.getOrDefault(BuiltInDacMode.AUTO)
     usbSoftwareVolume.value = prefs.getBoolean("usb_software_volume", false)
     usbAllowFixedVolume.value = prefs.getBoolean(KEY_USB_ALLOW_FIXED_VOLUME, false)
+    tvCompanionVolumeControl.value = prefs.getBoolean(KEY_TV_COMPANION_VOLUME_CONTROL, true)
     convertForLimitedDac.value = prefs.getBoolean(KEY_CONVERT_FOR_LIMITED_DAC, true)
     usbDsdMode.value = runCatching {
         UsbDsdMode.valueOf(prefs.getString(KEY_USB_DSD_MODE, null) ?: UsbDsdMode.AUTO.name)

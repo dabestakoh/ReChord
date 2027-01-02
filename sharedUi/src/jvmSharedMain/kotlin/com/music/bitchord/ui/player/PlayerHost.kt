@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -204,6 +205,36 @@ interface PlayerHost {
     /** Casting to a network receiver. Absent, and so never drawn, where the platform has none. */
     val castState: StateFlow<CastUi> get() = NoCast
 
+    /** Local Wi-Fi ReChord TV companion devices and active remote session. */
+    val tvCompanion: StateFlow<TvCompanionUi> get() = NoTvCompanion
+
+    /** Start/refresh local Wi-Fi discovery for ReChord TV devices. */
+    fun refreshTvDevices() = Unit
+
+    /** Stop discovery when picker closes. */
+    fun stopTvDiscovery() = Unit
+
+    /** Apply smart-default tap policy when a ReChord TV row is tapped. */
+    fun onTvDeviceTapped(id: String) = Unit
+
+    /** Connect to a TV as remote without interrupting its playback. */
+    fun connectTv(id: String) = Unit
+
+    /** Cast current phone queue/position to a TV. */
+    fun castToTv(id: String) = Unit
+
+    /** Dismiss the "Control TV vs. Cast from Phone" prompt. */
+    fun dismissTvPrompt() = Unit
+
+    /** Hand off playback back from TV to this phone. */
+    fun switchTvToPhone() = Unit
+
+    /** Disconnect remote control without pausing TV playback. */
+    fun disconnectTv() = Unit
+
+    /** Adjust connected TV volume (`0f..1f`). */
+    fun setTvVolume(fraction: Float) = Unit
+
     /**
      * The BitChord watch app as an output: the watch plays the queue the way a
      * Cast receiver does. Absent, and so never drawn, where there is no watch.
@@ -243,6 +274,30 @@ interface PlayerHost {
 }
 
 private val NoCast = MutableStateFlow(CastUi())
+private val NoTvCompanion = MutableStateFlow(TvCompanionUi())
+
+@Immutable
+data class TvCompanionDeviceUi(
+    val id: String,
+    val name: String,
+    val isPlaying: Boolean,
+    val currentTitle: String? = null,
+    val currentArtist: String? = null,
+    val isConnected: Boolean = false,
+    val isConnecting: Boolean = false,
+)
+
+@Immutable
+data class TvCompanionUi(
+    val supported: Boolean = false,
+    val discovering: Boolean = false,
+    val connectedDevice: TvCompanionDeviceUi? = null,
+    val devices: List<TvCompanionDeviceUi> = emptyList(),
+    val promptDevice: TvCompanionDeviceUi? = null,
+    val disconnectedMessage: String? = null,
+    val lastDeviceId: String? = null,
+    val volume: Float = 0f,
+)
 
 private val DefaultVideoAspect = MutableStateFlow(16f / 9f)
 

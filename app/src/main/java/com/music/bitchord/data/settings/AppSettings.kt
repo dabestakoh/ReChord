@@ -439,6 +439,9 @@ object AppSettings {
     /** Keep playing without requesting or yielding Android audio focus to other apps. */
     val playAlongsideOtherApps = MutableStateFlow(false)
 
+    /** Allow phone volume buttons and player volume slider to adjust connected ReChord TV volume. */
+    val tvCompanionVolumeControl = MutableStateFlow(true)
+
     /** Hides the volume slider on the main player, leaving the rest of the layout to reflow. */
     val hideVolumeBar = MutableStateFlow(false)
     val hideVinylVolumeBar = MutableStateFlow(false)
@@ -1269,6 +1272,7 @@ object AppSettings {
     fun setStopOnTaskRemoved(value: Boolean)= setStopOnTaskRemovedImpl(value)
     fun setPlayAlongsideOtherApps(value: Boolean)= setPlayAlongsideOtherAppsImpl(value)
     fun setHideVolumeBar(value: Boolean)= setHideVolumeBarImpl(value)
+    fun setTvCompanionVolumeControl(value: Boolean) = setTvCompanionVolumeControlImpl(value)
     fun setHideStatusBarInPlayer(value: Boolean)= setHideStatusBarInPlayerImpl(value)
     fun setHideSongStatus(value: Boolean)= setHideSongStatusImpl(value)
     fun setHideLyricsPreview(value: Boolean)= setHideLyricsPreviewImpl(value)

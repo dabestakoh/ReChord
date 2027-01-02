@@ -38,14 +38,18 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +74,7 @@ import com.music.bitchord.data.settings.AppBackdropStyle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.ReChordBrandColors
 import com.music.bitchord.data.settings.TvSettings
+import com.music.bitchord.ui.onSignedIn
 import com.music.bitchord.playback.PlayerState
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.theme.LocalReChordAccent
@@ -158,6 +163,7 @@ fun TvApp(
 
     var sessionAuthenticated by remember { mutableStateOf(!initialProfileLocked) }
     var showAccountDialog by remember { mutableStateOf(initialProfileLocked) }
+    var startAccountDialogInPhoneSignIn by remember { mutableStateOf(false) }
 
     val currentActiveProfileId = remember(googleAccounts, activeAccountId, activeProfileId) {
         if (activeProfileId != null) {
@@ -197,7 +203,84 @@ fun TvApp(
         }
     }
 
+    val latestIsRunningSetup by rememberUpdatedState(isRunningSetup)
+    val latestIsCurrentProfileLocked by rememberUpdatedState(isCurrentProfileLocked)
     val appContext = LocalContext.current.applicationContext
+    val companionScope = rememberCoroutineScope()
+    val companionBridge = remember(appContext) {
+        com.music.bitchord.ui.tv.companion.TvCompanionBridge(
+            context = appContext,
+            onPairingCookie = { sessionId, cookie, _ ->
+                companionScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                    try {
+                        viewModel.onSignedIn(cookie)
+                        com.music.bitchord.ui.tv.auth.TvAuthServer.pairingSessions.markCompleted(sessionId)
+                    } catch (e: Exception) {
+                        com.music.bitchord.ui.tv.auth.TvAuthServer.pairingSessions.markFailed(
+                            e.message ?: "Sign-in failed on TV.",
+                            sessionId,
+                        )
+                    }
+                }
+            },
+            accountHintProvider = { viewModel.account.value?.name },
+            signedInProvider = { viewModel.signedIn.value || viewModel.googleAccounts.value.isNotEmpty() },
+            onPlayingChanged = { playing ->
+                com.music.bitchord.ui.tv.auth.TvNsdAdvertiser.updateFlags(
+                    context = appContext,
+                    acceptingPairing = com.music.bitchord.ui.tv.auth.TvAuthServer.pairingSessions.isAcceptingPairing(),
+                    isPlaying = playing,
+                )
+            },
+            requestPairingDialog = {
+                if (latestIsRunningSetup ||
+                    showAccountDialog ||
+                    latestIsCurrentProfileLocked ||
+                    viewModel.signedIn.value ||
+                    viewModel.googleAccounts.value.isNotEmpty()
+                ) {
+                    false
+                } else {
+                    startAccountDialogInPhoneSignIn = true
+                    showAccountDialog = true
+                    true
+                }
+            },
+            cancelPairingDialog = {
+                if (startAccountDialogInPhoneSignIn && showAccountDialog) {
+                    startAccountDialogInPhoneSignIn = false
+                    showAccountDialog = false
+                }
+            },
+        )
+    }
+    LaunchedEffect(mediaController) {
+        companionBridge.attachController(mediaController)
+    }
+    DisposableEffect(appContext) {
+        com.music.bitchord.ui.tv.auth.TvAuthServer.companionHandler = companionBridge
+        val startJob = companionScope.launch {
+            var endpoint: Pair<Int, String>? = null
+            while (endpoint == null) {
+                endpoint = com.music.bitchord.ui.tv.auth.TvAuthServer.ensureStarted()
+                if (endpoint == null) kotlinx.coroutines.delay(3_000L)
+            }
+            com.music.bitchord.ui.tv.auth.TvNsdAdvertiser.register(
+                context = appContext,
+                port = endpoint.first,
+                deviceId = TvSettings.tvDeviceId.value.ifBlank { "tv" },
+                displayName = TvSettings.resolvedDeviceDisplayName(),
+                acceptingPairing = com.music.bitchord.ui.tv.auth.TvAuthServer.pairingSessions.isAcceptingPairing(),
+                isPlaying = companionBridge.currentSnapshot().isPlaying,
+            )
+        }
+        onDispose {
+            startJob.cancel()
+            companionBridge.detach()
+            com.music.bitchord.ui.tv.auth.TvNsdAdvertiser.unregister()
+            com.music.bitchord.ui.tv.auth.TvAuthServer.companionHandler = null
+        }
+    }
     LaunchedEffect(playerState.song?.thumbnailUrl) {
         ReChordAccentBus.currentArtworkUrl.value = playerState.song?.thumbnailUrl
     }
@@ -265,9 +348,11 @@ fun TvApp(
                 viewModel = viewModel,
                 onDismiss = {
                     sessionAuthenticated = true
+                    startAccountDialogInPhoneSignIn = false
                     showAccountDialog = false
                 },
                 allowPhoneSignIn = true,
+                initialPhoneSignIn = startAccountDialogInPhoneSignIn,
             )
         }
 

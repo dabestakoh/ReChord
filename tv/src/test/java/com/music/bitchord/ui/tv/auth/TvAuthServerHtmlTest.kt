@@ -10,6 +10,7 @@ class TvAuthServerHtmlTest {
     fun authHtmlRemovesFakeScriptCopyAndKeepsSubmitForm() {
         val html = TvAuthServer.getAuthHtml()
         assertFalse(html.contains("1-click script", ignoreCase = true))
+        assertTrue(html.contains("PC browser", ignoreCase = true))
         assertTrue(html.contains("""action="/submit""""))
         assertTrue(html.contains("""name="cookie""""))
     }

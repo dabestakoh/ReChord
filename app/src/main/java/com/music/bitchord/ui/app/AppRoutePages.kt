@@ -418,6 +418,7 @@ internal fun isSettingsOrIntegrationRoute(route: AppRoute?): Boolean = when (rou
     AppRoute.Sources,
     AppRoute.Downloads,
     AppRoute.WearOs,
+    AppRoute.TvCompanion,
     AppRoute.DriveBackup,
     AppRoute.DriveDevices,
     AppRoute.ListenTogether,
@@ -553,6 +554,18 @@ internal fun SettingsAndIntegrationRoute(
                 contentPadding = contentPadding,
             )
             AppRoute.WearOs -> WearOsScreen(contentPadding = contentPadding)
+            AppRoute.TvCompanion -> {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val activeCookie = remember(account?.name, signedIn) {
+                    com.music.bitchord.auth.AuthStore(ctx).cookie
+                }
+                com.music.bitchord.ui.screens.settings.TvCompanionScreen(
+                    accountName = account?.name,
+                    sessionCookie = activeCookie,
+                    onSignIn = onSignIn,
+                    contentPadding = contentPadding,
+                )
+            }
             AppRoute.DriveBackup -> DriveBackupScreen(
                 contentPadding = contentPadding,
                 onOpenDevices = { navigator.push(AppRoute.DriveDevices) },
@@ -630,6 +643,7 @@ internal fun SettingsAndIntegrationRoute(
                 onSources = { navigator.push(AppRoute.Sources) },
                 onListenTogether = { navigator.push(AppRoute.ListenTogether) },
                 onWearOs = { navigator.push(AppRoute.WearOs) },
+                onTvCompanion = { navigator.push(AppRoute.TvCompanion) },
                 onExtensions = { navigator.push(AppRoute.Extensions) },
                 onSpotifyCanvasAuth = { showSpotifyCanvasAuth = true },
                 onAppLanguage = { navigator.push(AppRoute.SettingsChoice(SettingsChoiceKind.APP_LANGUAGE)) },

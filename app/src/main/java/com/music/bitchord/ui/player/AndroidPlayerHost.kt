@@ -344,9 +344,14 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         val outputs = rememberAndroidAudioOutputs()
         val cast by CastController.state.collectAsStateWithLifecycle()
         val watch by WearBridge.watchOutput.collectAsStateWithLifecycle()
+        val tv by tvCompanion.collectAsStateWithLifecycle()
         // While a receiver is the speaker no output of this phone is the one
-        // playing, so none of them is lit; the Cast or watch row is.
-        return if (cast.casting || watch.active) outputs.map { it.copy(isActive = false) } else outputs
+        // playing, so none of them is lit; the Cast, watch, or TV row is.
+        return if (cast.casting || watch.active || tv.connectedDevice != null) {
+            outputs.map { it.copy(isActive = false) }
+        } else {
+            outputs
+        }
     }
 
     @Composable
@@ -356,6 +361,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         // Picking an output of this phone is picking this phone: the receiver
         // is let go of, and the music carries on here if it was playing.
         if (CastController.state.value.casting) CastController.disconnect(resumeHere = true)
+        if (com.music.bitchord.playback.companion.TvCompanionClient.isConnected()) switchTvToPhone()
         AudioRouting.select(id)
         WearBridge.leaveWatchOutput()
     }
@@ -372,7 +378,190 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         // One speaker at a time: a receiver lets go first, quietly, and the
         // watch picks the queue up from where the phone's player is.
         if (CastController.state.value.casting) CastController.disconnect(resumeHere = false)
+        if (com.music.bitchord.playback.companion.TvCompanionClient.isConnected()) {
+            com.music.bitchord.playback.companion.TvCompanionClient.disconnect()
+        }
         WearBridge.selectWatchOutput()
+    }
+
+    private val tvPromptDevice = MutableStateFlow<TvCompanionDeviceUi?>(null)
+
+    override val tvCompanion: StateFlow<TvCompanionUi> by lazy {
+        combine(
+            com.music.bitchord.playback.companion.TvCompanionClient.devices,
+            com.music.bitchord.playback.companion.TvCompanionClient.connectionState,
+            com.music.bitchord.playback.companion.TvCompanionClient.discovering,
+            com.music.bitchord.playback.companion.TvCompanionClient.volume,
+            tvPromptDevice,
+        ) { devices, conn, discovering, vol, prompt ->
+            val connectedDev = (conn as? com.music.bitchord.data.companion.TvCompanionConnectionState.Connected)?.device
+            val connectingId = (conn as? com.music.bitchord.data.companion.TvCompanionConnectionState.Connecting)?.target?.deviceId
+            val disconnected = conn as? com.music.bitchord.data.companion.TvCompanionConnectionState.Disconnected
+            val failed = conn as? com.music.bitchord.data.companion.TvCompanionConnectionState.Error
+            val uiDevices = devices.map { d ->
+                TvCompanionDeviceUi(
+                    id = d.deviceId,
+                    name = d.displayName,
+                    isPlaying = d.isPlaying,
+                    currentTitle = d.currentTitle,
+                    currentArtist = d.currentArtist,
+                    isConnected = connectedDev?.deviceId == d.deviceId,
+                    isConnecting = connectingId == d.deviceId,
+                )
+            }
+            val activeUi = connectedDev?.let { d ->
+                uiDevices.firstOrNull { it.id == d.deviceId } ?: TvCompanionDeviceUi(
+                    id = d.deviceId,
+                    name = d.displayName,
+                    isPlaying = d.isPlaying,
+                    currentTitle = d.currentTitle,
+                    currentArtist = d.currentArtist,
+                    isConnected = true,
+                )
+            }
+            TvCompanionUi(
+                supported = true,
+                discovering = discovering,
+                connectedDevice = activeUi,
+                devices = uiDevices,
+                promptDevice = prompt,
+                disconnectedMessage = disconnected?.reason ?: failed?.message,
+                lastDeviceId = disconnected?.lastDevice?.deviceId ?: failed?.lastDevice?.deviceId,
+                volume = vol,
+            )
+        }.stateIn(scope, SharingStarted.Eagerly, TvCompanionUi(supported = true))
+    }
+
+    override fun refreshTvDevices() {
+        if (localOnlyModeFlow.value) return
+        com.music.bitchord.playback.companion.TvCompanionClient.startDiscovery(app)
+    }
+
+    override fun stopTvDiscovery() {
+        com.music.bitchord.playback.companion.TvCompanionClient.stopDiscovery()
+    }
+
+    override fun onTvDeviceTapped(id: String) {
+        val device = com.music.bitchord.playback.companion.TvCompanionClient.devices.value
+            .firstOrNull { it.deviceId == id } ?: return
+        val currentConnected = com.music.bitchord.playback.companion.TvCompanionClient.activeDevice()
+        if (currentConnected?.deviceId == id) return
+        val localPlayer = com.music.bitchord.playback.companion.TvCompanionBridge.currentLocalPlayer()
+        val phonePlaying = currentConnected == null && (
+            localPlayer?.isPlaying == true ||
+                CastController.state.value.casting ||
+                WearBridge.watchOutput.value.active
+            )
+        val phoneHasQueue = (localPlayer?.mediaItemCount ?: 0) > 0
+        when (
+            com.music.bitchord.data.companion.TvTapPolicy.resolveTvTapAction(
+                tvIsPlaying = device.isPlaying,
+                phoneIsPlaying = phonePlaying,
+                phoneHasQueue = phoneHasQueue,
+            )
+        ) {
+            com.music.bitchord.data.companion.TvTapAction.CAST_FROM_PHONE -> castToTv(id)
+            com.music.bitchord.data.companion.TvTapAction.CONNECT_REMOTE -> connectTv(id)
+            com.music.bitchord.data.companion.TvTapAction.PROMPT_CHOOSE -> {
+                tvPromptDevice.value = TvCompanionDeviceUi(
+                    id = device.deviceId,
+                    name = device.displayName,
+                    isPlaying = device.isPlaying,
+                    currentTitle = device.currentTitle,
+                    currentArtist = device.currentArtist,
+                )
+            }
+        }
+    }
+
+    override fun connectTv(id: String) {
+        tvPromptDevice.value = null
+        if (CastController.state.value.casting) CastController.disconnect(resumeHere = false)
+        if (WearBridge.watchOutput.value.active) WearBridge.leaveWatchOutput()
+        com.music.bitchord.playback.companion.TvCompanionClient.connect(id)
+    }
+
+    override fun castToTv(id: String) {
+        tvPromptDevice.value = null
+        val localPlayer = com.music.bitchord.playback.companion.TvCompanionBridge.currentLocalPlayer()
+        if (localPlayer == null || localPlayer.mediaItemCount == 0) {
+            connectTv(id)
+            return
+        }
+        val items = ArrayList<Pair<com.music.bitchord.data.companion.QueueTrackItem, String?>>()
+        for (i in 0 until localPlayer.mediaItemCount) {
+            val item = localPlayer.getMediaItemAt(i)
+            val meta = item.mediaMetadata
+            val uriStr = item.localConfiguration?.uri?.toString()
+                ?: item.requestMetadata.mediaUri?.toString()
+            val vid = item.mediaId.substringBefore('#').takeIf { it.isNotBlank() }
+                ?: item.requestMetadata.mediaUri?.lastPathSegment.orEmpty()
+            items.add(
+                com.music.bitchord.data.companion.QueueTrackItem(
+                    videoId = vid,
+                    title = meta.title?.toString().orEmpty(),
+                    artist = meta.artist?.toString().orEmpty(),
+                    album = meta.albumTitle?.toString(),
+                    artworkUrl = com.music.bitchord.playback.ArtworkContentProvider.resolveOriginal(
+                        meta.artworkUri,
+                        meta.extras?.getString(com.music.bitchord.playback.EXTRA_ORIGINAL_ARTWORK_URI),
+                    )?.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) },
+                    durationMs = if (i == localPlayer.currentMediaItemIndex && localPlayer.duration > 0L) localPlayer.duration else 0L,
+                    queueEntryId = item.mediaId.ifBlank { "${vid}_$i" },
+                ) to uriStr,
+            )
+        }
+        val activeIdx = localPlayer.currentMediaItemIndex.coerceAtLeast(0)
+        val posMs = localPlayer.currentPosition.coerceAtLeast(0L)
+        val wasCasting = CastController.state.value.casting
+        val wasWatching = WearBridge.watchOutput.value.active
+        val playIntent = wasCasting || wasWatching || localPlayer.playWhenReady || localPlayer.isPlaying
+        val shuffle = localPlayer.shuffleModeEnabled
+        val repeat = localPlayer.repeatMode
+        scope.launch {
+            val result = com.music.bitchord.playback.companion.TvCompanionClient.castQueueToTv(
+                deviceId = id,
+                items = items,
+                activeIndex = activeIdx,
+                positionMs = posMs,
+                playWhenReady = playIntent,
+                shuffleEnabled = shuffle,
+                repeatMode = repeat,
+                onAccepted = {
+                    scope.launch(Dispatchers.Main) {
+                        if (wasCasting && CastController.state.value.casting) {
+                            CastController.disconnect(resumeHere = false)
+                        }
+                        if (wasWatching && WearBridge.watchOutput.value.active) {
+                            WearBridge.leaveWatchOutput()
+                        }
+                        localPlayer.pause()
+                    }
+                },
+            )
+            result.onFailure { err ->
+                showMessage(err.message ?: "Couldn't cast to TV.")
+            }
+        }
+    }
+
+    override fun dismissTvPrompt() {
+        tvPromptDevice.value = null
+    }
+
+    override fun switchTvToPhone() {
+        scope.launch {
+            com.music.bitchord.playback.companion.TvCompanionClient.switchToThisPhone()
+                .onFailure { showMessage(it.message ?: "Couldn't switch back to this phone.") }
+        }
+    }
+
+    override fun disconnectTv() {
+        com.music.bitchord.playback.companion.TvCompanionClient.disconnect()
+    }
+
+    override fun setTvVolume(fraction: Float) {
+        com.music.bitchord.playback.companion.TvCompanionClient.setVolume(fraction)
     }
 
     override val outputFormat: StateFlow<OutputFormatUi> by lazy {
@@ -381,16 +570,23 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
             BitPerfectOutput.status,
             NerdStats.current.map { it.isDsd() }.distinctUntilChanged(),
             CastController.state.map { it.casting }.distinctUntilChanged(),
-            WearBridge.watchOutput.map { it.active }.distinctUntilChanged(),
-        ) { status, bitPerfect, dsd, casting, watch ->
-            status.toOutputFormat(bitPerfect, dsd, playingElsewhere = casting || watch)
+            combine(
+                WearBridge.watchOutput.map { it.active }.distinctUntilChanged(),
+                com.music.bitchord.playback.companion.TvCompanionClient.connectionState
+                    .map { it is com.music.bitchord.data.companion.TvCompanionConnectionState.Connected }
+                    .distinctUntilChanged(),
+            ) { watch, tv -> watch || tv },
+        ) { status, bitPerfect, dsd, casting, remote ->
+            status.toOutputFormat(bitPerfect, dsd, playingElsewhere = casting || remote)
         }.stateIn(
             scope,
             SharingStarted.Eagerly,
             AudioOutputStatus.current.value.toOutputFormat(
                 BitPerfectOutput.status.value,
                 dsd = NerdStats.current.value.isDsd(),
-                playingElsewhere = CastController.state.value.casting || WearBridge.watchOutput.value.active,
+                playingElsewhere = CastController.state.value.casting ||
+                    WearBridge.watchOutput.value.active ||
+                    com.music.bitchord.playback.companion.TvCompanionClient.isConnected(),
             ),
         )
     }
@@ -585,10 +781,20 @@ private class CastAwareVolume(
         CastController.volume,
         CastController.state.map { it.casting },
         WearBridge.watchOutput,
-        DacVolume.level,
-    ) { phone, receiver, casting, watch, dac ->
+        combine(
+            DacVolume.level,
+            com.music.bitchord.playback.companion.TvCompanionClient.volume,
+            com.music.bitchord.playback.companion.TvCompanionClient.connectionState
+                .map { it is com.music.bitchord.data.companion.TvCompanionConnectionState.Connected }
+                .distinctUntilChanged(),
+            AppSettings.tvCompanionVolumeControl,
+        ) { dac, tvVol, tvConnected, tvVolControl ->
+            Triple(dac, tvVol, tvConnected && tvVolControl)
+        },
+    ) { phone, receiver, casting, watch, (dac, tvVol, tvControlsVol) ->
         when {
             casting -> receiver
+            tvControlsVol -> tvVol
             watch.active -> watch.volume
             // Direct USB / Android 14+ bit-perfect mixer: ReChord owns the volume.
             dac != null -> dac
@@ -600,6 +806,9 @@ private class CastAwareVolume(
     override fun set(level: Float) {
         when {
             CastController.state.value.casting -> CastController.setVolume(level)
+            com.music.bitchord.playback.companion.TvCompanionClient.isConnected() &&
+                AppSettings.tvCompanionVolumeControl.value ->
+                com.music.bitchord.playback.companion.TvCompanionClient.setVolume(level)
             WearBridge.watchOutput.value.active -> WearBridge.setWatchVolume(level)
             DacVolume.level.value != null -> DacVolume.set(level)
             else -> system.set(level)

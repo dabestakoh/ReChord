@@ -109,10 +109,22 @@ internal fun AudioOutputSheet(
     val outputs = rememberAudioOutputs()
     val cast by PlayerPlatform.host.castState.collectAsStateWithLifecycle()
     val watch by PlayerPlatform.host.watchOutput.collectAsStateWithLifecycle()
+    val tv by PlayerPlatform.host.tvCompanion.collectAsStateWithLifecycle()
     val party by PlayerPlatform.host.party.collectAsStateWithLifecycle()
     val localOnlyMode by PlayerSettings.localOnlyMode.collectAsStateWithLifecycle()
-    // A watch comes and goes; ask again each time the drawer opens.
-    LaunchedEffect(Unit) { PlayerPlatform.host.refreshWatchOutput() }
+    // A watch or TV comes and goes; ask again each time the drawer opens.
+    LaunchedEffect(Unit) {
+        PlayerPlatform.host.refreshWatchOutput()
+        if (castEntryVisible(localOnlyMode)) PlayerPlatform.host.refreshTvDevices()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            PlayerPlatform.host.dismissTvPrompt()
+            if (PlayerPlatform.host.tvCompanion.value.connectedDevice == null) {
+                PlayerPlatform.host.stopTvDiscovery()
+            }
+        }
+    }
 
     PlayerDrawer(
         hazeState = hazeState,
@@ -144,6 +156,17 @@ internal fun AudioOutputSheet(
             if (watch.available || watch.active) {
                 WatchRow(watch = watch, onClick = { PlayerPlatform.host.selectWatchOutput() })
             }
+            if (tv.supported && castEntryVisible(localOnlyMode) && (tv.devices.isNotEmpty() || tv.connectedDevice != null || tv.disconnectedMessage != null || tv.promptDevice != null)) {
+                TvCompanionOutputRows(
+                    state = tv,
+                    onTapDevice = { PlayerPlatform.host.onTvDeviceTapped(it) },
+                    onConnectOnly = { PlayerPlatform.host.connectTv(it) },
+                    onCastPhone = { PlayerPlatform.host.castToTv(it) },
+                    onDismissPrompt = { PlayerPlatform.host.dismissTvPrompt() },
+                    onSwitchToPhone = { PlayerPlatform.host.switchTvToPhone() },
+                    onDisconnect = { PlayerPlatform.host.disconnectTv() },
+                )
+            }
             if (cast.supported && castEntryVisible(localOnlyMode)) {
                 CastRow(
                     cast = cast,
@@ -165,7 +188,7 @@ internal fun AudioOutputSheet(
         }
 
         Spacer(Modifier.height(10.dp))
-        VolumeRow(routeKey = outputs)
+        VolumeRow(routeKey = outputs to tv.connectedDevice?.id)
 
         Spacer(Modifier.height(6.dp))
         AudioPipelineRow(onClick = onOpenPipeline)

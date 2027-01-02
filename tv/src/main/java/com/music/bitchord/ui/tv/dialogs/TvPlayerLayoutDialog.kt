@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -82,6 +81,7 @@ import com.music.bitchord.data.settings.tvLyricsStyleLabel
 import com.music.bitchord.data.settings.vinylFinishLabel
 import com.music.bitchord.ui.tv.components.TvDialog
 import com.music.bitchord.ui.tv.components.TvDialogButton
+import com.music.bitchord.ui.tv.components.TvDialogLazyList
 import com.music.bitchord.ui.tv.components.TvListRow
 import com.music.bitchord.ui.tv.components.tvClick
 import com.music.bitchord.ui.tv.components.tvInitialFocus
@@ -123,10 +123,10 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
         } else {
             false
         }
-        LazyColumn(
+        TvDialogLazyList(
             state = listState,
+            bottomPadding = 12.dp,
             modifier = Modifier
-                .fillMaxWidth()
                 .weight(1f, fill = true)
                 .heightIn(min = 240.dp, max = 285.dp)
                 .graphicsLayer {
@@ -149,8 +149,6 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                         )
                     }
                 },
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             item(key = "lyrics_display") {
                 TvListRow(

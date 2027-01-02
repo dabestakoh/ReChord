@@ -20,7 +20,6 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,7 +29,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -101,7 +99,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.res.stringResource
@@ -118,6 +115,7 @@ import com.music.bitchord.ui.tv.components.TvArtwork
 import com.music.bitchord.ui.tv.components.TvButton
 import com.music.bitchord.ui.tv.components.TvDialog
 import com.music.bitchord.ui.tv.components.TvDialogButton
+import com.music.bitchord.ui.tv.components.TvDialogLazyList
 import com.music.bitchord.ui.tv.components.TvListRow
 import com.music.bitchord.ui.tv.components.TvTextField
 import com.music.bitchord.ui.tv.components.tvClick
@@ -257,11 +255,10 @@ fun TvReplayGainDialog(onDismiss: () -> Unit) {
         width = 512.dp,
         onDismissRequest = onDismiss,
     ) {
-        LazyColumn(
+        TvDialogLazyList(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .heightIn(max = 304.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             modes.forEach { (option, label, detail) ->
                 item(key = option.name) {
@@ -408,10 +405,8 @@ fun TvAccentStyleDialog(onDismiss: () -> Unit) {
     val current by AppSettings.accentStyle.collectAsState()
 
     TvDialog(title = stringResource(R.string.accent_color), onDismissRequest = onDismiss) {
-        LazyColumn(
+        TvDialogLazyList(
             modifier = Modifier.heightIn(min = 340.dp, max = 380.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             items(AccentStyle.entries, key = { it.name }) { style ->
                 TvListRow(
@@ -563,11 +558,10 @@ fun TvLyricsSourcesDialog(onDismiss: () -> Unit) {
         width = 512.dp,
         onDismissRequest = onDismiss,
     ) {
-        LazyColumn(
+        TvDialogLazyList(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .heightIn(max = 304.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             itemsIndexed(order, key = { _, source -> source.name }) { index, source ->
                 val checked = source in selected

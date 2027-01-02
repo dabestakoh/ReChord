@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -23,6 +24,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -42,6 +47,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -483,6 +489,52 @@ fun TvDialogList(
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(5.dp),
+        content = content,
+    )
+}
+
+private fun Modifier.tvDialogListBleed(horizontal: Dp): Modifier =
+    layout { measurable, constraints ->
+        val extraPx = (horizontal * 2).roundToPx()
+        val placeable = measurable.measure(
+            constraints.copy(
+                minWidth = (constraints.minWidth + extraPx).coerceAtLeast(0),
+                maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth + extraPx else constraints.maxWidth,
+            ),
+        )
+        layout((placeable.width - extraPx).coerceAtLeast(0), placeable.height) {
+            placeable.place(-horizontal.roundToPx(), 0)
+        }
+    }
+
+/**
+ * Shared scrollable list for TV dialogs. Bleeds into [TvDialog]'s horizontal
+ * padding and restores matching [contentPadding] so resting rows align flush
+ * with non-scrolling menus while focused rows keep room to scale and cast a shadow.
+ */
+@Composable
+fun TvDialogLazyList(
+    modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
+    horizontalBleed: Dp = 14.dp,
+    topPadding: Dp = 6.dp,
+    bottomPadding: Dp = 6.dp,
+    verticalSpacing: Dp = 5.dp,
+    content: LazyListScope.() -> Unit,
+) {
+    LazyColumn(
+        state = state,
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvDialogListBleed(horizontalBleed)
+            .then(modifier),
+        contentPadding = PaddingValues(
+            start = horizontalBleed,
+            end = horizontalBleed,
+            top = topPadding,
+            bottom = bottomPadding,
+        ),
+        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
         content = content,
     )
 }

@@ -95,6 +95,12 @@ internal fun SessionQueue.toggleAutoplayFromNotification() {
 internal fun SessionQueue.loadAutoplayForCurrentTrack() {
     val exoPlayer = player ?: return
     if (isQueueUndoRestoring(exoPlayer)) return
+    if (speakers.ownsQueueRemotely) {
+        autoplayLoadJob?.cancel()
+        autoplayLoadJob = null
+        autoplaySeed = null
+        return
+    }
     val party = ListenTogether.state.value
     val currentTrack = exoPlayer.currentMediaItem?.toSong()
     if (currentTrack != null && AppSettings.dontRepeatSuggestions.value) {
@@ -135,7 +141,8 @@ internal fun SessionQueue.loadAutoplayForCurrentTrack() {
         while (isActive) {
             val activePlayer = player ?: return@launch
             val activeParty = ListenTogether.state.value
-            if (!autoplayEnabled(activeParty) ||
+            if (speakers.ownsQueueRemotely ||
+                !autoplayEnabled(activeParty) ||
                 activePlayer.currentMediaItem?.mediaId != current.videoId ||
                 autoplayRadio !== radio || boundedContextToken != contextAtStart || activeParty.code != partyAtStart ||
                 (activeParty.inParty && autoplaySupplierId(activeParty) != activeParty.you?.memberId)
@@ -153,7 +160,8 @@ internal fun SessionQueue.loadAutoplayForCurrentTrack() {
             val resolved = radio.load(existing, queueSongs, remaining)
             val latestPlayer = player ?: return@launch
             val latestParty = ListenTogether.state.value
-            if (!autoplayEnabled(latestParty) ||
+            if (speakers.ownsQueueRemotely ||
+                !autoplayEnabled(latestParty) ||
                 latestPlayer.currentMediaItem?.mediaId != current.videoId ||
                 autoplayRadio !== radio || boundedContextToken != contextAtStart || latestParty.code != partyAtStart ||
                 (latestParty.inParty && autoplaySupplierId(latestParty) != latestParty.you?.memberId)
@@ -283,6 +291,7 @@ internal suspend fun SessionQueue.topUpPartyAutoplay(currentId: String, suggesti
 internal fun SessionQueue.refreshAutoplayIfQueueEmpty() {
     val exoPlayer = player ?: return
     if (isQueueUndoRestoring(exoPlayer)) return
+    if (speakers.ownsQueueRemotely) return
     val aheadNow = (exoPlayer.currentMediaItemIndex + 1 until exoPlayer.mediaItemCount)
         .count { exoPlayer.getMediaItemAt(it).fromAutoplay }
     // Removing some of AutoPlay's tracks leaves a non-empty tail, which the

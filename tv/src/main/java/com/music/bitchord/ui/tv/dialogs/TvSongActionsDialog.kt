@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -67,6 +66,7 @@ import com.music.bitchord.ui.tv.components.TvActivityIndicator
 import com.music.bitchord.ui.tv.components.TvArtwork
 import com.music.bitchord.ui.tv.components.TvDialog
 import com.music.bitchord.ui.tv.components.TvDialogButton
+import com.music.bitchord.ui.tv.components.TvDialogLazyList
 import com.music.bitchord.ui.tv.components.TvListRow
 import com.music.bitchord.ui.tv.components.TvSongRow
 import com.music.bitchord.ui.tv.components.TvTextField
@@ -178,12 +178,10 @@ fun TvSongActionMenuDialog(
                 .padding(bottom = 18.dp)
                 .size(77.dp),
         )
-        LazyColumn(
+        TvDialogLazyList(
             modifier = Modifier
-                .fillMaxWidth()
                 .weight(1f, fill = false)
                 .heightIn(max = 288.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             item {
                 TvListRow(
@@ -458,11 +456,8 @@ fun TvAddToPlaylistDialog(
                     TvActivityIndicator(size = 24.dp)
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 272.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                TvDialogLazyList(
+                    modifier = Modifier.heightIn(max = 272.dp),
                 ) {
                     item(key = "new_playlist") {
                         TvListRow(

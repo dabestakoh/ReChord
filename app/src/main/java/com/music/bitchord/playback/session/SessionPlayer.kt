@@ -244,29 +244,31 @@ internal class SessionPlayer(
     override fun getContentDuration(): Long =
         if (cast.active && cast.durationMs != C.TIME_UNSET) cast.durationMs else super.getContentDuration()
 
+    private val castControlsVolume: Boolean get() = cast.active && cast.controlsVolume
+
     // The receiver is a remote output with a volume of its own, which is
     // what makes the hardware keys move it instead of the phone's.
     override fun getDeviceInfo(): DeviceInfo = when {
-        cast.active -> CAST_DEVICE
+        castControlsVolume -> CAST_DEVICE
         dac -> DAC_DEVICE
         else -> super.getDeviceInfo()
     }
 
     override fun getDeviceVolume(): Int = when {
-        cast.active -> cast.deviceVolume
+        castControlsVolume -> cast.deviceVolume
         dac -> dacVolume()
         else -> super.getDeviceVolume()
     }
 
     override fun isDeviceMuted(): Boolean = when {
-        cast.active -> false
+        castControlsVolume -> false
         dac -> DacVolume.muted.value
         else -> super.isDeviceMuted()
     }
 
     override fun setDeviceVolume(volume: Int, flags: Int) {
         when {
-            cast.active -> cast.setVolume(volume / 100f)
+            castControlsVolume -> cast.setVolume(volume / 100f)
             dac -> DacVolume.set(volume / 100f)
             else -> super.setDeviceVolume(volume, flags)
         }
@@ -275,7 +277,7 @@ internal class SessionPlayer(
     @Suppress("DEPRECATION")
     override fun setDeviceVolume(volume: Int) {
         when {
-            cast.active -> cast.setVolume(volume / 100f)
+            castControlsVolume -> cast.setVolume(volume / 100f)
             dac -> DacVolume.set(volume / 100f)
             else -> super.setDeviceVolume(volume)
         }
@@ -283,7 +285,7 @@ internal class SessionPlayer(
 
     override fun increaseDeviceVolume(flags: Int) {
         when {
-            cast.active -> nudgeReceiverVolume(+VOLUME_STEP)
+            castControlsVolume -> nudgeReceiverVolume(+VOLUME_STEP)
             dac -> DacVolume.step(+1)
             else -> super.increaseDeviceVolume(flags)
         }
@@ -292,7 +294,7 @@ internal class SessionPlayer(
     @Suppress("DEPRECATION")
     override fun increaseDeviceVolume() {
         when {
-            cast.active -> nudgeReceiverVolume(+VOLUME_STEP)
+            castControlsVolume -> nudgeReceiverVolume(+VOLUME_STEP)
             dac -> DacVolume.step(+1)
             else -> super.increaseDeviceVolume()
         }
@@ -300,7 +302,7 @@ internal class SessionPlayer(
 
     override fun decreaseDeviceVolume(flags: Int) {
         when {
-            cast.active -> nudgeReceiverVolume(-VOLUME_STEP)
+            castControlsVolume -> nudgeReceiverVolume(-VOLUME_STEP)
             dac -> DacVolume.step(-1)
             else -> super.decreaseDeviceVolume(flags)
         }
@@ -309,7 +311,7 @@ internal class SessionPlayer(
     @Suppress("DEPRECATION")
     override fun decreaseDeviceVolume() {
         when {
-            cast.active -> nudgeReceiverVolume(-VOLUME_STEP)
+            castControlsVolume -> nudgeReceiverVolume(-VOLUME_STEP)
             dac -> DacVolume.step(-1)
             else -> super.decreaseDeviceVolume()
         }
@@ -317,7 +319,7 @@ internal class SessionPlayer(
 
     override fun setDeviceMuted(muted: Boolean, flags: Int) {
         when {
-            cast.active -> Unit
+            castControlsVolume -> Unit
             dac -> if (DacVolume.canMute()) DacVolume.setMuted(muted)
             else -> super.setDeviceMuted(muted, flags)
         }
@@ -326,7 +328,7 @@ internal class SessionPlayer(
     @Suppress("DEPRECATION")
     override fun setDeviceMuted(muted: Boolean) {
         when {
-            cast.active -> Unit
+            castControlsVolume -> Unit
             dac -> if (DacVolume.canMute()) DacVolume.setMuted(muted)
             else -> super.setDeviceMuted(muted)
         }

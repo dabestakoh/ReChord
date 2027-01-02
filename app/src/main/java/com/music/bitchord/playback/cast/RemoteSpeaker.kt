@@ -20,6 +20,10 @@ interface RemoteSpeaker {
 
     /** Whether this receiver is the speaker. Everything else is meaningful only while it is. */
     val active: Boolean
+    /** True when the remote device owns the queue and AutoPlay (e.g. ReChord TV companion), not the phone. */
+    val ownsQueueRemotely: Boolean get() = false
+    /** False when phone volume controls should stay local while still controlling remote playback. */
+    val controlsVolume: Boolean get() = true
     val playWhenReady: Boolean
     val isPlaying: Boolean
 
@@ -69,6 +73,8 @@ class Speakers(private val all: List<RemoteSpeaker>) : RemoteSpeaker {
         }
 
     override val active: Boolean get() = all.any { it.active }
+    override val ownsQueueRemotely: Boolean get() = all.any { it.active && it.ownsQueueRemotely }
+    override val controlsVolume: Boolean get() = current.controlsVolume
     override val playWhenReady: Boolean get() = current.playWhenReady
     override val isPlaying: Boolean get() = current.isPlaying
     override val playbackState: Int get() = current.playbackState

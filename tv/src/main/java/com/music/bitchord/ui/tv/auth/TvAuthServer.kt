@@ -6,14 +6,17 @@ import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.companion.TvCompanionProtocol
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStreamWriter
 import java.io.PrintWriter
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -36,11 +39,24 @@ object TvAuthServer {
     private const val TAG = "TvAuthServer"
     private const val DEFAULT_PORT = 8765
 
+    private val lifecycleLock = Any()
     private var serverSocket: ServerSocket? = null
     private val isRunning = AtomicBoolean(false)
     private val scope = CoroutineScope(Dispatchers.IO)
 
-    // Remote callbacks
+    @Volatile
+    private var activeEndpoint: Pair<Int, String>? = null
+
+    @Volatile
+    private var fallbackCookieCallback: ((String) -> Unit)? = null
+
+    @Volatile
+    var companionHandler: TvCompanionHandler? = null
+
+    val pairingSessions = TvPairingSessionManager()
+    val companionRouter = TvCompanionRouter(pairingSessions = pairingSessions) { companionHandler }
+
+    // Legacy remote callbacks (kept for backward compatibility)
     var statusProvider: (() -> TvRemoteStatus)? = null
     var onPlayPauseAction: (() -> Unit)? = null
     var onNextAction: (() -> Unit)? = null
@@ -75,82 +91,127 @@ object TvAuthServer {
         return null
     }
 
+    fun setFallbackCookieListener(listener: ((String) -> Unit)?) {
+        fallbackCookieCallback = listener
+    }
+
+    fun currentEndpoint(): Pair<Int, String>? = activeEndpoint?.takeIf { isRunning.get() }
+
+    /**
+     * Ensures the persistent local server is running without restarting an already active socket.
+     */
+    suspend fun ensureStarted(): Pair<Int, String>? = withContext(Dispatchers.IO) {
+        synchronized(lifecycleLock) {
+            currentEndpoint()?.let { endpoint ->
+                val freshIp = getLocalIpAddress()
+                return@withContext if (!freshIp.isNullOrBlank() && freshIp != endpoint.second) {
+                    endpoint.copy(second = freshIp).also { activeEndpoint = it }
+                } else {
+                    endpoint
+                }
+            }
+        }
+        start(fallbackCookieCallback)
+    }
+
     suspend fun start(
         onCookieReceived: ((String) -> Unit)? = null,
     ): Pair<Int, String>? = withContext(Dispatchers.IO) {
-        stop()
+        synchronized(lifecycleLock) {
+            fallbackCookieCallback = onCookieReceived
+            currentEndpoint()?.let { return@withContext it }
 
-        val ip = getLocalIpAddress() ?: return@withContext null
-        try {
-            val socket = try {
-                ServerSocket(DEFAULT_PORT)
-            } catch (_: Exception) {
-                ServerSocket(0)
-            }
-            serverSocket = socket
-            isRunning.set(true)
-            val port = socket.localPort
-
-            Thread {
-                while (isRunning.get() && !socket.isClosed) {
-                    try {
-                        val client = socket.accept()
-                        handleClient(client, onCookieReceived)
-                    } catch (e: Exception) {
-                        if (!isRunning.get()) break
-                    }
+            val ip = getLocalIpAddress() ?: return@withContext null
+            try {
+                val socket = try {
+                    ServerSocket(DEFAULT_PORT)
+                } catch (_: Exception) {
+                    ServerSocket(0)
                 }
-            }.start()
+                serverSocket = socket
+                isRunning.set(true)
+                val port = socket.localPort
+                val endpoint = Pair(port, ip)
+                activeEndpoint = endpoint
 
-            Pair(port, ip)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to start TV server", e)
-            null
+                Thread({
+                    while (isRunning.get() && !socket.isClosed) {
+                        try {
+                            val client = socket.accept()
+                            handleClient(client)
+                        } catch (_: Exception) {
+                            if (!isRunning.get()) break
+                        }
+                    }
+                }, "TvCompanionAccept").start()
+
+                endpoint
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to start TV server", e)
+                null
+            }
         }
     }
 
     fun stop() {
-        isRunning.set(false)
-        try {
-            serverSocket?.close()
-        } catch (_: Exception) {}
-        serverSocket = null
+        synchronized(lifecycleLock) {
+            isRunning.set(false)
+            activeEndpoint = null
+            try {
+                serverSocket?.close()
+            } catch (_: Exception) {}
+            serverSocket = null
+        }
     }
 
-    private fun handleClient(client: Socket, onCookieReceived: ((String) -> Unit)?) {
+    private fun handleClient(client: Socket) {
         Thread {
             try {
-                val reader = BufferedReader(InputStreamReader(client.getInputStream()))
-                val writer = PrintWriter(client.getOutputStream(), true)
+                client.soTimeout = 8_000
+                val outputStream = client.getOutputStream()
+                val writer = PrintWriter(OutputStreamWriter(outputStream, Charsets.UTF_8), true)
 
-                val requestLine = reader.readLine() ?: return@Thread
-                val parts = requestLine.split(" ")
-                val method = parts.getOrNull(0) ?: "GET"
-                val rawPath = parts.getOrNull(1) ?: "/"
-                val path = rawPath.substringBefore("?")
-                val query = if (rawPath.contains("?")) rawPath.substringAfter("?") else ""
+                val request = readHttpRequest(client.getInputStream()) ?: return@Thread
+                if (request.payloadTooLarge) {
+                    companionRouter.writeResponse(
+                        outputStream,
+                        TvCompanionRouter.HttpResult(413, "Payload Too Large", """{"error":"payload_too_large"}"""),
+                    )
+                    return@Thread
+                }
 
-                var contentLength = 0
-                var line: String?
-                while (reader.readLine().also { line = it } != null) {
-                    if (line.isNullOrBlank()) break
-                    if (line!!.startsWith("Content-Length:", ignoreCase = true)) {
-                        contentLength = line!!.substringAfter(":").trim().toIntOrNull() ?: 0
+                val method = request.method
+                val path = request.path
+                val query = request.query
+                val requestBody = request.body
+
+                if (path.startsWith("/api/v1/")) {
+                    val result = companionRouter.route(
+                        method = method,
+                        path = path,
+                        query = query,
+                        body = requestBody,
+                        origin = request.origin,
+                        contentType = request.contentType,
+                        requireJsonContentType = true,
+                    )
+                    companionRouter.writeResponse(outputStream, result)
+                    return@Thread
+                }
+
+                // Block cross-origin browser requests to legacy control/submit routes.
+                if (!request.origin.isNullOrBlank()) {
+                    val expectedOrigin = request.host?.let { "http://$it" }
+                    if (expectedOrigin == null || !request.origin.equals(expectedOrigin, ignoreCase = true)) {
+                        companionRouter.writeResponse(
+                            outputStream,
+                            TvCompanionRouter.HttpResult(403, "Forbidden", """{"error":"cross_origin_blocked"}"""),
+                        )
+                        return@Thread
                     }
                 }
 
-                var requestBody = ""
-                if (contentLength > 0) {
-                    val bodyChars = CharArray(contentLength)
-                    var read = 0
-                    while (read < contentLength) {
-                        val count = reader.read(bodyChars, read, contentLength - read)
-                        if (count <= 0) break
-                        read += count
-                    }
-                    requestBody = String(bodyChars)
-                }
-
+                val onCookieReceived = fallbackCookieCallback
                 when {
                     // 1. API: Get Current Status
                     path == "/api/status" -> {
@@ -258,11 +319,113 @@ object TvAuthServer {
         }.start()
     }
 
+    internal data class ParsedHttpRequest(
+        val method: String,
+        val path: String,
+        val query: String,
+        val body: String,
+        val payloadTooLarge: Boolean = false,
+        val origin: String? = null,
+        val contentType: String? = null,
+        val host: String? = null,
+    )
+
+    internal fun readHttpRequest(
+        rawInput: InputStream,
+        maxBodyBytes: Int = TvCompanionProtocol.MAX_BODY_BYTES,
+    ): ParsedHttpRequest? {
+        val input = rawInput as? BufferedInputStream ?: BufferedInputStream(rawInput)
+        val requestLine = readHeaderLine(input) ?: return null
+        val parts = requestLine.split(" ")
+        val method = parts.getOrNull(0) ?: "GET"
+        val rawPath = parts.getOrNull(1) ?: "/"
+        val path = rawPath.substringBefore("?")
+        val query = if (rawPath.contains("?")) rawPath.substringAfter("?") else ""
+
+        var contentLength = 0
+        var origin: String? = null
+        var contentType: String? = null
+        var host: String? = null
+        var headerCount = 0
+        while (headerCount < 64) {
+            val line = readHeaderLine(input) ?: return null
+            if (line.isEmpty()) break
+            headerCount++
+            when {
+                line.startsWith("Content-Length:", ignoreCase = true) -> {
+                    contentLength = line.substringAfter(":").trim().toIntOrNull()?.coerceAtLeast(0) ?: 0
+                }
+                line.startsWith("Origin:", ignoreCase = true) -> {
+                    origin = line.substringAfter(":").trim()
+                }
+                line.startsWith("Content-Type:", ignoreCase = true) -> {
+                    contentType = line.substringAfter(":").trim()
+                }
+                line.startsWith("Host:", ignoreCase = true) -> {
+                    host = line.substringAfter(":").trim()
+                }
+            }
+        }
+        if (headerCount >= 64) return null
+
+        if (contentLength > maxBodyBytes) {
+            return ParsedHttpRequest(
+                method = method,
+                path = path,
+                query = query,
+                body = "",
+                payloadTooLarge = true,
+            )
+        }
+
+        var requestBody = ""
+        if (contentLength > 0) {
+            val bodyBytes = ByteArray(contentLength)
+            var read = 0
+            while (read < contentLength) {
+                val count = input.read(bodyBytes, read, contentLength - read)
+                if (count <= 0) break
+                read += count
+            }
+            requestBody = String(bodyBytes, 0, read, Charsets.UTF_8)
+        }
+
+        return ParsedHttpRequest(
+            method = method,
+            path = path,
+            query = query,
+            body = requestBody,
+            origin = origin,
+            contentType = contentType,
+            host = host,
+        )
+    }
+
+    internal fun readHeaderLine(
+        input: BufferedInputStream,
+        maxBytes: Int = 8_192,
+    ): String? {
+        val buffer = ByteArrayOutputStream()
+        var sawAnyByte = false
+        while (true) {
+            val b = input.read()
+            if (b == -1) {
+                return if (sawAnyByte) String(buffer.toByteArray(), Charsets.ISO_8859_1) else null
+            }
+            sawAnyByte = true
+            if (b == '\n'.code) break
+            if (b != '\r'.code) {
+                if (buffer.size() >= maxBytes) return null
+                buffer.write(b)
+            }
+        }
+        return String(buffer.toByteArray(), Charsets.ISO_8859_1)
+    }
+
     private fun sendJsonResponse(writer: PrintWriter, json: String) {
         writer.print("HTTP/1.1 200 OK\r\n")
         writer.print("Content-Type: application/json; charset=utf-8\r\n")
-        writer.print("Access-Control-Allow-Origin: *\r\n")
-        writer.print("Content-Length: ${json.toByteArray().size}\r\n")
+        writer.print("Content-Length: ${json.toByteArray(Charsets.UTF_8).size}\r\n")
         writer.print("\r\n")
         writer.print(json)
         writer.flush()
@@ -271,7 +434,7 @@ object TvAuthServer {
     private fun sendHtmlResponse(writer: PrintWriter, html: String) {
         writer.print("HTTP/1.1 200 OK\r\n")
         writer.print("Content-Type: text/html; charset=utf-8\r\n")
-        writer.print("Content-Length: ${html.toByteArray().size}\r\n")
+        writer.print("Content-Length: ${html.toByteArray(Charsets.UTF_8).size}\r\n")
         writer.print("\r\n")
         writer.print(html)
         writer.flush()
@@ -471,7 +634,7 @@ updateStatus();
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ReChord TV • 1-Tap Sign In</title>
+<title>ReChord TV • PC Browser Sign In</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { background: #08080B; color: #FFF; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; padding: 24px 16px; display: flex; flex-direction: column; align-items: center; }
@@ -487,13 +650,13 @@ textarea { width: 100%; height: 90px; background: rgba(0,0,0,0.5); border: 1px s
 <div class="card" style="text-align: center;">
   <div style="width: 52px; height: 52px; border-radius: 50%; background: #FA2D48; margin: 0 auto 12px; display: flex; align-items: center; justify-content: center; font-size: 24px;">♪</div>
   <h1 style="font-size: 22px; font-weight: 800; margin-bottom: 6px;">Sign In to ReChord TV</h1>
-  <p style="font-size: 14px; color: #A0A0AB;">Sign in from your phone or computer</p>
+  <p style="font-size: 14px; color: #A0A0AB;">PC browser fallback (use the ReChord phone app for 1-tap sign-in)</p>
 
   <div class="step-box" style="text-align: left; margin-top: 18px;">
-    <strong>How to sign in:</strong>
+    <strong>Open this IP address on a PC browser:</strong>
     <ol style="margin-left: 18px; margin-top: 6px;">
-      <li>Open YouTube Music in your browser and sign in to your Google Account.</li>
-      <li>Copy your <code>music.youtube.com</code> <code>Cookie</code> request header (from browser DevTools &rarr; Network).</li>
+      <li>On a computer (phones cannot copy browser cookies from DevTools), open YouTube Music and sign in to your Google Account.</li>
+      <li>Copy your <code>music.youtube.com</code> <code>Cookie</code> request header (from PC browser DevTools &rarr; Network).</li>
       <li>Return here, paste the cookie below, and select <strong>Connect Account to TV</strong>.</li>
     </ol>
   </div>

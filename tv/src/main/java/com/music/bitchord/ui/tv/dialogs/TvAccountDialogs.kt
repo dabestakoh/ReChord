@@ -138,6 +138,8 @@ fun TvAccountDialog(
     onSignOut: () -> Unit = {},
     /** Offer signing in with a phone (QR). On shows both phone and on-TV sign-in choices. */
     allowPhoneSignIn: Boolean = true,
+    /** Open directly on the phone-assisted 6-digit pairing screen. */
+    initialPhoneSignIn: Boolean = false,
 ) {
     val googleAccounts by viewModel.googleAccounts.collectAsState()
     val activeAccountId by viewModel.activeAccountId.collectAsState()
@@ -146,7 +148,9 @@ fun TvAccountDialog(
 
     var mode by remember {
         mutableStateOf(
-            if (googleAccounts.isNotEmpty() || signedIn) {
+            if (initialPhoneSignIn) {
+                AccountDialogMode.SignInPhone
+            } else if (googleAccounts.isNotEmpty() || signedIn) {
                 AccountDialogMode.Profiles
             } else if (allowPhoneSignIn) {
                 AccountDialogMode.SignInChoose
@@ -156,8 +160,16 @@ fun TvAccountDialog(
         )
     }
 
+    LaunchedEffect(initialPhoneSignIn) {
+        if (initialPhoneSignIn) {
+            mode = AccountDialogMode.SignInPhone
+        }
+    }
+
     val backFromSignIn: () -> Unit = {
-        if (googleAccounts.isNotEmpty() || signedIn) {
+        if (initialPhoneSignIn) {
+            onDismiss()
+        } else if (googleAccounts.isNotEmpty() || signedIn) {
             mode = AccountDialogMode.Profiles
         } else if (allowPhoneSignIn) {
             mode = AccountDialogMode.SignInChoose
@@ -1038,7 +1050,7 @@ private fun TvPinDialog(
 
 
 
-/** A code for the phone to open; the TV serves a page there that takes the session. */
+/** A QR pairing session for the ReChord phone app, plus the PC-browser cookie fallback URL. */
 @Composable
 private fun TvPhoneSignIn(
     viewModel: MainViewModel,
@@ -1046,61 +1058,123 @@ private fun TvPhoneSignIn(
     onSignedIn: () -> Unit,
     onSwitchToTvSignIn: () -> Unit,
 ) {
+    val context = LocalContext.current.applicationContext
     val signedIn by viewModel.signedIn.collectAsState()
     var state by remember { mutableStateOf<TvPhoneSignInState>(TvPhoneSignInState.Starting) }
+    var pairQrUri by remember { mutableStateOf<String?>(null) }
+    var confirmationCode by remember { mutableStateOf<String?>(null) }
+    var activeSessionId by remember { mutableStateOf<String?>(null) }
     var attemptKey by remember { mutableIntStateOf(0) }
     val startedSignedIn = remember { viewModel.signedIn.value }
     val scope = rememberCoroutineScope()
 
     DisposableEffect(attemptKey) {
         state = TvPhoneSignInState.Starting
-        val startJob = scope.launch {
-            val host = TvAuthServer.start { cookie ->
-                scope.launch(Dispatchers.Main) {
-                    val (nextState, acceptedCookie) = onPhoneCookieReceived(state, cookie)
-                    state = nextState
-                    if (acceptedCookie != null) {
-                        TvAuthServer.stop()
-                        try {
-                            viewModel.onSignedIn(acceptedCookie)
-                        } catch (_: Exception) {
-                            state = onPhoneAuthCompleted(signedIn = false)
-                        }
-                    } else if (shouldStopPhoneServerOnState(nextState)) {
-                        TvAuthServer.stop()
+        pairQrUri = null
+        confirmationCode = null
+        val session = if (attemptKey == 0) {
+            TvAuthServer.pairingSessions.getOrStartSession()
+        } else {
+            TvAuthServer.pairingSessions.startSession()
+        }
+        activeSessionId = session.sessionId
+        confirmationCode = session.confirmationCode
+        TvAuthServer.setFallbackCookieListener { cookie ->
+            scope.launch(Dispatchers.Main) {
+                val (nextState, acceptedCookie) = onPhoneCookieReceived(state, cookie)
+                state = nextState
+                if (acceptedCookie != null) {
+                    try {
+                        viewModel.onSignedIn(acceptedCookie)
+                        TvAuthServer.pairingSessions.markCompleted(session.sessionId)
+                    } catch (_: Exception) {
+                        state = onPhoneAuthCompleted(signedIn = false)
+                        TvAuthServer.pairingSessions.markFailed("Sign-in failed on TV.", session.sessionId)
                     }
                 }
             }
+        }
+        val startJob = scope.launch {
+            val host = TvAuthServer.ensureStarted()
             val startedState = onPhoneServerStarted(host)
-            state = startedState
-            if (shouldStopPhoneServerOnState(startedState)) {
-                TvAuthServer.stop()
+            if (host != null && startedState is TvPhoneSignInState.Ready) {
+                val deviceId = com.music.bitchord.data.settings.TvSettings.tvDeviceId.value.ifBlank { "tv" }
+                val tvName = com.music.bitchord.data.settings.TvSettings.resolvedDeviceDisplayName()
+                pairQrUri = com.music.bitchord.data.companion.TvCompanionProtocol.buildPairUri(
+                    host = host.second,
+                    port = host.first,
+                    token = session.token,
+                    code = session.confirmationCode,
+                    name = tvName,
+                    deviceId = deviceId,
+                )
+                com.music.bitchord.ui.tv.auth.TvNsdAdvertiser.updatePairing(
+                    context = context,
+                    acceptingPairing = true,
+                )
             }
+            state = startedState
         }
         onDispose {
             startJob.cancel()
-            TvAuthServer.stop()
+            TvAuthServer.pairingSessions.cancelSession(session.sessionId)
+            TvAuthServer.setFallbackCookieListener(null)
+            com.music.bitchord.ui.tv.auth.TvNsdAdvertiser.updatePairing(
+                context = context,
+                acceptingPairing = false,
+            )
+        }
+    }
+
+    LaunchedEffect(activeSessionId) {
+        val sid = activeSessionId ?: return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(400L)
+            val current = TvAuthServer.pairingSessions.currentSession()
+            if (current == null || current.sessionId != sid) break
+            when (current.status) {
+                com.music.bitchord.data.companion.PairingStatus.VERIFYING -> {
+                    val readyUrl = (state as? TvPhoneSignInState.Ready)?.url.orEmpty()
+                    if (state is TvPhoneSignInState.Ready) {
+                        state = TvPhoneSignInState.Verifying(readyUrl)
+                    }
+                }
+                com.music.bitchord.data.companion.PairingStatus.COMPLETED -> {
+                    state = onPhoneAuthCompleted(signedIn = true)
+                    onSignedIn()
+                    break
+                }
+                com.music.bitchord.data.companion.PairingStatus.FAILED -> {
+                    state = onPhoneAuthCompleted(signedIn = false)
+                    break
+                }
+                com.music.bitchord.data.companion.PairingStatus.EXPIRED -> {
+                    state = TvPhoneSignInState.Error("Pairing code expired. Generate a new code or sign in on this TV.")
+                    break
+                }
+                com.music.bitchord.data.companion.PairingStatus.CANCELLED -> {
+                    state = TvPhoneSignInState.Error("Pairing was cancelled or locked after too many attempts. Generate a new code.")
+                    break
+                }
+                else -> Unit
+            }
         }
     }
 
     LaunchedEffect(signedIn, state) {
-        if (state is TvPhoneSignInState.Verifying && signedIn) {
+        if (!startedSignedIn && signedIn && state !is TvPhoneSignInState.Error) {
             state = onPhoneAuthCompleted(signedIn = true)
-            TvAuthServer.stop()
-            onSignedIn()
-        } else if (!startedSignedIn && signedIn && state !is TvPhoneSignInState.Error) {
-            state = onPhoneAuthCompleted(signedIn = true)
-            TvAuthServer.stop()
+            TvAuthServer.pairingSessions.markCompleted(activeSessionId)
             onSignedIn()
         }
     }
 
     val dismiss: () -> Unit = {
-        TvAuthServer.stop()
+        TvAuthServer.pairingSessions.cancelSession(activeSessionId)
         onBack()
     }
 
-    TvDialog(title = "Sign In with Your Phone", width = 576.dp, onDismissRequest = dismiss) {
+    TvDialog(title = "Sign In with Your Phone", width = 620.dp, onDismissRequest = dismiss) {
         when (val current = state) {
             TvPhoneSignInState.Starting -> {
                 Row(
@@ -1118,27 +1192,44 @@ private fun TvPhoneSignIn(
                 TvDialogButton(text = "Back", onClick = dismiss, initialFocus = true, modifier = Modifier.width(256.dp))
             }
             is TvPhoneSignInState.Ready -> {
+                val tvName = com.music.bitchord.data.settings.TvSettings.resolvedDeviceDisplayName()
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(29.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(160.dp)
+                            .size(168.dp)
                             .clip(RoundedCornerShape(13.dp))
                             .background(Color.White),
                         contentAlignment = Alignment.Center,
                     ) {
-                        TvQrCodeView(content = current.url, size = 147.dp)
+                        TvQrCodeView(content = pairQrUri ?: current.url, size = 154.dp)
                     }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "$tvName  •  Code: ${confirmationCode ?: "------"}",
+                            style = TvType.Callout,
+                            color = TvGlass.TextPrimary,
+                        )
                         TvStep(1, "Connect your phone to the same Wi-Fi as this TV.")
-                        TvStep(2, "Scan the code, or open ${current.url}.")
-                        TvStep(3, "Follow the steps on your phone. This TV signs in by itself.")
+                        TvStep(2, "Scan this code with your phone camera, or open ReChord → Settings → ReChord TV.")
+                        TvStep(3, "Confirm the code and account on your phone for 1-tap sign-in.")
+                        Text(
+                            text = "PC browser fallback: open ${current.url} on a computer.",
+                            style = TvType.Callout,
+                            color = TvGlass.TextSecondary,
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(24.dp))
-                TvDialogButton(text = "Back", onClick = dismiss, initialFocus = true, modifier = Modifier.width(256.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvDialogButton(text = "Back", onClick = dismiss, initialFocus = true, modifier = Modifier.width(200.dp))
+                    TvDialogButton(text = "Sign In on TV", onClick = {
+                        TvAuthServer.pairingSessions.cancelSession(activeSessionId)
+                        onSwitchToTvSignIn()
+                    }, modifier = Modifier.width(200.dp))
+                }
             }
             is TvPhoneSignInState.Verifying -> {
                 Row(
@@ -1173,7 +1264,7 @@ private fun TvPhoneSignIn(
                         title = "Sign In on This TV",
                         leadingIcon = Icons.Rounded.Tv,
                         onClick = {
-                            TvAuthServer.stop()
+                            TvAuthServer.pairingSessions.cancelSession(activeSessionId)
                             onSwitchToTvSignIn()
                         },
                     )

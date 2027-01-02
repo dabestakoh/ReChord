@@ -279,6 +279,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="rechord" android:host="party" />
+                <data android:scheme="rechord" android:host="tv-pair" />
                 <!-- Legacy invitation links still work for existing users. -->
                 <data android:scheme="bitchord" android:host="party" />
             </intent-filter>

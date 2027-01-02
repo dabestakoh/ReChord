@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,6 +64,7 @@ import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.ui.tv.components.TvButton
 import com.music.bitchord.ui.tv.components.TvDialog
+import com.music.bitchord.ui.tv.components.TvDialogLazyList
 import com.music.bitchord.ui.tv.components.TvListRow
 import com.music.bitchord.ui.tv.components.TvSegmented
 import com.music.bitchord.ui.tv.components.tvInitialFocus
@@ -177,11 +177,8 @@ fun TvEqualizerDialog(
                     },
                 )
             }
-            EqTab.PRESETS -> LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 240.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+            EqTab.PRESETS -> TvDialogLazyList(
+                modifier = Modifier.heightIn(max = 240.dp),
             ) {
                 items(presets) { (preset, label) ->
                     val selected = if (preset == EqualizerPreset.FLAT) {

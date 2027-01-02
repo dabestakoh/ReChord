@@ -110,7 +110,7 @@ fun TvLibraryScreen(
             modifier = Modifier
                 .width(240.dp)
                 .fillMaxHeight(),
-            contentPadding = PaddingValues(start = TvDimensions.SafeMarginHorizontal - 10.dp, end = 6.dp, bottom = 32.dp, top = 5.dp),
+            contentPadding = PaddingValues(start = TvDimensions.SafeMarginHorizontal - 10.dp, end = 10.dp, bottom = 32.dp, top = 5.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             items(categories, key = { it.key }) { category ->

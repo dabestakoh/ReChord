@@ -22,6 +22,7 @@ sealed interface AppRoute {
     data object Sources : AppRoute
     data object ListenTogether : AppRoute
     data object WearOs : AppRoute
+    data object TvCompanion : AppRoute
     data object Equalizer : AppRoute
 
     /** Settings → Extensions. */

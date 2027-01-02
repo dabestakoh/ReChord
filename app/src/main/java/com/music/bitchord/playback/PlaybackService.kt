@@ -995,8 +995,12 @@ class PlaybackService : MediaLibraryService() {
         WearBridge.createSpeaker(this, scope, localPlayer = { player }, onChanged = { publishWidgetState() }, onStationPivot = { queue.clearBoundedContext() })
     }
 
+    internal val tvCompanionSpeaker by lazy {
+        com.music.bitchord.playback.companion.TvCompanionBridge.createSpeaker(scope, localPlayer = { player }, onChanged = { publishWidgetState() }, onStationPivot = { queue.clearBoundedContext() })
+    }
+
     /** Every remote speaker, as the one the session player reports. */
-    internal val speakers by lazy { Speakers(listOf(castPlayback, watchSpeaker)) }
+    internal val speakers by lazy { Speakers(listOf(castPlayback, watchSpeaker, tvCompanionSpeaker)) }
 
     /**
      * Binds playback to a Listen Together party, when there is one.
@@ -1621,6 +1625,7 @@ class PlaybackService : MediaLibraryService() {
         queue.queueUndoMutationSettled = null
         WearBridge.attachStreams(null)
         WearBridge.releaseSpeaker()
+        com.music.bitchord.playback.companion.TvCompanionBridge.releaseSpeaker()
         // Let go of the receiver's player but leave its session alone: a
         // service that idles out while casting is not the listener choosing to
         // stop, and the next one picks the session up where it was.

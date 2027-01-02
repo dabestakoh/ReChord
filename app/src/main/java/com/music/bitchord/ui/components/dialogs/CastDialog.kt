@@ -94,6 +94,9 @@ fun CastDialog(
                             if (!device.connected) {
                                 haptics.play(Haptic.Select)
                                 picked = true
+                                if (com.music.bitchord.playback.companion.TvCompanionClient.isConnected()) {
+                                    com.music.bitchord.playback.companion.TvCompanionClient.disconnect()
+                                }
                                 CastController.connect(device.id)
                             }
                         },

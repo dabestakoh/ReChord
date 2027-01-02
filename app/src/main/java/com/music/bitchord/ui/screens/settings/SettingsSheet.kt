@@ -244,6 +244,7 @@ fun SettingsScreen(
     onSources: () -> Unit,
     onListenTogether: () -> Unit,
     onWearOs: () -> Unit,
+    onTvCompanion: () -> Unit = {},
     onExtensions: () -> Unit,
     onSpotifyCanvasAuth: () -> Unit,
     onAppLanguage: () -> Unit,
@@ -491,11 +492,11 @@ fun SettingsScreen(
                     onAppLanguage = onAppLanguage,
                     onOpen = onOpenSection,
                 )
-                if (watchAvailable) {
-                    SettingsGroup {
-                        WearOsSettingsRow(onClick = onWearOs)
-                    }
-                }
+                ConnectedDevicesSettingsRows(
+                    watchAvailable = watchAvailable,
+                    onWearOs = onWearOs,
+                    onTvCompanion = onTvCompanion,
+                )
                 ExtensionsSettingsGroup(onClick = onExtensions)
             }
             SupportDeveloperGroup(search)
@@ -576,12 +577,13 @@ fun SettingsScreen(
             )
         }
 
-        if (searching && watchAvailable) {
-            SearchableSettingsGroup(search) {
-                row(stringResource(R.string.wear_os_section), "watch", "wear os", "galaxy watch", "pixel watch", "install") {
-                    WearOsSettingsRow(onClick = onWearOs)
-                }
-            }
+        if (searching) {
+            ConnectedDevicesSearchRows(
+                search = search,
+                watchAvailable = watchAvailable,
+                onWearOs = onWearOs,
+                onTvCompanion = onTvCompanion,
+            )
         }
 
         if (searching) ExtensionsSearchGroup(search, onClick = onExtensions)

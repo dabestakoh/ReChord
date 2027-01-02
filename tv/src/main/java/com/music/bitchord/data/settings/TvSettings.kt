@@ -2,8 +2,11 @@ package com.music.bitchord.data.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
+import com.music.bitchord.data.companion.TvCompanionProtocol
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.UUID
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -195,6 +198,7 @@ object TvSettings {
 
     val tvRefreshRate = MutableStateFlow("AUTO")
     val tvNickname = MutableStateFlow("Listener")
+    val tvDeviceId = MutableStateFlow("")
     val tvTheme = MutableStateFlow("dynamic_artwork")
     val tvFontFamily = MutableStateFlow("sf_pro")
     val soundCheckEnabled = MutableStateFlow(true)
@@ -236,6 +240,14 @@ object TvSettings {
         TvPinThrottle.init(preferences)
         tvRefreshRate.value = prefs.getString(KEY_TV_REFRESH_RATE, "AUTO") ?: "AUTO"
         tvNickname.value = prefs.getString(KEY_TV_NICKNAME, "Listener") ?: "Listener"
+        val storedDeviceId = prefs.getString(KEY_TV_DEVICE_ID, null)?.trim().orEmpty()
+        if (storedDeviceId.isNotEmpty()) {
+            tvDeviceId.value = storedDeviceId
+        } else {
+            val generated = UUID.randomUUID().toString()
+            tvDeviceId.value = generated
+            save { putString(KEY_TV_DEVICE_ID, generated) }
+        }
         val rawTheme = prefs.getString(KEY_TV_THEME, "dynamic_artwork")
         val normalizedTheme = normalizeTvThemeId(rawTheme)
         tvTheme.value = normalizedTheme
@@ -640,8 +652,16 @@ object TvSettings {
     private const val PIN_PBKDF2_ITERATIONS = 120_000
     private const val PIN_ALGORITHM = "PBKDF2WithHmacSHA256"
 
+    fun resolvedDeviceDisplayName(): String {
+        val nick = tvNickname.value.trim()
+        val fallback = Build.MODEL?.trim().takeIf { !it.isNullOrBlank() } ?: "ReChord TV"
+        val raw = if (nick.isNotEmpty() && nick != "Listener") nick else fallback
+        return TvCompanionProtocol.sanitizeDisplayName(raw)
+    }
+
     private const val KEY_TV_REFRESH_RATE = "tv_refresh_rate"
     private const val KEY_TV_NICKNAME = "tv_nickname"
+    private const val KEY_TV_DEVICE_ID = "tv_device_id"
     private const val KEY_TV_THEME = "tv_theme"
     private const val KEY_TV_FONT = "tv_font_family"
     private const val KEY_SOUND_CHECK = "tv_sound_check"

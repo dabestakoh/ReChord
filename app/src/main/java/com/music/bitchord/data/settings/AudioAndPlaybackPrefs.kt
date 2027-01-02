@@ -702,6 +702,11 @@ internal fun AppSettings.setUsbAllowFixedVolumeImpl(value: Boolean) {
     prefs.edit().putBoolean(KEY_USB_ALLOW_FIXED_VOLUME, value).apply()
 }
 
+internal fun AppSettings.setTvCompanionVolumeControlImpl(value: Boolean) {
+    tvCompanionVolumeControl.value = value
+    prefs.edit().putBoolean(KEY_TV_COMPANION_VOLUME_CONTROL, value).apply()
+}
+
 internal fun AppSettings.setConvertForLimitedDacImpl(value: Boolean) {
     convertForLimitedDac.value = value
     prefs.edit().putBoolean(KEY_CONVERT_FOR_LIMITED_DAC, value).apply()

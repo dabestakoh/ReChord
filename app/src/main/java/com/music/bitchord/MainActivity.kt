@@ -58,6 +58,7 @@ import com.music.bitchord.data.spotify.LocalPlaylistStore
 import com.music.bitchord.data.playlists.toGroup
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.playback.MusicLink
+import com.music.bitchord.playback.companion.TvCompanionKeyHandler
 import com.music.bitchord.playback.PlayerDeepLink
 import com.music.bitchord.playback.autoplayEnabledFor
 import com.music.bitchord.playback.rememberMediaController
@@ -157,9 +158,7 @@ class MainActivity : AppCompatActivity() {
             window.isNavigationBarContrastEnforced = false
         }
         if (!DiscordOAuthFlow.handleCallback(intent)) {
-            PlayerDeepLink.consume(intent)
-            JamInviteLink.consume(intent)
-            MusicLink.consume(intent)
+            TvCompanionKeyHandler.consumeAppLinks(intent)
         }
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
@@ -242,9 +241,7 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (!DiscordOAuthFlow.handleCallback(intent)) {
-            PlayerDeepLink.consume(intent)
-            JamInviteLink.consume(intent)
-            MusicLink.consume(intent)
+            TvCompanionKeyHandler.consumeAppLinks(intent)
         }
     }
 }

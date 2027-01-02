@@ -116,6 +116,7 @@ object VolumeHud {
  * own remote-volume panel, the one with a cast icon, instead of this app's.
  */
 fun handleDacVolumeKey(event: KeyEvent): Boolean {
+    if (com.music.bitchord.playback.companion.TvCompanionKeyHandler.handleVolumeKey(event)) return true
     val code = event.keyCode
     if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return false
     if (DacVolume.level.value == null || CastController.state.value.casting || WearBridge.watchOutput.value.active) {
